@@ -8,7 +8,7 @@ import { privateTextChannel } from "./channels.js";
 import { loadConfig } from "./config.js";
 import { FinanceReports } from "./finance-reports.js";
 import { ConversationMemory, KeyedQueue } from "./memory.js";
-import { OFFICE_AGENT_TOPIC_PREFIX, officeAgentTopic, provisionOfficeAgents } from "./office-agents.js";
+import { OFFICE_AGENT_TOPIC_PREFIX, officeAgentTopic, provisionOfficeAgents, sendOfficeLinkCode } from "./office-agents.js";
 import { CredentialStore, pair } from "./pairing.js";
 import { deliverPayrollAlerts } from "./payroll-alerts.js";
 import { stampFor } from "./prompt.js";
@@ -33,6 +33,7 @@ const warned = new Set<string>();
 const officeThreads = new Map<string, { company: BotSettings["company_id"]; agent: string; questions: string[] }>();
 
 const RESET = /^(reset|forget( it| that| everything)?|new topic|start over|bagong usapan)[.!]?$/i;
+const LINK = /^link$/i;
 const CHECK_EVERY_MS = 60_000;
 
 let discord: Client | null = null;
@@ -94,15 +95,39 @@ async function send(message: Message, text: string): Promise<void> {
   }
 }
 
+async function handleOfficeLink(message: Message): Promise<void> {
+  const status = await sendOfficeLinkCode(cargo, message.author);
+  switch (status) {
+    case "sent":
+      if (message.channel.type !== ChannelType.DM) {
+        await send(message, "Check your DMs for the code, then enter it under Cargo Rush → Account menu → Link Discord.");
+      }
+      return;
+    case "needs_approval":
+      await send(message, "An administrator must first approve your Discord account in Cargo Rush Assistant Settings.");
+      return;
+    case "dm_closed":
+      await send(message, "I couldn’t send you a DM. Enable direct messages from this server or open my profile, choose Message, and send `link` there.");
+      return;
+    case "unavailable":
+      await send(message, "I couldn’t generate a link code. Try again in a moment.");
+  }
+}
+
 async function handleOfficeAgent(message: Message, current: BotSettings, agent: OfficeAgent): Promise<void> {
   const author = message.author.id;
   const channelId = agent.discord_channel_id;
   const direct = message.channel.type === ChannelType.DM;
   const text = cleanText(message);
-  if (!channelId || !text || !current.enabled || !mayAsk(current, author)) return;
+  const linkCommand = !direct && LINK.test(text);
+  if (!channelId || !text || (!linkCommand && (!current.enabled || !mayAsk(current, author)))) return;
 
   const channel = await privateTextChannel(message.client, channelId);
   if (channel.guildId !== agent.discord_guild_id || channel.topic !== officeAgentTopic(agent.id)) return;
+  if (linkCommand) {
+    await handleOfficeLink(message);
+    return;
+  }
   if (direct) {
     const member = await channel.guild.members.fetch({ user: author, force: true }).catch(() => null);
     if (!member || !channel.permissionsFor(member).has(PermissionFlagsBits.ViewChannel)) return;
@@ -148,7 +173,7 @@ async function handleOfficeAgent(message: Message, current: BotSettings, agent: 
       }
     } catch (error) {
       if (error instanceof CargoApiError && error.status === 403 && error.message.includes("Link Discord")) {
-        await send(message, "DM me `link` to get a code. Enter it in your Cargo Rush account menu under Link Discord.");
+        await send(message, "Type `link` for a private code, then enter it under Cargo Rush → Account menu → Link Discord.");
       } else {
         await send(message, "The agent could not complete the lookup. Try again or ask in Cargo Rush Virtual Office.");
       }
@@ -160,6 +185,10 @@ async function handleOfficeAgent(message: Message, current: BotSettings, agent: 
 
 async function handle(message: Message): Promise<void> {
   if (message.author.bot) return;
+  if (message.channel.type === ChannelType.DM && LINK.test(cleanText(message))) {
+    await handleOfficeLink(message);
+    return;
+  }
 
   const current = await settings.get(false).catch((error: unknown) => {
     console.error(`${stamp()} could not read the assistant settings`, error);
@@ -167,17 +196,6 @@ async function handle(message: Message): Promise<void> {
   });
 
   if (current === null) return;
-  if (message.channel.type === ChannelType.DM && /^link$/i.test(message.content.trim())) {
-    try {
-      const code = await cargo.startOfficeLink(message.author.id, message.author.tag);
-      await send(message, "In Cargo Rush, open your account menu and choose Link Discord. Enter this code and confirm your Discord account:\n\n`" + code + "`\n\nThis code expires in 10 minutes.");
-    } catch (error) {
-      await send(message, error instanceof CargoApiError && error.status === 403
-        ? "An administrator must first approve your Discord account in Cargo Rush Assistant Settings."
-        : "I couldn’t generate a link code. Try again in a moment.");
-    }
-    return;
-  }
   const thread = message.channel.type === ChannelType.DM ? officeThreads.get(message.author.id) : undefined;
   const officeAgent = current.office_agents?.find((agent) => agent.discord_channel_id === message.channelId
     || (thread?.company === current.company_id && thread?.agent === agent.id));
