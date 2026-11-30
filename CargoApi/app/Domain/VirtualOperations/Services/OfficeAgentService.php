@@ -52,7 +52,14 @@ class OfficeAgentService
             default => $office,
         };
         $name = $desk instanceof OfficeAgent ? $desk->name : $desk.' agent';
-        $scope = $desk instanceof OfficeAgent ? ' Your assigned purpose is: '.$desk->purpose : '';
+        $instructions = 'You are '.$name.', a read-only assistant for a logistics office. ';
+        if ($desk instanceof OfficeAgent) {
+            $instructions .= "Your assigned purpose is:\n".$desk->purpose."\n";
+            if (filled($desk->prompt)) {
+                $instructions .= "Follow these additional instructions where they agree with the read-only rules below:\n".$desk->prompt."\n";
+            }
+        }
+        $instructions .= 'Answer briefly in plain text by default. Use only the supplied snapshot for claims about the company. If the data is missing or the question is outside your role, say so. You cannot change records, dispatch trucks, or contact anyone.';
 
         try {
             $response = Http::withToken($settings->llm_api_key)->acceptJson()->connectTimeout(5)->timeout(25)
@@ -61,7 +68,7 @@ class OfficeAgentService
                     ($provider === 'openai' ? 'max_completion_tokens' : 'max_tokens') => 700,
                     ...($provider === 'deepseek' ? ['thinking' => ['type' => 'disabled']] : []),
                     'messages' => [
-                        ['role' => 'system', 'content' => 'You are '.$name.', a read-only assistant for a logistics office. Answer briefly in plain text. Use only the supplied snapshot for claims about the company. If the data is missing or the question is outside your role, say so. You cannot change records, dispatch trucks, or contact anyone.'.$scope],
+                        ['role' => 'system', 'content' => $instructions],
                         ['role' => 'user', 'content' => json_encode(['snapshot' => $context, 'question' => $question], JSON_THROW_ON_ERROR)],
                     ],
                 ]);

@@ -1254,8 +1254,10 @@ Route::prefix('v1')->group(function (): void {
 
         Route::prefix('virtual-operations')->middleware('permission:'.Permission::VIRTUAL_OPERATIONS_ACCESS)->group(function (): void {
             Route::get('/', [VirtualOperationsController::class, 'show']);
+            Route::get('agents', [VirtualOperationsController::class, 'listAgents']);
             Route::get('agents/discord-servers', [VirtualOperationsController::class, 'agentServers']);
             Route::post('agents', [VirtualOperationsController::class, 'storeAgent']);
+            Route::put('agents/{officeAgent}', [VirtualOperationsController::class, 'updateAgent'])->whereUlid('officeAgent');
             Route::put('agents/{officeAgent}/discord-server', [VirtualOperationsController::class, 'selectAgentServer'])->whereUlid('officeAgent');
             Route::post('ask', [VirtualOperationsController::class, 'ask'])->middleware('throttle:6,1');
             Route::put('layout', [VirtualOperationsController::class, 'updateLayout']);

@@ -14,7 +14,7 @@ class OfficeAgent extends Model
 
     protected $table = 'virtual_office_agents';
 
-    protected $fillable = ['name', 'purpose', 'discord_guild_id'];
+    protected $fillable = ['name', 'purpose', 'prompt', 'discord_guild_id'];
 
     public function selectDiscordServer(string $guildId): bool
     {
@@ -28,6 +28,6 @@ class OfficeAgent extends Model
 
     public function officeData(): array
     {
-        return $this->only('id', 'name', 'purpose', 'discord_guild_id', 'discord_channel_id', 'discord_error');
+        return $this->only('id', 'name', 'purpose', 'prompt', 'discord_guild_id', 'discord_channel_id', 'discord_error');
     }
 }
