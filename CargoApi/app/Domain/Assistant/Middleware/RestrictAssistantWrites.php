@@ -20,7 +20,6 @@ class RestrictAssistantWrites
                 'assistant.bot-status',
                 'assistant.office-agents.discord',
                 'assistant.office-agents.ask',
-                'assistant.office-link.start',
                 'assistant.test-alert.finish',
                 'assistant.receipts.store',
                 'assistant.receipts.decide',

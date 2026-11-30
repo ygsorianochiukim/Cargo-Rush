@@ -11,7 +11,6 @@ use App\Domain\Accounting\Controllers\StatementPdfController;
 use App\Domain\Asset\Controllers\AssetCategoryController;
 use App\Domain\Asset\Controllers\AssetController;
 use App\Domain\Assistant\Controllers\AssistantController;
-use App\Domain\Assistant\Controllers\DiscordOfficeLinkController;
 use App\Domain\Assistant\Middleware\RestrictAssistantWrites;
 use App\Domain\Automation\Controllers\AutomationBotController;
 use App\Domain\Automation\Controllers\AutomationController;
@@ -217,9 +216,6 @@ Route::prefix('v1')->group(function (): void {
 
         // The two endpoints that make the shell data-driven (section 7.2, 7.3).
         Route::get('me', MeController::class);
-        Route::get('me/discord-office-link', [DiscordOfficeLinkController::class, 'index']);
-        Route::post('me/discord-office-link', [DiscordOfficeLinkController::class, 'store'])->middleware('throttle:12,1');
-        Route::delete('me/discord-office-link/{discordUser}', [DiscordOfficeLinkController::class, 'destroy'])->whereUlid('discordUser');
         Route::put('me/developer-access', [MeController::class, 'updateDeveloperAccess']);
         Route::get('navigation', NavigationController::class);
         Route::post('me/office-presence', OfficePresenceController::class);
@@ -1196,8 +1192,6 @@ Route::prefix('v1')->group(function (): void {
 
         Route::prefix('assistant')->group(function (): void {
             Route::get('bot-config', [AssistantController::class, 'botConfig']);
-            Route::post('office-link/start', [AssistantController::class, 'startOfficeLink'])
-                ->middleware('throttle:30,1')->name('assistant.office-link.start');
             Route::post('office-agents/{officeAgent}/discord', [AssistantController::class, 'finishOfficeAgentChannel'])
                 ->whereUlid('officeAgent')->name('assistant.office-agents.discord');
             Route::post('office-agents/{officeAgent}/ask', [AssistantController::class, 'askOfficeAgent'])

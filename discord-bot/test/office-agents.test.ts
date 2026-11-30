@@ -1,23 +1,7 @@
 import { ChannelType, type Client, Collection, OverwriteType, PermissionFlagsBits } from "discord.js";
 import { expect, it, vi } from "vitest";
 
-import { officeAgentTopic, provisionOfficeAgents, sendOfficeLinkCode } from "../src/office-agents.js";
-
-it("delivers the link code privately and reports closed DMs without returning the code", async () => {
-  const code = "4cb9ea985f444dd07e6dfadb";
-  const cargo = { startOfficeLink: vi.fn().mockResolvedValue(code) };
-  const author = { id: "requester", tag: "requester.tag", send: vi.fn().mockResolvedValue(null) };
-
-  await expect(sendOfficeLinkCode(cargo, author)).resolves.toBe("sent");
-  expect(cargo.startOfficeLink).toHaveBeenCalledWith(author.id, author.tag);
-  expect(author.send).toHaveBeenCalledWith({
-    content: expect.stringContaining(code),
-    allowedMentions: { parse: [] },
-  });
-
-  author.send.mockRejectedValueOnce(new Error("Cannot send messages to this user"));
-  await expect(sendOfficeLinkCode(cargo, author)).resolves.toBe("dm_closed");
-});
+import { officeAgentTopic, provisionOfficeAgents } from "../src/office-agents.js";
 
 it("creates a private channel once and finds it again if reporting to Cargo Rush fails", async () => {
   const agent = {
