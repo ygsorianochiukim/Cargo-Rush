@@ -6,6 +6,7 @@ namespace App\Domain\VirtualOperations\Services;
 
 use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Tenancy\Models\Company;
+use App\Domain\VirtualOperations\Models\OfficeAgent;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
@@ -21,7 +22,7 @@ class OfficeAgentService
 
     public function __construct(private readonly VirtualOperationsService $operations) {}
 
-    public function answer(Company $company, string $desk, string $question): string
+    public function answer(Company $company, string|OfficeAgent $desk, string $question): string
     {
         $settings = AssistantSetting::query()->first();
         $provider = $settings?->llm_provider;
@@ -39,16 +40,19 @@ class OfficeAgentService
             'available' => $statuses['available'] ?? 0,
             'unavailable' => $statuses['unavailable'] ?? 0,
         ];
-        $context = match ($desk) {
-            'dispatch' => ['dispatch' => $snapshot['dispatch']],
-            'fleet' => ['fleet' => $fleet],
-            'office' => [
-                'active_employees' => count($snapshot['employees']),
-                'virtual_areas' => count($snapshot['rooms']),
-                'dispatch' => $snapshot['dispatch'],
-                'fleet' => $fleet,
-            ],
+        $office = [
+            'online_employees' => count(array_filter(array_column($snapshot['employees'], 'activity'))),
+            'virtual_areas' => count($snapshot['rooms']),
+            'dispatch' => $snapshot['dispatch'],
+            'fleet' => $fleet,
+        ];
+        $context = match (true) {
+            $desk === 'dispatch' => ['dispatch' => $snapshot['dispatch']],
+            $desk === 'fleet' => ['fleet' => $fleet],
+            default => $office,
         };
+        $name = $desk instanceof OfficeAgent ? $desk->name : $desk.' agent';
+        $scope = $desk instanceof OfficeAgent ? ' Your assigned purpose is: '.$desk->purpose : '';
 
         try {
             $response = Http::withToken($settings->llm_api_key)->acceptJson()->connectTimeout(5)->timeout(25)
@@ -57,7 +61,7 @@ class OfficeAgentService
                     ($provider === 'openai' ? 'max_completion_tokens' : 'max_tokens') => 700,
                     ...($provider === 'deepseek' ? ['thinking' => ['type' => 'disabled']] : []),
                     'messages' => [
-                        ['role' => 'system', 'content' => 'You are a read-only '.$desk.' agent for a logistics office. Answer briefly in plain text. Use only the supplied snapshot for claims about the company. If the data is missing or the question is outside your role, say so. You cannot change records, dispatch trucks, or contact anyone.'],
+                        ['role' => 'system', 'content' => 'You are '.$name.', a read-only assistant for a logistics office. Answer briefly in plain text. Use only the supplied snapshot for claims about the company. If the data is missing or the question is outside your role, say so. You cannot change records, dispatch trucks, or contact anyone.'.$scope],
                         ['role' => 'user', 'content' => json_encode(['snapshot' => $context, 'question' => $question], JSON_THROW_ON_ERROR)],
                     ],
                 ]);

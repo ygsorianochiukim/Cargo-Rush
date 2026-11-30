@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Finance\Services;
 
 use App\Domain\Billing\Models\Invoice;
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Finance\Models\Expense;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Shared\Enums\InvoiceDirection;
@@ -16,6 +17,7 @@ use App\Domain\Trucker\Services\WalletService;
 use App\Domain\Vehicle\Models\MaintenanceJob;
 use App\Domain\Vehicle\Models\Vehicle;
 use App\Domain\Vehicle\Services\TruckRentService;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -96,9 +98,14 @@ class PayablesService
 
     private function spendUnsettledAsOf(CarbonInterface $asOf): int
     {
+        $date = $asOf->toDateString();
+        $nextDay = CarbonImmutable::parse($date, BillingCutoff::TIMEZONE)->addDay()->utc();
+
         return (int) Expense::query()
             ->where('status', StatusValue::Pending->value)
-            ->whereDate('date', '<=', $asOf->toDateString())
+            ->where(fn (Builder $query) => $query
+                ->where(fn (Builder $ordinary) => $ordinary->whereNull('scheduled_due_on')->whereDate('date', '<=', $date))
+                ->orWhere(fn (Builder $scheduled) => $scheduled->whereNotNull('scheduled_due_on')->where('created_at', '<', $nextDay)))
             ->sum('amount_cents');
     }
 
@@ -270,7 +277,7 @@ class PayablesService
             ->with('category:id,name')
             ->whereHas('category', static fn ($query) => $query->where('key', '!=', TruckRentService::CATEGORY_KEY))
             ->where('status', StatusValue::Pending->value)
-            ->orderBy('date')
+            ->orderByRaw('coalesce(scheduled_due_on, date)')
             ->get()
             ->map(static fn (Expense $expense): array => [
                 'id' => $expense->getKey(),
@@ -278,7 +285,7 @@ class PayablesService
                 'detail' => $expense->note ?? $expense->category?->name ?? '',
                 'amount_cents' => (int) $expense->amount_cents,
                 'in_flight_cents' => 0,
-                'due_on' => $expense->date?->toDateString(),
+                'due_on' => ($expense->scheduled_due_on ?? $expense->date)?->toDateString(),
                 'settle_at' => '/expenses',
             ])
             ->all();

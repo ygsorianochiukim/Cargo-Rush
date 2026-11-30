@@ -2,6 +2,15 @@ import { z } from "zod";
 
 import type { CargoClient } from "./cargo.js";
 
+const officeAgentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  discord_guild_id: z.string().nullable(),
+  discord_channel_id: z.string().nullable(),
+});
+
+export type OfficeAgent = z.infer<typeof officeAgentSchema>;
+
 const schema = z.object({
   enabled: z.boolean(),
   company: z.string().nullable().optional(),
@@ -18,6 +27,7 @@ const schema = z.object({
   discord_hr_channel_id: z.string().nullable().optional(),
   finance_reports_enabled: z.boolean().optional(),
   hr_alerts_enabled: z.boolean().optional(),
+  office_agents: z.array(officeAgentSchema).optional(),
 });
 
 export type BotSettings = z.infer<typeof schema>;

@@ -10,6 +10,7 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Identity\Services\AccessService;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Vehicle\Models\Vehicle;
+use App\Domain\VirtualOperations\Services\OfficePresence;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -66,6 +67,14 @@ it('uses tenant staff, real crew assignments and stable appearances', function (
     $inactive = virtualEmployee('VOC-INACTIVE', ['status' => 'inactive']);
     $foreign = $this->asCompany($this->makeCompany('Other Operations'), fn () => virtualEmployee('VOC-FOREIGN'));
 
+    foreach ([$helperEmployee, $officeEmployee] as $employee) {
+        $user = User::factory()->create();
+        $employee->update(['user_id' => $user->id]);
+        app(OfficePresence::class)->report($user, 'session', 'tab', [
+            'page' => 'Dashboard', 'task' => null, 'tab_status' => 'active',
+        ]);
+    }
+
     $trip = Trip::create([
         'origin' => 'Warehouse', 'destination' => 'Dock', 'cargo' => 'Boxes', 'weight_kg' => 20,
         'scheduled_at' => now(), 'status' => 'in_transit', 'driver_id' => $driver->id, 'vehicle_id' => $vehicle->id,
@@ -78,7 +87,7 @@ it('uses tenant staff, real crew assignments and stable appearances', function (
     expect($employees->keys()->all())->toBe([$driverEmployee->id, $helperEmployee->id, $officeEmployee->id])
         ->and($employees[$driverEmployee->id])->toMatchArray([
             'position' => 'Linehaul Driver', 'room' => 'drivers', 'work_status' => 'on_delivery',
-            'vehicle' => $vehicle->plate, 'delivery' => $trip->reference,
+            'vehicle' => $vehicle->plate, 'delivery' => $trip->reference, 'activity' => null,
         ])
         ->and($employees[$helperEmployee->id])->toMatchArray(['room' => 'helpers', 'work_status' => 'on_delivery'])
         ->and($employees[$officeEmployee->id])->toMatchArray(['room' => 'other', 'work_status' => 'unknown']);
@@ -92,6 +101,158 @@ it('uses tenant staff, real crew assignments and stable appearances', function (
     $this->putJson("/api/v1/virtual-operations/employees/{$inactive->id}/appearance", $appearance)->assertNotFound();
     $this->putJson("/api/v1/virtual-operations/employees/{$foreign->id}/appearance", $appearance)->assertNotFound();
     $this->getJson('/api/v1/virtual-operations')->assertOk()->assertJsonPath('data.employees.0.appearance', $appearance);
+});
+
+it('shows recent browser activity for signed-in staff and removes it on logout or expiry', function (): void {
+    config(['sanctum.stateful' => ['localhost'], 'cache.default' => 'database']);
+    $admin = User::factory()->create();
+    $user = User::factory()->create(['role' => 'dispatcher']);
+    $employee = virtualEmployee('VOC-ONLINE', ['user_id' => $user->id]);
+    $offline = virtualEmployee('VOC-OFFLINE', ['user_id' => User::factory()->create()->id]);
+    $otherAdmin = $this->asCompany($this->makeCompany('Another Office'), fn () => User::factory()->create());
+
+    $endpoint = '/api/v1/me/office-presence';
+    $firstTab = ['tab' => str_repeat('a', 32), 'page' => 'Trip Management', 'tab_status' => 'active'];
+    $secondTab = ['tab' => str_repeat('b', 32), 'page' => 'Dashboard', 'tab_status' => 'background'];
+    $this->postJson($endpoint, $firstTab)->assertUnauthorized();
+
+    $login = $this->withHeader('Origin', 'http://localhost')->withCredentials()
+        ->postJson('/api/v1/login', ['email' => $user->email, 'password' => 'password'])->assertCreated();
+    $cookie = $login->getCookie(config('session.cookie'));
+    $this->withCookie($cookie->getName(), $cookie->getValue());
+    $this->app['auth']->forgetGuards();
+
+    $snapshot = function (User $viewer) {
+        $response = $this->actingAs($viewer)->getJson('/api/v1/virtual-operations')->assertOk();
+        $this->app['auth']->forgetGuards();
+
+        return $response;
+    };
+
+    $snapshot($admin)->assertJsonCount(0, 'data.employees');
+    $this->postJson($endpoint, [...$firstTab, 'task' => 'Adding a trip'])->assertNoContent();
+    $this->travel(10)->seconds();
+    $this->postJson($endpoint, $secondTab)->assertNoContent();
+
+    $snapshot($admin)->assertJsonCount(1, 'data.employees')
+        ->assertJsonPath('data.employees.0.id', $employee->id)
+        ->assertJsonPath('data.employees.0.activity', [
+            'page' => 'Trip Management', 'task' => 'Adding a trip', 'tab_status' => 'active',
+        ])
+        ->assertJsonMissing(['id' => $offline->id]);
+    $snapshot($otherAdmin)->assertJsonCount(0, 'data.employees');
+
+    $this->postJson($endpoint, [...$firstTab, 'tab_status' => 'background'])->assertNoContent();
+    $snapshot($admin)->assertJsonPath('data.employees.0.activity.tab_status', 'background')
+        ->assertJsonPath('data.employees.0.activity.task', null);
+
+    $this->postJson('/api/v1/logout')->assertNoContent();
+    $this->app['auth']->forgetGuards();
+    $presence = app(OfficePresence::class);
+    $activity = ['page' => 'Trip Management', 'task' => null, 'tab_status' => 'active'];
+    $presence->report($user, hash('sha256', $cookie->getValue()), $firstTab['tab'], $activity);
+    $snapshot($admin)->assertJsonCount(0, 'data.employees');
+
+    $presence->report($user, 'another-session', $firstTab['tab'], $activity);
+    $snapshot($admin)->assertJsonCount(1, 'data.employees');
+    $this->travel(121)->seconds();
+    $snapshot($admin)->assertJsonCount(0, 'data.employees');
+});
+
+it('creates custom office agents and links them to Discord through the paired bot', function (): void {
+    $this->seed(PermissionSeeder::class);
+    $admin = User::factory()->create();
+    $dispatcher = User::factory()->create(['role' => 'dispatcher']);
+    $developerRole = app(AccessService::class)->createRole([
+        'name' => 'Developer',
+        'permissions' => ['automation.manage'],
+    ]);
+    $developer = User::factory()->create(['role' => $developerRole->key]);
+    $assistant = app(AssistantService::class);
+    $assistant->update(['enabled' => true, 'llm_provider' => 'openai', 'api_key' => 'test-key']);
+    $discordId = '123456789012345671';
+    $assistant->addDiscordUser($discordId, 'Tester');
+    $token = $assistant->issueToken();
+    $guild = '123456789012345672';
+    $channel = '123456789012345673';
+    $assistant->reportStatus(['state' => 'online', 'guilds' => [['id' => $guild, 'name' => 'Cargo Rush']]]);
+    $input = [
+        'name' => 'Trip Queue Agent',
+        'purpose' => 'Summarize overdue trips.',
+        'discord_guild_id' => $guild,
+    ];
+
+    $serversEndpoint = '/api/v1/virtual-operations/agents/discord-servers';
+    $this->actingAs($dispatcher)->getJson($serversEndpoint)->assertForbidden();
+    $this->postJson('/api/v1/virtual-operations/agents', $input)->assertForbidden();
+    $this->actingAs($admin)->postJson('/api/v1/virtual-operations/agents', [
+        ...$input, 'discord_guild_id' => '123456789012345674',
+    ])->assertJsonValidationErrors('discord_guild_id');
+    $this->actingAs($developer)->getJson($serversEndpoint)->assertOk()
+        ->assertJsonPath('data.0.id', $guild);
+    $agent = $this->postJson('/api/v1/virtual-operations/agents', $input)->assertCreated()->json('data.id');
+    $this->postJson('/api/v1/virtual-operations/agents', $input)->assertJsonValidationErrors('name');
+
+    $discordEndpoint = "/api/v1/assistant/office-agents/{$agent}/discord";
+    $this->actingAs($admin)->postJson($discordEndpoint, ['channel_id' => $channel])->assertForbidden();
+    $other = $this->asCompany($this->makeCompany('Other Agent Office'), fn () => User::factory()->create());
+    $this->actingAs($other)->getJson('/api/v1/virtual-operations')->assertOk()->assertJsonCount(0, 'data.office_agents');
+
+    Http::fake(['https://api.openai.com/*' => Http::response(['choices' => [['message' => ['content' => 'Overdue trips reviewed.']]]])]);
+    $this->actingAs($admin)->postJson('/api/v1/virtual-operations/ask', ['agent' => $agent, 'question' => 'Summarize.'])
+        ->assertOk()->assertJsonPath('data.answer', 'Overdue trips reviewed.');
+
+    $this->app['auth']->forgetGuards();
+    $this->withToken($token)->getJson('/api/v1/assistant/bot-config')->assertOk()
+        ->assertJsonPath('data.office_agents.0.id', $agent)
+        ->assertJsonPath('data.office_agents.0.discord_channel_id', null);
+    $this->postJson($discordEndpoint, ['error' => 'Missing permissions'])->assertNoContent();
+    $this->postJson($discordEndpoint, ['channel_id' => $channel])->assertNoContent();
+    $this->postJson($discordEndpoint, ['error' => 'Late failure'])->assertNoContent();
+    $askEndpoint = "/api/v1/assistant/office-agents/{$agent}/ask";
+    $question = ['channel_id' => $channel, 'discord_id' => $discordId, 'question' => 'What is overdue?'];
+    $this->postJson($askEndpoint, [...$question, 'channel_id' => $guild])->assertForbidden();
+    $this->postJson($askEndpoint, [...$question, 'discord_id' => $guild])->assertForbidden();
+    $this->postJson($askEndpoint, $question)->assertOk()->assertJsonPath('data.answer', 'Overdue trips reviewed.');
+    Http::assertSent(fn (Request $request): bool => str_contains($request['messages'][0]['content'], $input['purpose']));
+
+    $this->actingAs($admin)->getJson('/api/v1/virtual-operations')->assertOk()
+        ->assertJsonPath('data.office_agents.0.discord_channel_id', $channel)
+        ->assertJsonPath('data.office_agents.0.discord_error', null);
+});
+
+it('queues an agent before Discord servers are reported and pins its eventual destination', function (): void {
+    $admin = User::factory()->create();
+    $assistant = app(AssistantService::class);
+    $token = $assistant->issueToken();
+    $first = '123456789012345672';
+    $second = '123456789012345673';
+    $channel = '123456789012345674';
+    $input = ['name' => 'Deferred agent', 'purpose' => 'Summarize dispatch.', 'discord_guild_id' => null];
+
+    $this->actingAs($admin)->getJson('/api/v1/virtual-operations/agents/discord-servers')
+        ->assertOk()->assertJsonCount(0, 'data');
+    $agent = $this->postJson('/api/v1/virtual-operations/agents', $input)
+        ->assertCreated()->assertJsonPath('data.discord_guild_id', null)->json('data.id');
+    $manual = $this->postJson('/api/v1/virtual-operations/agents', [...$input, 'name' => 'Manual agent'])
+        ->assertCreated()->json('data.id');
+
+    $assistant->reportStatus(['state' => 'online', 'guilds' => [
+        ['id' => $first, 'name' => 'Operations'],
+        ['id' => $second, 'name' => 'Dispatch'],
+    ]]);
+    $this->putJson("/api/v1/virtual-operations/agents/{$manual}/discord-server", ['discord_guild_id' => $second])
+        ->assertOk()->assertJsonPath('data.discord_guild_id', $second);
+
+    $this->app['auth']->forgetGuards();
+    $endpoint = "/api/v1/assistant/office-agents/{$agent}/discord";
+    $this->withToken($token)->postJson($endpoint, ['channel_id' => $channel])->assertConflict();
+    $this->postJson($endpoint, ['guild_id' => $first])->assertNoContent();
+    $this->postJson($endpoint, ['guild_id' => $second])->assertConflict();
+    $this->postJson($endpoint, ['channel_id' => $channel])->assertNoContent();
+    $this->actingAs($admin)->getJson('/api/v1/virtual-operations')->assertOk()
+        ->assertJsonPath('data.office_agents.0.discord_guild_id', $first)
+        ->assertJsonPath('data.office_agents.0.discord_channel_id', $channel);
 });
 
 it('persists custom areas and position rules and exposes the paired assistant heartbeat', function (): void {
@@ -109,10 +270,10 @@ it('persists custom areas and position rules and exposes the paired assistant he
 
     $this->actingAs($admin)->putJson('/api/v1/virtual-operations/layout', $layout)->assertOk()
         ->assertJsonPath('data.rooms.0.name', 'Specialists Office')
-        ->assertJsonPath('data.employees.0.room', 'custom-specialists');
+        ->assertJsonFragment(['key' => 'title:specialist', 'room' => 'custom-specialists']);
 
     $this->getJson('/api/v1/virtual-operations')->assertOk()
-        ->assertJsonPath('data.employees.0.room', 'custom-specialists')
+        ->assertJsonFragment(['key' => 'title:specialist', 'room' => 'custom-specialists'])
         ->assertJsonPath('data.agent.state', 'online')
         ->assertJsonMissingPath('data.agent.tag');
 

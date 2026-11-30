@@ -19,6 +19,7 @@ import { Envelope } from '../../models/shared/envelope.model';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { DiscordBotSettings } from '../../shared/discord-bot-settings';
+import { OfficeAgentForm } from '../../shared/office-agent-form';
 import { TableSearch } from '../../shared/table-search';
 
 interface AutomationRun {
@@ -56,7 +57,7 @@ interface RunDetail {
 @Component({
   selector: 'app-automation-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, DecimalPipe, DiscordBotSettings, NgTemplateOutlet, RouterLink, TableSearch, TitleCasePipe],
+  imports: [Card, DatePipe, DecimalPipe, DiscordBotSettings, NgTemplateOutlet, OfficeAgentForm, RouterLink, TableSearch, TitleCasePipe],
   templateUrl: './automation.page.html',
 })
 export class AutomationPage {
@@ -74,6 +75,7 @@ export class AutomationPage {
   protected readonly selection = signal<{ id: string; page: number; search: string } | null>(null);
   protected readonly dashboardError = signal('');
   protected readonly detailError = signal('');
+  protected readonly createdAgentName = signal('');
 
   private readonly statusLabels: Record<AutomationRun['status'], string> = {
     running: 'Running',

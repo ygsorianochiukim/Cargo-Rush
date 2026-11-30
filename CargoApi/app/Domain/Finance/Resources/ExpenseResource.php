@@ -41,6 +41,7 @@ class ExpenseResource extends ApiResource
             'driver_name' => $this->driver?->name,
             'ledger_entry_id' => $this->ledger_entry_id,
             'date' => $this->date?->toDateString(),
+            'scheduled_due_on' => $this->scheduled_due_on?->toDateString(),
             'amount_cents' => $this->amount_cents,
             'currency' => $this->currency,
             'is_vatable' => (bool) $this->is_vatable,

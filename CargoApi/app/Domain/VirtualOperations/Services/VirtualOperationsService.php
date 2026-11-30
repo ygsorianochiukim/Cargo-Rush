@@ -8,10 +8,12 @@ use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Hr\Services\PhotoStore;
 use App\Domain\Identity\Models\Position;
+use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Vehicle\Models\Vehicle;
+use App\Domain\VirtualOperations\Models\OfficeAgent;
 use App\Domain\VirtualOperations\Support\OperationsLayout;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
@@ -21,6 +23,7 @@ class VirtualOperationsService
     public function __construct(
         private readonly AssistantService $assistant,
         private readonly PhotoStore $photos,
+        private readonly OfficePresence $presence,
     ) {}
 
     public function snapshot(Company $company): array
@@ -29,20 +32,29 @@ class VirtualOperationsService
         $rooms = OperationsLayout::rooms($layout);
         $rules = $layout['rules'] ?? [];
         $staff = Employee::query()->onStaff()
-            ->with(['jobPosition:id,key,name', 'driver:id,status', 'driver.vehicle:id,driver_id,plate'])
+            ->with(['jobPosition:id,key,name', 'driver:id,role,status'])
             ->orderBy('first_name')->orderBy('last_name')->orderBy('id')->get();
+        $activity = $this->presence->forUsers($company->id, $staff->pluck('user_id')->filter()->all());
+        $visible = $staff->filter(fn (Employee $employee): bool => isset($activity[$employee->user_id])
+            || $employee->driver?->role === CrewRole::Driver
+            || OperationsLayout::defaultRoom($employee->jobPosition, $employee->position) === 'drivers');
+        $visible->load('driver.vehicle:id,driver_id,plate');
 
         $positions = [];
         foreach (Position::query()->get(['id', 'key', 'name']) as $position) {
             $positions['position:'.$position->id] = $this->position($rules, $rooms, 'position:'.$position->id, $position, $position->name);
         }
 
-        $assignments = $this->assignments($staff->pluck('driver_id')->filter()->all());
+        $assignments = $this->assignments($visible->pluck('driver_id')->filter()->all());
         $employees = [];
 
         foreach ($staff as $employee) {
             $key = OperationsLayout::positionKey($employee);
             $positions[$key] ??= $this->position($rules, $rooms, $key, $employee->jobPosition, $employee->position);
+        }
+
+        foreach ($visible as $employee) {
+            $key = OperationsLayout::positionKey($employee);
             $assignment = $assignments[$employee->driver_id] ?? null;
 
             $employees[] = [
@@ -53,6 +65,7 @@ class VirtualOperationsService
                 'position_key' => $key,
                 'department' => $employee->department,
                 'employment_status' => $employee->status->value,
+                'activity' => $activity[$employee->user_id] ?? null,
                 'work_status' => $assignment !== null
                     ? ($this->onDelivery($assignment) ? 'on_delivery' : 'assigned')
                     : ($employee->driver?->status === StatusValue::Available ? 'available' : 'unknown'),
@@ -84,6 +97,7 @@ class VirtualOperationsService
                 'overdue' => (int) ($dispatch['overdue'] ?? 0),
             ],
             'agent' => $this->assistant->officeStatus(),
+            'office_agents' => OfficeAgent::query()->orderBy('name')->get()->map->officeData()->all(),
         ];
     }
 

@@ -21,6 +21,14 @@ Finance posts a report for the previous date after midnight in the bot's configu
 
 Finance also sends billing cutoff reminders from 9:00 a.m. Manila time. On each day of the billing window, it lists the count and balance of trip invoices still to be marked billed. On the recommended payment date, it reports billed trip invoices that still have a balance. The dates come from **Billing & Invoice**, and the reminders go to the private Finance Alerts channel or its Finance channel fallback.
 
+## Virtual Office agents
+
+In **Development → Automation Dashboard**, users with **Developer Access** can add an agent with a name and purpose. Administrators can also add agents in **Virtual Operations → AI Agent Office**. Select a Discord server when the bot has reported its servers. Agents saved before that wait for the bot to connect. The bot uses its only server or the server of the configured private Assistant channel. If it cannot pick a server, open the agent in Virtual Office and choose one there.
+
+The paired bot creates the private text channel on its next check and the Virtual Office shows a link when it is ready. Grant the bot **Manage Channels**, **View Channel**, **Send Messages**, and **Read Message History** in that server. Update the permissions for an existing installation if needed.
+
+Discord administrators can grant other members access to the channel. To ask the agent a question, a member also needs to be listed in Cargo Rush **Assistant Settings**. The agent answers from the Virtual Office's staffing, fleet, and dispatch summary using its assigned purpose.
+
 ## Expense receipts
 
 Upload a JPEG, PNG, or WebP receipt of up to 2 MB directly in the private Finance channel. The bot saves the original, uses the configured AI provider to read the image, and shows an Other Expenses preview. **Update** sends the uploader a private link to the authenticated Cargo Rush editor. Save the draft and click **Update** in Discord to refresh the preview. **Confirm** creates one expense after the required fields validate. **Cancel** archives the draft and original image.

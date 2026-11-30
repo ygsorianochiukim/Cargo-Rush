@@ -44,6 +44,7 @@ export interface Expense extends Timestamped {
   driver_name: string | null;
   ledger_entry_id: string | null;
   date: string;
+  scheduled_due_on?: string | null;
   amount_cents: number;
   currency: string;
   is_vatable: boolean;
@@ -52,6 +53,22 @@ export interface Expense extends Timestamped {
   reference: string | null;
   note: string | null;
   status: StatusValue;
+}
+
+export interface ScheduledExpenseDetails {
+  category_id: string;
+  name: string;
+  payee: string | null;
+  amount_cents: number;
+  is_vatable: boolean;
+  interval_months: 1 | 3 | 12;
+  next_due_on: string;
+}
+
+export interface ScheduledExpense extends ScheduledExpenseDetails {
+  id: string;
+  category_name: string | null;
+  active: boolean;
 }
 
 export interface ExpensePayload {

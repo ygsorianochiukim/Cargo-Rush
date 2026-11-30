@@ -1,10 +1,33 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { DOCUMENT } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
-import { filter, map, startWith } from 'rxjs';
+import {
+  EMPTY,
+  catchError,
+  concatMap,
+  distinctUntilChanged,
+  exhaustMap,
+  filter,
+  fromEvent,
+  interval,
+  map,
+  merge,
+  startWith,
+  timeout,
+  timer,
+} from 'rxjs';
 
 import { IdentityService } from '../services/identity/identity.service';
 import { NotificationService } from '../services/notification/notification.service';
+import { ApiService } from '../services/shared/api.service';
 import { ConfirmHost } from '../shared/confirm';
 import { Icon } from '../shared/icon';
 import { LedgerForm } from '../shared/ledger-form';
@@ -37,6 +60,9 @@ export class Layout {
   private readonly identity = inject(IdentityService);
   private readonly notifications = inject(NotificationService);
   private readonly tripDialog = inject(TripDialog);
+  private readonly api = inject(ApiService);
+  private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
 
   private readonly width = signal(typeof window === 'undefined' ? 1440 : window.innerWidth);
   private readonly desktopCollapsed = signal<boolean | null>(null);
@@ -85,20 +111,64 @@ export class Layout {
   constructor() {
     this.identity.loadNavigation().subscribe();
 
-    this.notifications.list({ per_page: 1 }).subscribe((res) => {
-      this.unread.set(Number(res.meta?.['unread'] ?? 0));
-    });
+    timer(0, 60_000).pipe(
+      exhaustMap(() => this.notifications.list({ per_page: 1 }).pipe(catchError(() => EMPTY))),
+      takeUntilDestroyed(),
+    ).subscribe((res) => this.unread.set(Number(res.meta?.['unread'] ?? 0)));
 
     if (typeof window !== 'undefined') {
       if (new URLSearchParams(window.location.search).get('new') === 'trip') {
         this.tripDialog.create();
       }
 
+      this.reportOfficePresence(window);
+
       window.addEventListener('resize', () => {
         this.width.set(window.innerWidth);
         if (!this.overlay()) this.drawerOpen.set(false);
       });
     }
+  }
+
+  private reportOfficePresence(window: Window): void {
+    const tab = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+    const tabStatus = toSignal(
+      merge(
+        fromEvent(this.document, 'visibilitychange'),
+        fromEvent(window, 'focus'),
+        fromEvent(window, 'blur'),
+        fromEvent(window, 'pageshow'),
+      ).pipe(
+        startWith(null),
+        map(() => (!this.document.hidden && this.document.hasFocus() ? 'active' : 'background')),
+        distinctUntilChanged(),
+      ),
+      { requireSync: true },
+    );
+    const activity = computed(() => ({
+      tab,
+      page: this.title(),
+      task: this.tripDialog.open()
+        ? this.tripDialog.trip()
+          ? 'Editing a trip'
+          : 'Adding a trip'
+        : null,
+      tab_status: tabStatus(),
+    }));
+
+    merge(toObservable(activity), interval(25_000))
+      .pipe(
+        concatMap(() =>
+          this.api.postVoid('me/office-presence', activity()).pipe(
+            timeout(10_000),
+            catchError(() => EMPTY),
+          ),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe();
   }
 
   protected newTrip(): void {

@@ -51,3 +51,4 @@ Schedule::command('cargo:payroll-drafts')->dailyAt('12:00')->timezone('Asia/Mani
 | pass finds the first one's row and does nothing.
 */
 Schedule::command('cargo:truck-rent')->dailyAt('00:15')->withoutOverlapping();
+Schedule::command('cargo:scheduled-expenses')->dailyAt('08:00')->timezone('Asia/Manila')->withoutOverlapping();

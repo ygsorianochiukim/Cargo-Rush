@@ -13,9 +13,11 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Observable, Subject, filter, finalize, fromEvent, interval, merge, takeUntil } from 'rxjs';
 
+import { CustomOfficeAgent } from '../../models/virtual-operations/office-agent.model';
 import { IdentityService } from '../../services/identity/identity.service';
 import { ApiService } from '../../services/shared/api.service';
 import { Modal } from '../../shared/modal';
+import { OfficeAgentForm } from '../../shared/office-agent-form';
 import { ErrorState } from '../../shared/states';
 import { TripDialog } from '../../shared/trip-dialog';
 import { fleetLabels, YardSnapshot } from './fleet-monitor';
@@ -50,6 +52,7 @@ interface OperationsSnapshot {
   rooms: Room[];
   positions: Position[];
   employees: StaffMember[];
+  office_agents: CustomOfficeAgent[];
   yard: YardSnapshot;
   dispatch: Record<'assigned' | 'in_transit' | 'overdue', number>;
   agent: {
@@ -63,7 +66,7 @@ interface OperationsSnapshot {
 
 @Component({
   selector: 'app-virtual-operations',
-  imports: [DatePipe, ErrorState, FormsModule, Modal, OfficeYard, OperationsAvatar, RouterLink],
+  imports: [DatePipe, ErrorState, FormsModule, Modal, OfficeAgentForm, OfficeYard, OperationsAvatar, RouterLink],
   templateUrl: './virtual-operations.page.html',
   styleUrls: ['./virtual-operations.page.css', './operations-dialogs.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -88,7 +91,7 @@ export class VirtualOperationsPage {
   protected readonly followedEmployee = signal<string | null>(null);
   protected readonly selectedTruck = signal<string | null>(null);
   protected readonly agentOpen = signal(false);
-  protected readonly agentDesk = signal<OfficeAgent | null>(null);
+  protected readonly agentDesk = signal<OfficeAgent | CustomOfficeAgent | null>(null);
   protected readonly agentQuestion = signal('');
   protected readonly agentAnswer = signal('');
   protected readonly agentError = signal('');
@@ -160,6 +163,16 @@ export class VirtualOperationsPage {
     );
   });
 
+  protected readonly onlineCount = computed(
+    () => this.snapshot()?.employees.filter((employee) => employee.activity !== null).length ?? 0,
+  );
+
+  protected readonly customDesk = computed(() => {
+    const desk = this.agentDesk();
+    if (!desk || !('purpose' in desk)) return null;
+    return this.snapshot()?.office_agents.find((agent) => agent.id === desk.id) ?? desk;
+  });
+
   protected readonly occupiedPositions = computed(() => {
     const snapshot = this.snapshot();
     const keys = new Set(snapshot?.employees.map((employee) => employee.position_key));
@@ -219,7 +232,7 @@ export class VirtualOperationsPage {
         ];
       case 'office':
         return [
-          { label: 'Active employees', count: data.employees.length },
+          { label: 'Online employees', count: this.onlineCount() },
           { label: 'Office areas', count: data.rooms.length },
         ];
       default:
@@ -299,15 +312,20 @@ export class VirtualOperationsPage {
     this.select(null);
   }
 
-  protected openDesk(desk: OfficeDesk): void {
-    if (desk.id === 'discord') {
+  protected openDesk(desk: OfficeDesk | CustomOfficeAgent): void {
+    if (!('question' in desk) && !('purpose' in desk)) {
       this.agentOpen.set(true);
       return;
     }
 
     this.closeDesk();
     this.agentDesk.set(desk);
-    this.agentQuestion.set(desk.question);
+    this.agentQuestion.set('question' in desk ? desk.question : '');
+  }
+
+  protected agentSaved(agent: CustomOfficeAgent): void {
+    this.openDesk(agent);
+    this.reload(true);
   }
 
   protected closeDesk(): void {

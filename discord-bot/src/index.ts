@@ -8,6 +8,7 @@ import { privateTextChannel } from "./channels.js";
 import { loadConfig } from "./config.js";
 import { FinanceReports } from "./finance-reports.js";
 import { ConversationMemory, KeyedQueue } from "./memory.js";
+import { OFFICE_AGENT_TOPIC_PREFIX, officeAgentTopic, provisionOfficeAgents } from "./office-agents.js";
 import { CredentialStore, pair } from "./pairing.js";
 import { deliverPayrollAlerts } from "./payroll-alerts.js";
 import { stampFor } from "./prompt.js";
@@ -101,6 +102,36 @@ async function handle(message: Message): Promise<void> {
   });
 
   if (current === null) return;
+  const officeAgent = current.office_agents?.find((agent) => agent.discord_channel_id === message.channelId);
+  if (officeAgent) {
+    if (!current.enabled || !mayAsk(current, message.author.id)) return;
+    const text = cleanText(message);
+    if (!text) return;
+    const channel = await privateTextChannel(message.client, message.channelId);
+    if (channel.guildId !== officeAgent.discord_guild_id || channel.topic !== officeAgentTopic(officeAgent.id)) return;
+
+    if (text.length > 500) {
+      await send(message, "Please keep your question to 500 characters.");
+      return;
+    }
+
+    const stopTyping = keepTyping(message);
+    try {
+      const answer = await cargo.askOfficeAgent(officeAgent.id, message.channelId, message.author.id, text);
+      const latest = await settings.get(false);
+      if (!latest.enabled || latest.company_id !== current.company_id || !mayAsk(latest, message.author.id)) return;
+      const verified = await privateTextChannel(message.client, message.channelId);
+      if (verified.topic !== officeAgentTopic(officeAgent.id)) return;
+      await send(message, answer);
+    } catch (error) {
+      console.error(stamp() + " Office agent could not answer.", error instanceof CargoApiError ? error.status : undefined);
+    } finally {
+      stopTyping();
+    }
+    return;
+  }
+  if (message.channel.type === ChannelType.GuildText && message.channel.topic?.startsWith(OFFICE_AGENT_TOPIC_PREFIX)) return;
+
   const scope = channelScope(current, message.channelId);
   if (scope === null || (scope === "legacy" && !(await addressedToMe(message)))) return;
 
@@ -215,22 +246,29 @@ function newDiscordClient(): Client {
   client.once(Events.ClientReady, (ready) => {
     botId = ready.user.id;
     const permissions = PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages |
-      PermissionFlagsBits.ReadMessageHistory | PermissionFlagsBits.SendMessagesInThreads | PermissionFlagsBits.AttachFiles;
+      PermissionFlagsBits.ReadMessageHistory | PermissionFlagsBits.SendMessagesInThreads | PermissionFlagsBits.AttachFiles |
+      PermissionFlagsBits.ManageChannels;
     const invite = `https://discord.com/oauth2/authorize?client_id=${ready.user.id}&scope=bot&permissions=${permissions}`;
     console.log(`${stamp()} ${config.ASSISTANT_NAME} is online on Discord as ${ready.user.tag}, in ${ready.guilds.cache.size} server(s).`);
     console.log(`Invite: ${invite}`);
     discordStatus = { state: "online", tag: ready.user.tag, servers: ready.guilds.cache.size, invite_url: invite };
-    void cargo.reportStatus(discordStatus);
+    recount();
   });
 
   const recount = () => {
     if (discordStatus.state === "online") {
-      discordStatus = { ...discordStatus, servers: client.guilds.cache.size };
+      discordStatus = {
+        ...discordStatus,
+        servers: client.guilds.cache.size,
+        guilds: client.guilds.cache.filter((guild) => guild.available).first(100)
+          .map(({ id, name }) => ({ id, name })),
+      };
       void cargo.reportStatus(discordStatus);
     }
   };
   client.on(Events.GuildCreate, recount);
   client.on(Events.GuildDelete, recount);
+  client.on(Events.GuildUpdate, recount);
 
   client.on(Events.MessageCreate, (message) => {
     void handle(message).catch((error) => console.error("message handler failed", error));
@@ -298,6 +336,9 @@ async function supervise(): Promise<void> {
 
 async function syncReports(current: BotSettings): Promise<void> {
   if (discord?.isReady() !== true) return;
+  await provisionOfficeAgents(discord, cargo, current.office_agents ?? [], current.discord_assistant_channel_id).catch(() => {
+    console.error(stamp() + " Could not sync Virtual Office agent channels.");
+  });
   await deliverTestAlert(discord, cargo).catch(() => {
     console.error(stamp() + " Could not check Discord test alerts.");
   });

@@ -1,0 +1,145 @@
+<app-card heading="Scheduled expenses" icon="calendar" class="mb-4 block">
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <p class="text-sm text-cr-ink-muted">
+      Bills appear in Expenses and Payables three days before they’re due. Administrators and
+      accountants receive a reminder.
+    </p>
+    @if (canManage()) {
+      <button
+        type="button"
+        class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-white"
+        (click)="open()"
+      >
+        Schedule a bill
+      </button>
+    }
+  </div>
+  @if (loadError()) {
+    <p class="mb-2 text-sm text-cr-red" role="alert">
+      {{ loadError() }}
+      <button type="button" class="font-semibold underline" (click)="load()">Retry</button>
+    </p>
+  }
+  @if (rows(); as schedules) {
+    <ul class="divide-y divide-cr-line">
+      @for (schedule of schedules; track schedule.id) {
+        <li class="flex flex-wrap items-center gap-x-5 gap-y-2 py-3">
+          <div class="min-w-44 flex-1">
+            <p class="font-semibold">{{ schedule.name }}</p>
+            <p class="text-xs text-cr-ink-muted">
+              {{ schedule.category_name }}
+              @if (schedule.payee) {
+                · {{ schedule.payee }}
+              }
+            </p>
+          </div>
+          <div class="min-w-36 text-sm">
+            <p class="cr-num font-semibold">{{ fmt.money(schedule.amount_cents) }}</p>
+            <p class="text-xs text-cr-ink-muted">
+              {{ frequency[schedule.interval_months] }} ·
+              {{ schedule.active ? 'Next due ' + fmt.date(schedule.next_due_on) : 'Paused' }}
+            </p>
+          </div>
+          @if (canManage()) {
+            <div class="flex gap-2">
+              <button
+                type="button"
+                class="rounded-control border border-cr-line px-3 py-1.5 text-sm"
+                [disabled]="busy()"
+                (click)="open(schedule)"
+                [attr.aria-label]="'Edit ' + schedule.name"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                class="rounded-control border border-cr-line px-3 py-1.5 text-sm"
+                [disabled]="busy()"
+                (click)="toggle(schedule)"
+                [attr.aria-label]="(schedule.active ? 'Pause ' : 'Resume ') + schedule.name"
+              >
+                {{ schedule.active ? 'Pause' : 'Resume' }}
+              </button>
+            </div>
+          }
+        </li>
+      } @empty {
+        <li class="text-sm text-cr-ink-muted">No scheduled expenses yet.</li>
+      }
+    </ul>
+  } @else if (!loadError()) {
+    <p class="text-sm text-cr-ink-muted" role="status">Loading scheduled expenses…</p>
+  }
+</app-card>
+
+<app-modal
+  [(open)]="opened"
+  [title]="editing() ? 'Edit scheduled bill' : 'Schedule a bill'"
+  icon="calendar"
+  [locked]="busy()"
+>
+  <form
+    id="scheduled-expense-form"
+    [formGroup]="form"
+    (ngSubmit)="save()"
+    class="grid grid-cols-1 gap-4 sm:grid-cols-2"
+  >
+    <app-field label="Bill name" class="sm:col-span-2">
+      <input
+        [class]="inputClass"
+        formControlName="name"
+        type="text"
+        maxlength="120"
+        placeholder="e.g. Office electricity"
+      />
+    </app-field>
+    <app-field label="Category">
+      <select [class]="inputClass" formControlName="category_id">
+        <option value="">Select a category</option>
+        @for (category of choices(); track category.id) {
+          <option [value]="category.id">{{ category.name }}</option>
+        }
+      </select>
+    </app-field>
+    <app-field label="Payee (optional)">
+      <input [class]="inputClass" formControlName="payee" type="text" maxlength="120" />
+    </app-field>
+    <app-field label="Expected amount (₱)">
+      <input [class]="inputClass" formControlName="amount" type="number" min="0.01" step="0.01" />
+    </app-field>
+    <app-field [label]="editing() ? 'Next due date' : 'First due date'">
+      <input [class]="inputClass" formControlName="next_due_on" type="date" />
+    </app-field>
+    <app-field label="Repeat">
+      <select [class]="inputClass" formControlName="interval_months">
+        <option [ngValue]="1">Monthly</option>
+        <option [ngValue]="3">Quarterly</option>
+        <option [ngValue]="12">Yearly</option>
+      </select>
+    </app-field>
+    <label class="flex items-center gap-2 self-end pb-2 text-sm">
+      <input type="checkbox" formControlName="is_vatable" /> VAT-able
+    </label>
+    @if (error()) {
+      <p class="text-sm text-cr-red sm:col-span-2" role="alert">{{ error() }}</p>
+    }
+  </form>
+  <div modal-footer class="flex gap-2">
+    <button
+      type="button"
+      class="rounded-control border border-cr-line px-3 py-2 text-sm"
+      [disabled]="busy()"
+      (click)="opened.set(false)"
+    >
+      Cancel
+    </button>
+    <button
+      type="submit"
+      form="scheduled-expense-form"
+      class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+      [disabled]="busy()"
+    >
+      {{ busy() ? 'Saving…' : 'Save schedule' }}
+    </button>
+  </div>
+</app-modal>

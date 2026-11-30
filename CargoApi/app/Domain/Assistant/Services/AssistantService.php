@@ -8,6 +8,7 @@ use App\Domain\Assistant\Models\AssistantDiscordUser;
 use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Identity\Models\User;
 use App\Domain\Tenancy\Support\Tenant;
+use App\Domain\VirtualOperations\Models\OfficeAgent;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -149,6 +150,7 @@ class AssistantService
             'chat_ready' => ($settings?->enabled ?? false) && filled($settings?->getRawOriginal('llm_api_key')),
             'state' => $status['state'] ?? null,
             'reported_at' => $status['reported_at'] ?? null,
+            'guilds' => $status['guilds'] ?? [],
         ];
     }
 
@@ -242,6 +244,7 @@ class AssistantService
             'finance_reports_enabled' => $settings->enabled && $settings->discord_finance_channel_id !== null,
             'hr_alerts_enabled' => $settings->enabled && $settings->discord_hr_channel_id !== null,
             'discord_ids' => AssistantDiscordUser::query()->pluck('discord_id')->values()->all(),
+            'office_agents' => OfficeAgent::query()->orderBy('id')->get(['id', 'name', 'discord_guild_id', 'discord_channel_id'])->all(),
         ];
     }
 

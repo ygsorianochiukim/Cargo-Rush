@@ -43,6 +43,11 @@ export interface OfficePerson {
   position: string;
   appearance: Appearance;
   work_status: 'available' | 'assigned' | 'on_delivery' | 'unknown';
+  activity: {
+    page: string;
+    task: 'Adding a trip' | 'Editing a trip' | null;
+    tab_status: 'active' | 'background';
+  } | null;
 }
 
 @Component({
