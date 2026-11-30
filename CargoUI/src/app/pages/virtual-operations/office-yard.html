@@ -115,18 +115,20 @@
           >
         </button>
       }
-      @for (desk of desks; track desk.id) {
+      @for (actor of desks(); track actor.desk.id) {
         <button
-          class="pin desk-pin"
+          class="pin person-pin agent-pin"
           type="button"
-          [style.left.%]="(desk.screen.x / width()) * 100"
-          [style.top.%]="(desk.screen.y / height()) * 100"
-          [class.ready]="desk.id === 'discord' ? discordOnline() : agentsReady()"
-          [attr.aria-label]="desk.name"
-          (click)="deskSelected.emit(desk)"
+          [style.left.%]="(actor.screen.x / width()) * 100"
+          [style.top.%]="(actor.screen.y / height()) * 100"
+          [style.--depth]="actor.depth"
+          [class.ready]="actor.desk.id === 'discord' ? discordOnline() : agentsReady()"
+          [attr.aria-label]="'Open ' + actor.desk.name"
+          (click)="deskSelected.emit(actor.desk)"
         >
-          <span class="robot" aria-hidden="true"></span>
-          <span class="pin-label" aria-hidden="true">{{ desk.name }}</span>
+          <app-operations-avatar [appearance]="actor.appearance" [posture]="actor.posture" [animate]="motion()" room="ai" />
+          <span class="agent-name" aria-hidden="true">{{ actor.desk.name }}</span>
+          <span class="pin-label" aria-hidden="true">{{ actor.desk.name }}</span>
         </button>
       }
     </div>
@@ -136,6 +138,13 @@
       Garage · {{ yard().parked.length }} parked · {{ yard().traveling }} traveling
     </span>
   </div>
+  @if (agentPageCount() > 1) {
+    <div class="garage-page" role="group" aria-label="AI Agent Office pages">
+      <span aria-live="polite">AI Agent Office · Page {{ agentPage() + 1 }} of {{ agentPageCount() }}</span>
+      <button type="button" class="zoom" (click)="changeAgentPage(-1)" [disabled]="agentPage() === 0">Previous</button>
+      <button type="button" class="zoom" (click)="changeAgentPage(1)" [disabled]="agentPage() + 1 === agentPageCount()">Next</button>
+    </div>
+  }
   @if (followedId()) {
     <div class="follow-panel">
       @if (followed(); as actor) {

@@ -118,8 +118,18 @@
                       (click)="agentForm.configure(agent)">Configure</button>
                   </td>
                 </tr>
-              } @empty {
-                <tr><td colspan="4" class="px-4 py-5 text-cr-ink-muted">No custom agents yet.</td></tr>
+              }
+              @for (agent of builtInOfficeAgents; track agent.id) {
+                <tr class="align-middle hover:bg-cr-tint/50">
+                  <th scope="row" class="wrap-anywhere px-4 py-3 font-semibold">{{ agent.name }}</th>
+                  <td class="px-4 py-3 text-cr-ink-muted">{{ agent.summary }}</td>
+                  <td class="px-4 py-3 text-cr-ink-muted">{{ agent.id === 'discord' ? 'Discord settings' : 'Available in Virtual Office' }}</td>
+                  <td class="px-4 py-3 text-right">
+                    <a class="inline-flex rounded-control border border-cr-line px-3 py-1.5 font-semibold whitespace-nowrap hover:bg-cr-tint"
+                      [attr.aria-label]="'Open ' + agent.name"
+                      routerLink="/virtual-operations" [queryParams]="{ agent: agent.id }">Open</a>
+                  </td>
+                </tr>
               }
             </tbody>
           </table>

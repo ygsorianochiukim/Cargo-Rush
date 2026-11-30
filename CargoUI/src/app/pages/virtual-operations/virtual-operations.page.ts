@@ -14,7 +14,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable, Subject, filter, finalize, fromEvent, interval, merge, takeUntil } from 'rxjs';
 
 import { CustomOfficeAgent } from '../../models/virtual-operations/office-agent.model';
@@ -25,7 +25,7 @@ import { OfficeAgentForm } from '../../shared/office-agent-form';
 import { ErrorState } from '../../shared/states';
 import { TripDialog } from '../../shared/trip-dialog';
 import { fleetLabels, YardSnapshot } from './fleet-monitor';
-import { OfficeAgent, OfficeDesk, additionalOfficeAgents, officeAgents } from './office-agents';
+import { OfficeAgent, OfficeDesk, builtInOfficeAgents } from './office-agents';
 import { OfficePerson, OfficeYard } from './office-yard';
 import { Appearance, OperationsAvatar } from './operations-avatar';
 type WorkStatus = OfficePerson['work_status'];
@@ -91,6 +91,7 @@ export class VirtualOperationsPage {
   private readonly cancelQuestion = new Subject<void>();
   private readonly agentLog = viewChild<ElementRef<HTMLElement>>('agentLog');
   private pendingReload = false;
+  private requestedAgent = inject(ActivatedRoute).snapshot.queryParamMap.get('agent');
 
   protected readonly snapshot = signal<OperationsSnapshot | null>(null);
   protected readonly loading = signal(false);
@@ -108,7 +109,10 @@ export class VirtualOperationsPage {
   protected readonly agentConversation = signal<(AgentReply & { question: string })[]>([]);
   protected readonly agentError = signal('');
   protected readonly agentBusy = signal(false);
-  protected readonly officeAgents = [...officeAgents, ...additionalOfficeAgents];
+  protected readonly agentDesks = computed<OfficeDesk[]>(() => [
+    ...builtInOfficeAgents,
+    ...(this.snapshot()?.office_agents ?? []),
+  ]);
   protected readonly fleetLabels = fleetLabels;
   protected readonly appearance = signal<Appearance | null>(null);
   protected readonly layout = signal<{ rooms: Room[]; positions: Position[] } | null>(null);
@@ -324,7 +328,7 @@ export class VirtualOperationsPage {
     this.select(null);
   }
 
-  protected openDesk(desk: OfficeDesk | OfficeAgent | CustomOfficeAgent): void {
+  protected openDesk(desk: OfficeDesk): void {
     if (!('question' in desk) && !('purpose' in desk)) {
       this.agentOpen.set(true);
       return;
@@ -335,7 +339,22 @@ export class VirtualOperationsPage {
     this.agentQuestion.set('question' in desk ? desk.question : '');
   }
 
+  protected deskStatus(desk: OfficeDesk): string {
+    if ('purpose' in desk) {
+      if (desk.discord_channel_id) return 'Discord ready';
+      return desk.discord_error ? 'Discord setup needs attention' : 'Discord pending';
+    }
+    if (desk.id === 'discord') return this.agentStatus();
+    return this.snapshot()?.agent.chat_ready ? 'Ready' : 'Setup needed';
+  }
+
   protected agentSaved(agent: CustomOfficeAgent): void {
+    this.snapshot.update((data) => data && {
+      ...data,
+      office_agents: data.office_agents.some((desk) => desk.id === agent.id)
+        ? data.office_agents.map((desk) => desk.id === agent.id ? agent : desk)
+        : [...data.office_agents, agent],
+    });
     this.openDesk(agent);
     this.reload(true);
   }
@@ -487,6 +506,11 @@ export class VirtualOperationsPage {
 
   private applySnapshot(snapshot: OperationsSnapshot): void {
     this.snapshot.set(snapshot);
+    if (this.requestedAgent) {
+      const desk = this.agentDesks().find((item) => item.id === this.requestedAgent);
+      this.requestedAgent = null;
+      if (desk) this.openDesk(desk);
+    }
     if (
       this.filter() &&
       !this.occupiedPositions().some((position) => position.key === this.filter())
