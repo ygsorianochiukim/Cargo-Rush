@@ -1,4 +1,4 @@
-import { ChannelType, type Client, OverwriteType, PermissionFlagsBits } from "discord.js";
+import { ChannelType, type Client, OverwriteType, PermissionFlagsBits, type User } from "discord.js";
 
 import { CargoApiError, type CargoClient } from "./cargo.js";
 import { privateTextChannel } from "./channels.js";
@@ -8,6 +8,29 @@ export const OFFICE_AGENT_TOPIC_PREFIX = "Cargo Rush office agent ";
 
 export function officeAgentTopic(id: string): string {
   return OFFICE_AGENT_TOPIC_PREFIX + id;
+}
+
+export async function sendOfficeLinkCode(
+  cargo: Pick<CargoClient, "startOfficeLink">,
+  author: Pick<User, "id" | "tag" | "send">,
+): Promise<"sent" | "needs_approval" | "unavailable" | "dm_closed"> {
+  let code: string;
+  try {
+    code = await cargo.startOfficeLink(author.id, author.tag);
+  } catch (error) {
+    return error instanceof CargoApiError && error.status === 403 ? "needs_approval" : "unavailable";
+  }
+
+  try {
+    await author.send({
+      content: "In Cargo Rush, open your account menu and choose Link Discord. Enter this code and confirm your Discord account:\n\n`" +
+        code + "`\n\nThis code expires in 10 minutes.",
+      allowedMentions: { parse: [] },
+    });
+    return "sent";
+  } catch {
+    return "dm_closed";
+  }
 }
 
 export async function provisionOfficeAgents(
