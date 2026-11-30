@@ -12,16 +12,14 @@ use App\Domain\Assistant\Requests\AssistantSettingsRequest;
 use App\Domain\Assistant\Services\AssistantPairingService;
 use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Assistant\Services\DiscordFinanceActivity;
+use App\Domain\Assistant\Services\DiscordOfficeLink;
 use App\Domain\Assistant\Services\DiscordTestAlert;
 use App\Domain\Identity\Models\Permission;
-use App\Domain\Identity\Models\User;
-use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\VirtualOperations\Models\OfficeAgent;
 use App\Domain\VirtualOperations\Services\OfficeAgentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 
 class AssistantController extends ApiController
@@ -70,26 +68,15 @@ class AssistantController extends ApiController
         return $this->page();
     }
 
-    public function linkDiscordUser(Request $request, AssistantDiscordUser $discordUser): JsonResponse
+    public function startOfficeLink(Request $request, DiscordOfficeLink $links): JsonResponse
     {
-        abort_unless($request->user()->systemRole() === Role::Administrator
-            && $request->user()->canAccessVirtualOperations(), 403);
-        $input = $request->validate(['cargo_email' => ['present', 'nullable', 'email', 'max:255']]);
-        $user = null;
-        if ($input['cargo_email'] !== null) {
-            $user = User::query()->where('email', $input['cargo_email'])->first();
-            if ($user === null || $user->id === $this->assistant->settings()->bot_user_id
-                || $user->roleRecord?->isActive() === false) {
-                throw ValidationException::withMessages(['cargo_email' => 'Enter an active Cargo Rush account email in this company.']);
-            }
-            $held = $request->user()->permissions();
-            abort_unless(in_array('*', $held, true) || array_diff($user->permissions(), $held) === [], 403);
-        }
+        $this->mustBeTheBot($request);
+        $input = $request->validate([
+            'discord_id' => ['required', 'string', 'regex:/^[1-9][0-9]{16,19}$/D'],
+            'tag' => ['required', 'string', 'max:100'],
+        ]);
 
-        $discordUser->cargoUser()->associate($user);
-        $discordUser->save();
-
-        return $this->page();
+        return $this->payload(['code' => $links->start($input['discord_id'], $input['tag'])]);
     }
 
     public function issueToken(): JsonResponse
@@ -201,7 +188,7 @@ class AssistantController extends ApiController
         abort_unless($officeAgent->discord_channel_id === $input['channel_id'], 403);
         $actor = AssistantDiscordUser::query()->where('discord_id', $input['discord_id'])->first()?->cargoUser;
         abort_if($actor === null || $actor->roleRecord?->isActive() === false, 403,
-            'Link this Discord account to an active Cargo Rush account in Assistant Settings.');
+            'DM the bot “link”, then enter the code in your Cargo Rush account menu under Link Discord.');
 
         return $this->payload($agents->answer($actor, $officeAgent->id, $input['question'], $input['history'] ?? []));
     }

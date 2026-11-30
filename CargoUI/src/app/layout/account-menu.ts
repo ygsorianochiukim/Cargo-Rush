@@ -14,11 +14,12 @@ import { IdentityService } from '../services/identity/identity.service';
 import { Field } from '../shared/field';
 import { Icon } from '../shared/icon';
 import { Modal } from '../shared/modal';
+import { DiscordOfficeLink } from './discord-office-link';
 
 @Component({
   selector: 'app-account-menu',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Field, Icon, Modal, ReactiveFormsModule, RouterLink],
+  imports: [DiscordOfficeLink, Field, Icon, Modal, ReactiveFormsModule, RouterLink],
   template: `
     <div class="relative">
       @if (open()) {
@@ -60,6 +61,15 @@ import { Modal } from '../shared/modal';
             <app-icon name="shield" [size]="16" class="text-cr-ink-muted" />
             Change password
           </button>
+
+          @if (company()) {
+            <button type="button" role="menuitem"
+              class="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[13px] font-medium transition-colors hover:bg-cr-tint"
+              (click)="open.set(false); discordLink.show()">
+              <app-icon name="shield" [size]="16" class="text-cr-ink-muted" />
+              Link Discord
+            </button>
+          }
 
           <div class="border-t border-cr-line"></div>
 
@@ -243,6 +253,7 @@ import { Modal } from '../shared/modal';
         </button>
       </ng-container>
     </app-modal>
+    <app-discord-office-link #discordLink />
   `,
 })
 export class AccountMenu {
