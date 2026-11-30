@@ -15,6 +15,9 @@ use App\Domain\Assistant\Services\DiscordFinanceActivity;
 use App\Domain\Assistant\Services\DiscordTestAlert;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Tenancy\Support\Tenant;
+use App\Domain\VirtualOperations\Models\OfficeAgent;
+use App\Domain\VirtualOperations\Services\OfficeAgentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -118,6 +121,10 @@ class AssistantController extends ApiController
             'state' => ['required', 'in:online,connecting,no_token,refused'],
             'tag' => ['nullable', 'string', 'max:100'],
             'servers' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            'guilds' => ['sometimes', 'array', 'list', 'max:100'],
+            'guilds.*' => ['required', 'array:id,name'],
+            'guilds.*.id' => ['required', 'string', 'distinct', 'regex:/^[1-9][0-9]{16,19}$/D'],
+            'guilds.*.name' => ['required', 'string', 'max:100'],
             'invite_url' => ['nullable', 'url', 'max:300'],
             'error' => ['nullable', 'string', 'max:300'],
             'finance_error' => ['nullable', 'string', 'max:300'],
@@ -127,6 +134,50 @@ class AssistantController extends ApiController
         $this->assistant->reportStatus($status);
 
         return $this->noContent();
+    }
+
+    public function finishOfficeAgentChannel(Request $request, OfficeAgent $officeAgent): JsonResponse
+    {
+        $this->mustBeTheBot($request);
+        if ($request->has('guild_id')) {
+            $server = $request->validate([
+                'guild_id' => ['required', 'string', 'regex:/^[1-9][0-9]{16,19}$/D'],
+                'channel_id' => ['prohibited'],
+                'error' => ['prohibited'],
+            ]);
+            abort_unless($officeAgent->selectDiscordServer($server['guild_id']), 409, 'This agent already has a Discord server.');
+
+            return $this->noContent();
+        }
+
+        $input = $request->validate([
+            'channel_id' => ['required_without:error', 'prohibits:error', 'string', 'regex:/^[1-9][0-9]{16,19}$/D'],
+            'error' => ['required_without:channel_id', 'string', 'max:240'],
+        ]);
+        abort_if(isset($input['channel_id']) && $officeAgent->discord_guild_id === null, 409);
+
+        OfficeAgent::query()->whereKey($officeAgent->id)->whereNull('discord_channel_id')->update([
+            'discord_channel_id' => $input['channel_id'] ?? null,
+            'discord_error' => $input['error'] ?? null,
+        ]);
+
+        return $this->noContent();
+    }
+
+    public function askOfficeAgent(Request $request, OfficeAgent $officeAgent, Tenant $tenant, OfficeAgentService $agents): JsonResponse
+    {
+        $this->mustBeTheBot($request);
+        $input = $request->validate([
+            'channel_id' => ['required', 'string'],
+            'discord_id' => ['required', 'string', 'regex:/^[1-9][0-9]{16,19}$/D'],
+            'question' => ['required', 'string', 'max:500'],
+        ]);
+        abort_unless($officeAgent->discord_channel_id === $input['channel_id']
+            && AssistantDiscordUser::query()->where('discord_id', $input['discord_id'])->exists(), 403);
+
+        return $this->payload([
+            'answer' => $agents->answer($tenant->company(), $officeAgent, $input['question']),
+        ]);
     }
 
     public function financeActivity(Request $request, DiscordFinanceActivity $activity): JsonResponse

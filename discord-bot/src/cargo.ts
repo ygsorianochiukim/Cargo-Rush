@@ -70,6 +70,23 @@ export class CargoClient {
     return this.fetch("assistant/bot-config", {});
   }
 
+  async finishOfficeAgentChannel(id: string, result: { guild_id: string } | { channel_id: string } | { error: string }): Promise<void> {
+    await this.fetch("assistant/office-agents/" + id + "/discord", {}, {
+      method: "POST", body: JSON.stringify(result), headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  async askOfficeAgent(id: string, channelId: string, discordId: string, question: string): Promise<string> {
+    const response = await this.fetch("assistant/office-agents/" + id + "/ask", {}, {
+      method: "POST",
+      body: JSON.stringify({ channel_id: channelId, discord_id: discordId, question }),
+      headers: { "Content-Type": "application/json" },
+    });
+    const answer = (response as { data?: { answer?: unknown } } | null)?.data?.answer;
+    if (typeof answer !== "string") throw new Error("Cargo Rush returned no office agent answer.");
+    return answer;
+  }
+
   financeActivity(query: Query): Promise<unknown> {
     return this.fetch("assistant/finance-activity", query);
   }

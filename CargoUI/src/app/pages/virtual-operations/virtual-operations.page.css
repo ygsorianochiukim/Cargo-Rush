@@ -178,12 +178,12 @@ select:focus-visible {
   color: var(--color-cr-ink-muted);
   font-size: 10px;
 }
-.directory-entry[data-status='available'] small {
+.directory-entry[data-tab-status='active'] small {
   color: var(--color-cr-success);
 }
-.directory-entry[data-status='assigned'] small,
-.directory-entry[data-status='on_delivery'] small {
-  color: var(--color-cr-blue);
+.directory-activity {
+  flex-basis: 100%;
+  color: var(--color-cr-ink-muted);
 }
 .dispatch-board {
   display: flex;

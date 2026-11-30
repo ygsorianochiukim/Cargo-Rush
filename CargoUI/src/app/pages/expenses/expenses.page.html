@@ -12,6 +12,8 @@
   </a>
 </div>
 
+<app-scheduled-expenses [categories]="categories()" (changed)="list.refresh()" />
+
 <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
   <app-card [heading]="isThisMonth() ? 'Spend this month' : 'Spend in range'" icon="wallet">
     @if (report(); as r) {

@@ -95,7 +95,7 @@ class ExpenseService extends CrudService
 
     public function deleteCategory(ExpenseCategory $category): bool
     {
-        if ($category->expenses()->exists()) {
+        if ($category->expenses()->exists() || $category->scheduledExpenses()->exists()) {
             $category->update(['status' => StatusValue::Inactive->value]);
 
             return false;

@@ -26,11 +26,12 @@ import { ErrorState } from '../../shared/states';
 import { TableView } from '../../shared/table-view';
 
 import { allPages } from '../../services/shared/all-pages';
+import { ScheduledExpenses } from './scheduled-expenses';
 
 @Component({
   selector: 'app-expenses',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, BarRows, Card, DataTable, Field, FilterBar, Icon, ListToolbar, ErrorState, ReactiveFormsModule, RouterLink],
+  imports: [TableView, BarRows, Card, DataTable, Field, FilterBar, Icon, ListToolbar, ErrorState, ReactiveFormsModule, RouterLink, ScheduledExpenses],
   templateUrl: './expenses.page.html',
 })
 export class ExpensesPage {
@@ -167,7 +168,8 @@ export class ExpensesPage {
       value: (e) => e.category_name,
       sub: (e) => e.trip_reference ?? e.asset_tag ?? e.note,
     },
-    { label: 'Date', kind: 'num', value: (e) => fmt.date(e.date), date: (e) => e.date },
+    { label: 'Date', kind: 'num', value: (e) => fmt.date(e.date), date: (e) => e.date,
+      sub: (e) => e.scheduled_due_on ? 'Scheduled bill · Due ' + fmt.date(e.scheduled_due_on) : null },
     {
       label: 'Paid to',
       value: (e) => e.supplier_name ?? e.payee,

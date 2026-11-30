@@ -8,6 +8,8 @@ import {
   ExpenseCategoryPayload,
   ExpensePayload,
   ExpenseReport,
+  ScheduledExpense,
+  ScheduledExpenseDetails,
 } from '../../models/expense/expense.model';
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 
@@ -59,5 +61,17 @@ export class ExpenseService {
 
   removeCategory(id: string): Observable<void> {
     return this.api.delete(`expenses/categories/${id}`);
+  }
+
+  scheduled(): Observable<ScheduledExpense[]> {
+    return this.api.get<ScheduledExpense[]>('expenses/scheduled');
+  }
+
+  createScheduled(details: ScheduledExpenseDetails): Observable<ScheduledExpense> {
+    return this.api.post<ScheduledExpense>('expenses/scheduled', details);
+  }
+
+  updateScheduled(id: string, changes: Partial<ScheduledExpenseDetails & { active: boolean }>): Observable<ScheduledExpense> {
+    return this.api.patch<ScheduledExpense>(`expenses/scheduled/${id}`, changes);
   }
 }

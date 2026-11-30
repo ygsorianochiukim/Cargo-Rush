@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Domain\VirtualOperations\Controllers;
 
+use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
+use App\Domain\VirtualOperations\Models\OfficeAgent;
 use App\Domain\VirtualOperations\Services\OfficeAgentService;
 use App\Domain\VirtualOperations\Services\VirtualOperationsService;
 use App\Domain\VirtualOperations\Support\OperationsLayout;
@@ -26,11 +28,44 @@ class VirtualOperationsController extends ApiController
     public function ask(Request $request, Tenant $tenant, OfficeAgentService $agents): JsonResponse
     {
         $input = $request->validate([
-            'agent' => ['required', Rule::in(OfficeAgentService::DESKS)],
+            'agent' => ['required', 'string', 'max:26'],
             'question' => ['required', 'string', 'max:500'],
         ]);
 
-        return $this->payload(['answer' => $agents->answer($this->company($tenant), $input['agent'], $input['question'])]);
+        $desk = in_array($input['agent'], OfficeAgentService::DESKS, true)
+            ? $input['agent']
+            : OfficeAgent::query()->findOrFail($input['agent']);
+
+        return $this->payload(['answer' => $agents->answer($this->company($tenant), $desk, $input['question'])]);
+    }
+
+    public function agentServers(AssistantService $assistant): JsonResponse
+    {
+        return $this->payload($assistant->officeStatus()['guilds']);
+    }
+
+    public function storeAgent(Request $request, Tenant $tenant, AssistantService $assistant): JsonResponse
+    {
+        $company = $this->company($tenant);
+        $guilds = array_column($assistant->officeStatus()['guilds'], 'id');
+        $input = $request->validate([
+            'name' => ['required', 'string', 'max:60', Rule::unique('virtual_office_agents')->where('company_id', $company->id)],
+            'purpose' => ['required', 'string', 'max:500'],
+            'discord_guild_id' => ['nullable', 'string', Rule::in($guilds)],
+        ]);
+
+        $agent = OfficeAgent::create([...$input, 'discord_guild_id' => $input['discord_guild_id'] ?? null]);
+
+        return $this->payload($agent->officeData())->setStatusCode(201);
+    }
+
+    public function selectAgentServer(Request $request, OfficeAgent $officeAgent, AssistantService $assistant): JsonResponse
+    {
+        $guilds = array_column($assistant->officeStatus()['guilds'], 'id');
+        $input = $request->validate(['discord_guild_id' => ['required', 'string', Rule::in($guilds)]]);
+        abort_unless($officeAgent->selectDiscordServer($input['discord_guild_id']), 409, 'This agent already has a Discord server.');
+
+        return $this->payload($officeAgent->officeData());
     }
 
     public function updateLayout(Request $request, Tenant $tenant, VirtualOperationsService $operations): JsonResponse

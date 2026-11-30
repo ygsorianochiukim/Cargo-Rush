@@ -28,6 +28,7 @@ use App\Domain\Finance\Controllers\ExpenseController;
 use App\Domain\Finance\Controllers\FinanceController;
 use App\Domain\Finance\Controllers\OwnerPayablesController;
 use App\Domain\Finance\Controllers\PayablesController;
+use App\Domain\Finance\Controllers\ScheduledExpenseController;
 use App\Domain\Fuel\Controllers\FuelController;
 use App\Domain\Gps\Controllers\GpsController;
 use App\Domain\Hr\Controllers\ApplicantController;
@@ -67,6 +68,7 @@ use App\Domain\Trucker\Controllers\TruckerController;
 use App\Domain\Trucker\Controllers\TruckerRegistrationController;
 use App\Domain\Vehicle\Controllers\MaintenanceController;
 use App\Domain\Vehicle\Controllers\VehicleController;
+use App\Domain\VirtualOperations\Controllers\OfficePresenceController;
 use App\Domain\VirtualOperations\Controllers\VirtualOperationsController;
 use Illuminate\Support\Facades\Route;
 
@@ -216,6 +218,7 @@ Route::prefix('v1')->group(function (): void {
         Route::get('me', MeController::class);
         Route::put('me/developer-access', [MeController::class, 'updateDeveloperAccess']);
         Route::get('navigation', NavigationController::class);
+        Route::post('me/office-presence', OfficePresenceController::class);
 
         /* ------------------------------------------------------ Operations */
 
@@ -915,12 +918,15 @@ Route::prefix('v1')->group(function (): void {
             Route::middleware('permission:expenses.view')->group(function (): void {
                 Route::get('report', [ExpenseController::class, 'report']);
                 Route::get('categories', [ExpenseController::class, 'categories']);
+                Route::get('scheduled', [ScheduledExpenseController::class, 'index']);
             });
 
             Route::middleware('permission:expenses.manage')->group(function (): void {
                 Route::post('categories', [ExpenseController::class, 'storeCategory']);
                 Route::match(['put', 'patch'], 'categories/{category}', [ExpenseController::class, 'updateCategory']);
                 Route::delete('categories/{category}', [ExpenseController::class, 'destroyCategory']);
+                Route::post('scheduled', [ScheduledExpenseController::class, 'store']);
+                Route::patch('scheduled/{scheduledExpense}', [ScheduledExpenseController::class, 'update']);
             });
         });
 
@@ -1186,6 +1192,10 @@ Route::prefix('v1')->group(function (): void {
 
         Route::prefix('assistant')->group(function (): void {
             Route::get('bot-config', [AssistantController::class, 'botConfig']);
+            Route::post('office-agents/{officeAgent}/discord', [AssistantController::class, 'finishOfficeAgentChannel'])
+                ->whereUlid('officeAgent')->name('assistant.office-agents.discord');
+            Route::post('office-agents/{officeAgent}/ask', [AssistantController::class, 'askOfficeAgent'])
+                ->whereUlid('officeAgent')->middleware('throttle:20,1')->name('assistant.office-agents.ask');
             Route::post('bot-status', [AssistantController::class, 'botStatus'])->name('assistant.bot-status');
             Route::get('test-alert', [AssistantController::class, 'pendingTestAlert']);
             Route::post('test-alert/{test}', [AssistantController::class, 'finishTestAlert'])
@@ -1244,6 +1254,9 @@ Route::prefix('v1')->group(function (): void {
 
         Route::prefix('virtual-operations')->middleware('permission:'.Permission::VIRTUAL_OPERATIONS_ACCESS)->group(function (): void {
             Route::get('/', [VirtualOperationsController::class, 'show']);
+            Route::get('agents/discord-servers', [VirtualOperationsController::class, 'agentServers']);
+            Route::post('agents', [VirtualOperationsController::class, 'storeAgent']);
+            Route::put('agents/{officeAgent}/discord-server', [VirtualOperationsController::class, 'selectAgentServer'])->whereUlid('officeAgent');
             Route::post('ask', [VirtualOperationsController::class, 'ask'])->middleware('throttle:6,1');
             Route::put('layout', [VirtualOperationsController::class, 'updateLayout']);
             Route::put('employees/{employee}/appearance', [VirtualOperationsController::class, 'updateAppearance']);

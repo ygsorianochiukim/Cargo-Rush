@@ -96,7 +96,7 @@
           [class.away]="actor.person.work_status === 'on_delivery'"
           [class.followed]="actor.person.id === followedId()"
           [attr.data-room]="actor.person.room"
-          [attr.aria-label]="actor.person.name + ', ' + actor.person.position"
+          [attr.aria-label]="actor.person.name + ', ' + (actor.person.activity?.task ?? actor.person.activity?.page ?? actor.pose.label)"
           (click)="personSelected.emit(actor.person.id)"
         >
           <app-operations-avatar
@@ -111,7 +111,7 @@
             <span class="activity-bubble" aria-hidden="true">{{ actor.pose.icon }}</span>
           }
           <span class="pin-label" aria-hidden="true"
-            >{{ actor.person.name }} · {{ actor.pose.label }}</span
+            >{{ actor.person.name }} · {{ actor.person.activity?.task ?? actor.person.activity?.page ?? actor.pose.label }}</span
           >
         </button>
       }
@@ -140,7 +140,7 @@
     <div class="follow-panel">
       @if (followed(); as actor) {
         <span
-          ><strong>{{ actor.person.name }}</strong> · {{ actor.pose.label }}</span
+          ><strong>{{ actor.person.name }}</strong> · {{ actor.person.activity?.task ?? actor.person.activity?.page ?? actor.pose.label }}</span
         >
       } @else {
         <span>This employee is no longer on the floor.</span>

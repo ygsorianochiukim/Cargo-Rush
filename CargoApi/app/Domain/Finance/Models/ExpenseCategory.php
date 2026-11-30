@@ -50,6 +50,11 @@ class ExpenseCategory extends Model
         return $this->hasMany(Expense::class, 'category_id');
     }
 
+    public function scheduledExpenses(): HasMany
+    {
+        return $this->hasMany(ScheduledExpense::class, 'category_id');
+    }
+
     public function accountCode(): string
     {
         $code = trim((string) $this->account_code);

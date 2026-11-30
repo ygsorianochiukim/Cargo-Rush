@@ -59,6 +59,21 @@
 
     <app-discord-bot-settings />
 
+    <app-card heading="Virtual Office agents" icon="gauge">
+      <div class="flex flex-wrap items-center gap-3 text-sm">
+        <button type="button"
+          class="rounded-control bg-cr-blue px-3 py-2 font-semibold text-cr-surface hover:bg-cr-blue-hover"
+          (click)="agentForm.show()">
+          Add agent
+        </button>
+        <a routerLink="/virtual-operations" class="font-semibold text-cr-blue hover:underline">Open Virtual Office</a>
+      </div>
+      @if (createdAgentName(); as name) {
+        <p class="mt-3 text-sm" role="status">{{ name }} was created. Follow its Discord setup in Virtual Office.</p>
+      }
+      <app-office-agent-form #agentForm (saved)="createdAgentName.set($event.name)" />
+    </app-card>
+
     <app-card heading="Run history" icon="clipboard" [padded]="false">
       <div class="px-4 py-3">
         <app-table-search label="Search automation runs" [maxLength]="120" [value]="historySearch()" (valueChange)="searchHistory($event)" />

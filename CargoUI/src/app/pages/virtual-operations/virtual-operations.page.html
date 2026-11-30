@@ -4,8 +4,8 @@
       <div>
         <h2>Operations floor</h2>
         <p>
-          {{ data.employees.length }} active
-          {{ data.employees.length === 1 ? 'employee' : 'employees' }} ·
+          {{ onlineCount() }} online
+          {{ onlineCount() === 1 ? 'employee' : 'employees' }} ·
           {{ data.rooms.length }} areas
         </p>
       </div>
@@ -70,7 +70,7 @@
         {{
           data.employees.length
             ? 'No employees match these filters.'
-            : 'There are no active employees in the roster.'
+            : 'No employees are online and no drivers are on the roster.'
         }}
       </p>
     }
@@ -92,6 +92,9 @@
             }
           </div>
           @if (room.id === 'ai') {
+            @if (canEdit() || canOpenAutomation()) {
+              <button type="button" class="vo-button primary" (click)="agentForm.show()">Add agent</button>
+            }
             <button type="button" class="directory-entry" (click)="agentOpen.set(true)">
               <strong>Discord Assistant</strong><small>{{ agentStatus() }}</small>
             </button>
@@ -101,16 +104,27 @@
                 ><small>{{ data.agent.chat_ready ? 'Ready' : 'Setup needed' }}</small>
               </button>
             }
+            @for (desk of data.office_agents; track desk.id) {
+              <button type="button" class="directory-entry" (click)="openDesk(desk)">
+                <strong>{{ desk.name }}</strong>
+                <small>{{ desk.discord_channel_id ? 'Discord ready' : desk.discord_error ? 'Discord setup needs attention' : 'Discord pending' }}</small>
+              </button>
+            }
           }
           @for (person of room.staff; track person.id) {
             <button
               type="button"
               class="directory-entry"
               (click)="select(person.id)"
-              [attr.data-status]="person.work_status"
+              [attr.data-tab-status]="person.activity?.tab_status"
             >
-              <strong>{{ person.name }}</strong
-              ><small>{{ labels[person.work_status] }}</small>
+              <strong>{{ person.name }}</strong>
+              @if (person.activity; as activity) {
+                <small>{{ activity.tab_status === 'active' ? 'Active tab' : 'Background tab' }}</small>
+                <span class="directory-activity">{{ activity.task ?? activity.page }}</span>
+              } @else {
+                <small>{{ labels[person.work_status] }}</small>
+              }
             </button>
           }
           @if (room.id === 'dispatch') {
@@ -167,6 +181,16 @@
         <dd class="capitalize">{{ person.employment_status }}</dd>
         <dt>Work status</dt>
         <dd>{{ labels[person.work_status] }}</dd>
+        @if (person.activity; as activity) {
+          <dt>Open page</dt>
+          <dd>{{ activity.page }}</dd>
+          @if (activity.task; as task) {
+            <dt>Current task</dt>
+            <dd>{{ task }}</dd>
+          }
+          <dt>Tab status</dt>
+          <dd>{{ activity.tab_status === 'active' ? 'Active tab' : 'Background tab' }}</dd>
+        }
         <dt>Assigned branch</dt>
         <dd>Unspecified</dd>
         <dt>Vehicle</dt>
@@ -267,12 +291,27 @@
   }
 </app-modal>
 
+<app-office-agent-form #agentForm (saved)="agentSaved($event)" />
+
 <app-modal
   [open]="agentDesk() !== null"
   [title]="agentDesk()?.name ?? 'AI Agent'"
   icon="gauge"
   (closed)="closeDesk()"
 >
+  @if (customDesk(); as desk) {
+    <p class="results">{{ desk.purpose }}</p>
+    @if (desk.discord_channel_id && desk.discord_guild_id) {
+      <a class="vo-button" [href]="'https://discord.com/channels/' + desk.discord_guild_id + '/' + desk.discord_channel_id" target="_blank" rel="noopener">Open private Discord channel</a>
+    } @else if (!desk.discord_guild_id) {
+      <p class="results" role="status">{{ desk.discord_error ?? 'Waiting for the bot to find a Discord server.' }}</p>
+      <button type="button" class="vo-button" (click)="closeDesk(); agentForm.show(desk)">Choose Discord server</button>
+    } @else if (desk.discord_error) {
+      <p class="error" role="status">{{ desk.discord_error }} The bot will retry automatically.</p>
+    } @else {
+      <p class="results" role="status">Waiting for the bot to create the private Discord channel.</p>
+    }
+  }
   <div class="profile">
     <dl>
       @for (stat of deskStats(); track stat.label) {
