@@ -12,7 +12,6 @@ use App\Domain\Assistant\Requests\AssistantSettingsRequest;
 use App\Domain\Assistant\Services\AssistantPairingService;
 use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Assistant\Services\DiscordFinanceActivity;
-use App\Domain\Assistant\Services\DiscordOfficeLink;
 use App\Domain\Assistant\Services\DiscordTestAlert;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Shared\Http\Controllers\ApiController;
@@ -66,17 +65,6 @@ class AssistantController extends ApiController
         $this->assistant->removeDiscordUser($discordUser);
 
         return $this->page();
-    }
-
-    public function startOfficeLink(Request $request, DiscordOfficeLink $links): JsonResponse
-    {
-        $this->mustBeTheBot($request);
-        $input = $request->validate([
-            'discord_id' => ['required', 'string', 'regex:/^[1-9][0-9]{16,19}$/D'],
-            'tag' => ['required', 'string', 'max:100'],
-        ]);
-
-        return $this->payload(['code' => $links->start($input['discord_id'], $input['tag'])]);
     }
 
     public function issueToken(): JsonResponse
@@ -186,11 +174,9 @@ class AssistantController extends ApiController
             'history.*' => ['required', 'string', 'max:500'],
         ]);
         abort_unless($officeAgent->discord_channel_id === $input['channel_id'], 403);
-        $actor = AssistantDiscordUser::query()->where('discord_id', $input['discord_id'])->first()?->cargoUser;
-        abort_if($actor === null || $actor->roleRecord?->isActive() === false, 403,
-            'DM the bot “link”, then enter the code in your Cargo Rush account menu under Link Discord.');
+        abort_unless(AssistantDiscordUser::query()->where('discord_id', $input['discord_id'])->exists(), 403);
 
-        return $this->payload($agents->answer($actor, $officeAgent->id, $input['question'], $input['history'] ?? []));
+        return $this->payload($agents->answer($request->user(), $officeAgent->id, $input['question'], $input['history'] ?? []));
     }
 
     public function financeActivity(Request $request, DiscordFinanceActivity $activity): JsonResponse
