@@ -22,6 +22,7 @@ import { Card } from '../../shared/card';
 import { DiscordBotSettings } from '../../shared/discord-bot-settings';
 import { OfficeAgentForm } from '../../shared/office-agent-form';
 import { TableSearch } from '../../shared/table-search';
+import { builtInOfficeAgents } from '../virtual-operations/office-agents';
 
 interface AutomationRun {
   id: string;
@@ -78,6 +79,7 @@ export class AutomationPage {
   protected readonly dashboardError = signal('');
   protected readonly detailError = signal('');
   protected readonly officeAgents = signal<CustomOfficeAgent[] | null>(null);
+  protected readonly builtInOfficeAgents = builtInOfficeAgents;
   protected readonly officeAgentsError = signal('');
   protected readonly savedAgentName = signal('');
 

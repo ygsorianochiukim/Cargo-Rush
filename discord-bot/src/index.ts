@@ -30,7 +30,7 @@ const reports = new FinanceReports(cargo, join(config.DATA_DIR, "finance-deliver
 const memory = new ConversationMemory(config.HISTORY_TURNS, join(config.DATA_DIR, "history.json"));
 const queue = new KeyedQueue();
 const warned = new Set<string>();
-const officeThreads = new Map<string, { company: BotSettings["company_id"]; agent: string; questions: string[] }>();
+const officeThreads = new Map<string, string[]>();
 
 const RESET = /^(reset|forget( it| that| everything)?|new topic|start over|bagong usapan)[.!]?$/i;
 const CHECK_EVERY_MS = 60_000;
@@ -97,27 +97,22 @@ async function send(message: Message, text: string): Promise<void> {
 async function handleOfficeAgent(message: Message, current: BotSettings, agent: OfficeAgent): Promise<void> {
   const author = message.author.id;
   const channelId = agent.discord_channel_id;
-  const direct = message.channel.type === ChannelType.DM;
   const text = cleanText(message);
-  if (!channelId || !text || !current.enabled || !mayAsk(current, author)) return;
+  if (!channelId || message.channelId !== channelId || !text || !current.enabled || !mayAsk(current, author)) return;
 
   const channel = await privateTextChannel(message.client, channelId);
   if (channel.guildId !== agent.discord_guild_id || channel.topic !== officeAgentTopic(agent.id)) return;
-  if (direct) {
-    const member = await channel.guild.members.fetch({ user: author, force: true }).catch(() => null);
-    if (!member || !channel.permissionsFor(member).has(PermissionFlagsBits.ViewChannel)) return;
-  }
   if (text.length > 500) {
     await send(message, "Please keep your question to 500 characters.");
     return;
   }
 
-  await queue.run("office:" + author, async () => {
-    const thread = officeThreads.get(author);
-    const history = thread?.company === current.company_id && thread?.agent === agent.id ? thread.questions : [];
+  const key = `office:${current.company_id ?? ""}:${agent.id}:${channelId}:${author}`;
+  await queue.run(key, async () => {
+    const history = officeThreads.get(key) ?? [];
     if (RESET.test(text)) {
-      officeThreads.delete(author);
-      await send(message, "Conversation cleared. Ask in an agent’s channel to start again.");
+      officeThreads.delete(key);
+      await send(message, "Conversation cleared. Ask a new question here to start again.");
       return;
     }
 
@@ -126,22 +121,15 @@ async function handleOfficeAgent(message: Message, current: BotSettings, agent: 
       const reply = await cargo.askOfficeAgent(agent.id, channelId, author, text, history);
       const latest = await settings.get(false);
       if (!latest.enabled || latest.company_id !== current.company_id || !mayAsk(latest, author)) return;
+      if (!latest.office_agents?.some((desk) => desk.id === agent.id && desk.discord_channel_id === channelId)) return;
       const verified = await privateTextChannel(message.client, channelId);
-      if (verified.topic !== officeAgentTopic(agent.id)) return;
+      if (verified.guildId !== agent.discord_guild_id || verified.topic !== officeAgentTopic(agent.id)) return;
 
-      try {
-        const heading = reply.handed_off ? "Handed off to " + reply.agent : reply.agent;
-        const followUp = direct ? "" : "\n\nAsk follow-up questions in this DM or type reset to end the conversation.";
-        for (const part of splitMessage(heading + "\n\n" + reply.answer + followUp)) {
-          await message.author.send({ content: part, allowedMentions: { parse: [] } });
-        }
-      } catch {
-        if (!direct) await send(message, "Enable DMs from this server or ask in Cargo Rush Virtual Office to get a private reply.");
-        return;
-      }
+      const heading = reply.handed_off ? "Handed off to " + reply.agent : reply.agent;
+      await send(message, heading + "\n\n" + reply.answer);
 
-      officeThreads.delete(author);
-      officeThreads.set(author, { company: current.company_id, agent: agent.id, questions: [...history, text].slice(-6) });
+      officeThreads.delete(key);
+      officeThreads.set(key, [...history, text].slice(-6));
       if (officeThreads.size > 250) {
         const oldest = officeThreads.keys().next().value;
         if (oldest) officeThreads.delete(oldest);
@@ -167,9 +155,7 @@ async function handle(message: Message): Promise<void> {
   });
 
   if (current === null) return;
-  const thread = message.channel.type === ChannelType.DM ? officeThreads.get(message.author.id) : undefined;
-  const officeAgent = current.office_agents?.find((agent) => agent.discord_channel_id === message.channelId
-    || (thread?.company === current.company_id && thread?.agent === agent.id));
+  const officeAgent = current.office_agents?.find((agent) => agent.discord_channel_id === message.channelId);
   if (officeAgent) {
     await handleOfficeAgent(message, current, officeAgent);
     return;

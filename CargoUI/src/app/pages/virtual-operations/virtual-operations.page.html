@@ -33,6 +33,8 @@
     <app-office-yard
       [yard]="data.yard"
       [people]="data.employees"
+      [agentDesks]="agentDesks()"
+      [focusedAgentId]="agentDesk()?.id ?? null"
       [agentsReady]="data.agent.chat_ready"
       [discordOnline]="agentStatus() === 'Online'"
       [followedId]="followedEmployee()"
@@ -85,7 +87,9 @@
                 <p>{{ detail }}</p>
               }
             </div>
-            @if (room.id !== 'ai') {
+            @if (room.id === 'ai') {
+              <span class="room-count" [attr.aria-label]="agentDesks().length + ' agents'">{{ agentDesks().length }}</span>
+            } @else {
               <span class="room-count" [attr.aria-label]="room.staff.length + ' shown'">{{
                 room.staff.length
               }}</span>
@@ -95,19 +99,10 @@
             @if (canEdit() || canOpenAutomation()) {
               <button type="button" class="vo-button primary" (click)="agentForm.show()">Add agent</button>
             }
-            <button type="button" class="directory-entry" (click)="agentOpen.set(true)">
-              <strong>Discord Assistant</strong><small>{{ agentStatus() }}</small>
-            </button>
-            @for (desk of officeAgents; track desk.id) {
-              <button type="button" class="directory-entry" (click)="openDesk(desk)">
-                <strong>{{ desk.name }}</strong
-                ><small>{{ data.agent.chat_ready ? 'Ready' : 'Setup needed' }}</small>
-              </button>
-            }
-            @for (desk of data.office_agents; track desk.id) {
+            @for (desk of agentDesks(); track desk.id) {
               <button type="button" class="directory-entry" (click)="openDesk(desk)">
                 <strong>{{ desk.name }}</strong>
-                <small>{{ desk.discord_channel_id ? 'Discord ready' : desk.discord_error ? 'Discord setup needs attention' : 'Discord pending' }}</small>
+                <small>{{ deskStatus(desk) }}</small>
               </button>
             }
           }

@@ -27,7 +27,7 @@ import {
   stationForEmployee,
   stations,
 } from './office-activity';
-import { OfficeDesk, discordDesk, officeAgents } from './office-agents';
+import { OfficeDesk, agentsPerPage, officeAgentPage } from './office-agents';
 import { OfficeCamera } from './office-camera';
 import { officeCapacity } from './office-capacity';
 import { bedCoverHeight, chairSeatHeight } from './office-furniture';
@@ -60,6 +60,8 @@ export interface OfficePerson {
 export class OfficeYard {
   readonly yard = input.required<YardSnapshot>();
   readonly people = input.required<OfficePerson[]>();
+  readonly agentDesks = input.required<OfficeDesk[]>();
+  readonly focusedAgentId = input<string | null>(null);
   readonly agentsReady = input.required<boolean>();
   readonly discordOnline = input.required<boolean>();
   readonly followedId = input<string | null>(null);
@@ -69,6 +71,7 @@ export class OfficeYard {
   readonly stopFollowing = output<void>();
 
   private readonly time = signal(0);
+  private readonly selectedAgentPage = signal(0);
   private readonly viewport = viewChild<ElementRef<HTMLDivElement>>('viewport');
   protected readonly camera = viewChild(OfficeCamera);
   private readonly visits = signal<Record<string, StationVisit>>({});
@@ -98,8 +101,13 @@ export class OfficeYard {
   protected readonly fleetLabels = fleetLabels;
   protected readonly truckWidth = computed(() => (truckBounds.width / this.width()) * 100);
   protected readonly truckAnchor = `translate(${(-truckBounds.left / truckBounds.width) * 100}%, ${(-truckBounds.top / truckBounds.height) * 100}%)`;
-  protected readonly desks = ([...officeAgents, discordDesk] satisfies OfficeDesk[]).map(
-    (desk) => ({ ...desk, screen: project(desk, chairSeatHeight) }),
+  protected readonly agentPageCount = computed(() => Math.max(1, Math.ceil(this.agentDesks().length / agentsPerPage)));
+  protected readonly agentPage = computed(() => Math.min(this.selectedAgentPage(), this.agentPageCount() - 1));
+  protected readonly desks = computed(() =>
+    officeAgentPage(this.agentDesks(), this.agentPage()).map((actor) => {
+      const screen = project(actor, actor.posture === 'working' ? chairSeatHeight : 0);
+      return { ...actor, screen, depth: 200 + Math.round((screen.y / this.height()) * 1000) };
+    }),
   );
 
   protected readonly parking = computed(() => {
@@ -183,6 +191,13 @@ export class OfficeYard {
   );
 
   constructor() {
+    effect(() => {
+      const id = this.focusedAgentId();
+      if (!id) return;
+      const index = this.agentDesks().findIndex((desk) => desk.id === id);
+      if (index >= 0) this.selectedAgentPage.set(Math.floor(index / agentsPerPage));
+    });
+
     interval(140)
       .pipe(takeUntilDestroyed())
       .subscribe(() => {
@@ -217,6 +232,10 @@ export class OfficeYard {
       if (actor)
         this.camera()?.keepVisible(actor.screen.x / this.width(), actor.screen.y / this.height());
     });
+  }
+
+  protected changeAgentPage(step: number): void {
+    this.selectedAgentPage.set(Math.max(0, Math.min(this.agentPage() + step, this.agentPageCount() - 1)));
   }
 
   protected toggleMotion(): void {

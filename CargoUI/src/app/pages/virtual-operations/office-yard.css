@@ -176,44 +176,28 @@
   --room-accent: #535971;
 }
 
-.desk-pin {
-  z-index: 80;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 29px;
-}
-.robot {
-  display: block;
-  position: relative;
-  width: 21px;
-  height: 16px;
-  border-radius: 5px;
-  border: 2px solid #c1c9db;
-  background: #243455;
-  box-shadow: 2px 3px 3px #18223e60;
-}
-.robot::before {
-  content: '';
+.agent-name {
+  pointer-events: none;
   position: absolute;
-  left: 8px;
-  bottom: 100%;
-  width: 2px;
-  height: 4px;
-  background: #344f76;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(7200cqw / var(--scene-width));
+  overflow: hidden;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: #334563;
+  color: white;
+  font-size: clamp(7px, calc(1350cqw / var(--scene-width)), 14px);
+  font-weight: 600;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.robot::after {
-  content: '';
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  width: 3px;
-  height: 4px;
-  border-radius: 2px;
-  background: #b5c2d6;
-  box-shadow: 6px 0 #b5c2d6;
+.agent-pin.ready .agent-name {
+  background: #21518a;
 }
-.ready .robot::after {
-  background: #75f9bc;
-  box-shadow: 6px 0 #75f9bc;
+.agent-pin:is(:hover, :focus-visible) .agent-name {
+  visibility: hidden;
 }
