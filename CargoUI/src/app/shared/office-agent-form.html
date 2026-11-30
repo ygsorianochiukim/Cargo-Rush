@@ -1,46 +1,55 @@
-<app-modal [(open)]="open" [title]="editing() ? 'Choose Discord server' : 'Add AI agent'" icon="gauge" [locked]="saving()">
+<app-modal [(open)]="open" [title]="title()" icon="gauge" [locked]="saving()">
   @if (open()) {
     <form class="grid gap-3 text-sm" (ngSubmit)="save()">
       @if (editing(); as agent) {
         <p class="font-semibold">{{ agent.name }}</p>
       } @else {
         <label class="grid gap-1 font-semibold">
-        Agent name
-        <input class="rounded-control border border-cr-line px-3 py-2 font-normal"
-          name="name" required maxlength="60" [(ngModel)]="name" />
-        </label>
-        <label class="grid gap-1 font-semibold">
-        Purpose
-        <textarea class="rounded-control border border-cr-line px-3 py-2 font-normal"
-          name="purpose" required rows="3" maxlength="500" [(ngModel)]="purpose"></textarea>
+          Agent name
+          <input class="rounded-control border border-cr-line px-3 py-2 font-normal"
+            name="name" required maxlength="60" [(ngModel)]="name" />
         </label>
       }
-      @if (loading()) {
-        <p class="text-cr-ink-muted" role="status">Loading Discord servers…</p>
-      } @else if (loadError()) {
-        <p class="text-cr-red" role="alert">Could not load Discord servers.</p>
-        <button type="button" class="justify-self-start font-semibold text-cr-blue" (click)="loadServers()">Retry</button>
-      } @else if (servers().length) {
+      @if (mode() !== 'discord') {
         <label class="grid gap-1 font-semibold">
-          Discord server
-          <select class="rounded-control border border-cr-line px-3 py-2 font-normal"
-            name="guildId" required [(ngModel)]="guildId">
-            <option value="" disabled>Select a server</option>
-            @for (server of servers(); track server.id) {
-              <option [value]="server.id">{{ server.name }}</option>
-            }
-          </select>
+          Purpose
+          <textarea class="rounded-control border border-cr-line px-3 py-2 font-normal"
+            name="purpose" required rows="3" maxlength="500" [(ngModel)]="purpose"></textarea>
         </label>
-        <p class="text-cr-ink-muted">The bot will create a private text channel. Discord administrators can grant access to other members.</p>
-      } @else {
-        <p class="text-cr-ink-muted" role="status">
-          @if (editing()) {
-            Connect the Discord bot and refresh to see its servers.
-          } @else {
-            You can create the agent now. Discord setup will wait for the bot to connect.
-          }
-        </p>
-        <button type="button" class="justify-self-start font-semibold text-cr-blue" (click)="loadServers()">Refresh servers</button>
+        <label class="grid gap-1 font-semibold">
+          Prompt <span class="font-normal text-cr-ink-muted">Optional instructions for how the agent should answer</span>
+          <textarea class="rounded-control border border-cr-line px-3 py-2 font-normal"
+            name="prompt" rows="5" maxlength="3000" [(ngModel)]="prompt"></textarea>
+        </label>
+      }
+      @if (mode() !== 'configure') {
+        @if (loading()) {
+          <p class="text-cr-ink-muted" role="status">Loading Discord servers…</p>
+        } @else if (loadError()) {
+          <p class="text-cr-red" role="alert">Could not load Discord servers.</p>
+          <button type="button" class="justify-self-start font-semibold text-cr-blue" (click)="loadServers()">Retry</button>
+        } @else if (servers().length) {
+          <label class="grid gap-1 font-semibold">
+            Discord server
+            <select class="rounded-control border border-cr-line px-3 py-2 font-normal"
+              name="guildId" required [(ngModel)]="guildId">
+              <option value="" disabled>Select a server</option>
+              @for (server of servers(); track server.id) {
+                <option [value]="server.id">{{ server.name }}</option>
+              }
+            </select>
+          </label>
+          <p class="text-cr-ink-muted">The bot will create a private text channel. Discord administrators can grant access to other members.</p>
+        } @else {
+          <p class="text-cr-ink-muted" role="status">
+            @if (mode() === 'discord') {
+              Connect the Discord bot and refresh to see its servers.
+            } @else {
+              You can create the agent now. Discord setup will wait for the bot to connect.
+            }
+          </p>
+          <button type="button" class="justify-self-start font-semibold text-cr-blue" (click)="loadServers()">Refresh servers</button>
+        }
       }
       @if (saveError()) {
         <p class="text-cr-red" role="alert">{{ saveError() }}</p>
@@ -48,7 +57,15 @@
       <button type="submit"
         class="justify-self-start rounded-control bg-cr-blue px-3 py-2 font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50"
         [disabled]="!canSave()">
-        {{ saving() ? 'Saving…' : editing() ? 'Save server' : 'Create agent' }}
+        @if (saving()) {
+          Saving…
+        } @else if (mode() === 'create') {
+          Create agent
+        } @else if (mode() === 'discord') {
+          Save server
+        } @else {
+          Save changes
+        }
       </button>
     </form>
   }

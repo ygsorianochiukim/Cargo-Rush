@@ -305,7 +305,7 @@
       <a class="vo-button" [href]="'https://discord.com/channels/' + desk.discord_guild_id + '/' + desk.discord_channel_id" target="_blank" rel="noopener">Open private Discord channel</a>
     } @else if (!desk.discord_guild_id) {
       <p class="results" role="status">{{ desk.discord_error ?? 'Waiting for the bot to find a Discord server.' }}</p>
-      <button type="button" class="vo-button" (click)="closeDesk(); agentForm.show(desk)">Choose Discord server</button>
+      <button type="button" class="vo-button" (click)="closeDesk(); agentForm.chooseServer(desk)">Choose Discord server</button>
     } @else if (desk.discord_error) {
       <p class="error" role="status">{{ desk.discord_error }} The bot will retry automatically.</p>
     } @else {

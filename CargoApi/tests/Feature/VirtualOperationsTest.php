@@ -192,11 +192,21 @@ it('creates custom office agents and links them to Discord through the paired bo
         ->assertJsonPath('data.0.id', $guild);
     $agent = $this->postJson('/api/v1/virtual-operations/agents', $input)->assertCreated()->json('data.id');
     $this->postJson('/api/v1/virtual-operations/agents', $input)->assertJsonValidationErrors('name');
+    $agentsEndpoint = '/api/v1/virtual-operations/agents';
+    $instructions = ['purpose' => 'Summarize dispatch delays.', 'prompt' => 'Lead with the overdue count.'];
+    $this->getJson($agentsEndpoint)->assertOk()->assertJsonPath('data.0.prompt', null);
+    $this->putJson("{$agentsEndpoint}/{$agent}", $instructions)->assertOk()
+        ->assertJsonPath('data.purpose', $instructions['purpose'])
+        ->assertJsonPath('data.prompt', $instructions['prompt']);
 
     $discordEndpoint = "/api/v1/assistant/office-agents/{$agent}/discord";
     $this->actingAs($admin)->postJson($discordEndpoint, ['channel_id' => $channel])->assertForbidden();
     $other = $this->asCompany($this->makeCompany('Other Agent Office'), fn () => User::factory()->create());
     $this->actingAs($other)->getJson('/api/v1/virtual-operations')->assertOk()->assertJsonCount(0, 'data.office_agents');
+    $this->getJson($agentsEndpoint)->assertOk()->assertJsonCount(0, 'data');
+    $this->putJson("{$agentsEndpoint}/{$agent}", $instructions)->assertNotFound();
+    $this->actingAs($dispatcher)->getJson($agentsEndpoint)->assertForbidden();
+    $this->putJson("{$agentsEndpoint}/{$agent}", $instructions)->assertForbidden();
 
     Http::fake(['https://api.openai.com/*' => Http::response(['choices' => [['message' => ['content' => 'Overdue trips reviewed.']]]])]);
     $this->actingAs($admin)->postJson('/api/v1/virtual-operations/ask', ['agent' => $agent, 'question' => 'Summarize.'])
@@ -214,11 +224,18 @@ it('creates custom office agents and links them to Discord through the paired bo
     $this->postJson($askEndpoint, [...$question, 'channel_id' => $guild])->assertForbidden();
     $this->postJson($askEndpoint, [...$question, 'discord_id' => $guild])->assertForbidden();
     $this->postJson($askEndpoint, $question)->assertOk()->assertJsonPath('data.answer', 'Overdue trips reviewed.');
-    Http::assertSent(fn (Request $request): bool => str_contains($request['messages'][0]['content'], $input['purpose']));
+    Http::assertSentCount(2);
+    foreach (Http::recorded() as [$request]) {
+        expect($request['messages'][0]['content'])
+            ->toContain($instructions['purpose'], $instructions['prompt'])
+            ->not->toContain($input['purpose']);
+    }
 
     $this->actingAs($admin)->getJson('/api/v1/virtual-operations')->assertOk()
         ->assertJsonPath('data.office_agents.0.discord_channel_id', $channel)
         ->assertJsonPath('data.office_agents.0.discord_error', null);
+    $this->putJson("{$agentsEndpoint}/{$agent}", [...$instructions, 'prompt' => null])->assertOk()
+        ->assertJsonPath('data.prompt', null)->assertJsonPath('data.discord_channel_id', $channel);
 });
 
 it('queues an agent before Discord servers are reported and pins its eventual destination', function (): void {

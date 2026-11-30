@@ -44,6 +44,14 @@ class VirtualOperationsController extends ApiController
         return $this->payload($assistant->officeStatus()['guilds']);
     }
 
+    public function listAgents(): JsonResponse
+    {
+        $agents = OfficeAgent::query()->orderByRaw('case when discord_channel_id is null then 1 else 0 end')
+            ->orderBy('name')->get()->map->officeData()->all();
+
+        return $this->payload($agents);
+    }
+
     public function storeAgent(Request $request, Tenant $tenant, AssistantService $assistant): JsonResponse
     {
         $company = $this->company($tenant);
@@ -51,12 +59,24 @@ class VirtualOperationsController extends ApiController
         $input = $request->validate([
             'name' => ['required', 'string', 'max:60', Rule::unique('virtual_office_agents')->where('company_id', $company->id)],
             'purpose' => ['required', 'string', 'max:500'],
+            'prompt' => ['nullable', 'string', 'max:3000'],
             'discord_guild_id' => ['nullable', 'string', Rule::in($guilds)],
         ]);
 
         $agent = OfficeAgent::create([...$input, 'discord_guild_id' => $input['discord_guild_id'] ?? null]);
 
         return $this->payload($agent->officeData())->setStatusCode(201);
+    }
+
+    public function updateAgent(Request $request, OfficeAgent $officeAgent): JsonResponse
+    {
+        $input = $request->validate([
+            'purpose' => ['required', 'string', 'max:500'],
+            'prompt' => ['present', 'nullable', 'string', 'max:3000'],
+        ]);
+        $officeAgent->update($input);
+
+        return $this->payload($officeAgent->refresh()->officeData());
     }
 
     public function selectAgentServer(Request $request, OfficeAgent $officeAgent, AssistantService $assistant): JsonResponse
