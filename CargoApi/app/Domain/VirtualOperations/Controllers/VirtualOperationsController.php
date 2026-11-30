@@ -25,18 +25,16 @@ class VirtualOperationsController extends ApiController
         return $this->payload($operations->snapshot($this->company($tenant)));
     }
 
-    public function ask(Request $request, Tenant $tenant, OfficeAgentService $agents): JsonResponse
+    public function ask(Request $request, OfficeAgentService $agents): JsonResponse
     {
         $input = $request->validate([
             'agent' => ['required', 'string', 'max:26'],
             'question' => ['required', 'string', 'max:500'],
+            'history' => ['sometimes', 'array', 'list', 'max:6'],
+            'history.*' => ['required', 'string', 'max:500'],
         ]);
 
-        $desk = in_array($input['agent'], OfficeAgentService::DESKS, true)
-            ? $input['agent']
-            : OfficeAgent::query()->findOrFail($input['agent']);
-
-        return $this->payload(['answer' => $agents->answer($this->company($tenant), $desk, $input['question'])]);
+        return $this->payload($agents->answer($request->user(), $input['agent'], $input['question'], $input['history'] ?? []));
     }
 
     public function agentServers(AssistantService $assistant): JsonResponse

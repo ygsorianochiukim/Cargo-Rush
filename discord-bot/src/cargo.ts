@@ -76,15 +76,22 @@ export class CargoClient {
     });
   }
 
-  async askOfficeAgent(id: string, channelId: string, discordId: string, question: string): Promise<string> {
+  async askOfficeAgent(id: string, channelId: string, discordId: string, question: string, history: string[] = []): Promise<{
+    answer: string; agent: string; handed_off: boolean;
+  }> {
     const response = await this.fetch("assistant/office-agents/" + id + "/ask", {}, {
       method: "POST",
-      body: JSON.stringify({ channel_id: channelId, discord_id: discordId, question }),
+      body: JSON.stringify({ channel_id: channelId, discord_id: discordId, question, history }),
       headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(50_000),
     });
-    const answer = (response as { data?: { answer?: unknown } } | null)?.data?.answer;
-    if (typeof answer !== "string") throw new Error("Cargo Rush returned no office agent answer.");
-    return answer;
+    const data = (response as { data?: { answer?: unknown; agent?: unknown; handed_off?: unknown } } | null)?.data;
+    if (typeof data?.answer !== "string") throw new Error("Cargo Rush returned no office agent answer.");
+    return {
+      answer: data.answer,
+      agent: typeof data.agent === "string" ? data.agent : "Virtual Office Agent",
+      handed_off: data.handed_off === true,
+    };
   }
 
   financeActivity(query: Query): Promise<unknown> {
@@ -150,7 +157,7 @@ export class CargoClient {
     const response = await this.fetcher(url, {
       ...options,
       headers: { Accept: "application/json", Authorization: "Bearer " + this.token, ...options.headers },
-      signal: AbortSignal.timeout(30_000),
+      signal: options.signal ?? AbortSignal.timeout(30_000),
     });
 
     const body = await response.json().catch(() => null);

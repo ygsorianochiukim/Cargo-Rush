@@ -27,7 +27,9 @@ In **Development → Automation Dashboard**, users with **Developer Access** can
 
 The paired bot creates the private text channel on its next check and the Virtual Office shows a link when it is ready. Grant the bot **Manage Channels**, **View Channel**, **Send Messages**, and **Read Message History** in that server. Update the permissions for an existing installation if needed.
 
-Discord administrators can grant other members access to the channel. To ask the agent a question, a member also needs to be listed in Cargo Rush **Assistant Settings**. The agent answers from the Virtual Office's staffing, fleet, and dispatch summary using its assigned purpose.
+Discord administrators can grant other members access to the channel. In **Assistant Settings → Who can message it**, a Cargo Rush administrator links each approved Discord user to their Cargo Rush account. The agent uses that account’s read permissions and sends its answer privately by DM. Follow-up questions can stay in the DM. Type `reset` to end the conversation.
+
+Virtual Office agents use live Cargo Rush records and their configured purpose to answer or hand off questions to specialists. A handoff keeps the requester’s record permissions and shows which specialist answered.
 
 ## Expense receipts
 

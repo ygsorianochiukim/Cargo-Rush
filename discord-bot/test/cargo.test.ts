@@ -70,6 +70,20 @@ describe("CargoClient", () => {
 
     await expect(client.get("payroll")).rejects.toThrow("403 on payroll: This account does not hold payroll.view.");
   });
+
+  it("sends the Discord requester and follow-up context to the office agent", async () => {
+    const fetcher = (async (url: URL, init: RequestInit) => {
+      expect(String(url)).toBe("https://cargo.test/api/v1/assistant/office-agents/agent/ask");
+      expect(JSON.parse(String(init.body))).toEqual({
+        channel_id: "channel", discord_id: "requester", question: "How about next week?", history: ["Who is on leave this week?"],
+      });
+      return json(200, { data: { answer: "Two people are on leave.", agent: "HR Agent", handed_off: true } });
+    }) as typeof fetch;
+
+    const client = new CargoClient("https://cargo.test/api/v1", "token", fetcher);
+    await expect(client.askOfficeAgent("agent", "channel", "requester", "How about next week?", ["Who is on leave this week?"]))
+      .resolves.toEqual({ answer: "Two people are on leave.", agent: "HR Agent", handed_off: true });
+  });
 });
 
 describe("RemoteSettings", () => {

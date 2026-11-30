@@ -171,7 +171,7 @@ it('creates custom office agents and links them to Discord through the paired bo
     $assistant = app(AssistantService::class);
     $assistant->update(['enabled' => true, 'llm_provider' => 'openai', 'api_key' => 'test-key']);
     $discordId = '123456789012345671';
-    $assistant->addDiscordUser($discordId, 'Tester');
+    $discordUser = $assistant->addDiscordUser($discordId, 'Tester');
     $token = $assistant->issueToken();
     $guild = '123456789012345672';
     $channel = '123456789012345673';
@@ -207,6 +207,8 @@ it('creates custom office agents and links them to Discord through the paired bo
     $this->putJson("{$agentsEndpoint}/{$agent}", $instructions)->assertNotFound();
     $this->actingAs($dispatcher)->getJson($agentsEndpoint)->assertForbidden();
     $this->putJson("{$agentsEndpoint}/{$agent}", $instructions)->assertForbidden();
+    $link = "/api/v1/assistant/discord-users/{$discordUser->id}/cargo-account";
+    $this->actingAs($admin)->putJson($link, ['cargo_email' => $other->email])->assertJsonValidationErrors('cargo_email');
 
     Http::fake(['https://api.openai.com/*' => Http::response(['choices' => [['message' => ['content' => 'Overdue trips reviewed.']]]])]);
     $this->actingAs($admin)->postJson('/api/v1/virtual-operations/ask', ['agent' => $agent, 'question' => 'Summarize.'])
@@ -223,6 +225,10 @@ it('creates custom office agents and links them to Discord through the paired bo
     $question = ['channel_id' => $channel, 'discord_id' => $discordId, 'question' => 'What is overdue?'];
     $this->postJson($askEndpoint, [...$question, 'channel_id' => $guild])->assertForbidden();
     $this->postJson($askEndpoint, [...$question, 'discord_id' => $guild])->assertForbidden();
+    $this->postJson($askEndpoint, $question)->assertForbidden();
+    $this->actingAs($admin)->putJson($link, ['cargo_email' => $dispatcher->email])->assertOk()
+        ->assertJsonPath('data.discord_users.0.cargo_email', $dispatcher->email);
+    $this->app['auth']->forgetGuards();
     $this->postJson($askEndpoint, $question)->assertOk()->assertJsonPath('data.answer', 'Overdue trips reviewed.');
     Http::assertSentCount(2);
     foreach (Http::recorded() as [$request]) {
@@ -338,24 +344,48 @@ it('shows each parked company truck and hides trucks with a started delivery', f
         ->and(collect($updated['fleet'])->firstWhere('plate', 'VOC-ASSIGNED')['fleet_status'])->toBe('traveling');
 });
 
-it('answers through the configured AI provider with scoped totals and no roster details', function (): void {
-    Http::fake(['api.openai.com/*' => Http::response(['choices' => [['message' => ['content' => 'One truck is parked.']]]])]);
+it('hands off to the HR specialist and reads live records with the originating account permissions', function (): void {
+    $this->seed(PermissionSeeder::class);
     $admin = User::factory()->create();
     $dispatcher = User::factory()->create(['role' => 'dispatcher']);
-    $question = ['agent' => 'fleet', 'question' => 'How many trucks are parked?'];
+    $developerRole = app(AccessService::class)->createRole(['name' => 'Developer', 'permissions' => ['automation.manage']]);
+    $developer = User::factory()->create(['role' => $developerRole->key]);
+    $question = ['agent' => 'fleet', 'question' => 'Who is on staff?', 'history' => ['I am reviewing staffing.']];
 
     $this->actingAs($dispatcher)->postJson('/api/v1/virtual-operations/ask', $question)->assertForbidden();
     $this->actingAs($admin)->postJson('/api/v1/virtual-operations/ask', $question)->assertUnprocessable();
-    Http::assertNothingSent();
 
-    virtualEmployee('VOC-PRIVATE-NAME');
-    Vehicle::create(['plate' => 'VOC-PRIVATE-PLATE', 'model' => 'Isuzu', 'registration_no' => 'VOC-P1', 'capacity_kg' => 4000]);
+    virtualEmployee('VOC-LIVE-NAME');
+    $foreign = $this->asCompany($this->makeCompany('Foreign HR'), fn () => virtualEmployee('VOC-FOREIGN-NAME'));
     app(AssistantService::class)->update(['enabled' => true, 'llm_provider' => 'openai', 'api_key' => 'test-token']);
 
-    $this->getJson('/api/v1/virtual-operations')->assertOk()->assertJsonPath('data.agent.chat_ready', true);
-    $this->postJson('/api/v1/virtual-operations/ask', $question)->assertOk()->assertJsonPath('data.answer', 'One truck is parked.');
-    Http::assertSent(fn (Request $request) => json_decode($request['messages'][1]['content'], true) === [
-        'snapshot' => ['fleet' => ['parked' => 1, 'traveling' => 0, 'active_in_yard' => 0, 'available' => 1, 'unavailable' => 0]],
-        'question' => $question['question'],
-    ]);
+    $call = fn (string $id, string $name, array $arguments) => [
+        'id' => $id, 'type' => 'function', 'function' => ['name' => $name, 'arguments' => json_encode($arguments)],
+    ];
+    $completion = fn (array $message) => ['choices' => [['message' => $message]]];
+    $handoff = $completion(['tool_calls' => [$call('handoff', 'handoff', ['agent_id' => 'hr'])]]);
+    $records = $completion(['tool_calls' => [
+        $call('records', 'read_cargo_records', ['path' => 'employees']),
+        $call('foreign', 'read_cargo_records', ['path' => 'employees/'.$foreign->id]),
+        $call('blocked', 'read_cargo_records', ['path' => 'assistant/settings']),
+    ]]);
+    Http::fakeSequence('api.openai.com/*')
+        ->push($handoff)->push($records)->push($completion(['content' => 'VOC-LIVE-NAME is on staff.']))
+        ->push($handoff)->push($records)->push($completion(['content' => 'Your account cannot view employee records.']));
+
+    $this->postJson('/api/v1/virtual-operations/ask', $question)->assertOk()
+        ->assertJsonPath('data.agent', 'HR Agent')->assertJsonPath('data.handed_off', true)
+        ->assertJsonPath('data.answer', 'VOC-LIVE-NAME is on staff.');
+    $this->actingAs($developer)->postJson('/api/v1/virtual-operations/ask', $question)->assertOk()
+        ->assertJsonPath('data.agent', 'HR Agent')->assertJsonPath('data.answer', 'Your account cannot view employee records.');
+
+    $requests = Http::recorded()->map(fn (array $pair): Request => $pair[0])->all();
+    expect($requests[0]['messages'][0]['content'])->toContain('Fleet Agent')
+        ->and($requests[1]['messages'][0]['content'])->toContain('HR Agent')
+        ->and($requests[1]['messages'][1]['content'])->toBe($question['history'][0])
+        ->and($requests[2]['messages'][4]['content'])->toContain('VOC-LIVE-NAME')->not->toContain('VOC-FOREIGN-NAME')
+        ->and($requests[2]['messages'][5]['content'])->toContain('not found')
+        ->and($requests[2]['messages'][6]['content'])->toContain('not in the record catalogue')
+        ->and($requests[5]['messages'][4]['content'])->toContain('cannot view')->not->toContain('VOC-LIVE-NAME')
+        ->and($requests[5]['messages'][5]['content'])->toContain('cannot view')->not->toContain('not found');
 });
