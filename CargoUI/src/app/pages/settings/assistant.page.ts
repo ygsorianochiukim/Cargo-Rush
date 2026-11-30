@@ -10,7 +10,6 @@ import {
   AssistantSettingsPayload,
 } from '../../models/assistant/assistant.model';
 import { AssistantService } from '../../services/assistant/assistant.service';
-import { IdentityService } from '../../services/identity/identity.service';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
 
@@ -202,25 +201,11 @@ const SECONDARY =
                 >
                   Remove
                 </button>
-                @if (canLinkDiscordUsers()) {
-                  <form class="flex w-full flex-wrap items-end gap-2"
-                    (submit)="$event.preventDefault(); linkDiscordUser(u.id, cargoEmail.value)">
-                    <label class="grid min-w-48 flex-1 gap-1 text-xs text-cr-ink-muted">
-                      Cargo Rush account for Virtual Office
-                      <input #cargoEmail type="email" [class]="input" [disabled]="busy()"
-                        [value]="u.cargo_email ?? ''" placeholder="name@company.com" />
-                    </label>
-                    <button type="submit" [class]="secondary" [disabled]="busy()">Save link</button>
-                  </form>
-                }
               </li>
             } @empty {
               <li class="py-4 text-center text-[13px] text-cr-ink-muted">Nobody yet. The bot answers no one until you add someone.</li>
             }
           </ul>
-          @if (canLinkDiscordUsers()) {
-            <p class="mt-2 text-xs text-cr-ink-muted">Linked users receive Virtual Office answers in Discord DMs. Clear the email and save to remove a link.</p>
-          }
         </app-card>
 
         <app-card heading="Bot connection" icon="shield" hint="How the bot gets into Cargo Rush" class="xl:col-span-2">
@@ -332,8 +317,6 @@ export class AssistantPage {
 
   protected readonly newId = signal('');
   protected readonly newLabel = signal('');
-  private readonly identity = inject(IdentityService);
-  protected readonly canLinkDiscordUsers = computed(() => this.identity.me()?.role === 'administrator');
 
   protected readonly discordToken = signal('');
 
@@ -421,10 +404,6 @@ export class AssistantPage {
 
   protected removeUser(id: string): void {
     this.run(this.api.removeDiscordUser(id), 'Removed.');
-  }
-
-  protected linkDiscordUser(id: string, email: string): void {
-    this.run(this.api.linkDiscordUser(id, email.trim() || null), 'Cargo Rush account link saved.');
   }
 
   protected setReceiptAccess(user: AssistantDiscordUser, enabled: boolean): void {

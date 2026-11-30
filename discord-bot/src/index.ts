@@ -147,8 +147,8 @@ async function handleOfficeAgent(message: Message, current: BotSettings, agent: 
         if (oldest) officeThreads.delete(oldest);
       }
     } catch (error) {
-      if (error instanceof CargoApiError && error.status === 403) {
-        await send(message, "Ask an administrator to check your Cargo Rush account link in Assistant Settings.");
+      if (error instanceof CargoApiError && error.status === 403 && error.message.includes("Link Discord")) {
+        await send(message, "DM me `link` to get a code. Enter it in your Cargo Rush account menu under Link Discord.");
       } else {
         await send(message, "The agent could not complete the lookup. Try again or ask in Cargo Rush Virtual Office.");
       }
@@ -167,6 +167,17 @@ async function handle(message: Message): Promise<void> {
   });
 
   if (current === null) return;
+  if (message.channel.type === ChannelType.DM && /^link$/i.test(message.content.trim())) {
+    try {
+      const code = await cargo.startOfficeLink(message.author.id, message.author.tag);
+      await send(message, "In Cargo Rush, open your account menu and choose Link Discord. Enter this code and confirm your Discord account:\n\n`" + code + "`\n\nThis code expires in 10 minutes.");
+    } catch (error) {
+      await send(message, error instanceof CargoApiError && error.status === 403
+        ? "An administrator must first approve your Discord account in Cargo Rush Assistant Settings."
+        : "I couldn’t generate a link code. Try again in a moment.");
+    }
+    return;
+  }
   const thread = message.channel.type === ChannelType.DM ? officeThreads.get(message.author.id) : undefined;
   const officeAgent = current.office_agents?.find((agent) => agent.discord_channel_id === message.channelId
     || (thread?.company === current.company_id && thread?.agent === agent.id));

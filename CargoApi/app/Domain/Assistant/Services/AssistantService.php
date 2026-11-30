@@ -212,7 +212,6 @@ class AssistantService
                 'last_used_at' => $token?->last_used_at?->toIso8601String(),
             ],
             'discord_users' => AssistantDiscordUser::query()
-                ->with('cargoUser:id,email')
                 ->orderBy('label')
                 ->orderBy('discord_id')
                 ->get()
@@ -221,7 +220,6 @@ class AssistantService
                     'discord_id' => $u->discord_id,
                     'label' => $u->label,
                     'may_confirm_receipts' => $u->may_confirm_receipts,
-                    'cargo_email' => $u->cargoUser?->email,
                     'added_at' => $u->created_at?->toIso8601String(),
                 ])
                 ->all(),

@@ -70,6 +70,17 @@ export class CargoClient {
     return this.fetch("assistant/bot-config", {});
   }
 
+  async startOfficeLink(discordId: string, tag: string): Promise<string> {
+    const response = await this.fetch("assistant/office-link/start", {}, {
+      method: "POST",
+      body: JSON.stringify({ discord_id: discordId, tag }),
+      headers: { "Content-Type": "application/json" },
+    });
+    const code = (response as { data?: { code?: unknown } } | null)?.data?.code;
+    if (typeof code !== "string") throw new Error("Cargo Rush returned no Discord link code.");
+    return code;
+  }
+
   async finishOfficeAgentChannel(id: string, result: { guild_id: string } | { channel_id: string } | { error: string }): Promise<void> {
     await this.fetch("assistant/office-agents/" + id + "/discord", {}, {
       method: "POST", body: JSON.stringify(result), headers: { "Content-Type": "application/json" },
