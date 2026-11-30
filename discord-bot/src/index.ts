@@ -13,7 +13,7 @@ import { CredentialStore, pair } from "./pairing.js";
 import { deliverPayrollAlerts } from "./payroll-alerts.js";
 import { stampFor } from "./prompt.js";
 import { ReceiptWorkflow } from "./receipts.js";
-import { type BotSettings, channelScope, mayAsk, RemoteSettings } from "./settings.js";
+import { type BotSettings, type OfficeAgent, channelScope, mayAsk, RemoteSettings } from "./settings.js";
 import { splitMessage } from "./split.js";
 import { deliverTestAlert } from "./test-alert.js";
 
@@ -30,6 +30,7 @@ const reports = new FinanceReports(cargo, join(config.DATA_DIR, "finance-deliver
 const memory = new ConversationMemory(config.HISTORY_TURNS, join(config.DATA_DIR, "history.json"));
 const queue = new KeyedQueue();
 const warned = new Set<string>();
+const officeThreads = new Map<string, { company: BotSettings["company_id"]; agent: string; questions: string[] }>();
 
 const RESET = /^(reset|forget( it| that| everything)?|new topic|start over|bagong usapan)[.!]?$/i;
 const CHECK_EVERY_MS = 60_000;
@@ -93,6 +94,70 @@ async function send(message: Message, text: string): Promise<void> {
   }
 }
 
+async function handleOfficeAgent(message: Message, current: BotSettings, agent: OfficeAgent): Promise<void> {
+  const author = message.author.id;
+  const channelId = agent.discord_channel_id;
+  const direct = message.channel.type === ChannelType.DM;
+  const text = cleanText(message);
+  if (!channelId || !text || !current.enabled || !mayAsk(current, author)) return;
+
+  const channel = await privateTextChannel(message.client, channelId);
+  if (channel.guildId !== agent.discord_guild_id || channel.topic !== officeAgentTopic(agent.id)) return;
+  if (direct) {
+    const member = await channel.guild.members.fetch({ user: author, force: true }).catch(() => null);
+    if (!member || !channel.permissionsFor(member).has(PermissionFlagsBits.ViewChannel)) return;
+  }
+  if (text.length > 500) {
+    await send(message, "Please keep your question to 500 characters.");
+    return;
+  }
+
+  await queue.run("office:" + author, async () => {
+    const thread = officeThreads.get(author);
+    const history = thread?.company === current.company_id && thread?.agent === agent.id ? thread.questions : [];
+    if (RESET.test(text)) {
+      officeThreads.delete(author);
+      await send(message, "Conversation cleared. Ask in an agent’s channel to start again.");
+      return;
+    }
+
+    const stopTyping = keepTyping(message);
+    try {
+      const reply = await cargo.askOfficeAgent(agent.id, channelId, author, text, history);
+      const latest = await settings.get(false);
+      if (!latest.enabled || latest.company_id !== current.company_id || !mayAsk(latest, author)) return;
+      const verified = await privateTextChannel(message.client, channelId);
+      if (verified.topic !== officeAgentTopic(agent.id)) return;
+
+      try {
+        const heading = reply.handed_off ? "Handed off to " + reply.agent : reply.agent;
+        const followUp = direct ? "" : "\n\nAsk follow-up questions in this DM or type reset to end the conversation.";
+        for (const part of splitMessage(heading + "\n\n" + reply.answer + followUp)) {
+          await message.author.send({ content: part, allowedMentions: { parse: [] } });
+        }
+      } catch {
+        if (!direct) await send(message, "Enable DMs from this server or ask in Cargo Rush Virtual Office to get a private reply.");
+        return;
+      }
+
+      officeThreads.delete(author);
+      officeThreads.set(author, { company: current.company_id, agent: agent.id, questions: [...history, text].slice(-6) });
+      if (officeThreads.size > 250) {
+        const oldest = officeThreads.keys().next().value;
+        if (oldest) officeThreads.delete(oldest);
+      }
+    } catch (error) {
+      if (error instanceof CargoApiError && error.status === 403) {
+        await send(message, "Ask an administrator to check your Cargo Rush account link in Assistant Settings.");
+      } else {
+        await send(message, "The agent could not complete the lookup. Try again or ask in Cargo Rush Virtual Office.");
+      }
+    } finally {
+      stopTyping();
+    }
+  });
+}
+
 async function handle(message: Message): Promise<void> {
   if (message.author.bot) return;
 
@@ -102,32 +167,11 @@ async function handle(message: Message): Promise<void> {
   });
 
   if (current === null) return;
-  const officeAgent = current.office_agents?.find((agent) => agent.discord_channel_id === message.channelId);
+  const thread = message.channel.type === ChannelType.DM ? officeThreads.get(message.author.id) : undefined;
+  const officeAgent = current.office_agents?.find((agent) => agent.discord_channel_id === message.channelId
+    || (thread?.company === current.company_id && thread?.agent === agent.id));
   if (officeAgent) {
-    if (!current.enabled || !mayAsk(current, message.author.id)) return;
-    const text = cleanText(message);
-    if (!text) return;
-    const channel = await privateTextChannel(message.client, message.channelId);
-    if (channel.guildId !== officeAgent.discord_guild_id || channel.topic !== officeAgentTopic(officeAgent.id)) return;
-
-    if (text.length > 500) {
-      await send(message, "Please keep your question to 500 characters.");
-      return;
-    }
-
-    const stopTyping = keepTyping(message);
-    try {
-      const answer = await cargo.askOfficeAgent(officeAgent.id, message.channelId, message.author.id, text);
-      const latest = await settings.get(false);
-      if (!latest.enabled || latest.company_id !== current.company_id || !mayAsk(latest, message.author.id)) return;
-      const verified = await privateTextChannel(message.client, message.channelId);
-      if (verified.topic !== officeAgentTopic(officeAgent.id)) return;
-      await send(message, answer);
-    } catch (error) {
-      console.error(stamp() + " Office agent could not answer.", error instanceof CargoApiError ? error.status : undefined);
-    } finally {
-      stopTyping();
-    }
+    await handleOfficeAgent(message, current, officeAgent);
     return;
   }
   if (message.channel.type === ChannelType.GuildText && message.channel.topic?.startsWith(OFFICE_AGENT_TOPIC_PREFIX)) return;

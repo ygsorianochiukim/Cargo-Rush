@@ -4,9 +4,13 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -21,10 +25,16 @@ import { OfficeAgentForm } from '../../shared/office-agent-form';
 import { ErrorState } from '../../shared/states';
 import { TripDialog } from '../../shared/trip-dialog';
 import { fleetLabels, YardSnapshot } from './fleet-monitor';
-import { OfficeAgent, OfficeDesk, officeAgents } from './office-agents';
+import { OfficeAgent, OfficeDesk, additionalOfficeAgents, officeAgents } from './office-agents';
 import { OfficePerson, OfficeYard } from './office-yard';
 import { Appearance, OperationsAvatar } from './operations-avatar';
 type WorkStatus = OfficePerson['work_status'];
+
+interface AgentReply {
+  answer: string;
+  agent: string;
+  handed_off: boolean;
+}
 
 interface Room {
   id: string;
@@ -76,8 +86,10 @@ export class VirtualOperationsPage {
   private readonly identity = inject(IdentityService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
   private readonly tripDialog = inject(TripDialog);
   private readonly cancelQuestion = new Subject<void>();
+  private readonly agentLog = viewChild<ElementRef<HTMLElement>>('agentLog');
   private pendingReload = false;
 
   protected readonly snapshot = signal<OperationsSnapshot | null>(null);
@@ -93,10 +105,10 @@ export class VirtualOperationsPage {
   protected readonly agentOpen = signal(false);
   protected readonly agentDesk = signal<OfficeAgent | CustomOfficeAgent | null>(null);
   protected readonly agentQuestion = signal('');
-  protected readonly agentAnswer = signal('');
+  protected readonly agentConversation = signal<(AgentReply & { question: string })[]>([]);
   protected readonly agentError = signal('');
   protected readonly agentBusy = signal(false);
-  protected readonly officeAgents = officeAgents;
+  protected readonly officeAgents = [...officeAgents, ...additionalOfficeAgents];
   protected readonly fleetLabels = fleetLabels;
   protected readonly appearance = signal<Appearance | null>(null);
   protected readonly layout = signal<{ rooms: Room[]; positions: Position[] } | null>(null);
@@ -312,7 +324,7 @@ export class VirtualOperationsPage {
     this.select(null);
   }
 
-  protected openDesk(desk: OfficeDesk | CustomOfficeAgent): void {
+  protected openDesk(desk: OfficeDesk | OfficeAgent | CustomOfficeAgent): void {
     if (!('question' in desk) && !('purpose' in desk)) {
       this.agentOpen.set(true);
       return;
@@ -331,7 +343,7 @@ export class VirtualOperationsPage {
   protected closeDesk(): void {
     this.cancelQuestion.next();
     this.agentDesk.set(null);
-    this.agentAnswer.set('');
+    this.agentConversation.set([]);
     this.agentError.set('');
   }
 
@@ -340,18 +352,28 @@ export class VirtualOperationsPage {
     const question = this.agentQuestion().trim();
     if (!desk || !question || this.agentBusy() || !this.snapshot()?.agent.chat_ready) return;
 
-    this.agentAnswer.set('');
     this.agentError.set('');
     this.agentBusy.set(true);
     this.api
-      .post<{ answer: string }>('virtual-operations/ask', { agent: desk.id, question })
+      .post<AgentReply>('virtual-operations/ask', {
+        agent: desk.id,
+        question,
+        history: this.agentConversation().slice(-6).map((turn) => turn.question),
+      })
       .pipe(
         takeUntil(this.cancelQuestion),
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.agentBusy.set(false)),
       )
       .subscribe({
-        next: ({ answer }) => this.agentAnswer.set(answer),
+        next: (reply) => {
+          this.agentConversation.update((turns) => [...turns.slice(-11), { ...reply, question }]);
+          if (this.agentQuestion().trim() === question) this.agentQuestion.set('');
+          afterNextRender(() => {
+            const log = this.agentLog()?.nativeElement;
+            if (log) log.scrollTop = log.scrollHeight;
+          }, { injector: this.injector });
+        },
         error: (error: HttpErrorResponse) => {
           this.agentError.set(
             error.error?.errors?.question?.[0] ??

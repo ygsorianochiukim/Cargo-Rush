@@ -44,6 +44,10 @@ export class AssistantService {
     return this.api.deleteItem<AssistantSettings>(`assistant/discord-users/${id}`);
   }
 
+  linkDiscordUser(id: string, email: string | null): Observable<AssistantSettings> {
+    return this.api.put<AssistantSettings>(`assistant/discord-users/${id}/cargo-account`, { cargo_email: email });
+  }
+
   approvePairing(id: string): Observable<AssistantSettings> {
     return this.api.post<AssistantSettings>(`assistant/pairings/${id}/approve`, {});
   }

@@ -31,6 +31,7 @@ export interface AssistantDiscordUser {
   discord_id: string;
   label: string | null;
   may_confirm_receipts: boolean;
+  cargo_email: string | null;
   added_at: string | null;
 }
 

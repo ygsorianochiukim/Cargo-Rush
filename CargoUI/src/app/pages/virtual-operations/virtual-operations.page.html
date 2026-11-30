@@ -321,9 +321,22 @@
     </dl>
   </div>
   @if (snapshot()?.agent?.chat_ready) {
+    @if (agentConversation().length) {
+      <div #agentLog class="mb-4 grid max-h-[40vh] gap-3 overflow-y-auto pr-2" role="log" aria-label="Agent conversation">
+        @for (turn of agentConversation(); track turn) {
+          <div>
+            <p class="text-sm"><strong>You</strong> {{ turn.question }}</p>
+            <div class="agent-answer">
+              <p class="font-semibold">{{ turn.handed_off ? 'Handed off to ' : '' }}{{ turn.agent }}</p>
+              <p class="mt-2">{{ turn.answer }}</p>
+            </div>
+          </div>
+        }
+      </div>
+    }
     <form class="agent-form" (ngSubmit)="askAgent()">
       <label
-        >Your question
+        >{{ agentConversation().length ? 'Ask a follow-up' : 'Your question' }}
         <textarea
           name="question"
           rows="3"
@@ -332,7 +345,7 @@
           (ngModelChange)="agentQuestion.set($event)"
         ></textarea>
       </label>
-      <p class="results">The question and summary counts go to your configured AI provider.</p>
+      <p class="results">Your question and relevant records are sent to the configured AI provider.</p>
       <button
         type="submit"
         class="vo-button primary"
@@ -346,9 +359,6 @@
     }
     @if (agentError()) {
       <p class="error" role="alert">{{ agentError() }}</p>
-    }
-    @if (agentAnswer()) {
-      <p class="agent-answer" role="status">{{ agentAnswer() }}</p>
     }
   } @else {
     <p class="results">

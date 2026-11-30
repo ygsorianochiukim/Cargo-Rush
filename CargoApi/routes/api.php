@@ -1213,6 +1213,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('settings', [AssistantController::class, 'show']);
                 Route::put('settings', [AssistantController::class, 'update']);
                 Route::post('discord-users', [AssistantController::class, 'storeDiscordUser']);
+                Route::put('discord-users/{discordUser}/cargo-account', [AssistantController::class, 'linkDiscordUser']);
                 Route::delete('discord-users/{discordUser}', [AssistantController::class, 'destroyDiscordUser']);
                 Route::post('token', [AssistantController::class, 'issueToken']);
                 Route::delete('token', [AssistantController::class, 'revokeToken']);

@@ -21,8 +21,13 @@ export const officeAgents = [
   },
 ] as const;
 
-export type OfficeAgent = (typeof officeAgents)[number];
-export type OfficeDesk = OfficeAgent | { id: 'discord'; name: string; x: number; y: number };
+export const additionalOfficeAgents = [
+  { id: 'hr', name: 'HR Agent', question: 'What employee or leave records can I review?' },
+  { id: 'finance', name: 'Finance Agent', question: 'What needs attention in billing?' },
+] as const;
+
+export type OfficeAgent = (typeof officeAgents)[number] | (typeof additionalOfficeAgents)[number];
+export type OfficeDesk = (typeof officeAgents)[number] | { id: 'discord'; name: string; x: number; y: number };
 export const discordDesk: OfficeDesk = {
   id: 'discord',
   name: 'Discord Assistant',
