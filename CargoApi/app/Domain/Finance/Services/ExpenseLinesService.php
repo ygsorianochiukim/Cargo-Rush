@@ -88,8 +88,7 @@ class ExpenseLinesService
         $postedTripCosts = $tripCosts->groupBy($tripDay)
             ->map(static fn (Collection $logs): array => [
                 'fuel_cents' => (int) $logs->sum('posted_fuel_cents'),
-                'allowance_cents' => (int) $logs->sum(static fn (DeliveryLog $log): int =>
-                    $log->posted_driver_allowance_cents + $log->posted_helper_allowance_cents + $log->posted_allowance_cents),
+                'allowance_cents' => (int) $logs->sum(static fn (DeliveryLog $log): int => $log->posted_driver_allowance_cents + $log->posted_helper_allowance_cents + $log->posted_allowance_cents),
                 'driver_salary_cents' => (int) $logs->sum('posted_driver_salary_cents'),
                 'helper_salary_cents' => (int) $logs->sum('posted_helper_salary_cents'),
             ])
