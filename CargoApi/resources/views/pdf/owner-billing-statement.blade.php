@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Owner statement of account</title>
+    <style>
+        @page { margin: 12mm; }
+        body { font: 9pt 'DejaVu Sans', sans-serif; color: #161616; }
+        header { text-align: center; margin-bottom: 12pt; }
+        header img { max-height: 54pt; max-width: 290pt; }
+        h1 { font-size: 14pt; margin: 4pt 0 0; }
+        .company { font-size: 15pt; font-weight: bold; }
+        .meta { width: 100%; margin-bottom: 9pt; }
+        .meta td { width: 50%; vertical-align: top; }
+        .right { text-align: right; }
+        .grid { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8pt; }
+        .grid th, .grid td { border: 0.6pt solid #4c5158; padding: 4pt; overflow-wrap: break-word; }
+        .grid th { background-color: #eef1f6; }
+        .grid tr { page-break-inside: avoid; }
+        .total { font-weight: bold; background: #eef1f6; }
+        .num { text-align: right; white-space: nowrap; }
+        .summary { margin: 11pt 0 0 auto; border-collapse: collapse; width: 34%; page-break-inside: avoid; }
+        .summary td { padding: 4pt 7pt; border: 0.6pt solid #4c5158; }
+        .signatures { margin-top: 25pt; width: 100%; table-layout: fixed; text-align: center; page-break-inside: avoid; }
+        .signatures td { width: 25%; }
+        .line { display: block; margin: 20pt 24pt 2pt; border-bottom: 0.6pt solid #4c5158; }
+    </style>
+</head>
+<body>
+@php($money = static fn (int $cents): string => number_format($cents / 100, 2))
+<header>
+    @if ($logo)<img src="{{ $logo }}" alt="{{ $company?->name }}">
+    @else <div class="company">{{ $company?->name ?? 'Cargo Rush Trucking Services' }}</div>
+    @endif
+    <h1>STATEMENT OF ACCOUNT</h1>
+</header>
+<table class="meta"><tr>
+    <td>
+        <div><strong>Truck owner</strong> {{ $owner['name'] }}</div>
+        @if ($owner['business_name'])<div>{{ $owner['business_name'] }}</div>@endif
+        <div><strong>Truck plate</strong> {{ implode(', ', $owner['plates']) }}</div>
+        <div><strong>Billing period</strong> {{ $cutoff['label'] }}</div>
+    </td>
+    <td class="right"><strong>Scheduled billing date</strong> {{ $cutoff['due_on'] }}<br>Currency PHP</td>
+</tr></table>
+<table class="grid">
+    <thead><tr>
+        <th style="width:8%">Date / Trip</th><th style="width:6%">Plate</th><th style="width:12%">Destination</th><th style="width:4%">Zone</th>
+        <th style="width:7%">Amount</th><th style="width:9%">Driver</th><th style="width:6%">Driver wage</th>
+        <th style="width:12%">Helpers</th><th style="width:6%">Helper wages</th><th style="width:5%">Fuel</th>
+        <th style="width:6%">Allowance</th><th style="width:6%">Trip costs</th><th style="width:7%">Cargo Rush share</th><th style="width:6%">Trip net</th>
+    </tr></thead>
+    <tbody>
+    @forelse ($rows as $row)
+        <tr>
+            <td>{{ $row['on'] }}<br>{{ $row['reference'] }}</td><td>{{ $row['plate'] }}</td><td>{{ $row['destination'] }}</td><td>{{ $row['zone'] }}</td>
+            <td class="num">{{ $money($row['gross_cents']) }}</td><td>{{ $row['driver'] }}</td><td class="num">{{ $money($row['driver_salary_cents']) }}</td>
+            <td>{{ implode(', ', $row['helpers']) }}</td><td class="num">{{ $money($row['helper_salary_cents']) }}</td><td class="num">{{ $money($row['fuel_cents']) }}</td>
+            <td class="num">{{ $money($row['allowance_cents']) }}</td><td class="num">{{ $money($row['run_costs_cents']) }}</td>
+            <td class="num">{{ $money($row['commission_cents']) }}<br>{{ rtrim(rtrim(number_format($row['fleet_keeps_bp'] / 100, 2, '.', ''), '0'), '.') }}%</td>
+            <td class="num">{{ $money($row['run_net_cents']) }}</td>
+        </tr>
+    @empty
+        <tr><td colspan="14">No trips included in this statement.</td></tr>
+    @endforelse
+        <tr class="total">
+            <td colspan="4">TRIP TOTALS</td><td class="num">{{ $money($cutoff['gross_cents']) }}</td><td></td>
+            <td class="num">{{ $money((int) $rows->sum('driver_salary_cents')) }}</td><td></td>
+            <td class="num">{{ $money((int) $rows->sum('helper_salary_cents')) }}</td><td class="num">{{ $money((int) $rows->sum('fuel_cents')) }}</td>
+            <td class="num">{{ $money((int) $rows->sum('allowance_cents')) }}</td><td class="num">{{ $money((int) $rows->sum('run_costs_cents')) }}</td>
+            <td class="num">{{ $money($cutoff['commission_cents']) }}</td><td class="num">{{ $money((int) $rows->sum('run_net_cents')) }}</td>
+        </tr>
+    </tbody>
+</table>
+<table class="summary">
+    <tr><td>Trip income</td><td class="num">{{ $money($cutoff['gross_cents']) }}</td></tr>
+    <tr><td>Less Cargo Rush share</td><td class="num">{{ $money($cutoff['commission_cents']) }}</td></tr>
+    <tr><td>Less wages, fuel and allowance</td><td class="num">{{ $money($cutoff['wages_cents'] + $cutoff['fuel_cents'] + $cutoff['allowance_cents']) }}</td></tr>
+    @if ($cutoff['maintenance_cents'] !== 0)<tr><td>Less maintenance</td><td class="num">{{ $money($cutoff['maintenance_cents']) }}</td></tr>@endif
+    @if ($cost_adjustment_cents !== 0)<tr><td>Settlement cost adjustment</td><td class="num">{{ $money($cost_adjustment_cents) }}</td></tr>@endif
+    <tr class="total"><td>{{ $cutoff['net_cents'] < 0 ? 'Amount owed by owner' : 'Net amount to owner' }}</td><td class="num">{{ $money(abs($cutoff['net_cents'])) }}</td></tr>
+</table>
+<table class="signatures"><tr>
+    <td>Prepared by<span class="line"></span>Name and signature</td>
+    <td>Reviewed by<span class="line"></span>Name and signature</td>
+    <td>Approved by<span class="line"></span>Name and signature</td>
+    <td>Payment received by<span class="line"></span>Name, signature and date</td>
+</tr></table>
+</body>
+</html>

@@ -42,13 +42,14 @@ class Trip extends Model
     use BelongsToCompany, HasFactory, HasUlids, SoftDeletes;
 
     protected $fillable = [
-        'reference', 'customer_id', 'origin', 'destination', 'cargo',
+        'reference', 'customer_id', 'origin', 'destination', 'cargo', 'trip_type', 'delivery_stops',
         'origin_lat', 'origin_lng', 'destination_lat', 'destination_lng',
         'weight_kg', 'pieces', 'handling', 'driver_id',
         'vehicle_id', 'truck_category_id', 'truck_size_id', 'status', 'pickup_place', 'dropoff_place',
         'scheduled_at', 'eta', 'distance_total_m',
         'price_cents', 'currency', 'billed_at', 'requested_by',
         'driver_allowance_cents', 'helper_allowance_cents', 'toll_cents',
+        'driver_salary_cents', 'helper_salary_cents', 'allowance_cents',
         'pricing_zone_id', 'pricing_bracket_id', 'fuel_adjustment_bp', 'fuel_surcharge_cents',
         'pricing_source', 'pricing_note',
         'trucker_id', 'trucker_vehicle_id', 'trucker_driver_id', 'booking_source',
@@ -58,6 +59,7 @@ class Trip extends Model
     {
         return [
             'weight_kg' => 'integer',
+            'delivery_stops' => 'array',
             'origin_lat' => 'float',
             'origin_lng' => 'float',
             'destination_lat' => 'float',
@@ -67,6 +69,9 @@ class Trip extends Model
             'price_cents' => 'integer',
             'driver_allowance_cents' => 'integer',
             'helper_allowance_cents' => 'integer',
+            'driver_salary_cents' => 'integer',
+            'helper_salary_cents' => 'integer',
+            'allowance_cents' => 'integer',
             'toll_cents' => 'integer',
             'fuel_adjustment_bp' => 'integer',
             'fuel_surcharge_cents' => 'integer',
@@ -86,6 +91,15 @@ class Trip extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    public function totalAllowanceCents(): ?int
+    {
+        if ($this->allowance_cents === null && $this->driver_allowance_cents === null && $this->helper_allowance_cents === null) {
+            return null;
+        }
+
+        return (int) $this->allowance_cents + (int) $this->driver_allowance_cents + (int) $this->helper_allowance_cents;
     }
 
     public function driver(): BelongsTo
@@ -120,6 +134,28 @@ class Trip extends Model
     public function helperIds(): array
     {
         return $this->helpers->pluck('id')->all();
+    }
+
+    /** @return array<string, array{seat: string, salary_cents: ?int}> */
+    public function crewPayShares(): array
+    {
+        $shares = [];
+
+        if ($this->driver_id !== null) {
+            $shares[$this->driver_id] = ['seat' => 'driver', 'salary_cents' => $this->driver_salary_cents];
+        }
+
+        $helpers = array_values(array_diff($this->helperIds(), [$this->driver_id]));
+        $count = count($helpers);
+        $total = $this->helper_salary_cents;
+        $each = $count > 0 && $total !== null ? intdiv($total, $count) : null;
+        $remainder = $each === null ? 0 : $total % $count;
+
+        foreach ($helpers as $position => $id) {
+            $shares[$id] = ['seat' => 'helper', 'salary_cents' => $each === null ? null : $each + (int) ($position < $remainder)];
+        }
+
+        return $shares;
     }
 
     public function vehicle(): BelongsTo

@@ -287,6 +287,8 @@ it('replaces five-day alerts with tenant-scoped billing and payment reminders on
     $createInvoice(['trip_id' => null]);
     $createInvoice([], '2026-11-05 15:59:59');
     $createInvoice([], '2026-11-30 16:00:00');
+    $createInvoice(['billed_at' => '2026-11-27'], '2026-11-15 16:30:00');
+    $createInvoice(['billed_at' => '2026-12-07'], '2026-11-25 16:30:00');
     $this->asCompany($this->makeCompany('Other Receivables Company'), $createInvoice);
 
     $this->withToken($assistant->issueToken());
@@ -304,17 +306,22 @@ it('replaces five-day alerts with tenant-scoped billing and payment reminders on
             ->assertJsonPath('data.events.0.balances.0.balance_cents', 100_000);
     }
     $activity('2026-11-21', 'aged-receivables')->assertJsonCount(0, 'data.events');
-    $activity('2026-11-28')
+    $activity('2026-11-28')->assertJsonCount(0, 'data.events');
+    $activity('2026-11-29')
         ->assertJsonCount(1, 'data.events')
         ->assertJsonPath('data.events.0.id', 'payment:2026-11-06')
-        ->assertJsonPath('data.events.0.payment_target', '2026-11-28')
+        ->assertJsonPath('data.events.0.payment_target', '2026-11-29')
         ->assertJsonPath('data.events.0.invoice_count', 1)
         ->assertJsonPath('data.events.0.balances.0.balance_cents', 75_000);
     $activity('2026-12-07')
         ->assertJsonCount(1, 'data.events')
         ->assertJsonPath('data.events.0.id', 'billing:2026-11-26')
         ->assertJsonPath('data.events.0.end', '2026-12-05')
-        ->assertJsonPath('data.events.0.payment_target', '2026-12-18');
+        ->assertJsonPath('data.events.0.payment_target', '2026-12-19');
+    $activity('2026-12-09')->assertJsonCount(1, 'data.events')
+        ->assertJsonPath('data.events.0.id', 'payment:2026-11-16');
+    $activity('2026-12-19')->assertJsonCount(1, 'data.events')
+        ->assertJsonPath('data.events.0.id', 'payment:2026-11-26');
 });
 
 it('never hands the key to anyone but the bot token', function (): void {

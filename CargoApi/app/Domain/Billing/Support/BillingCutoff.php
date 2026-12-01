@@ -6,6 +6,7 @@ namespace App\Domain\Billing\Support;
 
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Shared\Enums\InvoiceDirection;
+use App\Domain\Trip\Models\Trip;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 
@@ -20,7 +21,13 @@ class BillingCutoff
             return null;
         }
 
-        $date = $invoice->trip->deliveryLog?->delivered_at ?? $invoice->trip->scheduled_at;
+        return self::forTrip($invoice->trip);
+    }
+
+    /** @return array{start: string, end: string, billing_from: string, billing_to: string, payment_target: string}|null */
+    public static function forTrip(Trip $trip): ?array
+    {
+        $date = $trip->deliveryLog?->delivered_at ?? $trip->scheduled_at;
 
         return $date === null ? null : self::forDate($date);
     }
@@ -39,13 +46,18 @@ class BillingCutoff
         };
 
         $billingTo = $end->addDays(3);
+        $paymentDate = match ($end->day) {
+            5 => $end->day(19),
+            15 => $end->day(min(29, $end->daysInMonth)),
+            25 => $end->startOfMonth()->addMonth()->day(9),
+        };
 
         return [
             'start' => $start->toDateString(),
             'end' => $end->toDateString(),
             'billing_from' => $end->addDays(2)->toDateString(),
             'billing_to' => $billingTo->toDateString(),
-            'payment_target' => $billingTo->addDays(10)->toDateString(),
+            'payment_target' => $paymentDate->toDateString(),
         ];
     }
 }

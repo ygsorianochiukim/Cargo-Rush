@@ -96,6 +96,7 @@
               <input
                 type="text"
                 [formControlName]="field.key"
+                [attr.inputmode]="field.digitsOnly ? 'numeric' : null"
                 [placeholder]="field.placeholder ?? ''"
                 [class]="inputClass"
               />

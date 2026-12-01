@@ -70,6 +70,7 @@ class PayslipPrintable implements Printable
                 ['key' => 'item', 'label' => 'Item'],
                 ['key' => 'amount', 'label' => 'Amount', 'align' => 'right'],
             ],
+            'trip_records' => self::tripRecordColumns(),
         ];
     }
 
@@ -89,6 +90,7 @@ class PayslipPrintable implements Printable
 
             L::table('earnings', 'What you earned', 'earnings', $tables['earnings'], 1, ['title' => 'What you earned', 'space_before' => 0, 'size' => 9]),
             L::table('deductions', 'What was held back', 'deductions', $tables['deductions'], 2, ['title' => 'What was held back', 'space_before' => 6, 'size' => 9]),
+            L::table('trip_records', 'Trip records', 'trip_records', $tables['trip_records'], 3, ['title' => 'Trip records this cutoff', 'space_before' => 6, 'size' => 8]),
 
             L::line('rule_takehome', 'Line above take-home pay', 'bottom', 0, 2, 186, '#b9c2cd', 0.6),
             L::text('takehome_label', 'Take-home pay label', 'bottom', 0, 7, 90, 'Take-home pay', $caption),
@@ -192,6 +194,7 @@ class PayslipPrintable implements Printable
             'tables' => [
                 'earnings' => ['rows' => $earnings, 'foot' => [['item' => 'Total earned', 'amount' => self::peso($line['gross_cents'])]]],
                 'deductions' => ['rows' => $deductions, 'foot' => [['item' => 'Total held back', 'amount' => self::peso($line['deductions_cents'])]]],
+                'trip_records' => ['rows' => self::tripRecordRows($line)],
             ],
         ];
     }

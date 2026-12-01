@@ -55,7 +55,10 @@ class VehicleRequest extends ApiFormRequest
 
             'share_bp' => ['nullable', 'integer', 'min:0', 'max:5000'],
 
-            'owner_trucker_id' => ['nullable', 'string', 'exists:truckers,id'],
+            'owner_trucker_id' => [
+                'nullable', 'string',
+                Rule::exists('truckers', 'id')->where('company_id', app(Tenant::class)->id()),
+            ],
         ];
     }
 

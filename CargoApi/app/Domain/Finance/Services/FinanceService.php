@@ -474,11 +474,15 @@ class FinanceService
 
     public function updateEntry(LedgerEntry $entry, LedgerEntryData $data): LedgerEntry
     {
-        $this->refuseEditsToPostedFigures($entry, $data);
-
         return DB::transaction(function () use ($entry, $data): LedgerEntry {
+            $entry = LedgerEntry::query()->lockForUpdate()->findOrFail($entry->getKey());
+            $this->refuseEditsToPostedFigures($entry, $data);
             $updated = $this->ledger->update($entry, $data);
-            $this->writeHelpers($updated, $data);
+            $postedHelperPay = $updated->date === null ? 0 : (int) DeliveryLog::query()
+                ->where('posted_truck_id', $updated->truck_id)
+                ->whereDate('posted_on', $updated->date->toDateString())
+                ->sum('posted_helper_salary_cents');
+            $this->writeHelpers($updated, $data, $postedHelperPay);
 
             return $updated->refresh();
         });
@@ -522,6 +526,21 @@ class FinanceService
 
         if ($posted['trip_costs'] && $changes('allowance_cents', (int) $entry->allowance_cents)) {
             $errors['allowance_cents'] = 'Allowances on this day come from a delivered trip. Correct them on the trip.';
+        }
+
+        if ($posted['trip_costs']) {
+            foreach (['driver_salary_cents', 'helper_salary_cents'] as $column) {
+                if ($column === 'helper_salary_cents' && $data->wasGiven('helpers')) {
+                    continue;
+                }
+
+                if ($changes($column, (int) $entry->{$column}) && DeliveryLog::query()
+                    ->where('posted_truck_id', $entry->truck_id)
+                    ->whereDate('posted_on', $entry->date->toDateString())
+                    ->where('posted_'.$column, '>', 0)->exists()) {
+                    $errors[$column] = 'Salary on this day was posted from a delivered trip. Correct it on the trip.';
+                }
+            }
         }
 
         if ($errors !== []) {
@@ -569,15 +588,15 @@ class FinanceService
             ->exists();
     }
 
-    private function writeHelpers(LedgerEntry $entry, LedgerEntryData $data): void
+    private function writeHelpers(LedgerEntry $entry, LedgerEntryData $data, int $postedHelperPay = 0): void
     {
         if ($data->wasGiven('helpers')) {
-            $this->syncHelperLines($entry, $data->helpers ?? []);
+            $this->syncHelperLines($entry, $data->helpers ?? [], $postedHelperPay);
 
             return;
         }
 
-        if (! $data->wasGiven('helper_salary_cents')) {
+        if (! $data->wasGiven('helper_salary_cents') || $postedHelperPay > 0) {
             return;
         }
 
@@ -599,7 +618,7 @@ class FinanceService
     }
 
     /** @param array<int, array{driver_id: ?string, salary_cents: int}> $lines */
-    public function syncHelperLines(LedgerEntry $entry, array $lines): void
+    public function syncHelperLines(LedgerEntry $entry, array $lines, int $postedHelperPay = 0): void
     {
         $entry->helpers()->delete();
 
@@ -612,7 +631,7 @@ class FinanceService
         }
 
         $entry->forceFill([
-            'helper_salary_cents' => (int) array_sum(array_column($lines, 'salary_cents')),
+            'helper_salary_cents' => $postedHelperPay + (int) array_sum(array_column($lines, 'salary_cents')),
         ])->save();
 
         $entry->unsetRelation('helpers');
@@ -778,13 +797,13 @@ class FinanceService
         return $row->refresh();
     }
 
-    public function chargeTripCosts(string $truckId, CarbonInterface $date, int $fuelDelta, int $allowanceDelta): ?LedgerEntry
+    public function chargeTripCosts(string $truckId, CarbonInterface $date, int $fuelDelta, int $allowanceDelta, int $driverDelta = 0, int $helperDelta = 0): ?LedgerEntry
     {
-        if ($fuelDelta === 0 && $allowanceDelta === 0) {
+        if ($fuelDelta === 0 && $allowanceDelta === 0 && $driverDelta === 0 && $helperDelta === 0) {
             return null;
         }
 
-        $adding = $fuelDelta > 0 || $allowanceDelta > 0;
+        $adding = $fuelDelta > 0 || $allowanceDelta > 0 || $driverDelta > 0 || $helperDelta > 0;
 
         $row = $adding
             ? $this->openDailyRowForTruck($truckId, $date)
@@ -794,9 +813,12 @@ class FinanceService
             return null;
         }
 
+        $row = LedgerEntry::query()->lockForUpdate()->findOrFail($row->getKey());
         $row->update([
             'fuel_cents' => max(0, (int) $row->fuel_cents + $fuelDelta),
             'allowance_cents' => max(0, (int) $row->allowance_cents + $allowanceDelta),
+            'driver_salary_cents' => max(0, (int) $row->driver_salary_cents + $driverDelta),
+            'helper_salary_cents' => max(0, (int) $row->helper_salary_cents + $helperDelta),
         ]);
 
         return $row->refresh();

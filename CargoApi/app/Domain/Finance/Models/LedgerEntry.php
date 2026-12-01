@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Domain\Finance\Models;
 
 use App\Domain\Customer\Models\Customer;
+use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\User;
 use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
 use App\Domain\Trip\Models\Trip;
 use Database\Factories\LedgerEntryFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -70,6 +72,21 @@ class LedgerEntry extends Model
     public function helpers(): HasMany
     {
         return $this->hasMany(LedgerEntryHelper::class)->orderBy('position');
+    }
+
+    public function scopeWithPostedTripDriverSalary(Builder $query): Builder
+    {
+        return $query->addSelect([
+            'posted_trip_driver_salary_cents' => DeliveryLog::query()
+                ->selectRaw('COALESCE(SUM(posted_driver_salary_cents), 0)')
+                ->whereColumn('posted_truck_id', 'ledger_entries.truck_id')
+                ->whereColumn('posted_on', 'ledger_entries.date'),
+        ]);
+    }
+
+    public function manualDriverSalaryCents(): int
+    {
+        return max(0, (int) $this->driver_salary_cents - (int) $this->posted_trip_driver_salary_cents);
     }
 
     public function totalExpensesCents(): int

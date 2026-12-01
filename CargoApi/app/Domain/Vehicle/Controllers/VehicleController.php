@@ -6,6 +6,7 @@ namespace App\Domain\Vehicle\Controllers;
 
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Vehicle\Models\Vehicle;
 use App\Domain\Vehicle\Requests\MaintenanceJobRequest;
 use App\Domain\Vehicle\Requests\VehicleRequest;
@@ -34,6 +35,18 @@ class VehicleController extends ApiController
     public function show(Vehicle $vehicle): JsonResponse
     {
         return $this->item(new VehicleResource($vehicle));
+    }
+
+    public function owners(Request $request): JsonResponse
+    {
+        $page = Trucker::query()->orderBy('name')->orderBy('id')
+            ->paginate($this->perPage($request), ['id', 'name', 'business_name', 'phone']);
+
+        return $this->payload($page->items(), [
+            'page' => $page->currentPage(),
+            'per_page' => $page->perPage(),
+            'total' => $page->total(),
+        ]);
     }
 
     public function store(VehicleRequest $request): JsonResponse

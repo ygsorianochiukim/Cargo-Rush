@@ -195,7 +195,7 @@ describe('rented trucks', function (): void {
             'owner_name' => 'Delfin Uy', 'owner_trucker_id' => $this->shareOwner->getKey(),
         ]);
 
-        $this->closed = PayrollCalendar::default()->justClosed();
+        $this->closed = PayrollCalendar::of([5, 15, 25], 25)->justClosed();
 
         $this->haul = function (Vehicle $vehicle, int $priceCents): void {
             $this->travelTo($this->closed->start->copy()->addDays(2)->setTime(14, 0));

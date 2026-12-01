@@ -60,6 +60,7 @@ use App\Domain\Supplier\Controllers\SupplierController;
 use App\Domain\Tenancy\Controllers\CarrierController;
 use App\Domain\Tenancy\Controllers\CompanyController;
 use App\Domain\Tenancy\Controllers\RegistrationController;
+use App\Domain\Trip\Controllers\DeliveryStoreController;
 use App\Domain\Trip\Controllers\DriverTripController;
 use App\Domain\Trip\Controllers\TripController;
 use App\Domain\Trucker\Controllers\CrewController;
@@ -262,6 +263,7 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::get('trips', [TripController::class, 'index'])->middleware('permission:trips.view');
+        Route::get('delivery-stores', [DeliveryStoreController::class, 'index'])->middleware('permission:trips.view');
         Route::get('trips/{trip}', [TripController::class, 'show'])->middleware('permission:trips.view');
         // The Official Trip Ticket and the dispatch checklist, filled in for printing.
         Route::get('trips/{trip}/ticket', [TripController::class, 'ticket'])->middleware('permission:trips.view');
@@ -274,7 +276,10 @@ Route::prefix('v1')->group(function (): void {
         // unit and the time, and `assigned` follows from them — so it is a verb,
         // not a status PATCH.
         Route::middleware('permission:trips.manage')->group(function (): void {
+            Route::post('delivery-stores', [DeliveryStoreController::class, 'store']);
+            Route::patch('delivery-stores/{store}', [DeliveryStoreController::class, 'update']);
             Route::post('trips', [TripController::class, 'store']);
+            Route::patch('trips/{trip}/delivery-stores', [TripController::class, 'updateDeliveryStores'])->name('trips.delivery-stores.update');
             Route::match(['put', 'patch'], 'trips/{trip}', [TripController::class, 'update']);
             Route::delete('trips/{trip}', [TripController::class, 'destroy']);
             Route::post('trips/{trip}/confirm', [TripController::class, 'confirm']);
@@ -322,6 +327,8 @@ Route::prefix('v1')->group(function (): void {
          *
          * Writing a unit stays where it was — that is the yard's record.
          */
+        Route::get('vehicles/owners', [VehicleController::class, 'owners'])
+            ->middleware('permission:vehicles.manage,truckers.view');
         Route::middleware('permission:vehicles.view,expenses.view,finance.view')->group(function (): void {
             Route::get('vehicles', [VehicleController::class, 'index']);
             Route::get('vehicles/{vehicle}', [VehicleController::class, 'show']);
@@ -600,6 +607,7 @@ Route::prefix('v1')->group(function (): void {
          * the phone.
          */
         Route::middleware('permission:truckers.manage')->group(function (): void {
+            Route::post('truckers/owners', [TruckerController::class, 'storeOwner']);
             Route::post('truckers/{trucker}/approve', [TruckerController::class, 'approve']);
             Route::post('truckers/{trucker}/suspend', [TruckerController::class, 'suspend']);
             Route::post('truckers/{trucker}/wallet', [TruckerController::class, 'settle']);
@@ -669,6 +677,8 @@ Route::prefix('v1')->group(function (): void {
                  * what the week costs without being able to pay any of it.
                  */
                 Route::get('payables', PayablesController::class);
+                Route::get('payables/trucks', [PayablesController::class, 'trucks']);
+                Route::get('payables/subcontractor-rates', [PayablesController::class, 'subcontractorRates']);
 
                 /**
                  * What each rented-share or sub-contracted truck's owner is
@@ -679,10 +689,13 @@ Route::prefix('v1')->group(function (): void {
                  */
                 Route::get('payables/owners', [OwnerPayablesController::class, 'index']);
                 Route::get('payables/owners/{trucker}/history', [OwnerPayablesController::class, 'history']);
+                Route::get('payables/owners/{trucker}/statement.pdf', [OwnerPayablesController::class, 'statementPdf']);
             });
 
             Route::post('payables/owners/{trucker}/settle', [OwnerPayablesController::class, 'settle'])
                 ->middleware('permission:truckers.manage');
+            Route::patch('payables/subcontractor-rates/{vehicle}', [PayablesController::class, 'updateSubcontractorRate'])
+                ->middleware('permission:vehicles.manage');
 
             Route::middleware('permission:finance.manage')->group(function (): void {
                 Route::post('trucks', [FinanceController::class, 'storeTruck']);
@@ -752,7 +765,9 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('cutoff-requests/pending', [PayrollCutoffRequestController::class, 'pending']);
 
                 Route::get('crew-report', [CrewPayReportController::class, 'index']);
-                Route::get('crew-report/{employee}', [CrewPayReportController::class, 'show']);
+                Route::get('crew-report/drivers', [CrewPayReportController::class, 'drivers']);
+                Route::get('crew-report/salaries', [CrewPayReportController::class, 'salaries']);
+                Route::get('crew-report/{employee}', [CrewPayReportController::class, 'show'])->withTrashed();
 
                 Route::get('{run}', [PayrollController::class, 'show']);
                 Route::get('{run}/document.pdf', [PayrollController::class, 'pdf']);

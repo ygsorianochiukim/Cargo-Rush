@@ -3,13 +3,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 
 import { StatusValue } from '../../models/shared/status.model';
-import { Trip } from '../../models/trip/trip.model';
+import { TRIP_TYPE_LABELS, Trip } from '../../models/trip/trip.model';
 import { IdentityService } from '../../services/identity/identity.service';
 import { TripService } from '../../services/trip/trip.service';
 import { statusLabel } from '../../shared/status';
 import { Card } from '../../shared/card';
 import { Confirm } from '../../shared/confirm';
 import { Column, DataTable } from '../../shared/data-table';
+import { groupByCutoff } from '../../shared/billing-cutoff';
 import { FilterBar, FilterOption } from '../../shared/filter-bar';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
@@ -37,8 +38,10 @@ import { allPages } from '../../services/shared/all-pages';
         [hint]="requests().length + ' waiting'"
         [padded]="false"
         class="mb-4 block">
+        @for (group of requestGroups(); track group.key) {
+        <h3 class="border-y border-cr-line bg-cr-tint px-4 py-2 text-[13px] font-semibold">{{ group.label }}</h3>
         <ul class="flex flex-col">
-          @for (request of requests(); track request.id) {
+          @for (request of group.rows; track request.id) {
             <li
               class="flex flex-wrap items-center gap-3 border-b border-cr-line/70 px-4 py-3 last:border-0">
               <span class="min-w-0 flex-1">
@@ -101,6 +104,7 @@ import { allPages } from '../../services/shared/all-pages';
             </li>
           }
         </ul>
+        }
       </app-card>
     }
 
@@ -123,6 +127,7 @@ import { allPages } from '../../services/shared/all-pages';
       <app-data-table
         [columns]="columns"
         [rows]="rows()"
+        [billingCutoff]="cutoffFor"
         [minWidth]="1100"
         rowAction="Edit trip"
         [deletable]="true"
@@ -174,6 +179,9 @@ export class TripsPage {
       .filter((trip) => trip.status === 'pending')
       .sort((a, b) => tripNumber(b.reference) - tripNumber(a.reference)),
   );
+
+  protected readonly cutoffFor = (trip: Trip) => trip.billing_cutoff;
+  protected readonly requestGroups = computed(() => groupByCutoff(this.requests(), this.cutoffFor));
 
   protected readonly filters = computed<FilterOption[]>(() => {
     const rows = this.all() ?? [];
@@ -289,8 +297,16 @@ export class TripsPage {
   protected readonly tripLabel = (t: Trip) => t.reference;
 
   protected readonly columns: Column<Trip>[] = [
-    { label: 'Reference', kind: 'strong', value: (t) => t.reference },
-    { label: 'Route', value: (t) => `${t.origin} → ${t.destination}`, sub: (t) => t.cargo },
+    {
+      label: 'Reference', kind: 'strong', value: (t) => t.reference,
+      sub: (t) => TRIP_TYPE_LABELS[t.trip_type ?? 'normal'],
+    },
+    {
+      label: 'Route', value: (t) => `${t.origin} → ${t.destination}`,
+      sub: (t) => t.delivery_stops?.length
+        ? `${t.cargo} · ${t.delivery_stops.length} ${t.delivery_stops.length === 1 ? 'store' : 'stores'}`
+        : t.cargo,
+    },
     {
       label: 'Driver',
       value: (t) => t.driver_name ?? t.trucker_driver_name ?? t.trucker_name,

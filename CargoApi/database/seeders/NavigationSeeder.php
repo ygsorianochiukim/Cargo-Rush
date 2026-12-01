@@ -14,14 +14,15 @@ class NavigationSeeder extends Seeder
     {
         $items = [
             ['dashboard', 'Dashboard', 'dashboard', '/dashboard', 100, true, true, 'Operations', null, null],
-            ['fleet-dashboard', 'Fleet Dashboard', 'fleet', '/fleet-dashboard', 105, false, true, 'Operations', null, null],
             ['truck-dashboard', 'Truck Dashboard', 'gauge', '/truck-dashboard', 106, false, true, 'Operations', 'finance.view', null],
             ['trips', 'Trip Management', 'route', '/trips', 110, true, true, 'Operations', 'trips.view', 'trips.requests'],
+            ['stores', 'Store Management', 'map-pin', '/stores', 115, false, true, 'Operations', 'trips.view', null],
             ['dispatch', 'Dispatch Monitoring', 'dispatch', '/dispatch', 120, false, true, 'Operations', 'dispatch.view', null],
             ['delivery-logs', 'Delivery Logs', 'clipboard', '/delivery-logs', 130, true, true, 'Operations', 'delivery.view', null],
             ['gps', 'GPS Dashboard', 'map-pin', '/gps', 140, true, true, 'Operations', 'gps.view', null],
 
             ['vehicles', 'Vehicle Management', 'fleet', '/vehicles', 200, false, true, 'Fleet', 'vehicles.view', null],
+            ['fleet-dashboard', 'Fleet Dashboard', 'fleet', '/fleet-dashboard', 205, false, true, 'Fleet', null, null],
             ['drivers', 'Drivers Management', 'profile', '/drivers', 210, false, true, 'Fleet', 'drivers.view', null],
             ['helpers', 'Helpers Management', 'customers', '/helpers', 215, false, true, 'Fleet', 'drivers.view', null],
             ['truckers', 'Truckers', 'fleet', '/truckers', 220, false, true, 'Fleet', 'truckers.view', 'truckers.pending'],

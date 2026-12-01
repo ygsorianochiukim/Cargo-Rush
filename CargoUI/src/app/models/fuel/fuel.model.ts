@@ -1,5 +1,6 @@
 import { StatusValue } from '../shared/status.model';
 import { Timestamped } from '../shared/envelope.model';
+import { BillingCutoff } from '../billing/billing.model';
 
 export interface FuelRecord extends Timestamped {
   id: string;
@@ -33,6 +34,7 @@ export interface FuelRecordPayload {
 }
 
 export interface TripFuel {
+  billing_cutoff?: BillingCutoff | null;
   id: string;
   trip_id: string;
   reference: string | null;

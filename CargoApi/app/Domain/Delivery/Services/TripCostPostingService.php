@@ -29,6 +29,7 @@ class TripCostPostingService
     public function sync(DeliveryLog $log): DeliveryLog
     {
         return DB::transaction(function () use ($log): DeliveryLog {
+            $log = DeliveryLog::withTrashed()->lockForUpdate()->findOrFail($log->getKey());
             $this->takeOff($log);
 
             $trip = Trip::withTrashed()->find($log->trip_id);
@@ -38,24 +39,34 @@ class TripCostPostingService
             }
 
             $fuel = (int) $log->fuel_cost_cents;
-            $driver = (int) $trip->driver_allowance_cents;
-            $helper = (int) $trip->helper_allowance_cents;
+            $driverAllowance = (int) $trip->driver_allowance_cents;
+            $helperAllowance = (int) $trip->helper_allowance_cents;
+            $allowance = (int) $trip->allowance_cents;
+            $driverSalary = (int) $trip->driver_salary_cents;
+            $helperSalary = (int) $trip->helper_salary_cents;
             $toll = (int) $trip->toll_cents;
 
-            if ($fuel + $driver + $helper + $toll === 0) {
+            $totalAllowance = $driverAllowance + $helperAllowance + $allowance;
+
+            if ($fuel + $totalAllowance + $driverSalary + $helperSalary + $toll === 0) {
                 return $log;
             }
 
             $truck = $this->finance->truckForVehicle($trip->vehicle_id, $trip->vehicle?->plate);
             $on = $log->delivered_at->copy()->startOfDay();
 
-            $this->finance->chargeTripCosts($truck->getKey(), $on, $fuel, $driver + $helper);
+            $this->finance->chargeTripCosts($truck->getKey(), $on, $fuel, $totalAllowance, $driverSalary, $helperSalary);
 
             $log->forceFill([
                 'posted_fuel_cents' => $fuel,
-                'posted_driver_allowance_cents' => $driver,
-                'posted_helper_allowance_cents' => $helper,
-                'posted_toll_expense_id' => $toll > 0 ? $this->chargeToll($trip, $truck->getKey(), $on, $toll)->getKey() : null,
+                'posted_driver_allowance_cents' => $driverAllowance,
+                'posted_helper_allowance_cents' => $helperAllowance,
+                ...array_filter([
+                    'posted_allowance_cents' => $allowance,
+                    'posted_driver_salary_cents' => $driverSalary,
+                    'posted_helper_salary_cents' => $helperSalary,
+                ]),
+                ...($toll > 0 ? ['posted_toll_expense_id' => $this->chargeToll($trip, $truck->getKey(), $on, $toll)->getKey()] : []),
                 'posted_truck_id' => $truck->getKey(),
                 'posted_on' => $on->toDateString(),
             ])->saveQuietly();
@@ -71,7 +82,9 @@ class TripCostPostingService
                 $log->posted_truck_id,
                 $log->posted_on,
                 -(int) $log->posted_fuel_cents,
-                -((int) $log->posted_driver_allowance_cents + (int) $log->posted_helper_allowance_cents),
+                -((int) $log->posted_driver_allowance_cents + (int) $log->posted_helper_allowance_cents + (int) $log->posted_allowance_cents),
+                -(int) $log->posted_driver_salary_cents,
+                -(int) $log->posted_helper_salary_cents,
             );
         }
 
@@ -83,7 +96,12 @@ class TripCostPostingService
             'posted_fuel_cents' => 0,
             'posted_driver_allowance_cents' => 0,
             'posted_helper_allowance_cents' => 0,
-            'posted_toll_expense_id' => null,
+            ...array_map(static fn () => 0, array_filter([
+                'posted_allowance_cents' => $log->posted_allowance_cents,
+                'posted_driver_salary_cents' => $log->posted_driver_salary_cents,
+                'posted_helper_salary_cents' => $log->posted_helper_salary_cents,
+            ])),
+            ...($log->posted_toll_expense_id !== null ? ['posted_toll_expense_id' => null] : []),
             'posted_truck_id' => null,
             'posted_on' => null,
         ])->saveQuietly();

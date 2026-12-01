@@ -43,6 +43,10 @@ function table(list: Row[] | null, inputs: Record<string, unknown> = {}) {
     pageCount(): number;
   };
   return Object.assign(state, {
+    groupHeaders: () => {
+      fixture.detectChanges();
+      return [...(fixture.nativeElement as HTMLElement).querySelectorAll('th[scope="rowgroup"]')];
+    },
     range: () => {
       fixture.detectChanges();
       return (fixture.nativeElement as HTMLElement).querySelector('app-table-pager [aria-live]')?.textContent?.trim();
@@ -91,6 +95,25 @@ describe('searching', () => {
 });
 
 describe('paging', () => {
+  it('keeps each cut-off together across pages and shows its heading after filtering', () => {
+    const t = table(rows(6), {
+      pageSize: 2,
+      billingCutoff: (row: Row) => Number(row.id) % 2 === 0
+        ? { start: '2026-11-16', end: '2026-11-25' }
+        : { start: '2026-11-26', end: '2026-12-05' },
+    });
+
+    expect(t.page().map((row) => row.id)).toEqual(['1', '3']);
+    expect(t.groupHeaders()).toHaveLength(1);
+    t.pageIndex.set(1);
+    expect(t.page().map((row) => row.id)).toEqual(['5', '0']);
+    expect(t.groupHeaders()).toHaveLength(2);
+
+    t.term.set('isuzu');
+    expect(t.matched().map((row) => row.id)).toEqual(['0', '2', '4']);
+    expect(t.groupHeaders()).toHaveLength(1);
+  });
+
   it('shows a page of the size asked for', () => {
     const t = table(rows(20), { pageSize: 5 });
 

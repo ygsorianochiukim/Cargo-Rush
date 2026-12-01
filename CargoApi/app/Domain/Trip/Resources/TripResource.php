@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Trip\Resources;
 
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Inspection\Services\InspectionService;
 use App\Domain\Shared\Enums\BookingSource;
 use App\Domain\Shared\Enums\InvoiceDirection;
@@ -24,6 +25,8 @@ class TripResource extends ApiResource
             'origin_lat' => $this->origin_lat,
             'origin_lng' => $this->origin_lng,
             'destination' => $this->destination,
+            'trip_type' => $this->trip_type,
+            'delivery_stops' => $this->delivery_stops ?? [],
             'destination_lat' => $this->destination_lat,
             'destination_lng' => $this->destination_lng,
             'mapped' => $this->isMapped(),
@@ -36,6 +39,9 @@ class TripResource extends ApiResource
             'currency' => $this->currency,
             'driver_allowance_cents' => $this->driver_allowance_cents,
             'helper_allowance_cents' => $this->helper_allowance_cents,
+            'driver_salary_cents' => $this->driver_salary_cents,
+            'helper_salary_cents' => $this->helper_salary_cents,
+            'allowance_cents' => $this->totalAllowanceCents(),
             'toll_cents' => $this->toll_cents,
 
             'needs_zone' => $this->price_cents === null,
@@ -86,6 +92,7 @@ class TripResource extends ApiResource
             'pickup_place' => $this->pickup_place,
             'dropoff_place' => $this->dropoff_place,
             'scheduled_at' => $this->iso($this->scheduled_at),
+            'billing_cutoff' => BillingCutoff::forTrip($this->resource),
             'dispatched_at' => $this->whenLoaded('dispatchRecord', fn () => $this->iso($this->dispatchRecord?->dispatched_at)),
             'eta' => $this->iso($this->eta),
             'distance_total_m' => $this->distance_total_m,

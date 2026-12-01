@@ -21,6 +21,8 @@ class CurrentTripResource extends ApiResource
             'reference' => $this->reference,
             'origin' => $this->origin,
             'destination' => $this->destination,
+            'trip_type' => $this->trip_type,
+            'delivery_stops' => $this->delivery_stops ?? [],
             'cargo' => $this->cargo,
             'weight_kg' => $this->weight_kg,
             'customer' => $this->customer?->name,

@@ -19,6 +19,7 @@ const glass = ['#a8dce0', '#729fae', '#578898'] as const;
 
 export function furnishing(...parts: Furniture[]): Furniture {
   return {
+    originX: Math.min(...parts.map((part) => part.originX)),
     depth: Math.max(...parts.map((part) => part.depth)),
     faces: parts.flatMap((part) => part.faces),
     shadow: parts.find((part) => part.shadow)?.shadow,

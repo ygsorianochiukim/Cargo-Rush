@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Dispatch\Resources;
 
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Dispatch\Models\DispatchRecord;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
@@ -17,6 +18,7 @@ class DispatchRecordResource extends ApiResource
             'id' => $this->id,
             'trip_id' => $this->trip_id,
             'reference' => $this->trip?->reference,
+            'billing_cutoff' => $this->trip === null ? null : BillingCutoff::forTrip($this->trip),
             'vehicle_id' => $this->vehicle_id,
             'vehicle_plate' => $this->vehicle?->plate,
             'dispatched_at' => $this->iso($this->dispatched_at),

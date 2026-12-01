@@ -14,10 +14,11 @@ export interface FieldSpec {
     | 'checkbox'
     | 'file';
   required?: boolean;
+  digitsOnly?: boolean;
   hint?: string | ((values: Record<string, unknown>, editing: boolean) => string);
   placeholder?: string;
   blank?: unknown;
-  options?: () => { value: string; label: string }[];
+  options?: (initialValue: unknown) => { value: string; label: string }[];
   accept?: string;
   min?: number;
   max?: number;

@@ -19,7 +19,7 @@ class DispatchRecordRepository extends Repository
     public function query(): Builder
     {
         return NumberOrder::newestTripFirst(DispatchRecord::query()
-            ->with(['trip:id,reference', 'vehicle:id,plate']))
+            ->with(['trip:id,reference,scheduled_at', 'trip.deliveryLog:id,trip_id,delivered_at', 'vehicle:id,plate']))
             ->orderByDesc('dispatched_at');
     }
 

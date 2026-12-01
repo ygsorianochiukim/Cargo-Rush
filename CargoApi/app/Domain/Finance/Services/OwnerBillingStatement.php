@@ -1,0 +1,54 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Finance\Services;
+
+use App\Domain\Tenancy\Services\LogoStore;
+use App\Domain\Tenancy\Support\Tenant;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\Response;
+
+class OwnerBillingStatement
+{
+    public function __construct(private readonly Tenant $tenant, private readonly LogoStore $logos) {}
+
+    public function download(array $owner, array $cutoff): Response
+    {
+        return Pdf::loadView('pdf.owner-billing-statement', $this->data($owner, $cutoff))
+            ->setPaper('a3', 'landscape')
+            ->download("owner-statement-{$cutoff['start']}-{$cutoff['end']}.pdf");
+    }
+
+    /** @return array<string, mixed> */
+    public function data(array $owner, array $cutoff): array
+    {
+        $company = $this->tenant->company();
+        $costsByTrip = collect($cutoff['costs'])->filter(fn (array $cost): bool => isset($cost['trip_id']))->groupBy('trip_id');
+        $rows = collect($cutoff['runs'])->where('counted', true)->map(static function (array $run) use ($costsByTrip): array {
+            $costs = $costsByTrip->get($run['trip_id'], collect());
+            $wages = $costs->where('kind', OwnerPayablesService::WAGES);
+            $crewAndRoad = (int) $costs->sum('cents');
+
+            return [
+                ...$run,
+                'driver_salary_cents' => (int) $wages->where('seat', 'driver')->sum('cents'),
+                'helper_salary_cents' => (int) $wages->where('seat', 'helper')->sum('cents'),
+                'fuel_cents' => (int) $costs->where('kind', OwnerPayablesService::FUEL)->sum('cents'),
+                'allowance_cents' => (int) $costs->where('kind', OwnerPayablesService::ALLOWANCE)->sum('cents'),
+                'run_costs_cents' => $crewAndRoad,
+                'run_net_cents' => $run['share_cents'] - $crewAndRoad,
+            ];
+        })->sortBy([['plate', 'asc'], ['on', 'asc'], ['reference', 'asc']])->values();
+
+        return [
+            'company' => $company,
+            'logo' => $this->logos->dataUri($company?->logo_path),
+            'owner' => $owner,
+            'cutoff' => $cutoff,
+            'rows' => $rows,
+            'cost_adjustment_cents' => $cutoff['costs_cents'] - $cutoff['wages_cents'] - $cutoff['fuel_cents']
+                - $cutoff['allowance_cents'] - $cutoff['maintenance_cents'],
+        ];
+    }
+}

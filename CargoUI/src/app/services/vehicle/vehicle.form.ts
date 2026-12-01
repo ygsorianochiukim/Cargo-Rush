@@ -1,10 +1,11 @@
-import { inject } from '@angular/core';
+import { inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { Vehicle } from '../../models/vehicle/vehicle.model';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
 import { DriverService } from '../driver/driver.service';
 import { RateCardService } from '../pricing/pricing.service';
-import { TruckerService } from '../trucker/trucker.service';
+import { allPages } from '../shared/all-pages';
 import { VehicleService } from './vehicle.service';
 
 function isHired(values: Record<string, unknown>): boolean {
@@ -23,7 +24,6 @@ export function vehicleSpec(
 ): RecordSpec<Vehicle> {
   const vehicles = inject(VehicleService);
   const drivers = inject(DriverService);
-  const truckers = inject(TruckerService);
   const rateCard = inject(RateCardService);
 
   const roster: { value: string; label: string }[] = [];
@@ -32,10 +32,13 @@ export function vehicleSpec(
     roster.push(...res.data.map((d) => ({ value: d.id, label: d.name })));
   });
 
-  const partners: { value: string; label: string }[] = [];
-  truckers.list({ per_page: 100 }).subscribe((res) => {
-    partners.length = 0;
-    partners.push(...res.data.map((t) => ({ value: t.id, label: t.name })));
+  const partners = signal<{ value: string; label: string }[]>([]);
+  allPages((query) => vehicles.owners(query)).pipe(takeUntilDestroyed()).subscribe({
+    next: (rows) => partners.set(rows.map((trucker) => ({
+      value: trucker.id,
+      label: [trucker.name, trucker.business_name, trucker.phone].filter(Boolean).join(' · '),
+    }))),
+    error: () => partners.set([]),
   });
 
   const types: { value: string; label: string }[] = [];
@@ -116,13 +119,13 @@ export function vehicleSpec(
         key: 'arrangement',
         label: 'Arrangement',
         kind: 'select',
-        options: () => [
-          { value: 'owned', label: 'Owned by the fleet' },
-          { value: 'rented', label: 'Rented — flat monthly fee' },
-          { value: 'rented_share', label: 'Rented — share of what it earns' },
-          { value: 'subcontracted', label: 'Sub-contracted' },
-        ],
-        hint: 'Owned keeps every peso. The other three pay somebody.',
+        options: (initialValue) =>
+          [
+            { value: 'owned', label: 'Owned by the fleet' },
+            { value: 'rented', label: 'Rented — flat monthly fee' },
+            { value: 'rented_share', label: 'Rented — share of what it earns' },
+            { value: 'subcontracted', label: 'Sub-contracted' },
+          ].filter(({ value }) => value === 'owned' || value === 'subcontracted' || value === initialValue),
       },
       {
         key: 'wheels',
@@ -167,7 +170,7 @@ export function vehicleSpec(
         key: 'owner_trucker_id',
         label: 'Owner',
         kind: 'select',
-        options: () => partners,
+        options: partners,
         showWhen: (values) => sharesRevenue(values),
         hint: 'The share is credited to their wallet. They need a trucker record first.',
       },

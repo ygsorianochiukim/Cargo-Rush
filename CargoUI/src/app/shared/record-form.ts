@@ -62,6 +62,11 @@ export class RecordForm {
   });
 
   private readonly values = signal<Record<string, unknown>>({});
+  private readonly initialValues = computed(() => {
+    const spec = this.spec();
+    const record = this.record();
+    return record && spec?.toForm ? spec.toForm(record) : {};
+  });
 
   protected readonly visibleFields = computed(() => {
     const spec = this.spec();
@@ -107,8 +112,7 @@ export class RecordForm {
       const spec = this.spec();
       if (spec === null) return;
 
-      const record = this.record();
-      const values = record && spec.toForm ? spec.toForm(record) : {};
+      const values = this.initialValues();
 
       const controls: Record<string, FormControl> = {};
 
@@ -148,13 +152,14 @@ export class RecordForm {
   }
 
   protected optionsFor(field: FieldSpec) {
-    return field.options?.() ?? [];
+    return field.options?.(this.initialValues()[field.key]) ?? [];
   }
 
   protected errorFor(key: string): string | null {
     const control = this.form().get(key);
     if (!control || control.valid || !(control.touched || control.dirty)) return null;
     if (control.hasError('required')) return 'This field is required.';
+    if (control.hasError('pattern')) return 'Use digits 0–9 only.';
     if (control.hasError('min')) return 'This value is too small.';
     if (control.hasError('max')) return 'This value is too large.';
 
@@ -252,6 +257,7 @@ export class RecordForm {
     const validators = [];
 
     if (field.required) validators.push(Validators.required);
+    if (field.digitsOnly) validators.push(Validators.pattern(/^[0-9]+$/));
     if (field.min !== undefined) validators.push(Validators.min(field.min));
     if (field.max !== undefined) validators.push(Validators.max(field.max));
 

@@ -34,6 +34,7 @@
         table.grid { width: 100%; border-collapse: collapse; }
         table.grid th { font-weight: normal; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7a8c; padding: 1.4mm 1.5mm 1.4mm 0; }
         table.grid td { border-bottom: 0.2mm solid #eef1f4; padding: 1.6mm 1.5mm 1.6mm 0; vertical-align: top; }
+        table.grid.trip-records td { padding-top: 1mm; padding-bottom: 1mm; }
         table.grid tr.foot td { border-bottom: 0; border-top: 0.3mm solid #dfe4ea; font-weight: bold; }
         table.grid tr.striped td { background: #f6f8fa; }
         table.grid tr.bold td { font-weight: bold; }
@@ -68,7 +69,7 @@
                     @if (trim($fill($e['title'], $values)) !== '')
                         <div class="caption" style="font-size: {{ max(6, $e['size'] - 1) }}pt;">{{ $fill($e['title'], $values) }}</div>
                     @endif
-                    <table class="grid">
+                    <table class="grid{{ $e['table'] === 'trip_records' ? ' trip-records' : '' }}">
                         <thead>
                             <tr>
                                 @foreach ($columns as $c)

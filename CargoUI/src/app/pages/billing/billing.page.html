@@ -158,7 +158,7 @@
             [disabled]="updating()"
             (click)="markBilled()"
           >
-            Mark as billed ({{ count }})
+            {{ updating() ? 'Preparing billing sheet…' : 'Mark as billed & download (' + count + ')' }}
           </button>
         }
         @if (billedSelection().length; as count) {

@@ -7,10 +7,13 @@ namespace App\Domain\Finance\Services;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Finance\Models\Expense;
+use App\Domain\Finance\Models\Truck;
 use App\Domain\Payroll\Models\PayRun;
+use App\Domain\Payroll\Support\PayrollCalendar;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\VehicleArrangement;
+use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Models\WalletEntry;
 use App\Domain\Trucker\Services\WalletService;
@@ -20,7 +23,9 @@ use App\Domain\Vehicle\Services\TruckRentService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class PayablesService
 {
@@ -28,6 +33,7 @@ class PayablesService
         private readonly WalletService $wallet,
         private readonly PayrollCostService $payroll,
         private readonly OwnerPayablesService $owners,
+        private readonly Tenant $tenant,
     ) {}
 
     /** @return array<string, mixed> */
@@ -47,6 +53,129 @@ class PayablesService
             'in_flight_cents' => array_sum(array_column($groups, 'in_flight_cents')),
             'groups' => $groups,
             ...($includePayrollDrafts ? ['payroll_drafts' => $this->payrollDrafts()] : []),
+        ];
+    }
+
+    public function truckCutoff(?string $date, bool $ownerBilling = false): array
+    {
+        $calendar = $ownerBilling ? $this->owners->calendar() : PayrollCalendar::for($this->tenant->company());
+        $billingDay = $ownerBilling
+            ? Carbon::parse(now(BillingCutoff::TIMEZONE)->toDateString())->subDays($calendar->releaseLagDays)->addDay()
+            : null;
+        $period = $date === null
+            ? $calendar->justClosed($billingDay)
+            : $calendar->between(Carbon::parse($date), Carbon::parse($date))[0];
+        $start = $period->start->toDateString();
+        $end = $period->end->toDateString();
+        $today = now();
+
+        $balances = collect($this->owners->byTruck($period))
+            ->map(fn (int $amount, string $id): array => ['vehicle_id' => $id, 'truck_id' => null, 'kind' => 'owner', 'cents' => $amount])
+            ->values();
+        $expenses = Expense::query()->where('status', StatusValue::Pending->value)
+            ->whereHas('category')
+            ->where(fn (Builder $query) => $query->whereNotNull('vehicle_id')->orWhereNotNull('truck_id')->orWhereNotNull('trip_id'))
+            ->where(fn (Builder $query) => $query
+                ->where(fn (Builder $ordinary) => $ordinary->whereNull('scheduled_due_on')
+                    ->whereDate('date', '>=', $start)->whereDate('date', '<=', $end))
+                ->orWhere(fn (Builder $scheduled) => $scheduled
+                    ->whereDate('scheduled_due_on', '>=', $start)->whereDate('scheduled_due_on', '<=', $end)))
+            ->with(['trip' => fn ($trip) => $trip->withTrashed()->select('id', 'vehicle_id')])
+            ->get();
+        foreach ($expenses as $expense) {
+            $balances->push([
+                'vehicle_id' => $expense->vehicle_id ?? $expense->trip?->vehicle_id,
+                'truck_id' => $expense->truck_id,
+                'kind' => 'expense',
+                'cents' => (int) $expense->amount_cents,
+            ]);
+        }
+
+        $bills = $this->billsOwedAsOf($today, $start, $end);
+        $jobsByBill = MaintenanceJob::query()->whereIn('invoice_id', $bills->pluck('invoice.id')->all())
+            ->get(['invoice_id', 'vehicle_id'])->groupBy('invoice_id');
+        foreach ($bills as $bill) {
+            $invoice = $bill['invoice'];
+            $vehicles = ($jobsByBill->get($invoice->id) ?? collect())->pluck('vehicle_id')
+                ->push($invoice->trip?->vehicle_id)->filter()->unique()->values();
+            if ($vehicles->count() === 1) {
+                $balances->push(['vehicle_id' => $vehicles[0], 'truck_id' => null, 'kind' => 'supplier', 'cents' => $bill['owed_cents']]);
+            }
+        }
+
+        $trucks = Truck::query()->whereKey($balances->pluck('truck_id')->filter()->unique()->all())->get()->keyBy('id');
+        $vehicleIds = $balances->pluck('vehicle_id')->concat($trucks->pluck('vehicle_id'))->filter()->unique()->all();
+        $vehicles = Vehicle::withTrashed()->whereKey($vehicleIds)->get(['id', 'plate', 'model'])->keyBy('id');
+        $rows = $balances->groupBy(function (array $line) use ($trucks): string {
+            $vehicleId = $line['vehicle_id'] ?? $trucks->get($line['truck_id'])?->vehicle_id;
+
+            return $vehicleId !== null ? 'vehicle:'.$vehicleId : 'truck:'.($line['truck_id'] ?? '');
+        })->map(function (Collection $lines, string $key) use ($vehicles, $trucks): ?array {
+            [$type, $id] = explode(':', $key, 2);
+            $vehicle = $type === 'vehicle' ? $vehicles->get($id) : null;
+            $truck = $type === 'truck' ? $trucks->get($id) : null;
+            $total = (int) $lines->sum('cents');
+            if (($vehicle === null && $truck === null) || $lines->every(fn (array $line): bool => $line['cents'] === 0)) {
+                return null;
+            }
+
+            return [
+                'id' => $key,
+                'plate' => $vehicle?->plate ?? $truck?->plate,
+                'label' => $vehicle?->model ?? $truck?->label,
+                'owner_cents' => (int) $lines->where('kind', 'owner')->sum('cents'),
+                'expense_cents' => (int) $lines->where('kind', 'expense')->sum('cents'),
+                'supplier_cents' => (int) $lines->where('kind', 'supplier')->sum('cents'),
+                'total_cents' => $total,
+            ];
+        })->filter()->sortBy('plate', SORT_NATURAL | SORT_FLAG_CASE)->values();
+
+        return [
+            'start' => $start,
+            'end' => $end,
+            'label' => $period->label(),
+            'billing_on' => $ownerBilling ? $calendar->releaseFor($period->end)->toDateString() : null,
+            'previous' => $period->start->copy()->subDay()->toDateString(),
+            'next' => $period->end->copy()->addDay()->toDateString(),
+            'open' => $period->end->gte($today->copy()->startOfDay()),
+            'trucks' => $rows->all(),
+            'total_cents' => (int) $rows->sum('total_cents'),
+        ];
+    }
+
+    public function subcontractorRates(): array
+    {
+        return Vehicle::query()->where('arrangement', VehicleArrangement::SubContracted->value)
+            ->whereNotNull('owner_trucker_id')
+            ->with('ownerPartner:id,name,business_name,phone')
+            ->orderBy('plate')->get()
+            ->map(fn (Vehicle $vehicle): array => $this->subcontractorRate($vehicle))->all();
+    }
+
+    public function updateSubcontractorRate(Vehicle $vehicle, int $basisPoints): array
+    {
+        return DB::transaction(function () use ($vehicle, $basisPoints): array {
+            $truck = Vehicle::query()->lockForUpdate()->findOrFail($vehicle->getKey());
+            abort_unless($truck->terms() === VehicleArrangement::SubContracted && $truck->owner_trucker_id !== null,
+                422, 'Only a subcontracted truck with an assigned owner can have its rate changed here.');
+
+            $truck->update(['share_bp' => $basisPoints]);
+
+            return $this->subcontractorRate($truck);
+        });
+    }
+
+    private function subcontractorRate(Vehicle $vehicle): array
+    {
+        return [
+            'id' => $vehicle->getKey(),
+            'plate' => $vehicle->plate,
+            'model' => $vehicle->model,
+            'owner' => $vehicle->ownerPartner?->name,
+            'owner_id' => $vehicle->owner_trucker_id,
+            'owner_business_name' => $vehicle->ownerPartner?->business_name,
+            'owner_phone' => $vehicle->ownerPartner?->phone,
+            'share_bp' => $vehicle->shareRateBp(),
         ];
     }
 
@@ -115,7 +244,7 @@ class PayablesService
     }
 
     /** @return Collection<int, array{invoice: Invoice, owed_cents: int}> */
-    private function billsOwedAsOf(CarbonInterface $asOf): Collection
+    private function billsOwedAsOf(CarbonInterface $asOf, ?string $start = null, ?string $end = null): Collection
     {
         $date = $asOf->toDateString();
 
@@ -124,6 +253,8 @@ class PayablesService
             ->where('direction', InvoiceDirection::Payable->value)
             ->where('status', '!=', StatusValue::Cancelled->value)
             ->whereDate('issued_at', '<=', $date)
+            ->when($start !== null, fn (Builder $query) => $query->whereDate('issued_at', '>=', $start)->whereDate('issued_at', '<=', $end)
+                ->with(['trip' => fn ($trip) => $trip->withTrashed()->select('id', 'vehicle_id')]))
             ->withSum(
                 ['allocations as paid_by_then' => static fn (Builder $query) => $query
                     ->whereHas('payment', static fn (Builder $payment) => $payment

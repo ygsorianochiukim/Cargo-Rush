@@ -113,7 +113,7 @@ class PayRunLine extends Model
         $basis = $this->pay_basis ?? PayBasis::Monthly;
 
         if (! $basis->countsWork()) {
-            return 'No salary is set on this person’s contract.';
+            return 'No basic pay is set for this cutoff. Check this person’s contract and rebuild if a rate applies.';
         }
 
         if ($basis === PayBasis::PerTrip) {

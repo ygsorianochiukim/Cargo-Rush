@@ -86,9 +86,13 @@ export class LedgerForm {
     );
   });
 
-  protected readonly helperTotal = computed(() =>
-    this.values().helpers.reduce((total, line) => total + Number(line.salary), 0),
-  );
+  protected readonly helperTotal = computed(() => {
+    const entry = this.entry();
+    const previousLines = entry?.helpers?.reduce((total, line) => total + line.salary_cents, 0) ?? 0;
+    const posted = Math.max(0, (entry?.helper_salary_cents ?? 0) - previousLines) / 100;
+
+    return posted + this.values().helpers.reduce((total, line) => total + Number(line.salary), 0);
+  });
 
   protected readonly maxHelpers = MAX_HELPERS;
 

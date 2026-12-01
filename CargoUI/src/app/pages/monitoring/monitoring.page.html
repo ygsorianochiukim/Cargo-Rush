@@ -133,6 +133,7 @@
       <app-table-view
         #records0
         [rows]="list"
+        [billingCutoff]="cutoffFor"
         [fields]="[
           'trip_reference',
           'date',
@@ -181,8 +182,12 @@
                 <th class="cr-th px-4 py-2.5"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
+            @for (group of records0.pageGroups(); track group.key) {
             <tbody>
-              @for (e of records0.page(); track e.id) {
+              <tr class="border-y border-cr-line bg-cr-tint">
+                <th scope="rowgroup" colspan="13" class="px-4 py-2 text-[13px] font-semibold">{{ group.label }}</th>
+              </tr>
+              @for (e of group.rows; track e.id) {
                 <tr class="border-b border-cr-line/70 transition-colors last:border-0 hover:bg-cr-tint">
                   <td class="cr-num px-4 py-3 text-[13px] font-semibold">
                     <span class="whitespace-nowrap">{{ fmt.date(e.date) }}</span>
@@ -244,6 +249,7 @@
                 </tr>
               }
             </tbody>
+            }
           </table>
         </div>
       </app-table-view>

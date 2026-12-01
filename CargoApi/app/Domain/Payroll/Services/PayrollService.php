@@ -8,6 +8,7 @@ use App\Domain\Accounting\DTO\JournalEntryData;
 use App\Domain\Accounting\Models\Account;
 use App\Domain\Accounting\Models\JournalEntry;
 use App\Domain\Accounting\Services\JournalService;
+use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
 use App\Domain\Notification\Services\NotificationService;
@@ -108,7 +109,10 @@ class PayrollService
                 $this->mustNotOverlap($periodStart, $periodEnd, $scope);
             }
 
-            $run = $existing ?? new PayRun;
+            $run = $existing === null ? new PayRun : PayRun::query()->lockForUpdate()->findOrFail($existing->getKey());
+            if ($existing !== null) {
+                $this->mustBeOpen($run);
+            }
 
             $run->fill([
                 'scope' => $scope->value,
@@ -135,26 +139,34 @@ class PayrollService
             $cutoff = $this->calendar()->classify($run->period_start, $run->period_end);
             $schedule = $this->schedule();
 
-            $payable = $this->payable($run->period_end, $scope, $run->period_start);
+            $payable = $this->payable($run->period_end, $scope);
             $sheet = $this->tripPay->forEmployees($payable, $run->period_start, $run->period_end);
+            $spans = $scope === PayrollScope::Crew
+                ? $this->hiredOut->spansFor($payable->pluck('driver_id')->all(), $run->period_start, $run->period_end)
+                : [];
 
             $earnings = [];
             $monthlyBasics = [];
+            $hiredWholeCutoff = [];
 
             foreach ($payable as $employee) {
+                $hiredWhole = HiredOutCrew::coversWhole($spans[$employee->driver_id] ?? [], $run->period_start, $run->period_end);
                 $earned = $this->earningsFor(
                     $employee,
                     $cutoff,
                     $sheet[$employee->getKey()] ?? null,
                     $run->period_end,
+                    $hiredWhole,
                 );
 
                 $earnings[$employee->getKey()] = $earned;
                 $monthlyBasics[$employee->getKey()] = $earned['monthly_equivalent_cents'];
+                $hiredWholeCutoff[$employee->getKey()] = $hiredWhole;
             }
 
             $components = $this->components->resolveFor(
-                $payable,
+                $payable->filter(fn (Employee $employee): bool => ! $hiredWholeCutoff[$employee->getKey()]
+                    && ($earnings[$employee->getKey()]['basis']->countsWork() || $monthlyBasics[$employee->getKey()] > 0)),
                 $monthlyBasics,
                 $run->period_start,
                 $run->period_end,
@@ -198,7 +210,7 @@ class PayrollService
             if ($exists || PayRun::query()->ofScope($scope)
                 ->whereDate('period_start', '<=', $period->end->toDateString())
                 ->whereDate('period_end', '>=', $period->start->toDateString())->exists()
-                || $this->payable($period->end, $scope, $period->start)->isEmpty()) {
+                || $this->payable($period->end, $scope)->isEmpty()) {
                 return;
             }
 
@@ -207,26 +219,10 @@ class PayrollService
     }
 
     /** @return Collection<int, Employee> */
-    public function payable(Carbon|string|null $on = null, ?PayrollScope $scope = null, Carbon|string|null $from = null)
+    public function payable(Carbon|string|null $on = null, ?PayrollScope $scope = null)
     {
-        $people = $this->onTheBooks($on, $scope);
+        $cutoffDate = Carbon::parse($on)->endOfDay();
 
-        if ($scope !== PayrollScope::Crew || $from === null || $on === null) {
-            return $people;
-        }
-
-        $start = Carbon::parse($from);
-        $end = Carbon::parse($on);
-        $spans = $this->hiredOut->spansFor($people->pluck('driver_id')->filter()->all(), $start, $end);
-
-        return $people
-            ->reject(static fn (Employee $employee): bool => HiredOutCrew::coversWhole($spans[$employee->driver_id] ?? [], $start, $end))
-            ->values();
-    }
-
-    /** @return Collection<int, Employee> */
-    private function onTheBooks(Carbon|string|null $on, ?PayrollScope $scope)
-    {
         return Employee::query()
             ->where('status', StatusValue::Active->value)
             ->when($scope === PayrollScope::Office, fn ($query) => $query->whereNull('driver_id'))
@@ -236,8 +232,12 @@ class PayrollService
             ->with(['contracts' => fn ($contracts) => $contracts->inForceOn($on)])
             ->orderBy('last_name')
             ->get()
-            ->filter(function (Employee $employee) use ($on): bool {
+            ->filter(function (Employee $employee) use ($on, $scope, $cutoffDate): bool {
                 $contract = $employee->contractOn($on);
+
+                if ($scope === PayrollScope::Crew) {
+                    return $contract !== null || ! $employee->hired_on?->gt($cutoffDate);
+                }
 
                 if ($contract === null) {
                     return false;
@@ -366,11 +366,13 @@ class PayrollService
             ]);
         }
 
-        foreach (array_unique($earned['trip_ids'] ?? []) as $tripId) {
+        foreach ($earned['trip_shares'] as $tripId => $share) {
             PayRunLineTrip::create([
                 'pay_run_line_id' => $line->getKey(),
                 'trip_id' => $tripId,
                 'employee_id' => $employee->getKey(),
+                ...$share,
+                'costed_cents' => $earned['basis'] === PayBasis::PerTrip ? $share['costed_cents'] : 0,
             ]);
         }
 
@@ -379,13 +381,18 @@ class PayrollService
 
     /**
      * @param  array{first: bool, only: bool, index: int, count: int}  $cutoff
-     * @return array{basis: PayBasis, basic_cents: int, monthly_equivalent_cents: int, days_worked: int, sheet_days: int, trips: int, trip_ids: list<string>}
+     * @return array{basis: PayBasis, basic_cents: int, monthly_equivalent_cents: int, days_worked: int, sheet_days: int, trips: int, trip_shares: array<string, array{seat: string, salary_cents: ?int, costed_cents: int}>}
      */
-    private function earningsFor(Employee $employee, array $cutoff, ?array $sheet = null, Carbon|string|null $on = null): array
+    private function earningsFor(Employee $employee, array $cutoff, ?array $sheet = null, Carbon|string|null $on = null, bool $hiredWhole = false): array
     {
         $contract = $employee->contractOn($on);
         $basis = $contract?->pay_basis ?? PayBasis::Monthly;
         $rate = (int) ($contract?->amount_cents ?? 0);
+        if ($hiredWhole && $basis !== PayBasis::PerTrip) {
+            $rate = 0;
+            $sheet = null;
+        }
+        $shares = $sheet['trip_shares'] ?? [];
 
         if ($basis === PayBasis::Monthly) {
             return [
@@ -395,15 +402,15 @@ class PayrollService
                 'days_worked' => 0,
                 'sheet_days' => 0,
                 'trips' => 0,
-                'trip_ids' => $sheet['trip_ids'] ?? [],
+                'trip_shares' => $rate > 0 ? $shares : [],
             ];
         }
 
-        $sheet ??= ['earned_cents' => 0, 'days' => 0, 'trips' => 0, 'trip_ids' => []];
+        $sheet ??= ['days' => 0, 'trips' => 0];
 
         $basic = $basis === PayBasis::Daily
             ? $sheet['days'] * $rate
-            : $sheet['trips'] * $rate;
+            : array_sum(array_map(static fn (array $share): int => $share['salary_cents'] ?? $rate, $shares));
 
         $perMonth = max(1, $this->calendar()->runsPerMonth());
 
@@ -414,7 +421,7 @@ class PayrollService
             'days_worked' => $basis === PayBasis::Daily ? $sheet['days'] : 0,
             'sheet_days' => $sheet['days'],
             'trips' => $basis === PayBasis::PerTrip ? $sheet['trips'] : 0,
-            'trip_ids' => $sheet['trip_ids'] ?? [],
+            'trip_shares' => $shares,
         ];
     }
 
@@ -608,7 +615,7 @@ class PayrollService
             $run->lines->isEmpty(),
             422,
             $run->isCrewRun()
-                ? 'This run has nobody on it. Build it again — only the company’s own drivers and helpers, active and with a rate on their contract, are paid here.'
+                ? 'This run has nobody on it. Check the company driver and helper roster for this cutoff, then build it again.'
                 : 'This run has nobody on it. Build it again — only active office staff with a basic salary on record are paid here.',
         );
 
@@ -651,17 +658,29 @@ class PayrollService
 
     public function markPaid(PayRun $run, ?User $author = null): PayRun
     {
-        abort_unless(
-            $run->isApproved(),
-            422,
-            $run->isPaid()
-                ? "{$run->reference} has already been paid."
-                : 'Approve the run before paying it — approving is what freezes the figures.',
-        );
-
-        $run->load('lines.components');
-
         return DB::transaction(function () use ($run, $author): PayRun {
+            $run = PayRun::query()->lockForUpdate()->findOrFail($run->getKey());
+
+            abort_unless(
+                $run->isApproved(),
+                422,
+                $run->isPaid()
+                    ? "{$run->reference} has already been paid."
+                    : 'Approve the run before paying it — approving is what freezes the figures.',
+            );
+
+            $run->load('lines.components');
+            $run->loadMissing([
+                'lines.employee' => fn ($employees) => $employees->withTrashed(),
+                'lines.tripLinks' => fn ($links) => $links->where('costed_cents', '>', 0)
+                    ->with(['trip.helpers' => fn ($helpers) => $helpers->withTrashed(), 'trip.deliveryLog']),
+            ]);
+            foreach ($run->lines as $line) {
+                foreach ($line->tripLinks as $link) {
+                    $link->update(['costed_cents' => $link->currentCostedCents($line->employee?->driver_id)]);
+                }
+            }
+
             $entry = $this->post($run, $author);
 
             $run->forceFill([
@@ -677,13 +696,14 @@ class PayrollService
     private function post(PayRun $run, ?User $author): ?JournalEntry
     {
         $codes = (array) config('cargo.payroll.accounts', []);
+        $crewAccrual = (string) config('cargo.accounting.auto_post.accounts.crew_pay_accrued', '2110');
 
         $accounts = Account::query()
-            ->whereIn('code', array_values($codes))
+            ->whereIn('code', [...array_values($codes), $crewAccrual])
             ->get()
             ->keyBy('code');
 
-        if ($accounts->isEmpty()) {
+        if (! $accounts->hasAny(array_values($codes))) {
             return null;
         }
 
@@ -722,8 +742,12 @@ class PayrollService
         }
 
         $crewGross = (int) $run->lines->where('crew', true)->sum('gross_cents');
+        $alreadyAccrued = $accounts->has($crewAccrual)
+            ? $this->accruedTripPay($run, $accounts->get($crewAccrual)->getKey())
+            : 0;
 
-        $push($crewWages, 'debit', $crewGross, 'Drivers’ and helpers’ wages');
+        $push($crewWages, 'debit', $crewGross - $alreadyAccrued, 'Drivers’ and helpers’ wages');
+        $push($crewAccrual, 'debit', $alreadyAccrued, 'Crew salaries accrued on delivered trips');
         $push($salaries, 'debit', $run->grossCents() - $crewGross, 'Office salaries and wages');
 
         $crewEmployerAccount = $codes['crew_employer_contributions_expense'] ?? $crewWages;
@@ -761,6 +785,10 @@ class PayrollService
             number_format($credits / 100, 2),
         ));
 
+        if ($lines === []) {
+            return null;
+        }
+
         return $this->journal->create(JournalEntryData::fromArray([
             'entry_date' => $run->pay_date?->toDateString() ?? now()->toDateString(),
             'category' => JournalCategory::Payroll->value,
@@ -771,6 +799,44 @@ class PayrollService
             'source_id' => $run->getKey(),
             'lines' => $lines,
         ]), $author);
+    }
+
+    private function accruedTripPay(PayRun $run, string $accountId): int
+    {
+        $logs = $run->lines->flatMap->tripLinks->map(fn (PayRunLineTrip $link) => $link->trip?->deliveryLog)
+            ->filter(fn ($log) => $log?->posted_truck_id !== null && $log->posted_on !== null);
+
+        if ($logs->isEmpty()) {
+            return 0;
+        }
+
+        $postedSheetIds = JournalEntry::query()
+            ->where('source', JournalEntry::AUTO)
+            ->where('source_type', (new LedgerEntry)->getMorphClass())
+            ->where('source_rule', 'sheet')
+            ->where('status', JournalEntry::POSTED)
+            ->whereHas('lines', fn ($lines) => $lines->where('account_id', $accountId)->where('credit_cents', '>', 0))
+            ->select('source_id');
+
+        $dates = $logs->map(fn ($log) => $log->posted_on->toDateString());
+        $postedDays = LedgerEntry::query()
+            ->whereIn('id', $postedSheetIds)
+            ->whereIn('truck_id', $logs->pluck('posted_truck_id')->unique())
+            ->whereDate('date', '>=', $dates->min())
+            ->whereDate('date', '<=', $dates->max())
+            ->get(['truck_id', 'date'])
+            ->keyBy(fn (LedgerEntry $row) => $row->truck_id.'|'.$row->date->toDateString());
+
+        return (int) $run->lines->where('crew', true)->sum(function (PayRunLine $line) use ($postedDays): int {
+            $costed = $line->tripLinks->sum(function (PayRunLineTrip $link) use ($postedDays): int {
+                $log = $link->trip?->deliveryLog;
+
+                return $log?->posted_on !== null && $postedDays->has($log->posted_truck_id.'|'.$log->posted_on->toDateString())
+                    ? $link->costed_cents : 0;
+            });
+
+            return min(max(0, $line->gross_cents), $costed);
+        });
     }
 
     public function remit(PayRun $run, string $on, ?string $reference = null, ?User $author = null): PayRun

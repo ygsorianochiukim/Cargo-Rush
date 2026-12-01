@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 
 import {
@@ -20,6 +21,7 @@ import { IdentityService } from '../../services/identity/identity.service';
 import { PayComponentService, PayrollService } from '../../services/hr/payroll.service';
 import { Card } from '../../shared/card';
 import { Confirm } from '../../shared/confirm';
+import { Column, DataTable } from '../../shared/data-table';
 import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
 import { FileDelivery, deliverFile } from '../../shared/save-file';
@@ -39,11 +41,12 @@ interface Part {
 import { TableView } from '../../shared/table-view';
 
 import { allPages } from '../../services/shared/all-pages';
+import { CrewSalaryRecords } from './crew-salary-records';
 
 @Component({
   selector: 'app-payroll',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Card, Field, Icon, EmptyState, ErrorState],
+  imports: [TableView, Card, DataTable, Field, Icon, EmptyState, ErrorState, CrewSalaryRecords, NgTemplateOutlet, RouterLink],
   templateUrl: './payroll.page.html',
 })
 export class PayrollPage {
@@ -54,6 +57,7 @@ export class PayrollPage {
   private readonly identity = inject(IdentityService);
   private readonly route = inject(ActivatedRoute);
   private linkedRunId = this.route.snapshot.queryParamMap.get('run');
+  private readonly linkedCutoff = this.route.snapshot.queryParamMap.get('cutoff');
 
   protected readonly fmt = fmt;
 
@@ -63,6 +67,12 @@ export class PayrollPage {
   );
 
   protected readonly isCrew = computed(() => this.scope() === 'crew');
+  protected readonly crewView = signal<'salaries' | 'runs' | 'history'>(
+    this.linkedRunId || this.route.snapshot.queryParamMap.get('view') === 'runs' ? 'runs' : 'salaries',
+  );
+  protected readonly showSalaryRecords = computed(() => this.isCrew() && this.crewView() === 'salaries');
+  protected readonly showRunHistory = computed(() => this.isCrew() && this.crewView() === 'history');
+  protected readonly filterRunsByCutoff = signal(this.linkedRunId === null);
 
   protected readonly scopeLabel = computed(() => (this.isCrew() ? 'Crew payroll' : 'Office payroll'));
 
@@ -74,7 +84,7 @@ export class PayrollPage {
 
   protected readonly nobodyCopy = computed(() =>
     this.isCrew()
-      ? 'Only the company’s own drivers and helpers are paid here — active, with a rate on their contract, and marked as company personnel on Drivers or Helpers.'
+      ? 'Check the active company drivers and helpers for this cutoff, then rebuild the run.'
       : 'Only active office staff with a monthly salary on record are paid here. Drivers and helpers go on the Crew Payroll.',
   );
 
@@ -100,6 +110,8 @@ export class PayrollPage {
 
   protected readonly month = signal<string>('');
   protected readonly periods = signal<PayPeriodOption[]>([]);
+  protected readonly loadingPeriods = signal(false);
+  protected readonly periodsError = signal(false);
 
   protected readonly calendar = signal<PayrollCalendar | null>(null);
 
@@ -113,6 +125,37 @@ export class PayrollPage {
   protected readonly period = computed(
     () => this.periods().find((option) => option.index === this.periodIndex()) ?? null,
   );
+
+  protected readonly cutoffRun = computed(() => {
+    const period = this.period();
+    if (period === null) return undefined;
+    return this.runs()?.find((run) => run.period_start === period.start && run.period_end === period.end);
+  });
+
+  protected readonly visibleCrewRuns = computed(() => {
+    const runs = this.runs();
+    const period = this.period();
+    if (!this.filterRunsByCutoff()) return runs;
+    if (runs === null || period === null) return null;
+    return runs.filter((run) => run.period_start <= period.end && run.period_end >= period.start);
+  });
+
+  protected readonly visibleRun = computed(() => {
+    const run = this.run();
+    if (!this.isCrew() || run === null || !this.filterRunsByCutoff()) return run;
+    return this.visibleCrewRuns()?.some((candidate) => candidate.id === run.id) ? run : null;
+  });
+
+  protected readonly crewRunColumns: Column<PayRun>[] = [
+    { label: 'Run number', kind: 'strong', value: (run) => run.reference },
+    { label: 'Cutoff', value: (run) => run.period_label },
+    { label: 'Pay date', value: (run) => fmt.date(run.pay_date), date: (run) => run.pay_date },
+    { label: 'Crew', kind: 'num', value: (run) => run.staff_count },
+    { label: 'Gross pay', kind: 'num', value: (run) => fmt.pesos(run.gross_cents, run.currency) },
+    { label: 'Deductions', kind: 'num', value: (run) => fmt.pesos(run.deductions_cents, run.currency) },
+    { label: 'Take-home pay', kind: 'num', value: (run) => fmt.pesos(run.net_cents, run.currency) },
+    { label: 'Status', pill: (run) => ({ label: this.stateLabel(run), on: run.status !== 'draft' }) },
+  ];
 
   protected readonly periodSummary = computed(() => {
     const period = this.period();
@@ -251,10 +294,11 @@ export class PayrollPage {
       this.run.set(null);
       this.payslip.set(null);
       this.notice.set(null);
-      this.load();
+      untracked(() => this.load());
     });
 
-    this.loadPeriods();
+    const month = this.route.snapshot.queryParamMap.get('month');
+    this.loadPeriods(month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined, undefined, this.linkedCutoff);
 
     this.components.list(true).subscribe({
       next: (res) => this.catalogue.set(res.data.filter((row) => row.kind === 'deduction')),
@@ -262,7 +306,9 @@ export class PayrollPage {
     });
   }
 
-  protected loadPeriods(month?: string): void {
+  protected loadPeriods(month?: string, edge?: 'first' | 'last', cutoff?: string | null): void {
+    this.loadingPeriods.set(true);
+    this.periodsError.set(false);
     this.payroll.periods(month).subscribe({
       next: (page) => {
         this.periods.set(page.data);
@@ -270,12 +316,35 @@ export class PayrollPage {
         this.calendar.set((page.meta?.['calendar'] as PayrollCalendar | undefined) ?? null);
 
         const keep = page.data.find((option) => option.index === this.periodIndex());
-        const chosen = keep ?? page.data.find((option) => option.suggested) ?? page.data[0];
+        const boundary = edge === 'first' ? page.data[0] : edge === 'last' ? page.data.at(-1) : undefined;
+        const linked = page.data.find((option) => option.start === cutoff);
+        const chosen = linked ?? boundary ?? keep ?? page.data.find((option) => option.suggested) ?? page.data[0];
 
         if (chosen !== undefined) this.choosePeriod(chosen.index);
+        this.loadingPeriods.set(false);
       },
-      error: () => this.periods.set([]),
+      error: () => {
+        this.loadingPeriods.set(false);
+        this.periodsError.set(true);
+      },
     });
+  }
+
+  protected moveCutoff(direction: -1 | 1): void {
+    const periods = this.periods();
+    const position = periods.findIndex((option) => option.index === this.periodIndex());
+    if (position < 0 || this.loadingPeriods()) return;
+    this.filterRunsByCutoff.set(true);
+
+    const adjacent = periods[position + direction];
+    if (adjacent) {
+      this.choosePeriod(adjacent.index);
+      return;
+    }
+
+    const month = new Date(`${this.month()}-01T00:00:00Z`);
+    month.setUTCMonth(month.getUTCMonth() + direction);
+    this.loadPeriods(month.toISOString().slice(0, 7), direction === -1 ? 'last' : 'first');
   }
 
   protected setSchedule(schedule: string): void {
@@ -308,7 +377,39 @@ export class PayrollPage {
 
     const period = this.periods().find((option) => option.index === index);
 
-    if (period !== undefined) this.payDate.set(period.release);
+    if (period !== undefined) {
+      this.payDate.set(period.release);
+    }
+  }
+
+  protected openCutoffRun(): void {
+    this.filterRunsByCutoff.set(true);
+    this.crewView.set('runs');
+    const run = this.cutoffRun();
+    if (run && run.id !== this.run()?.id) this.choose(run.id);
+    else this.payslip.set(null);
+  }
+
+  protected openHistoryRun(id: string): void {
+    this.crewView.set('runs');
+    if (id !== this.run()?.id) this.run.set(null);
+    this.choose(id);
+  }
+
+  protected selectCrewCutoff(value: string): void {
+    if (value === 'all') {
+      this.filterRunsByCutoff.set(false);
+      return;
+    }
+    this.filterRunsByCutoff.set(true);
+    this.choosePeriod(Number(value));
+  }
+
+  protected browseCrewMonth(month: string): void {
+    if (month) {
+      this.filterRunsByCutoff.set(true);
+      this.loadPeriods(month);
+    }
   }
 
   protected load(): void {
@@ -322,12 +423,13 @@ export class PayrollPage {
         this.error.set(null);
 
         const current = this.run();
-        const first = runs[0];
+        const first = this.linkedCutoff !== null && scope === 'crew'
+          ? runs.find((run) => run.period_start === this.linkedCutoff)
+          : runs[0];
 
         if (this.linkedRunId !== null) {
           const id = this.linkedRunId;
-          this.linkedRunId = null;
-          this.choose(id);
+          this.choose(id, scope === 'crew' ? this.route.snapshot.queryParamMap.get('employee') : null);
         } else if (current === null && first !== undefined) this.choose(first.id);
         else if (current !== null) {
           const fresh = runs.find((candidate) => candidate.id === current.id);
@@ -342,14 +444,20 @@ export class PayrollPage {
     });
   }
 
-  protected choose(id: string): void {
+  protected choose(id: string, employeeId: string | null = null): void {
     this.payslip.set(null);
     this.opened.set(new Set<string>());
 
     this.payroll.find(id).subscribe({
       next: (run) => {
+        if (this.linkedRunId === id) this.linkedRunId = null;
         this.run.set(run);
         this.error.set(null);
+        if (employeeId !== null) {
+          const line = run.lines.find((candidate) => candidate.employee_id === employeeId);
+          if (line) this.payslip.set(line);
+          else this.notice.set('This crew member has no payslip on that run.');
+        }
       },
       error: () => this.error.set('Could not load that run.'),
     });
@@ -373,7 +481,7 @@ export class PayrollPage {
       line.pay_basis === 'per_trip'
         ? {
             label: `Trip pay for ${run.period_label}`,
-            why: `${line.trips} ${line.trips === 1 ? 'haul' : 'hauls'} delivered in the period, times the trip rate on their contract. The hauls are listed below.`,
+            why: `${line.trips} ${line.trips === 1 ? 'haul' : 'hauls'} counted for pay. Each uses the salary recorded on the trip or the applicable contract rate.`,
             cents: line.basic_cents,
             field: null,
           }
@@ -491,7 +599,7 @@ export class PayrollPage {
   protected build(): void {
     const period = this.period();
 
-    if (period === null) return;
+    if (period === null || (this.isCrew() && this.cutoffRun())) return;
 
     this.busy.set(true);
 
@@ -505,6 +613,7 @@ export class PayrollPage {
       .subscribe({
         next: (run) => {
           this.busy.set(false);
+          this.payslip.set(null);
           this.run.set(run);
           this.notice.set(
             run.staff_count === 0
@@ -720,7 +829,7 @@ export class PayrollPage {
   }
 
   protected savePdf(mode: FileDelivery = 'save'): void {
-    const run = this.run();
+    const run = this.visibleRun();
     if (run === null) return;
 
     const slip = this.payslip();

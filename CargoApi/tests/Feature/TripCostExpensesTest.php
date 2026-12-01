@@ -78,6 +78,36 @@ it('puts the fuel encoded after the trip on the expenses', function (): void {
         ->and(($this->lines)()->sum('amount_cents'))->toBe(200_000);
 });
 
+it('posts one allowance and separate salaries once and reverses them when the trip is cancelled', function (): void {
+    $id = ($this->enter)(['driver_allowance_cents' => 10_000, 'helper_allowance_cents' => 5_000]);
+
+    $this->getJson("/api/v1/trips/{$id}")->assertOk()->assertJsonPath('data.allowance_cents', 15_000);
+    $this->patchJson("/api/v1/trips/{$id}", [
+        'allowance_cents' => 20_000, 'driver_salary_cents' => 50_000, 'helper_salary_cents' => 30_000,
+    ])->assertOk()->assertJsonPath('data.allowance_cents', 20_000);
+
+    $sheet = ($this->sheet)($id);
+    expect($sheet->allowance_cents)->toBe(20_000)
+        ->and($sheet->driver_salary_cents)->toBe(50_000)
+        ->and($sheet->helper_salary_cents)->toBe(30_000);
+
+    $lines = collect($this->getJson('/api/v1/finance/expense-lines?from=2026-06-01&to=2026-06-30')
+        ->assertOk()->json('data.lines'));
+    expect($lines->whereIn('kind', ['Driver salary', 'Helper salary', 'Allowance'])->sum('amount_cents'))->toBe(100_000)
+        ->and(($this->lines)()->pluck('amount_cents', 'kind')->all())
+        ->toBe(['Allowance' => 20_000, 'Driver salary' => 50_000, 'Helper salary' => 30_000]);
+
+    $this->patchJson("/api/v1/ledger/{$sheet->id}", ['driver_salary_cents' => 0])
+        ->assertUnprocessable()->assertJsonValidationErrors('driver_salary_cents');
+    $this->patchJson("/api/v1/ledger/{$sheet->id}", ['helpers' => []])->assertOk()
+        ->assertJsonPath('data.helper_salary_cents', 30_000);
+
+    $this->patchJson("/api/v1/trips/{$id}", ['status' => StatusValue::Cancelled->value])->assertOk();
+    expect($sheet->refresh()->allowance_cents)->toBe(0)
+        ->and($sheet->driver_salary_cents)->toBe(0)
+        ->and($sheet->helper_salary_cents)->toBe(0);
+});
+
 it('does not count the same cost twice on the expenses list', function (): void {
     $id = ($this->enter)(['driver_allowance_cents' => 50_000]);
     $log = DeliveryLog::where('trip_id', $id)->firstOrFail();

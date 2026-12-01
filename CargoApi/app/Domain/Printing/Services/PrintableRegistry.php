@@ -57,7 +57,20 @@ class PrintableRegistry
     {
         $saved = PrintTemplate::query()->where('key', $printable->key())->value('layout');
 
-        return is_array($saved) ? Layout::clean($saved, $printable->defaults()) : $printable->defaults();
+        $defaults = $printable->defaults();
+
+        if (! is_array($saved)) {
+            return $defaults;
+        }
+
+        $layout = Layout::clean($saved, $defaults);
+        $tripRecords = collect($defaults['elements'])->firstWhere('id', 'trip_records');
+
+        if ($tripRecords !== null && ! collect($layout['elements'])->contains('id', 'trip_records')) {
+            $layout['elements'][] = $tripRecords;
+        }
+
+        return $layout;
     }
 
     public function customised(Printable $printable): bool

@@ -24,6 +24,7 @@
           <app-table-view
             #records0
             [rows]="rows"
+            [billingCutoff]="cutoffFor"
             [fields]="['reference', 'origin', 'destination', 'driver_name', 'vehicle_plate', 'status', 'eta']"
             label="Search recent deliveries"
           >
@@ -39,8 +40,12 @@
                     <th class="cr-th px-4 py-2.5">Status</th>
                   </tr>
                 </thead>
+                @for (group of records0.pageGroups(); track group.key) {
                 <tbody>
-                  @for (row of records0.page(); track row.id) {
+                  <tr class="border-y border-cr-line bg-cr-tint">
+                    <th scope="rowgroup" colspan="6" class="px-4 py-2 text-[13px] font-semibold">{{ group.label }}</th>
+                  </tr>
+                  @for (row of group.rows; track row.id) {
                     <tr
                       class="border-b border-cr-line/70 transition-colors last:border-0 hover:bg-cr-tint"
                     >
@@ -61,6 +66,7 @@
                     </tr>
                   }
                 </tbody>
+                }
               </table>
             </div>
           </app-table-view>

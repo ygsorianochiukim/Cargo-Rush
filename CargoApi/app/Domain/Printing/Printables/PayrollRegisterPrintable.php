@@ -82,6 +82,10 @@ class PayrollRegisterPrintable implements Printable
                 ['key' => 'advance', 'label' => 'Advance', 'align' => 'right'],
                 ['key' => 'net', 'label' => 'Take-home', 'align' => 'right'],
             ],
+            'trip_records' => [
+                ['key' => 'employee', 'label' => 'Crew member'],
+                ...self::tripRecordColumns(),
+            ],
         ];
     }
 
@@ -116,6 +120,7 @@ class PayrollRegisterPrintable implements Printable
         }
 
         $elements[] = L::table('register', 'Register', 'register', $this->tables()['register'], 1, ['title' => 'Register', 'size' => 7.5, 'space_before' => 0]);
+        $elements[] = L::table('trip_records', 'Trip records', 'trip_records', $this->tables()['trip_records'], 2, ['title' => 'Trip records this cutoff', 'space_before' => 6, 'size' => 8]);
 
         $elements[] = self::box('held_box', 'Held-back box', 'bottom', 0, 2, 272.4, 26.5);
         $elements[] = L::text('held_heading', 'Held-back heading', 'bottom', 3, 4, 266, 'Held back from the payslips — and who it goes to · {{run.deductions}}', $caption);
@@ -213,6 +218,11 @@ class PayrollRegisterPrintable implements Printable
             'net' => self::peso($row['net_cents']),
         ], $run['lines']);
 
+        $trips = collect($run['lines'])->flatMap(static fn (array $line): array => array_map(
+            static fn (array $trip): array => ['employee' => $line['name'], ...$trip],
+            self::tripRecordRows($line),
+        ))->all();
+
         return [
             'pages' => [[
                 'values' => $values,
@@ -230,6 +240,7 @@ class PayrollRegisterPrintable implements Printable
                             'net' => self::peso($run['net_cents']),
                         ]],
                     ],
+                    'trip_records' => ['rows' => $trips],
                 ],
             ]],
         ];

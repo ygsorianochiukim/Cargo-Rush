@@ -85,14 +85,13 @@ class ExpenseLinesService
 
         $tripDay = static fn (DeliveryLog $log): string => $log->posted_truck_id.'|'.$log->posted_on->toDateString();
 
-        $tripFuel = $tripCosts->groupBy($tripDay)
-            ->map(static fn (Collection $logs): int => (int) $logs->sum('posted_fuel_cents'))
-            ->all();
-
-        $tripAllowance = $tripCosts->groupBy($tripDay)
-            ->map(static fn (Collection $logs): int => (int) $logs->sum(
-                static fn (DeliveryLog $log): int => $log->posted_driver_allowance_cents + $log->posted_helper_allowance_cents,
-            ))
+        $postedTripCosts = $tripCosts->groupBy($tripDay)
+            ->map(static fn (Collection $logs): array => [
+                'fuel_cents' => (int) $logs->sum('posted_fuel_cents'),
+                'allowance_cents' => (int) $logs->sum(static fn (DeliveryLog $log): int => $log->posted_driver_allowance_cents + $log->posted_helper_allowance_cents + $log->posted_allowance_cents),
+                'driver_salary_cents' => (int) $logs->sum('posted_driver_salary_cents'),
+                'helper_salary_cents' => (int) $logs->sum('posted_helper_salary_cents'),
+            ])
             ->all();
 
         foreach ($entries as $entry) {
@@ -106,15 +105,11 @@ class ExpenseLinesService
                     $taken = min($cents, $fromFills[$day] ?? 0);
                     $fromFills[$day] = ($fromFills[$day] ?? 0) - $taken;
                     $cents -= $taken;
-
-                    $taken = min($cents, $tripFuel[$day] ?? 0);
-                    $tripFuel[$day] = ($tripFuel[$day] ?? 0) - $taken;
-                    $cents -= $taken;
                 }
 
-                if ($column === 'allowance_cents') {
-                    $taken = min($cents, $tripAllowance[$day] ?? 0);
-                    $tripAllowance[$day] = ($tripAllowance[$day] ?? 0) - $taken;
+                if (isset($postedTripCosts[$day][$column])) {
+                    $taken = min($cents, $postedTripCosts[$day][$column]);
+                    $postedTripCosts[$day][$column] -= $taken;
                     $cents -= $taken;
                 }
 
@@ -179,6 +174,9 @@ class ExpenseLinesService
                 'fuel' => ['Fuel', $log->posted_fuel_cents, $reference],
                 'driver_allowance' => ['Driver allowance', $log->posted_driver_allowance_cents, $reference.' · '.($log->trip?->driver?->name ?? '')],
                 'helper_allowance' => ['Helper allowance', $log->posted_helper_allowance_cents, $reference.' · '.($log->trip?->helpers->pluck('name')->implode(', ') ?? '')],
+                'allowance' => ['Allowance', $log->posted_allowance_cents, $reference],
+                'driver_salary' => ['Driver salary', $log->posted_driver_salary_cents, $reference.' · '.($log->trip?->driver?->name ?? '')],
+                'helper_salary' => ['Helper salary', $log->posted_helper_salary_cents, $reference.' · '.($log->trip?->helpers->pluck('name')->implode(', ') ?? '')],
             ];
 
             foreach ($parts as $key => [$kind, $cents, $description]) {

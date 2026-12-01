@@ -6,6 +6,7 @@ namespace App\Domain\Finance\Controllers;
 
 use App\Domain\Finance\Services\PayablesService;
 use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Vehicle\Models\Vehicle;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -16,5 +17,27 @@ class PayablesController extends ApiController
     public function __invoke(Request $request): JsonResponse
     {
         return $this->payload($this->payables->overview($request->user()->hasPermission('payroll.view')));
+    }
+
+    public function trucks(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'date' => ['sometimes', 'required', 'date_format:Y-m-d'],
+            'basis' => ['sometimes', 'in:owner,payroll'],
+        ]);
+
+        return $this->payload($this->payables->truckCutoff($input['date'] ?? null, ($input['basis'] ?? null) === 'owner'));
+    }
+
+    public function subcontractorRates(): JsonResponse
+    {
+        return $this->payload($this->payables->subcontractorRates());
+    }
+
+    public function updateSubcontractorRate(Request $request, Vehicle $vehicle): JsonResponse
+    {
+        $input = $request->validate(['share_bp' => ['required', 'integer', 'min:0', 'max:5000']]);
+
+        return $this->payload($this->payables->updateSubcontractorRate($vehicle, (int) $input['share_bp']));
     }
 }

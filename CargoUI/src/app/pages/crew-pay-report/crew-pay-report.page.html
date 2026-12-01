@@ -29,6 +29,7 @@
             type="button"
             class="flex items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-cr-tint"
             [class.bg-cr-tint]="chosen()?.employee_id === row.employee_id"
+            [attr.aria-pressed]="chosen()?.employee_id === row.employee_id"
             (click)="choose(row)"
           >
             <span
@@ -108,7 +109,7 @@
               <div></div>
             }
             <div>
-              <p class="cr-meta">Pay due by the rate</p>
+              <p class="cr-meta">Expected basic pay</p>
               <p class="cr-num text-[20px] leading-none font-semibold text-cr-blue">
                 {{ fmt.pesos(current.totals.expected_cents) }}
               </p>
@@ -137,6 +138,8 @@
 
     @if (error(); as message) {
       <app-error-state [message]="message" (retry)="load()" />
+    } @else if (loading()) {
+      <app-card><app-skeleton-rows [count]="5" /></app-card>
     } @else if (chosen() === null) {
       <app-card>
         <app-empty-state
@@ -145,9 +148,45 @@
           body="Choose a driver or helper on the left to see their trips, cutoff by cutoff, and what the rate says they are owed."
         />
       </app-card>
-    } @else if (loading() && report() === null) {
-      <app-card><app-skeleton-rows [count]="5" /></app-card>
     } @else if (report(); as current) {
+      @if (current.historical_runs.length > 0) {
+        <app-card heading="Pay runs from earlier cutoff schedules" icon="wallet" [padded]="false">
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[660px] text-left text-[13px]">
+              <thead>
+                <tr class="border-b border-cr-line">
+                  <th scope="col" class="cr-th px-4 py-2">Cutoff and pay run</th>
+                  <th scope="col" class="cr-th px-4 py-2 text-right">Gross pay</th>
+                  <th scope="col" class="cr-th px-4 py-2 text-right">Deductions</th>
+                  <th scope="col" class="cr-th px-4 py-2 text-right">Take-home pay</th>
+                  <th scope="col" class="cr-th px-4 py-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-cr-line">
+                @for (run of current.historical_runs; track run.id) {
+                  <tr>
+                    <th scope="row" class="px-4 py-3 font-semibold">
+                      {{ run.label }}
+                      <span class="block text-[12px] font-normal text-cr-ink-muted">{{ run.reference }} · {{ run.status }}</span>
+                    </th>
+                    <td class="cr-num px-4 py-3 text-right">{{ run.gross_cents === null ? '—' : fmt.pesos(run.gross_cents) }}</td>
+                    <td class="cr-num px-4 py-3 text-right">{{ run.deductions_cents === null ? '—' : fmt.pesos(run.deductions_cents) }}</td>
+                    <td class="cr-num px-4 py-3 text-right font-semibold">{{ run.net_cents === null ? '—' : fmt.pesos(run.net_cents) }}</td>
+                    <td class="px-4 py-3 text-right">
+                      <a routerLink="/payroll/crew" [queryParams]="{ run: run.id }"
+                        class="whitespace-nowrap font-semibold text-cr-blue hover:underline">View pay run</a>
+                      @if (run.on_run) {
+                        <a routerLink="/payroll/crew" [queryParams]="{ run: run.id, employee: current.employee.employee_id }"
+                          class="ml-3 whitespace-nowrap font-semibold text-cr-blue hover:underline">View payslip</a>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </app-card>
+      }
       @for (cutoff of current.cutoffs; track cutoff.start) {
         <article class="rounded-card bg-cr-surface shadow-card ring-1 ring-cr-line/60">
           <button
@@ -157,9 +196,10 @@
             (click)="toggle(cutoff)"
           >
             <app-icon
-              [name]="isOpen(cutoff) ? 'chevron-left' : 'chevron-right'"
+              name="chevron-right"
               [size]="16"
               class="flex-none text-cr-ink-muted"
+              [class.rotate-90]="isOpen(cutoff)"
             />
             <span class="min-w-[180px] flex-1">
               <span class="block text-[15px] font-semibold">{{ cutoff.label }}</span>
@@ -177,14 +217,14 @@
             </span>
 
             <span class="text-right">
-              <span class="cr-meta block">Due by the rate</span>
+              <span class="cr-meta block">Expected basic pay</span>
               <span class="cr-num text-[17px] font-bold text-cr-blue">{{ fmt.pesos(cutoff.expected_cents) }}</span>
             </span>
 
             <span class="text-right">
-              <span class="cr-meta block">On the run</span>
+              <span class="cr-meta block">Take-home pay</span>
               @if (cutoff.run?.on_run) {
-                <span class="cr-num text-[15px] font-semibold">{{ fmt.pesos(cutoff.run!.basic_cents ?? 0) }}</span>
+                <span class="cr-num text-[15px] font-semibold">{{ fmt.pesos(cutoff.run!.net_cents ?? 0) }}</span>
               } @else {
                 <span class="text-[13px] text-cr-ink-muted">—</span>
               }
@@ -200,30 +240,96 @@
 
           @if (isOpen(cutoff)) {
             <div class="border-t border-cr-line/70 p-4">
+              @let run = cutoff.run;
+              <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-control border border-cr-line/70 bg-cr-tint/35 px-3 py-2.5">
+                <dl class="flex flex-wrap gap-x-6 gap-y-2 text-[13px]" aria-label="Cutoff salary">
+                  @if (cutoff.trips.length > 0) {
+                    <div>
+                      <dt class="cr-meta">Recorded trip salary</dt>
+                      <dd class="cr-num font-semibold">{{ fmt.pesos(cutoff.trip_salary_cents) }}</dd>
+                    </div>
+                  }
+                  @if (run && run.on_run) {
+                    <div><dt class="cr-meta">Basic pay on run</dt><dd class="cr-num">{{ fmt.pesos(run.basic_cents ?? 0) }}</dd></div>
+                    <div><dt class="cr-meta">Gross pay</dt><dd class="cr-num">{{ fmt.pesos(run.gross_cents ?? 0) }}</dd></div>
+                    <div><dt class="cr-meta">Deductions</dt><dd class="cr-num">{{ fmt.pesos(run.deductions_cents ?? 0) }}</dd></div>
+                    <div><dt class="cr-meta">Take-home pay</dt><dd class="cr-num font-semibold text-cr-blue">{{ fmt.pesos(run.net_cents ?? 0) }}</dd></div>
+                  } @else {
+                    <div>
+                      <dt class="cr-meta">Expected basic pay</dt>
+                      <dd class="cr-num font-semibold text-cr-blue">{{ fmt.pesos(cutoff.expected_cents) }}</dd>
+                    </div>
+                  }
+                </dl>
+                <div class="flex flex-wrap gap-2">
+                  @if (run) {
+                    @if (run.on_run) {
+                      <a routerLink="/payroll/crew"
+                        [queryParams]="{ run: run.id, employee: current.employee.employee_id }"
+                        [attr.aria-label]="'View payslip for ' + cutoff.label"
+                        class="inline-flex whitespace-nowrap rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint">
+                        View payslip
+                      </a>
+                    }
+                    <a routerLink="/payroll/crew" [queryParams]="{ run: run.id }"
+                      [attr.aria-label]="'View pay run for ' + cutoff.label"
+                      class="inline-flex whitespace-nowrap rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint">
+                      View pay run
+                    </a>
+                  } @else if (!hasHistoricalRun(cutoff) && canPrepareRun()) {
+                    <a routerLink="/payroll/crew"
+                      [queryParams]="{ view: 'runs', month: cutoff.end.slice(0, 7), cutoff: cutoff.start }"
+                      [attr.aria-label]="'Prepare pay run for ' + cutoff.label"
+                      class="inline-flex whitespace-nowrap rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint">
+                      Prepare pay run
+                    </a>
+                  }
+                </div>
+              </div>
+
+              @if (run && !run.on_run) {
+                <p class="mb-3 text-[13px] text-cr-ink-muted">
+                  This crew member has no payslip on {{ run.reference }}.
+                  @if (run.status === 'draft' && canPrepareRun()) {
+                    Open the run and select <em>Work out again</em> to refresh its payroll records.
+                  }
+                </p>
+              }
+
               @for (span of cutoff.hired_out; track span.from + span.plate) {
                 <p class="mb-3 flex items-start gap-2 rounded-control bg-cr-warning-bg px-3 py-2 text-[12px]">
                   <app-icon name="fleet" [size]="14" class="mt-0.5 flex-none text-cr-warning" />
                   <span class="min-w-0 flex-1">
                     Assigned to <span class="cr-num font-semibold">{{ span.plate ?? 'a truck' }}</span>
                     ({{ span.arrangement_label }}) from {{ fmt.date(span.from) }} to {{ fmt.date(span.to) }}.
-                    Trips and sheet days in that stretch are withheld — whoever hires the truck pays them.
+                    Crew Payroll includes expressly recorded salaries for per-trip crew during this assignment.
                   </span>
                 </p>
               }
 
-              @if (cutoff.run; as run) {
-                @if (run.on_run && run.agrees === false) {
+              @if (run && run.on_run) {
+                @if (run.deductions.length > 0) {
+                    <ul class="mb-4 max-w-md divide-y divide-cr-line text-[13px]">
+                      @for (deduction of run.deductions; track $index) {
+                        <li class="flex justify-between gap-4 py-1">
+                          <span>{{ deduction.label }}</span>
+                          <span class="cr-num">{{ fmt.pesos(deduction.amount_cents) }}</span>
+                        </li>
+                      }
+                    </ul>
+                }
+                @if (run.agrees === false) {
                   <p class="mb-3 rounded-control bg-cr-red-bg px-3 py-2 text-[12px] text-cr-ink">
                     <span class="font-semibold">{{ run.reference }} pays {{ fmt.pesos(run.basic_cents ?? 0) }}</span>
-                    for {{ run.trips }} {{ run.trips === 1 ? 'trip' : 'trips' }}, but the rate on the
-                    contract says {{ fmt.pesos(cutoff.expected_cents) }}. Trips were recorded or the
-                    assignment changed after the run was worked out — open the run and
-                    <em>Work out again</em>.
+                    in basic pay. The cutoff records show {{ fmt.pesos(cutoff.expected_cents) }}.
+                    @if (run.status === 'draft') {
+                      Open the draft and select <em>Work out again</em> to refresh the calculation.
+                    }
                   </p>
                 }
               }
 
-              <h3 class="cr-meta">Trips</h3>
+              <h3 class="cr-meta">Trip salary records</h3>
               @if (cutoff.trips.length === 0) {
                 <p class="mt-1 text-[13px] text-cr-ink-muted">No delivered trip names this person in this cutoff.</p>
               } @else {
@@ -242,7 +348,8 @@
                   ]"
                   label="Search crew trips"
                 >
-                  <table class="mt-2 w-full text-[13px]">
+                  <div class="overflow-x-auto">
+                  <table class="mt-2 w-full min-w-[720px] text-[13px] [&_td]:pr-3 [&_th]:pr-3">
                     <thead>
                       <tr class="border-b border-cr-line/70 text-left">
                         <th class="cr-meta py-1.5">Date</th>
@@ -250,7 +357,10 @@
                         <th class="cr-meta py-1.5">Route</th>
                         <th class="cr-meta py-1.5">Truck</th>
                         <th class="cr-meta py-1.5">Seat</th>
-                        <th class="cr-meta py-1.5 text-right">Rate</th>
+                        <th class="cr-meta py-1.5 text-right">Recorded salary</th>
+                        @if (cutoff.pay_basis === 'per_trip') {
+                          <th class="cr-meta py-1.5 text-right">Trip pay</th>
+                        }
                         <th class="cr-meta py-1.5">Paid on</th>
                       </tr>
                     </thead>
@@ -268,12 +378,13 @@
                           <td class="cr-num py-1.5">{{ trip.plate ?? '—' }}</td>
                           <td class="py-1.5">{{ seat(trip) }}</td>
                           <td class="cr-num py-1.5 text-right">
-                            @if (cutoff.pay_basis === 'per_trip') {
-                              {{ trip.counted ? fmt.pesos(cutoff.rate_cents) : '—' }}
-                            } @else {
-                              —
-                            }
+                            {{ trip.salary_cents === null ? '—' : fmt.pesos(trip.salary_cents) }}
                           </td>
+                          @if (cutoff.pay_basis === 'per_trip') {
+                            <td class="cr-num py-1.5 text-right">
+                              {{ trip.pay_cents === null ? '—' : fmt.pesos(trip.pay_cents) }}
+                            </td>
+                          }
                           <td class="cr-num py-1.5 text-[12px]">
                             @if (trip.paid_on_run) {
                               {{ trip.paid_on_run }}
@@ -285,16 +396,18 @@
                         </tr>
                       }
                     </tbody>
-                    @if (cutoff.pay_basis === 'per_trip') {
-                      <tfoot>
-                        <tr class="border-t-2 border-cr-ink/20">
-                          <td class="py-2 font-bold" colspan="5">{{ formula(cutoff) }}</td>
+                    <tfoot>
+                      <tr class="border-t-2 border-cr-ink/20">
+                        <td class="py-2 font-bold" colspan="5">Cutoff trip totals</td>
+                        <td class="cr-num py-2 text-right font-bold">{{ fmt.pesos(cutoff.trip_salary_cents) }}</td>
+                        @if (cutoff.pay_basis === 'per_trip') {
                           <td class="cr-num py-2 text-right font-bold">{{ fmt.pesos(cutoff.expected_cents) }}</td>
-                          <td></td>
-                        </tr>
-                      </tfoot>
-                    }
+                        }
+                        <td></td>
+                      </tr>
+                    </tfoot>
                   </table>
+                  </div>
                 </app-table-view>
               }
 

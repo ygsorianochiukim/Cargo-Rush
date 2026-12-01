@@ -1,9 +1,6 @@
 import type { FloorPoint } from './office-activity';
 
-export const sceneWidth = 1425;
-export const sceneHeight = 560;
-
-const camera = { a: 0.96, b: -0.143, c: 0.255, d: 0.74, x: 28, y: 199 };
+export const camera = { a: 0.96, b: -0.06, c: 0.14, d: 0.74, x: 28, y: 32 };
 export const groundTransform = `matrix(${camera.a} ${camera.b} ${camera.c} ${camera.d} ${camera.x} ${camera.y})`;
 
 export function project(point: FloorPoint, elevation = 0): FloorPoint {
@@ -38,6 +35,7 @@ export function box(
   const right = x + width;
   const front = y + depth;
   return {
+    originX: x,
     depth: project({ x: right, y: front }).y,
     faces: [
       {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Finance\Controllers;
 
 use App\Domain\Finance\Requests\OwnerCutoffSettleRequest;
+use App\Domain\Finance\Services\OwnerBillingStatement;
 use App\Domain\Finance\Services\OwnerPayablesService;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Trucker\Models\Trucker;
@@ -12,6 +13,7 @@ use App\Domain\Trucker\Resources\WalletEntryResource;
 use App\Domain\Trucker\Services\WalletService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 
 class OwnerPayablesController extends ApiController
@@ -35,6 +37,24 @@ class OwnerPayablesController extends ApiController
     public function history(Request $request, Trucker $trucker): JsonResponse
     {
         return $this->payload($this->owners->history($trucker, $this->perPage($request, 100)));
+    }
+
+    public function statementPdf(Request $request, Trucker $trucker, OwnerBillingStatement $pdf): Response
+    {
+        $dates = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+        ]);
+        $start = Carbon::parse($dates['from']);
+        $end = Carbon::parse($dates['to']);
+        abort_if($start->diffInDays($end) > 31, 422, 'Select one owner billing cutoff.');
+
+        $owner = $this->owners->statement($start, $end, $trucker->getKey())['owners'][0] ?? null;
+        $cutoff = collect($owner['cutoffs'] ?? [])->first(fn (array $period): bool => $period['start'] === $dates['from']
+            && $period['end'] === $dates['to']);
+        abort_if($cutoff === null, 404, 'Owner billing cutoff not found.');
+
+        return $pdf->download($owner, $cutoff);
     }
 
     public function settle(OwnerCutoffSettleRequest $request, Trucker $trucker): JsonResponse

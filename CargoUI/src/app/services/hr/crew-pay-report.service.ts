@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { ApiService } from '../shared/api.service';
-import { CrewPayReport, CrewPayRosterRow } from '../../models/hr/payroll.model';
+import { CrewCutoffSalary, CrewPayReport, CrewPayRosterRow } from '../../models/hr/payroll.model';
 
 @Injectable({ providedIn: 'root' })
 export class CrewPayReportService {
@@ -10,6 +10,10 @@ export class CrewPayReportService {
 
   roster(): Observable<CrewPayRosterRow[]> {
     return this.api.get<CrewPayRosterRow[]>('payroll/crew-report');
+  }
+
+  salaries(from: string, to: string): Observable<CrewCutoffSalary[]> {
+    return this.api.get<CrewCutoffSalary[]>('payroll/crew-report/salaries', { from, to });
   }
 
   forEmployee(employeeId: string, from: string, to: string): Observable<CrewPayReport> {

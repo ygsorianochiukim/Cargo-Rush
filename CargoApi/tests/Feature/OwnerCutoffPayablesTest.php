@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Driver\Models\Driver;
+use App\Domain\Finance\Services\OwnerBillingStatement;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Support\PayrollCalendar;
 use App\Domain\Shared\Enums\StatusValue;
@@ -13,6 +14,7 @@ use App\Domain\Shared\Enums\WalletEntryKind;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Models\WalletEntry;
+use App\Domain\Trucker\Services\WalletService;
 use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\Demo\FleetSeeder;
 use Database\Seeders\NavigationSeeder;
@@ -30,7 +32,7 @@ beforeEach(function (): void {
     $this->customer = Customer::query()->firstOrFail();
     $this->driver = Driver::query()->firstOrFail();
 
-    $this->calendar = PayrollCalendar::default();
+    $this->calendar = PayrollCalendar::of([5, 15, 25], 25);
     $this->closed = $this->calendar->justClosed();
     $this->previous = $this->calendar->justClosed($this->closed->start);
 
@@ -196,6 +198,66 @@ describe('what the owner is due', function (): void {
             ->and($lines->pluck('amount_cents')->all())->toBe([880_000, 440_000]);
     });
 
+    it('splits an unpaid owner cutoff by truck without duplicating the settlement', function (): void {
+        $another = Vehicle::create([
+            'plate' => 'SUB-2', 'model' => 'Hino', 'registration_no' => 'R22',
+            'capacity_kg' => 15_000, 'status' => StatusValue::Available->value,
+            'arrangement' => VehicleArrangement::SubContracted->value,
+            'share_bp' => 1200, 'owner_trucker_id' => $this->owner->getKey(),
+        ]);
+        $day = $this->closed->start->copy()->addDays(2);
+        ($this->haul)(1_000_000, $day);
+        $run = ($this->haul)(100_000, $day, $another);
+        ($this->fuelOnRun)($run, 100_000);
+        ($this->haul)(500_000, $this->previous->start->copy()->addDays(2));
+
+        $url = '/api/v1/finance/payables/trucks?basis=owner&date='.$day->toDateString();
+        $this->actingAs($this->admin)->getJson($url)->assertOk()
+            ->assertJsonPath('data.start', $this->closed->start->toDateString())
+            ->assertJsonPath('data.end', $this->closed->end->toDateString())
+            ->assertJsonPath('data.trucks.0.plate', 'SUB-1')
+            ->assertJsonPath('data.trucks.0.owner_cents', 880_000)
+            ->assertJsonPath('data.trucks.1.plate', 'SUB-2')
+            ->assertJsonPath('data.trucks.1.owner_cents', -12_000)
+            ->assertJsonPath('data.total_cents', 868_000);
+        ($this->settle)(['cleared' => true])->assertCreated();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.total_cents', 0);
+    });
+
+    it('edits only the subcontracted truck rate and freezes earned shares on previously posted trips', function (): void {
+        $this->owner->update(['business_name' => 'Abad Hauling', 'phone' => '09171234567']);
+        $day = $this->closed->start->copy()->addDays(2);
+        $original = ($this->haul)(1_000_000, $day);
+        $rates = '/api/v1/finance/payables/subcontractor-rates';
+        $url = "{$rates}/{$this->truck->id}";
+        $this->actingAs($this->admin)->getJson($rates)->assertOk()
+            ->assertJsonPath('data.0.plate', $this->truck->plate)
+            ->assertJsonPath('data.0.owner_id', $this->owner->id)
+            ->assertJsonPath('data.0.owner_business_name', 'Abad Hauling')
+            ->assertJsonPath('data.0.owner_phone', '09171234567')
+            ->assertJsonPath('data.0.share_bp', 1200);
+        expect(($this->statement)()['owners'][0]['phone'])->toBe('09171234567');
+
+        $accountant = User::factory()->create(['role' => 'accountant']);
+        $this->actingAs($accountant)->getJson($rates)->assertOk();
+        $this->patchJson($url, ['share_bp' => 1875])->assertForbidden();
+
+        $this->actingAs($this->admin)->patchJson($url, ['share_bp' => 5001])->assertJsonValidationErrors('share_bp');
+        $this->patchJson($url, ['share_bp' => 1875])->assertOk()
+            ->assertJsonPath('data.share_bp', 1875)
+            ->assertJsonPath('data.owner_id', $this->owner->id);
+        $changed = ($this->haul)(1_000_000, $day->copy()->addDay());
+        $this->patchJson($url, ['share_bp' => 0])->assertOk()->assertJsonPath('data.share_bp', 0);
+        $zero = ($this->haul)(1_000_000, $day->copy()->addDays(2));
+
+        expect($original->refresh()->commission_bp)->toBe(1200)
+            ->and($changed->commission_bp)->toBe(1875)
+            ->and($zero->commission_bp)->toBe(0)
+            ->and($this->truck->refresh()->owner_trucker_id)->toBe($this->owner->id);
+        $this->getJson('/api/v1/finance/payables/trucks?basis=owner&date='.$day->toDateString())->assertOk()
+            ->assertJsonPath('data.trucks.0.owner_cents', 880_000 + 812_500 + 1_000_000);
+    });
+
     it('does not ask for the cutoff still running', function (): void {
         ($this->haul)(1_000_000, now());
 
@@ -243,6 +305,79 @@ describe('what the owner is due', function (): void {
             ->and(($this->group)($body, 'rented_trucks')['count'])->toBe(0)
             ->and($body['total_cents'])->toBe(700_000);
     });
+});
+
+it('bills owner cutoffs 25 days later and downloads a statement with the posted wages', function (): void {
+    ($this->haul)(100_000, Carbon::parse('2026-10-25'));
+    $haul = ($this->haul)(3_001_800, Carbon::parse('2026-10-26'), driverAllowance: 50_000);
+    $this->actingAs($this->admin)->patchJson("/api/v1/trips/{$haul->id}", [
+        'driver_salary_cents' => 200_000, 'helper_salary_cents' => 420_000,
+    ])->assertOk();
+    ($this->fuelOnRun)($haul, 50_000);
+
+    $this->travelTo(Carbon::parse('2026-11-30 10:00:00'));
+    $query = 'from=2026-10-25&to=2026-11-25&trucker='.$this->owner->id;
+    $owner = $this->getJson("/api/v1/finance/payables/owners?{$query}")->assertOk()->json('data.owners.0');
+    $periods = collect($owner['cutoffs'])->keyBy('start');
+    $cutoff = $periods['2026-10-26'];
+
+    expect($periods['2026-10-16']['end'])->toBe('2026-10-25')
+        ->and($periods['2026-10-16']['gross_cents'])->toBe(100_000)
+        ->and($cutoff['end'])->toBe('2026-11-05')
+        ->and($cutoff['due_on'])->toBe('2026-11-30')
+        ->and($periods['2026-11-06']['due_on'])->toBe('2026-12-10')
+        ->and($periods['2026-11-16']['due_on'])->toBe('2026-12-20')
+        ->and($cutoff['wages_cents'])->toBe(620_000)
+        ->and($cutoff['net_cents'])->toBe(1_921_584);
+
+    $this->getJson('/api/v1/finance/payables/trucks?basis=owner')->assertOk()
+        ->assertJsonPath('data.start', '2026-10-26')
+        ->assertJsonPath('data.end', '2026-11-05')
+        ->assertJsonPath('data.billing_on', '2026-11-30')
+        ->assertJsonPath('data.trucks.0.owner_cents', 1_921_584);
+
+    $data = app(OwnerBillingStatement::class)->data($owner, $cutoff);
+    expect($data['rows']->sole()['driver_salary_cents'])->toBe(200_000)
+        ->and($data['rows']->sole()['helper_salary_cents'])->toBe(420_000);
+
+    $expenses = collect($this->getJson('/api/v1/finance/expense-lines?from=2026-10-26&to=2026-11-05')
+        ->assertOk()->json('data.lines'));
+    $tripCosts = $expenses->where('source', 'trip')->where('record_id', $haul->id);
+    $truckReport = $this->getJson('/api/v1/finance/truck-report?period=day&date=2026-10-26')
+        ->assertOk()->json('data');
+    $unit = collect($truckReport['trucks'])->firstWhere('truck.plate', 'SUB-1');
+
+    expect($tripCosts->sum('amount_cents'))->toBe($cutoff['costs_cents'])
+        ->and($tripCosts->whereIn('kind', ['Driver salary', 'Helper salary'])->sum('amount_cents'))->toBe($cutoff['wages_cents'])
+        ->and(collect($unit['lines'])->where('source', 'trip')->sum('amount_cents'))->toBe($cutoff['costs_cents']);
+
+    $response = $this->get("/api/v1/finance/payables/owners/{$this->owner->id}/statement.pdf?from=2026-10-26&to=2026-11-05")
+        ->assertOk()->assertDownload('owner-statement-2026-10-26-2026-11-05.pdf');
+    expect($response->getContent())->toStartWith('%PDF-');
+});
+
+it('retains legacy settlements and keeps their trips and costs out of overlapping owner bills', function (): void {
+    $old = ($this->haul)(500_000, Carbon::parse('2026-10-27'), driverAllowance: 100_000);
+    $earning = WalletEntry::where('trip_id', $old->id)->where('kind', WalletEntryKind::Earning->value)->firstOrFail();
+    app(WalletService::class)->payOutCutoff(
+        $this->owner, [$earning->id], 100_000, 'Legacy allowance',
+        Carbon::parse('2026-10-16'), Carbon::parse('2026-10-31'), '16–31 Oct 2026', cleared: true,
+    );
+
+    ($this->haul)(100_000, Carbon::parse('2026-11-03'), driverAllowance: 25_000);
+    $this->travelTo(Carbon::parse('2026-11-30'));
+    $url = '/api/v1/finance/payables/owners?from=2026-10-26&to=2026-11-05&trucker='.$this->owner->id;
+    $periods = collect($this->getJson($url)->assertOk()->json('data.owners.0.cutoffs'))->keyBy('end');
+
+    expect($periods['2026-10-31']['state'])->toBe('paid')
+        ->and($periods['2026-10-31']['net_cents'])->toBe(340_000)
+        ->and($periods['2026-11-05']['runs_count'])->toBe(1)
+        ->and($periods['2026-11-05']['costs_cents'])->toBe(25_000)
+        ->and($periods['2026-11-05']['net_cents'])->toBe(63_000);
+
+    ($this->settle)(['start' => '2026-10-26', 'end' => '2026-11-05', 'cleared' => true])->assertCreated();
+    $settled = collect($this->getJson($url)->assertOk()->json('data.owners.0.cutoffs'))->firstWhere('end', '2026-11-05');
+    expect($settled['state'])->toBe('paid')->and($settled['allowance_cents'])->toBe(25_000);
 });
 
 describe('the statement', function (): void {

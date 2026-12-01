@@ -4,7 +4,8 @@
       <input
         type="search"
         [class]="inputClass"
-        placeholder="Search by name or plate…"
+        aria-label="Search truck owners"
+        placeholder="Name, business, phone or plate…"
         [value]="search()"
         (input)="search.set($any($event.target).value)"
       />
@@ -18,8 +19,8 @@
       <div class="p-4">
         <app-empty-state
           icon="fleet"
-          title="No rented or sub-contracted trucks"
-          body="Only the owners of rented-share and sub-contracted trucks appear here. Set a truck’s arrangement and name its owner on the Fleet screen."
+          [title]="search().trim() ? 'No matching truck owners' : 'No rented or sub-contracted trucks'"
+          [body]="search().trim() ? 'Try an owner name, business, phone number or truck plate.' : 'Set a truck’s arrangement and select its owner on the Fleet screen.'"
         />
       </div>
     } @else {
@@ -29,6 +30,7 @@
             type="button"
             class="flex items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-cr-tint"
             [class.bg-cr-tint]="chosen()?.id === owner.id"
+            [attr.aria-pressed]="chosen()?.id === owner.id"
             (click)="choose(owner)"
           >
             <span
@@ -38,6 +40,11 @@
             </span>
             <span class="min-w-0 flex-1">
               <span class="block truncate text-[14px] font-semibold">{{ owner.name }}</span>
+              @if (owner.business_name || owner.phone) {
+                <span class="block text-[12px] text-cr-ink-muted">
+                  {{ owner.business_name }}{{ owner.business_name && owner.phone ? ' · ' : '' }}{{ owner.phone }}
+                </span>
+              }
               <span class="block text-[12px] text-cr-ink-muted">
                 {{ owner.plates.join(', ') }}
                 @for (truck of owner.trucks; track truck.id) {
@@ -124,6 +131,9 @@
           @if (owner.business_name) {
             · {{ owner.business_name }}
           }
+          @if (owner.phone) {
+            · <a class="font-medium text-cr-blue hover:underline" [href]="'tel:' + owner.phone">{{ owner.phone }}</a>
+          }
           @for (truck of owner.trucks; track truck.id) {
             · <span class="cr-num">{{ truck.plate }}</span> ({{ truck.arrangement_label }}) keeps
             {{ percent(truck.owner_keeps_bp) }} of each run’s VAT-exclusive income, the company
@@ -181,7 +191,7 @@
           <app-owner-history-list [truckerId]="chosen()!.id" />
         </app-card>
       } @else {
-        @for (cutoff of cutoffs(); track cutoff.start) {
+        @for (cutoff of cutoffs(); track cutoffKey(cutoff)) {
           <article class="rounded-card bg-cr-surface shadow-card ring-1 ring-cr-line/60">
             <button
               type="button"
@@ -196,6 +206,7 @@
               />
               <span class="min-w-[220px] flex-1">
                 <span class="block text-[15px] font-semibold">{{ cutoff.label }}</span>
+                <span class="block text-[12px] text-cr-ink-muted">Billing date {{ fmt.date(cutoff.due_on) }}</span>
                 <span class="cr-num block text-[12px] text-cr-ink-muted">{{
                   formula(cutoff)
                 }}</span>
@@ -222,7 +233,7 @@
 
               <span class="text-right">
                 <span class="cr-meta block">{{
-                  cutoff.net_cents < 0 ? 'Owner owes' : 'Settled to owner'
+                  cutoff.net_cents < 0 ? 'Owner owes' : 'Net to owner'
                 }}</span>
                 <span
                   class="cr-num text-[17px] font-bold"
@@ -243,6 +254,7 @@
 
             @if (isOpen(cutoff)) {
               <div class="border-t border-cr-line/70 p-4">
+                <app-owner-statement-download class="mb-3 block" [cutoff]="cutoff" [ownerId]="chosen()!.id" />
                 @if (cutoff.paid_elsewhere_cents > 0) {
                   <p class="mb-3 rounded-control bg-cr-warning-bg px-3 py-2 text-[12px]">
                     {{ fmt.pesos(cutoff.paid_elsewhere_cents) }} of this cutoff’s runs were paid

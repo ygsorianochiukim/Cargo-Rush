@@ -35,6 +35,9 @@ class DeliveryLog extends Model
             'posted_fuel_cents' => 'integer',
             'posted_driver_allowance_cents' => 'integer',
             'posted_helper_allowance_cents' => 'integer',
+            'posted_allowance_cents' => 'integer',
+            'posted_driver_salary_cents' => 'integer',
+            'posted_helper_salary_cents' => 'integer',
             'posted_on' => 'date',
             'status' => StatusValue::class,
         ];

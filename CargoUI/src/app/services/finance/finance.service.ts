@@ -6,6 +6,8 @@ import {
   OwnerStatement,
   OwnerTransaction,
   Payables,
+  SubcontractorRate,
+  TruckPayablesCutoff,
 } from '../../models/finance/payables.model';
 import { WalletEntry } from '../../models/trucker/trucker.model';
 import { ApiService } from '../shared/api.service';
@@ -76,6 +78,18 @@ export class FinanceService {
     return this.api.get<Payables>('finance/payables');
   }
 
+  truckPayables(date?: string, basis?: 'owner' | 'payroll'): Observable<TruckPayablesCutoff> {
+    return this.api.get<TruckPayablesCutoff>('finance/payables/trucks', { date, basis });
+  }
+
+  subcontractorRates(): Observable<SubcontractorRate[]> {
+    return this.api.get<SubcontractorRate[]>('finance/payables/subcontractor-rates');
+  }
+
+  updateSubcontractorRate(id: string, share_bp: number): Observable<SubcontractorRate> {
+    return this.api.patch<SubcontractorRate>(`finance/payables/subcontractor-rates/${id}`, { share_bp });
+  }
+
   ownerPayables(
     query: { from?: string; to?: string; trucker?: string } = {},
   ): Observable<OwnerStatement> {
@@ -84,6 +98,10 @@ export class FinanceService {
 
   ownerHistory(truckerId: string): Observable<OwnerTransaction[]> {
     return this.api.get<OwnerTransaction[]>(`finance/payables/owners/${truckerId}/history`);
+  }
+
+  ownerStatementPdf(truckerId: string, from: string, to: string): Observable<Blob> {
+    return this.api.blob(`finance/payables/owners/${truckerId}/statement.pdf`, { from, to });
   }
 
   settleOwnerCutoff(truckerId: string, payload: OwnerCutoffSettlePayload): Observable<WalletEntry> {

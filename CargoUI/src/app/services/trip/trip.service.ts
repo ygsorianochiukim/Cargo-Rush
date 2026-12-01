@@ -48,6 +48,10 @@ export class TripService {
     return this.api.patch<Trip>(`trips/${id}`, payload);
   }
 
+  updateDeliveryStores(id: string, storeIds: string[]): Observable<Trip> {
+    return this.api.patch<Trip>(`trips/${id}/delivery-stores`, { store_ids: storeIds });
+  }
+
   remove(id: string): Observable<void> {
     return this.api.delete(`trips/${id}`);
   }

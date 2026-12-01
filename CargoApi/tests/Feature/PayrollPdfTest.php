@@ -2,7 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
+use App\Domain\Payroll\Resources\PayRunResource;
+use App\Domain\Payroll\Services\PayrollService;
+use App\Domain\Printing\Printables\PayrollRegisterPrintable;
+use App\Domain\Printing\Printables\PayslipPrintable;
+use App\Domain\Printing\Services\PrintableRegistry;
+use App\Domain\Printing\Services\PrintRenderer;
+use App\Domain\Trip\Models\Trip;
+use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\ChartOfAccountsSeeder;
 use Database\Seeders\Demo\FleetSeeder;
 use Database\Seeders\NavigationSeeder;
@@ -59,6 +68,51 @@ it('downloads one person\'s payslip', function (): void {
     expect($response->headers->get('content-type'))->toBe('application/pdf')
         ->and($response->headers->get('content-disposition'))->toContain("payslip-{$this->run['reference']}-elena-bautista.pdf")
         ->and(substr((string) $response->getContent(), 0, 5))->toBe('%PDF-');
+});
+
+it('prints recorded trips for the selected crew member and the full crew register', function (): void {
+    $crew = [];
+    foreach (['driver' => 'Marco Villanueva', 'helper' => 'Pedro Santos'] as $role => $name) {
+        $crew[$role] = $this->postJson('/api/v1/drivers', [
+            'role' => $role,
+            'employment' => 'company',
+            'name' => $name,
+            ...($role === 'driver' ? ['licence_no' => 'PDF-001', 'licence_expiry' => '2029-08-31'] : []),
+        ])->assertCreated()->json('data');
+        payContract(Employee::findOrFail($crew[$role]['employee_id']), 'per_trip', 100_000, '2026-01-05');
+    }
+
+    $vehicle = Vehicle::where('plate', 'NCR 4412')->firstOrFail();
+    $trip = Trip::create([
+        'reference' => 'CREW-TRIP-001', 'origin' => 'Davao City', 'destination' => 'Tagum City',
+        'cargo' => 'Assorted', 'weight_kg' => 2000, 'vehicle_id' => $vehicle->id,
+        'driver_id' => $crew['driver']['id'], 'status' => 'delivered', 'scheduled_at' => '2026-09-03 07:00:00',
+        'driver_salary_cents' => 100_000, 'helper_salary_cents' => 65_000,
+    ]);
+    $trip->setHelpers([$crew['helper']['id']]);
+
+    $run = $this->postJson('/api/v1/payroll', [
+        'scope' => 'crew', 'period_start' => '2026-09-01', 'period_end' => '2026-09-15', 'pay_date' => '2026-09-15',
+    ])->assertCreated()->json('data');
+    $run = (new PayRunResource(app(PayrollService::class)->find($run['id'])))->resolve();
+    $line = collect($run['lines'])->firstWhere('employee_id', $crew['helper']['employee_id']);
+
+    $payslip = app(PayslipPrintable::class);
+    $oldLayout = $payslip->defaults();
+    $oldLayout['elements'] = array_values(array_filter($oldLayout['elements'], fn (array $element) => $element['id'] !== 'trip_records'));
+    app(PrintableRegistry::class)->save($payslip, $oldLayout);
+
+    $renderer = app(PrintRenderer::class);
+    $slipHtml = html_entity_decode($renderer->document($payslip, $payslip->data($run, [$line]))->getDomPDF()->outputHtml());
+    expect($slipHtml)->toContain('Trip records this cutoff', 'Sep 3, 2026', 'CREW-TRIP-001', 'Davao City to Tagum City', 'NCR 4412', 'Helper', '₱650.00')
+        ->not->toContain('Marco Villanueva');
+
+    $register = app(PayrollRegisterPrintable::class);
+    $registerHtml = html_entity_decode($renderer->document($register, $register->data($run))->getDomPDF()->outputHtml());
+    expect($registerHtml)->toContain('Trip records this cutoff', 'Marco Villanueva', 'Pedro Santos', '₱650.00')
+        ->and(substr_count($registerHtml, 'CREW-TRIP-001'))->toBe(2);
+    $this->get("/api/v1/payroll/{$run['id']}/document.pdf?line={$line['id']}")->assertOk();
+    $this->get("/api/v1/payroll/{$run['id']}/document.pdf")->assertOk();
 });
 
 it('refuses a payslip for somebody not on the run', function (): void {

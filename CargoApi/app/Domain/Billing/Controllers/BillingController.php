@@ -8,6 +8,7 @@ use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Requests\InvoiceRequest;
 use App\Domain\Billing\Resources\InvoiceResource;
 use App\Domain\Billing\Services\BillingService;
+use App\Domain\Billing\Services\BillingSheet;
 use App\Domain\Billing\Services\InvoiceDocumentService;
 use App\Domain\Billing\Services\StatementOfAccountService;
 use App\Domain\Billing\Support\BillingCutoff;
@@ -21,6 +22,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BillingController extends ApiController
@@ -180,23 +182,30 @@ class BillingController extends ApiController
         ));
     }
 
-    public function updateTripBilling(Request $request): JsonResponse
+    public function updateTripBilling(Request $request, BillingSheet $sheet): JsonResponse|Response
     {
         $data = $request->validate([
             'invoice_ids' => ['required', 'array', 'list'],
             'invoice_ids.*' => ['required', 'ulid', 'distinct:ignore_case'],
             'action' => ['required', 'in:billed,paid'],
+            'download_sheet' => ['sometimes', 'boolean', 'prohibited_unless:action,billed'],
             'paid_on' => ['nullable', 'date_format:Y-m-d'],
             'method' => ['required_if:action,paid', 'string', 'max:40'],
             'reference' => ['nullable', 'string', 'max:80'],
         ]);
 
-        $this->billing->updateTripBilling(
+        $update = fn () => $this->billing->updateTripBilling(
             $data['invoice_ids'],
             $data['action'],
             Arr::only($data, ['paid_on', 'method', 'reference']),
             $request->user()?->getAuthIdentifier(),
         );
+
+        if ($data['download_sheet'] ?? false) {
+            return DB::transaction(fn () => $sheet->download($update()), 3);
+        }
+
+        $update();
 
         return $this->noContent();
     }

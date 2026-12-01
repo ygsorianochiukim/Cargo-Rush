@@ -86,6 +86,12 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/dispatch/dispatch.page').then((m) => m.DispatchPage),
       },
       {
+        path: 'stores',
+        title: 'Store Management · Cargo Rush',
+        data: { title: 'Store Management' },
+        loadComponent: () => import('./pages/stores/stores.page').then((m) => m.StoresPage),
+      },
+      {
         path: 'delivery-logs',
         title: 'Delivery Logs · Cargo Rush',
         data: { title: 'Delivery Logs' },

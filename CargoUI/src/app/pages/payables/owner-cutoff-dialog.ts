@@ -16,14 +16,15 @@ import { fmt } from '../../shared/format';
 import { Modal } from '../../shared/modal';
 import { SkeletonRows } from '../../shared/states';
 import { OwnerHistoryList } from '../owner-pay-report/owner-history-list';
-import { costWord, cutoffState, percent } from '../owner-pay-report/owner-pay';
+import { COST_KINDS, costWord, cutoffState, percent } from '../owner-pay-report/owner-pay';
+import { OwnerStatementDownload } from '../owner-pay-report/owner-statement-download';
 
 import { TableView } from '../../shared/table-view';
 
 @Component({
   selector: 'app-owner-cutoff-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Field, Modal, OwnerHistoryList, SkeletonRows],
+  imports: [TableView, Field, Modal, OwnerHistoryList, OwnerStatementDownload, SkeletonRows],
   template: `
     <app-modal
       [open]="true"
@@ -107,7 +108,7 @@ import { TableView } from '../../shared/table-view';
             >
               {{ money(c.net_cents < 0 ? -c.net_cents : c.net_cents) }}
             </p>
-            <p class="text-[11px] text-cr-ink-muted">release {{ date(c.due_on) }}</p>
+            <p class="text-[11px] text-cr-ink-muted">Billing date {{ date(c.due_on) }}</p>
           </div>
         </div>
 
@@ -347,6 +348,9 @@ import { TableView } from '../../shared/table-view';
       }
 
       <ng-container modal-footer>
+        @if (tab() === 'cutoff' && cutoff() && line().trucker_id) {
+          <app-owner-statement-download class="mr-auto" [cutoff]="cutoff()!" [ownerId]="line().trucker_id!" />
+        }
         <button
           type="button"
           class="h-10 rounded-control px-4 text-[14px] font-semibold text-cr-ink transition-colors hover:bg-cr-tint disabled:opacity-60"
@@ -421,7 +425,7 @@ export class OwnerCutoffDialog {
       .ownerPayables({ from: line.period_start, to: line.period_end, trucker: line.trucker_id })
       .subscribe({
         next: (statement) => {
-          const cutoff = statement.owners[0]?.cutoffs.find((c) => c.start === line.period_start);
+          const cutoff = statement.owners[0]?.cutoffs.find((c) => c.start === line.period_start && c.end === line.period_end);
 
           if (!cutoff) {
             this.failure.set(
@@ -487,14 +491,14 @@ export class OwnerCutoffDialog {
   }
 
   protected costsSummary(c: OwnerCutoff): string {
-    return (['fuel', 'allowance', 'maintenance'] as const)
+    return COST_KINDS
       .filter((kind) => c[`${kind}_cents`] > 0)
       .map((kind) => `${costWord(kind).toLowerCase()} ${fmt.pesos(c[`${kind}_cents`])}`)
       .join(' · ');
   }
 
   protected formula(c: OwnerCutoff): string {
-    const parts = (['fuel', 'allowance', 'maintenance'] as const)
+    const parts = COST_KINDS
       .filter((kind) => c[`${kind}_cents`] > 0)
       .map((kind) => `− ${fmt.pesos(c[`${kind}_cents`])} ${costWord(kind).toLowerCase()}`);
 

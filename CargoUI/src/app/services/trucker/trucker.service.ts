@@ -24,6 +24,10 @@ export class TruckerService {
     return this.api.get<Trucker>(`truckers/${id}`);
   }
 
+  createOwner(details: unknown): Observable<Trucker> {
+    return this.api.post<Trucker>('truckers/owners', details);
+  }
+
   available(): Observable<Trucker[]> {
     return this.api.get<Trucker[]>('truckers/available');
   }

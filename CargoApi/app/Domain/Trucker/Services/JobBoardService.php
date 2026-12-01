@@ -114,7 +114,7 @@ class JobBoardService
     public function mine(Trucker $trucker, ?TruckerDriver $crew = null): Collection
     {
         return $this->scoped($trucker, $crew)
-            ->with(['customer:id,name', 'truckerVehicle:id,plate', 'truckerDriver:id,name'])
+            ->with(['customer:id,name', 'truckerVehicle:id,plate', 'truckerDriver:id,name', 'deliveryLog:id,trip_id,delivered_at,pod_image_path'])
             ->whereIn('status', [
                 StatusValue::Assigned->value,
                 StatusValue::InTransit->value,

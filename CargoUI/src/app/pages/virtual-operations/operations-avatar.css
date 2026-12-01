@@ -129,6 +129,7 @@
 .sitting-legs,
 .closed-eyes,
 .mug,
+.watering-can,
 .work-hands {
   display: none;
 }
@@ -199,11 +200,13 @@
   display: block;
 }
 [data-posture='working'] .normal-arm,
-[data-posture='coffee'] .near-arm {
+[data-posture='coffee'] .near-arm,
+[data-posture='watering'] .near-arm {
   display: none;
 }
 [data-posture='working'] .work-hands,
-[data-posture='coffee'] .mug {
+[data-posture='coffee'] .mug,
+[data-posture='watering'] .watering-can {
   display: block;
 }
 [data-posture='sleeping'] .figure {

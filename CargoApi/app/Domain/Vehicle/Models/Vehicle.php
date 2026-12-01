@@ -62,9 +62,11 @@ class Vehicle extends Model
 
     public function sharesRevenue(): bool
     {
-        return $this->terms()->sharesRevenue()
+        $terms = $this->terms();
+
+        return $terms->sharesRevenue()
             && $this->owner_trucker_id !== null
-            && $this->shareRateBp() > 0;
+            && ($terms === VehicleArrangement::SubContracted || $this->shareRateBp() > 0);
     }
 
     public function shareRateBp(): int

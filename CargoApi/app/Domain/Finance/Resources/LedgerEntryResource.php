@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Finance\Resources;
 
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
@@ -19,6 +20,7 @@ class LedgerEntryResource extends ApiResource
             'truck_label' => $this->truck?->label,
             'truck_plate' => $this->truck?->plate,
             'date' => $this->date?->toDateString(),
+            'billing_cutoff' => $this->date === null ? null : BillingCutoff::forDate($this->date),
             'trip_income_cents' => $this->trip_income_cents,
             'fuel_cents' => $this->fuel_cents,
             'driver_salary_cents' => $this->driver_salary_cents,

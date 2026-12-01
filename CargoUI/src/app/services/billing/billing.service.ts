@@ -51,6 +51,10 @@ export class BillingService {
     return this.api.postVoid('billing/trip-status', { invoice_ids: ids, action, ...payment });
   }
 
+  markBilledAndDownload(ids: string[]): Observable<Blob> {
+    return this.api.postBlob('billing/trip-status', { invoice_ids: ids, action: 'billed', download_sheet: true });
+  }
+
   document(id: string): Observable<InvoiceDocument> {
     return this.api.get<InvoiceDocument>(`billing/${id}/document`);
   }

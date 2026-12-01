@@ -1,17 +1,18 @@
-export const garageRowDepth = 184;
-const bayColumns = [545, 613, 681, 749, 817, 885];
+import { garageTop } from './office-layout';
+
+const bayCount = 6;
+const bayPitch = 111;
+export const garageRowDepth = bayCount * bayPitch;
 
 export function garageRows(fleetSize: number) {
-  return Array.from({ length: Math.max(1, Math.ceil(fleetSize / bayColumns.length)) }, (_, row) => {
+  return Array.from({ length: Math.max(1, Math.ceil(fleetSize / bayCount)) }, (_, row) => {
     const offset = row * garageRowDepth;
     return {
       offset,
-      bays: bayColumns.map((left, column) => ({
-        number: row * bayColumns.length + column + 1,
-        left,
-        center: left + 28.5,
-        bumper: 347 + offset,
-      })),
+      bays: Array.from({ length: bayCount }, (_, index) => {
+        const divider = garageTop + (index + 1) * bayPitch + offset;
+        return { number: row * bayCount + index + 1, divider, x: 722, y: divider - 38 };
+      }),
     };
   });
 }

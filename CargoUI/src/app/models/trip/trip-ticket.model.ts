@@ -1,3 +1,5 @@
+import { DeliveryStop, TripType } from './trip.model';
+
 export interface TripTicket {
   issuer: {
     name: string | null;
@@ -14,6 +16,8 @@ export interface TripTicket {
     start_off_at: string | null;
     origin: string | null;
     destination: string | null;
+    trip_type?: TripType;
+    delivery_stops?: DeliveryStop[];
     cargo: string | null;
     weight_kg: number | null;
     pieces: number | null;

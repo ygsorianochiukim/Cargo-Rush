@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Fuel\Services;
 
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Fuel\DTO\FuelRecordData;
 use App\Domain\Fuel\Models\FuelRecord;
@@ -61,19 +62,24 @@ class FuelService
     public function tripFuel(): array
     {
         return $this->fuel->tripFuel()
-            ->map(static fn (DeliveryLog $log): array => [
-                'id' => $log->id,
-                'trip_id' => $log->trip_id,
-                'reference' => $log->trip?->reference,
-                'route' => $log->trip === null ? null : "{$log->trip->origin} → {$log->trip->destination}",
-                'vehicle_plate' => $log->trip?->vehicle?->plate,
-                'driver_name' => $log->trip?->driver?->name,
-                'litres' => $log->fuel_litres,
-                'amount_cents' => (int) $log->posted_fuel_cents,
-                'currency' => $log->trip?->currency ?? 'PHP',
-                'delivered_at' => $log->delivered_at?->toIso8601String(),
-                'posted_on' => $log->posted_on?->toDateString(),
-            ])
+            ->map(static function (DeliveryLog $log): array {
+                $date = $log->delivered_at ?? $log->trip?->scheduled_at;
+
+                return [
+                    'id' => $log->id,
+                    'trip_id' => $log->trip_id,
+                    'reference' => $log->trip?->reference,
+                    'route' => $log->trip === null ? null : "{$log->trip->origin} → {$log->trip->destination}",
+                    'vehicle_plate' => $log->trip?->vehicle?->plate,
+                    'driver_name' => $log->trip?->driver?->name,
+                    'litres' => $log->fuel_litres,
+                    'amount_cents' => (int) $log->posted_fuel_cents,
+                    'currency' => $log->trip?->currency ?? 'PHP',
+                    'delivered_at' => $log->delivered_at?->toIso8601String(),
+                    'billing_cutoff' => $date === null ? null : BillingCutoff::forDate($date),
+                    'posted_on' => $log->posted_on?->toDateString(),
+                ];
+            })
             ->values()
             ->all();
     }

@@ -14,6 +14,7 @@ import { Icon } from '../../shared/icon';
 import { EmptyState, ErrorState, SkeletonRows } from '../../shared/states';
 import { OwnerHistoryList } from './owner-history-list';
 import { COST_KINDS, costWord, cutoffFormula, cutoffState, percent } from './owner-pay';
+import { OwnerStatementDownload } from './owner-statement-download';
 
 function monthOf(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
@@ -35,7 +36,7 @@ import { TableView } from '../../shared/table-view';
 @Component({
   selector: 'app-owner-pay-report',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Card, Field, Icon, EmptyState, ErrorState, OwnerHistoryList, SkeletonRows],
+  imports: [TableView, Card, Field, Icon, EmptyState, ErrorState, OwnerHistoryList, OwnerStatementDownload, SkeletonRows],
   templateUrl: './owner-pay-report.page.html',
 })
 export class OwnerPayReportPage {
@@ -74,6 +75,7 @@ export class OwnerPayReportPage {
       (owner) =>
         owner.name.toLowerCase().includes(needle) ||
         (owner.business_name ?? '').toLowerCase().includes(needle) ||
+        (owner.phone ?? '').toLowerCase().includes(needle) ||
         owner.plates.some((plate) => plate.toLowerCase().includes(needle)),
     );
   });
@@ -107,7 +109,7 @@ export class OwnerPayReportPage {
           const first = this.cutoffs()[0];
 
           if (first !== undefined && this.opened().size === 0) {
-            this.opened.set(new Set<string>([first.start]));
+            this.opened.set(new Set<string>([this.cutoffKey(first)]));
           }
         },
         error: (failure: { error?: { message?: string } }) => {
@@ -126,7 +128,7 @@ export class OwnerPayReportPage {
 
     const first = owner.cutoffs.find((cutoff) => cutoff.state !== 'nothing');
 
-    this.opened.set(new Set<string>(first ? [first.start] : []));
+    this.opened.set(new Set<string>(first ? [this.cutoffKey(first)] : []));
   }
 
   protected setRange(which: 'from' | 'to', value: string): void {
@@ -146,14 +148,19 @@ export class OwnerPayReportPage {
   protected toggle(cutoff: OwnerCutoff): void {
     const next = new Set(this.opened());
 
-    if (next.has(cutoff.start)) next.delete(cutoff.start);
-    else next.add(cutoff.start);
+    const key = this.cutoffKey(cutoff);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
 
     this.opened.set(next);
   }
 
   protected isOpen(cutoff: OwnerCutoff): boolean {
-    return this.opened().has(cutoff.start);
+    return this.opened().has(this.cutoffKey(cutoff));
+  }
+
+  protected cutoffKey(cutoff: OwnerCutoff): string {
+    return `${cutoff.start}:${cutoff.end}`;
   }
 
   protected costOf(cutoff: OwnerCutoff, kind: OwnerCostKind): number {
