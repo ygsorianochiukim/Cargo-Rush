@@ -51,7 +51,7 @@ The bot sends a reminder three days before the billing window ends in Manila tim
 
 Ask directly in **#billing**, for example `What are the latest diesel prices?`, `What was the CDO price on 2026-11-20?`, `What about Butuan?`, `Any reviews pending?`, or `When do we bill?`. The bot identifies prices awaiting review and the prices already approved. Type `reset` to start a new conversation.
 
-Open **Billing → Fuel pricing history** to verify or adjust the extracted prices and approve the review. Cargo Rush applies the existing rate card by delivery date and trip origin. The change history shows the prices before and after. Marking invoices billed also applies the approved prices to matching trips added after approval.
+Open **Billing → Changes history** to verify or adjust the extracted prices and approve the review. Cargo Rush applies the existing rate card by delivery date and trip origin. The change history shows the prices before and after. Marking invoices billed also applies the approved prices to matching trips added after approval.
 
 ## Setup
 

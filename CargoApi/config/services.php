@@ -28,6 +28,11 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'invoice_email' => [
+        'webhook_url' => env('INVOICE_EMAIL_WEBHOOK_URL', 'https://n8n.cargorush-logistics.com/webhook/cargomail'),
+        'webhook_token' => env('INVOICE_EMAIL_WEBHOOK_TOKEN'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

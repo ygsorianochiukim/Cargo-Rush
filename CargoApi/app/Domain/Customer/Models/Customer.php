@@ -26,7 +26,7 @@ class Customer extends Model
     use BelongsToCompany, HasFactory, HasUlids, SoftDeletes;
 
     protected $fillable = [
-        'name', 'contact', 'address', 'latitude', 'longitude', 'rating', 'status',
+        'name', 'contact', 'billing_email', 'address', 'latitude', 'longitude', 'rating', 'status',
         'tin', 'vat_treatment', 'withholds_tax', 'withholding_rate_bp',
     ];
 

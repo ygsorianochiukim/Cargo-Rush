@@ -96,7 +96,7 @@ class TripController extends ApiController
     public function update(TripRequest $request, Trip $trip): JsonResponse
     {
         $updated = DB::transaction(function () use ($request, $trip): Trip {
-            if ($request->hasAny(['trip_type', 'store_ids'])) {
+            if ($request->hasAny(['trip_type', 'store_ids', 'store_description', 'warehouse_name'])) {
                 $trip = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
                 $request->route()->setParameter('trip', $trip);
             }
@@ -121,6 +121,17 @@ class TripController extends ApiController
         });
 
         return $this->item(new TripResource($this->trips->find($trip->getKey())));
+    }
+
+    public function updateCrewSalaries(Request $request, Trip $trip): JsonResponse
+    {
+        $salaries = $request->validate([
+            'driver_salary_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
+            'helper_salary_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
+        ]);
+        abort_if($salaries === [], 422, 'Provide a driver salary or total helper salary to update.');
+
+        return $this->item(new TripResource($this->trips->updateCrewSalaries($trip, $salaries)));
     }
 
     private function registerNewCustomer(TripRequest $request): void

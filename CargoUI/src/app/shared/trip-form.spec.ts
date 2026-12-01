@@ -127,6 +127,24 @@ describe('trip draft vehicle changes', () => {
     expect(create.mock.lastCall?.[0]).not.toHaveProperty('distance_total_m');
   });
 
+  it('omits the selected zone when a draft switches to stock transfer', async () => {
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const quote = vi.fn(() => of({ cents: 300_000, source: 'stock_transfer' } as QuoteBreakdown));
+    const fixture = mount(undefined, { create }, { list: () => of({ data: [] }), quote });
+    const component = fixture.componentInstance;
+    const form = component['form'];
+    form.patchValue({ cargo: 'Dry goods', weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one', zone_id: 'zone-b' });
+    form.controls.zone_id.markAsDirty();
+    form.controls.trip_type.setValue('stock_transfer');
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(quote).toHaveBeenCalledWith(expect.objectContaining({ trip_type: 'stock_transfer', pricing_zone_id: null })));
+    component['submit']();
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ trip_type: 'stock_transfer' }));
+    expect(create.mock.lastCall?.[0]).not.toHaveProperty('pricing_zone_id');
+  });
+
   it('defaults to a normal trip and follows the final store when stops are reordered', async () => {
     const fixture = mount();
     await fixture.whenStable();

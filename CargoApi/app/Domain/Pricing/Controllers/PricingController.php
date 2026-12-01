@@ -187,6 +187,7 @@ class PricingController extends ApiController
             truckSizeId: $request->input('truck_size_id'),
             zoneId: $request->input('pricing_zone_id'),
             pinned: $request->filled('pricing_zone_id'),
+            tripType: $request->validated('trip_type'),
         );
 
         return $this->payload($breakdown->toArray());

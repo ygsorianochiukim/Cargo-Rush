@@ -1,5 +1,6 @@
 import { StatusValue } from '../shared/status.model';
 import { Timestamped } from '../shared/envelope.model';
+import type { TripType } from '../trip/trip.model';
 
 
 export interface PricingBracket extends Timestamped {
@@ -139,7 +140,7 @@ export interface QuoteBreakdown {
   km: number;
   weight_kg: number;
   currency: string;
-  source: 'zone' | 'unzoned';
+  source: 'zone' | 'unzoned' | 'stock_transfer';
   needs_zone: boolean;
   reason: string | null;
   zone: { id: string; code: string; name: string; band: string } | null;
@@ -156,6 +157,7 @@ export interface QuoteBreakdown {
 }
 
 export interface QuoteRequest {
+  trip_type?: TripType;
   distance_km?: number;
   weight_kg?: number;
   truck_category_id?: string | null;

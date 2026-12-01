@@ -91,6 +91,7 @@ class BillingFuel
 
         $trip = Trip::query()->lockForUpdate()->find($invoice->trip_id);
         if ($trip === null || ! $trip->isBilled() || $trip->isManuallyPriced() || $trip->price_cents === null
+            || $trip->pricing_source === PricingService::STOCK_TRANSFER_SOURCE
             || $invoice->customer_id !== $trip->customer_id || $invoice->taxBaseCents() !== $trip->price_cents) {
             return;
         }
@@ -116,7 +117,7 @@ class BillingFuel
     private function applyRate(Invoice $invoice, Trip $trip, BillingFuelReview $review, string $day, string $market, int $diesel): void
     {
         $quote = $this->pricing->breakdown($trip, $diesel);
-        if ($quote->cents === null || $quote->cents <= 0 || $quote->cents === $trip->price_cents) {
+        if ($quote->source === PricingService::STOCK_TRANSFER_SOURCE || $quote->cents === null || $quote->cents <= 0 || $quote->cents === $trip->price_cents) {
             return;
         }
 

@@ -26,6 +26,34 @@ class TripCostPostingService
         }
     }
 
+    public function syncCrewSalaries(Trip $trip): void
+    {
+        DB::transaction(function () use ($trip): void {
+            $log = DeliveryLog::query()->where('trip_id', $trip->id)->lockForUpdate()->first();
+            if ($log === null || ! $this->postable($log, $trip)) {
+                return;
+            }
+
+            $driver = (int) $trip->driver_salary_cents;
+            $helpers = (int) $trip->helper_salary_cents;
+            $driverDelta = $driver - (int) $log->posted_driver_salary_cents;
+            $helperDelta = $helpers - (int) $log->posted_helper_salary_cents;
+            if ($driverDelta === 0 && $helperDelta === 0) {
+                return;
+            }
+
+            $truckId = $log->posted_truck_id ?? $this->finance->truckForVehicle($trip->vehicle_id, $trip->vehicle?->plate)->getKey();
+            $on = $log->posted_on ?? $log->delivered_at->copy()->startOfDay();
+            $this->finance->chargeTripCosts($truckId, $on, 0, 0, $driverDelta, $helperDelta);
+            $log->forceFill([
+                'posted_driver_salary_cents' => $driver,
+                'posted_helper_salary_cents' => $helpers,
+                'posted_truck_id' => $truckId,
+                'posted_on' => $on->toDateString(),
+            ])->saveQuietly();
+        });
+    }
+
     public function sync(DeliveryLog $log): DeliveryLog
     {
         return DB::transaction(function () use ($log): DeliveryLog {

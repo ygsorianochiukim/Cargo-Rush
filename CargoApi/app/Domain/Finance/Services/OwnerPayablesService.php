@@ -304,7 +304,7 @@ class OwnerPayablesService
             ->whereDate('occurred_on', '<=', $end)
             ->with([
                 'trip' => static fn ($trip) => $trip->withTrashed()
-                    ->select(['id', 'reference', 'origin', 'destination', 'vehicle_id', 'price_cents', 'customer_id', 'driver_id', 'pricing_zone_id'])
+                    ->select(['id', 'reference', 'origin', 'destination', 'trip_type', 'vehicle_id', 'price_cents', 'customer_id', 'driver_id', 'pricing_zone_id'])
                     ->with($summarizeByTruck ? ['customer:id,name,vat_treatment'] : [
                         'customer:id,name,vat_treatment', 'driver:id,name', 'helpers:drivers.id,drivers.name', 'pricingZone:id,code',
                     ]),
@@ -330,7 +330,8 @@ class OwnerPayablesService
                     ...($summarizeByTruck ? ['vehicle_id' => $entry->trip?->vehicle_id] : []),
                     'plate' => $plates[$entry->trip?->vehicle_id] ?? null,
                     ...($summarizeByTruck ? [] : [
-                        'zone' => $entry->trip?->pricingZone?->code,
+                        'trip_type' => $entry->trip?->trip_type,
+                        'zone' => $entry->trip?->trip_type === 'stock_transfer' ? null : $entry->trip?->pricingZone?->code,
                         'driver' => $entry->trip?->driver?->name,
                         'helpers' => $entry->trip?->helpers->pluck('name')->all() ?? [],
                     ]),

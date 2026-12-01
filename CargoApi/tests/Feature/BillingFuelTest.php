@@ -122,6 +122,15 @@ it('shows separate approved and pending prices and retains earlier dates after a
         ->assertJsonPath('data.pending_count', 1);
 
     $this->actingAs($this->admin)->postJson("/api/v1/billing/fuel-reviews/{$pending->id}", ['action' => 'dismiss'])->assertOk();
+    $nextCutoff = BillingFuelReview::create([
+        ...$this->upload, 'cutoff_start' => '2026-11-26', 'attachment_id' => '666666666666666666',
+        'rows' => [['date' => '2026-11-26', 'cdo_cents' => 9100, 'butuan_cents' => 9300]],
+    ]);
+    $this->getJson('/api/v1/billing/fuel-reviews?per_page=1')->assertOk()
+        ->assertJsonCount(1, 'data')->assertJsonPath('meta.total', 4)->assertJsonPath('data.0.id', $nextCutoff->id);
+    $this->getJson('/api/v1/billing/fuel-reviews?cutoff=2026-11-16')->assertOk()
+        ->assertJsonCount(3, 'data')->assertJsonPath('data.0.cutoff_start', '2026-11-16');
+
     $late = ($this->trip)('CDO', '2026-11-20');
     $invoice = Invoice::query()->where('trip_id', $late)->sole();
     $this->postJson('/api/v1/billing/trip-status', ['action' => 'billed', 'invoice_ids' => [$invoice->id]])->assertNoContent();

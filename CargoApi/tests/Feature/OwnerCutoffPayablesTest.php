@@ -8,6 +8,7 @@ use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Services\OwnerBillingStatement;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Support\PayrollCalendar;
+use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\VehicleArrangement;
 use App\Domain\Shared\Enums\WalletEntryKind;
@@ -227,7 +228,7 @@ describe('what the owner is due', function (): void {
     it('edits only the subcontracted truck rate and freezes earned shares on previously posted trips', function (): void {
         $this->owner->update(['business_name' => 'Abad Hauling', 'phone' => '09171234567']);
         $day = $this->closed->start->copy()->addDays(2);
-        $original = ($this->haul)(1_000_000, $day);
+        $original = ($this->haul)(1_000_005, $day);
         $rates = '/api/v1/finance/payables/subcontractor-rates';
         $url = "{$rates}/{$this->truck->id}";
         $this->actingAs($this->admin)->getJson($rates)->assertOk()
@@ -251,11 +252,12 @@ describe('what the owner is due', function (): void {
         $zero = ($this->haul)(1_000_000, $day->copy()->addDays(2));
 
         expect($original->refresh()->commission_bp)->toBe(1200)
+            ->and($original->commission_cents)->toBe(120_001)
             ->and($changed->commission_bp)->toBe(1875)
             ->and($zero->commission_bp)->toBe(0)
             ->and($this->truck->refresh()->owner_trucker_id)->toBe($this->owner->id);
         $this->getJson('/api/v1/finance/payables/trucks?basis=owner&date='.$day->toDateString())->assertOk()
-            ->assertJsonPath('data.trucks.0.owner_cents', 880_000 + 812_500 + 1_000_000);
+            ->assertJsonPath('data.trucks.0.owner_cents', 880_004 + 812_500 + 1_000_000);
     });
 
     it('does not ask for the cutoff still running', function (): void {
@@ -308,10 +310,15 @@ describe('what the owner is due', function (): void {
 });
 
 it('bills owner cutoffs 25 days later and downloads a statement with the posted wages', function (): void {
-    ($this->haul)(100_000, Carbon::parse('2026-10-25'));
+    $zone = PricingZone::create(['name' => 'Local', 'code' => 'LOCAL', 'min_km' => 0, 'max_km' => 25, 'status' => 'active']);
+    ($this->haul)(100_000, Carbon::parse('2026-10-25'))->update([
+        'trip_type' => 'stock_transfer', 'pricing_zone_id' => $zone->id,
+    ]);
     $haul = ($this->haul)(3_001_800, Carbon::parse('2026-10-26'), driverAllowance: 50_000);
+    $helpers = collect(['Alex Reyes', 'Jamie Cruz'])->map(fn (string $name): Driver => Driver::create(['name' => $name, 'role' => 'helper']));
+    $haul->setHelpers($helpers->pluck('id')->all());
     $this->actingAs($this->admin)->patchJson("/api/v1/trips/{$haul->id}", [
-        'driver_salary_cents' => 200_000, 'helper_salary_cents' => 420_000,
+        'driver_salary_cents' => 200_000, 'helper_salary_cents' => 420_000, 'trip_type' => 'special',
     ])->assertOk();
     ($this->fuelOnRun)($haul, 50_000);
 
@@ -338,7 +345,16 @@ it('bills owner cutoffs 25 days later and downloads a statement with the posted 
 
     $data = app(OwnerBillingStatement::class)->data($owner, $cutoff);
     expect($data['rows']->sole()['driver_salary_cents'])->toBe(200_000)
-        ->and($data['rows']->sole()['helper_salary_cents'])->toBe(420_000);
+        ->and($data['rows']->sole()['helper_salary_cents'])->toBe(420_000)
+        ->and($data['rows']->sole()['total_wages_cents'])->toBe(620_000)
+        ->and($data['rows']->sole()['helpers'])->toBe(['Alex Reyes', 'Jamie Cruz'])
+        ->and($data['rows']->sole()['run_net_cents'])->toBe($cutoff['net_cents']);
+    expect(view('pdf.owner-billing-statement', $data)->render())
+        ->toContain('Statement of Account', 'BUKIDNON', 'Special trip', 'Helper 1', 'Helper 2', 'Admin fee (%)', '>12%</span>', 'Net amount');
+    $stockTransfer = app(OwnerBillingStatement::class)->data($owner, $periods['2026-10-16']);
+    expect($stockTransfer['rows']->sole()['zone'])->toBeNull();
+    expect(view('pdf.owner-billing-statement', $stockTransfer)->render())
+        ->toContain('Stock transfer');
 
     $expenses = collect($this->getJson('/api/v1/finance/expense-lines?from=2026-10-26&to=2026-11-05')
         ->assertOk()->json('data.lines'));

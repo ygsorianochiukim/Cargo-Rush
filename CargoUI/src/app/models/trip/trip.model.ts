@@ -43,6 +43,8 @@ export interface Trip extends Timestamped {
   origin: string;
   destination: string;
   trip_type?: TripType;
+  store_description?: string | null;
+  warehouse_name?: string | null;
   delivery_stops?: DeliveryStop[];
   origin_lat: number | null;
   origin_lng: number | null;
@@ -64,7 +66,7 @@ export interface Trip extends Timestamped {
   toll_cents?: number | null;
   needs_zone: boolean;
   pricing_note: string | null;
-  pricing_source: 'zone' | 'manual' | 'unzoned' | null;
+  pricing_source: 'zone' | 'manual' | 'unzoned' | 'stock_transfer' | null;
   manually_priced: boolean;
   pricing_zone_id: string | null;
   zone_pinned: boolean;
@@ -140,6 +142,8 @@ export interface TripPayload {
   origin_lng?: number | null;
   destination: string;
   trip_type?: TripType;
+  store_description?: string | null;
+  warehouse_name?: string | null;
   store_ids?: string[];
   destination_lat?: number | null;
   destination_lng?: number | null;

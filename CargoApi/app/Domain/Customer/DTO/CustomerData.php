@@ -24,6 +24,7 @@ final class CustomerData extends Data
         public readonly ?VatTreatment $vat_treatment = null,
         public readonly ?bool $withholds_tax = null,
         public readonly ?int $withholding_rate_bp = null,
+        public readonly ?string $billing_email = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -47,6 +48,7 @@ final class CustomerData extends Data
             withholding_rate_bp: isset($attributes['withholding_rate_bp'])
                 ? (int) $attributes['withholding_rate_bp']
                 : null,
+            billing_email: $attributes['billing_email'] ?? null,
         );
     }
 
@@ -55,6 +57,7 @@ final class CustomerData extends Data
         return [
             'name' => $this->name,
             'contact' => $this->contact,
+            'billing_email' => $this->billing_email,
             'address' => $this->address,
             'latitude' => $this->latitude,
             'longitude' => $this->longitude,

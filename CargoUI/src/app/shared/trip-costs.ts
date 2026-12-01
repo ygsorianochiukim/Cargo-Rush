@@ -183,6 +183,10 @@ export class TripCostsPanel {
     }
   }
 
+  refreshIfShown(): void {
+    if (this.shown()) this.load();
+  }
+
   private load(): void {
     this.loading.set(true);
     this.failure.set(null);

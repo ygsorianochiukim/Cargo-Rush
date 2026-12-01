@@ -160,7 +160,7 @@ it('splits recorded helper salaries to the cent and shows each helper’s cutoff
 
     $split = ($this->haul)('2026-09-03', $driver['id'], [$first['id'], $second['id']]);
     $split->update([
-        'helper_salary_cents' => 90_001, 'driver_salary_cents' => 120_000,
+        'helper_salary_cents' => 10_000, 'driver_salary_cents' => 120_000,
         'vehicle_id' => Vehicle::where('plate', 'NCR 4412')->firstOrFail()->id,
     ]);
     $log = DeliveryLog::create(['trip_id' => $split->id, 'delivered_at' => '2026-09-03 12:00:00', 'status' => 'delivered']);
@@ -172,6 +172,14 @@ it('splits recorded helper salaries to the cent and shows each helper’s cutoff
     $run = $this->actingAs($this->admin)->postJson('/api/v1/payroll', [
         'scope' => 'crew', 'period_start' => '2026-09-01', 'period_end' => '2026-09-15', 'pay_date' => '2026-09-15',
     ])->assertCreated()->json('data');
+    $salaryUrl = "/api/v1/trips/{$split->id}/crew-salaries";
+    $this->patchJson($salaryUrl, [])->assertUnprocessable();
+    $this->patchJson($salaryUrl, ['helper_salary_cents' => -1])->assertUnprocessable();
+    $this->patchJson($salaryUrl, ['helper_salary_cents' => 90_001, 'status' => 'cancelled'])->assertOk()
+        ->assertJsonPath('data.status', 'delivered')
+        ->assertJsonPath('data.driver_salary_cents', 120_000)
+        ->assertJsonPath('data.helper_salary_cents', 90_001);
+    $run = $this->postJson("/api/v1/payroll/{$run['id']}/rebuild")->assertOk()->json('data');
     $lines = collect($run['lines'])->keyBy('employee_id');
     $line = $lines[$first['employee_id']];
 
@@ -213,20 +221,24 @@ it('reconciles payroll and expense reports when posted trip salaries are correct
     $helper = ($this->crew)('Pedro Santos', role: 'helper');
     $trip = ($this->haul)('2026-09-03', $driver['id'], [$helper['id']]);
     $trip->update([
-        'driver_salary_cents' => 100_000, 'helper_salary_cents' => 80_000, 'allowance_cents' => 20_000,
+        'driver_salary_cents' => 100_000, 'helper_salary_cents' => 80_000, 'allowance_cents' => 20_000, 'toll_cents' => 1_000,
         'vehicle_id' => Vehicle::where('plate', 'NCR 4412')->firstOrFail()->id,
     ]);
     $log = DeliveryLog::create(['trip_id' => $trip->id, 'delivered_at' => '2026-09-03 12:00:00', 'status' => 'delivered']);
-    $posting = app(TripCostPostingService::class);
-    $posting->sync($log);
+    $tollExpenseId = app(TripCostPostingService::class)->sync($log)->posted_toll_expense_id;
 
     $run = $this->actingAs($this->admin)->postJson('/api/v1/payroll', [
         'scope' => 'crew', 'period_start' => '2026-09-01', 'period_end' => '2026-09-15', 'pay_date' => '2026-09-15',
     ])->assertCreated()->json('data');
     $this->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
 
-    $trip->update(['driver_salary_cents' => 30_000, 'helper_salary_cents' => 0]);
-    $posting->sync($log);
+    $salaryUrl = "/api/v1/trips/{$trip->id}/crew-salaries";
+    $this->patchJson($salaryUrl, ['helper_salary_cents' => null])->assertOk()
+        ->assertJsonPath('data.helper_salary_cents', null);
+    for ($retry = 0; $retry < 2; $retry++) {
+        $this->patchJson($salaryUrl, ['driver_salary_cents' => 30_000, 'helper_salary_cents' => 0])->assertOk();
+    }
+    expect($log->refresh()->posted_toll_expense_id)->toBe($tollExpenseId);
     $payrollCosts = app(PayrollCostService::class);
     $unpaid = collect($payrollCosts->owedAsOf(now(), current: true))->firstWhere('id', $run['id']);
     expect($unpaid['costed_cents'])->toBe(30_000);
@@ -246,7 +258,7 @@ it('reconciles payroll and expense reports when posted trip salaries are correct
     $truck = $this->getJson('/api/v1/finance/truck-report?period=month&date=2026-09-15')->assertOk()->json('data');
     $summary = app(FinanceService::class)->periodRollup($from, $to)['totals'];
     $accounts = app(FinancialStatementService::class)->incomeStatement($from, $to);
-    expect($expenses['total_cents'])->toBe(200_000 + $cost['employer_cents'])
+    expect($expenses['total_cents'])->toBe(201_000 + $cost['employer_cents'])
         ->and($truck['totals']['expenses_cents'])->toBe($expenses['total_cents'])
         ->and($summary['total_expenses_cents'])->toBe($expenses['total_cents'])
         ->and($accounts['expenses']['total_cents'])->toBe($expenses['total_cents']);

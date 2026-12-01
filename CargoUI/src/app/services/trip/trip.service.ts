@@ -52,6 +52,10 @@ export class TripService {
     return this.api.patch<Trip>(`trips/${id}/delivery-stores`, { store_ids: storeIds });
   }
 
+  updateCrewSalaries(id: string, salaries: Pick<TripPayload, 'driver_salary_cents' | 'helper_salary_cents'>): Observable<Trip> {
+    return this.api.patch<Trip>(`trips/${id}/crew-salaries`, salaries);
+  }
+
   remove(id: string): Observable<void> {
     return this.api.delete(`trips/${id}`);
   }

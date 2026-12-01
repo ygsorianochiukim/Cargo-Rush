@@ -16,6 +16,7 @@ class QuotePreviewRequest extends ApiFormRequest
             'distance_m' => ['sometimes', 'integer', 'min:0'],
             'distance_km' => ['sometimes', 'numeric', 'min:0'],
             'weight_kg' => ['sometimes', 'integer', 'min:0'],
+            'trip_type' => ['sometimes', Rule::in(['normal', 'stock_transfer', 'special'])],
 
             'truck_category_id' => [
                 'nullable', 'string',

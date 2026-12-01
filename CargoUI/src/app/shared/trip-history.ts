@@ -7,6 +7,8 @@ import { fmt } from './format';
 
 const LABELS: Record<string, string> = {
   price_cents: 'Price',
+  store_description: 'Store description',
+  warehouse_name: 'Warehouse name',
   driver_allowance_cents: 'Driver allowance',
   helper_allowance_cents: 'Helper allowance',
   driver_salary_cents: 'Driver salary',
@@ -106,6 +108,10 @@ export class TripHistory {
   protected toggle(): void {
     this.shown.update((s) => !s);
 
+    if (this.shown()) this.load();
+  }
+
+  refreshIfShown(): void {
     if (this.shown()) this.load();
   }
 

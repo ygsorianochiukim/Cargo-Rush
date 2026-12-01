@@ -16,6 +16,7 @@ use App\Domain\Automation\Controllers\AutomationBotController;
 use App\Domain\Automation\Controllers\AutomationController;
 use App\Domain\Billing\Controllers\BillingController;
 use App\Domain\Billing\Controllers\BillingFuelController;
+use App\Domain\Billing\Controllers\InvoiceEmailController;
 use App\Domain\Billing\Controllers\PaymentController;
 use App\Domain\Customer\Controllers\CustomerController;
 use App\Domain\Customer\Controllers\PortalController;
@@ -281,6 +282,7 @@ Route::prefix('v1')->group(function (): void {
             Route::patch('delivery-stores/{store}', [DeliveryStoreController::class, 'update']);
             Route::post('trips', [TripController::class, 'store']);
             Route::patch('trips/{trip}/delivery-stores', [TripController::class, 'updateDeliveryStores'])->name('trips.delivery-stores.update');
+            Route::patch('trips/{trip}/crew-salaries', [TripController::class, 'updateCrewSalaries']);
             Route::match(['put', 'patch'], 'trips/{trip}', [TripController::class, 'update']);
             Route::delete('trips/{trip}', [TripController::class, 'destroy']);
             Route::post('trips/{trip}/confirm', [TripController::class, 'confirm']);
@@ -1107,6 +1109,7 @@ Route::prefix('v1')->group(function (): void {
         // `totals` and `aging` before the resource, so neither is read as an
         // invoice id.
         Route::middleware('permission:billing.view')->group(function (): void {
+            Route::get('billing/email-history', [InvoiceEmailController::class, 'index']);
             Route::get('billing/fuel-reviews', [BillingFuelController::class, 'index']);
             Route::get('billing/fuel-reviews/{review}/changes', [BillingFuelController::class, 'changes'])->whereUlid('review');
             Route::get('billing/totals', [BillingController::class, 'totals']);
@@ -1141,6 +1144,7 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::middleware('permission:billing.manage')->group(function (): void {
+            Route::post('billing/email-history/{emailDelivery}/retry', [InvoiceEmailController::class, 'retry'])->whereUlid('emailDelivery');
             Route::post('billing/fuel-reviews/{review}', [BillingFuelController::class, 'resolve'])->whereUlid('review');
             Route::post('billing', [BillingController::class, 'store']);
             Route::post('billing/trip-status', [BillingController::class, 'updateTripBilling']);
@@ -1202,6 +1206,8 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::middleware('permission:'.Permission::DEVELOPER_ACCESS)->prefix('automation')->group(function (): void {
+            Route::get('invoice-email', [InvoiceEmailController::class, 'settings']);
+            Route::put('invoice-email', [InvoiceEmailController::class, 'updateSettings']);
             Route::get('runs', [AutomationController::class, 'index']);
             Route::get('runs/{run}', [AutomationController::class, 'show'])->whereUlid('run');
             Route::get('bots/discord', [AutomationBotController::class, 'show']);

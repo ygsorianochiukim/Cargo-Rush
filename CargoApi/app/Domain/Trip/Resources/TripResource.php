@@ -18,6 +18,8 @@ class TripResource extends ApiResource
 {
     public function toArray(Request $request): array
     {
+        $usesZone = $this->trip_type !== 'stock_transfer';
+
         return [
             'id' => $this->id,
             'reference' => $this->reference,
@@ -26,6 +28,8 @@ class TripResource extends ApiResource
             'origin_lng' => $this->origin_lng,
             'destination' => $this->destination,
             'trip_type' => $this->trip_type,
+            'store_description' => $this->store_description,
+            'warehouse_name' => $this->warehouse_name,
             'delivery_stops' => $this->delivery_stops ?? [],
             'destination_lat' => $this->destination_lat,
             'destination_lng' => $this->destination_lng,
@@ -44,13 +48,13 @@ class TripResource extends ApiResource
             'allowance_cents' => $this->totalAllowanceCents(),
             'toll_cents' => $this->toll_cents,
 
-            'needs_zone' => $this->price_cents === null,
+            'needs_zone' => $usesZone && $this->price_cents === null,
             'pricing_note' => $this->pricing_note,
             'pricing_source' => $this->pricing_source,
             'manually_priced' => $this->pricing_source === 'manual',
-            'pricing_zone_id' => $this->pricing_zone_id,
-            'pricing_zone' => $this->whenLoaded('pricingZone', fn () => $this->pricingZone?->name),
-            'zone_pinned' => (bool) $this->zone_pinned,
+            'pricing_zone_id' => $usesZone ? $this->pricing_zone_id : null,
+            'pricing_zone' => $usesZone ? $this->whenLoaded('pricingZone', fn () => $this->pricingZone?->name) : null,
+            'zone_pinned' => $usesZone && (bool) $this->zone_pinned,
 
             'customer_id' => $this->customer_id,
             'customer' => $this->customer?->name,

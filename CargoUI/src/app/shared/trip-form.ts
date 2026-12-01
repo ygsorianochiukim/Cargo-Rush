@@ -6,6 +6,7 @@ import {
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -132,7 +133,8 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
 
         <app-location-field
           label="Origin"
-          required
+          [required]="tripType() === 'normal'"
+          [uppercase]="tripType() !== 'normal'"
           [value]="origin()"
           [error]="errorFor('origin')"
           placeholder="e.g. Pagadian"
@@ -143,7 +145,8 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
 
         <app-location-field
           label="Destination"
-          required
+          [required]="tripType() === 'normal'"
+          [uppercase]="tripType() !== 'normal'"
           [value]="destination()"
           [error]="errorFor('destination')"
           placeholder="e.g. Ozamis"
@@ -159,6 +162,13 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             }
           </select>
         </app-field>
+
+        @if (tripType() === 'special') {
+          <app-field label="Warehouse name" class="sm:col-span-2"
+            hint="Optional. Printed with the destination on the billing sheet.">
+            <input formControlName="warehouse_name" maxlength="255" [class]="inputClass" class="uppercase" />
+          </app-field>
+        }
 
         @if (tripType() === 'normal') {
         <section class="rounded-control border border-cr-line p-3 sm:col-span-2">
@@ -228,6 +238,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           <input
             formControlName="cargo"
             [class]="inputClass"
+            [class.uppercase]="tripType() !== 'normal'"
             placeholder="e.g. Dry goods, 12 pallets"
           />
         </app-field>
@@ -339,6 +350,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             <input
               type="text"
               formControlName="receiver_name"
+              [class.uppercase]="tripType() !== 'normal'"
               placeholder="Optional"
               [class]="inputClass"
             />
@@ -366,7 +378,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           }
 
           <div class="mt-3 grid gap-3" [class]="canViewPricing() ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
-            @if (canViewPricing()) {
+            @if (canViewPricing() && tripType() !== 'stock_transfer') {
               <app-field label="Pricing zone" hint="Choose a zone directly or let the distance pick one.">
                 <select formControlName="zone_id" [class]="inputClass">
                   <option value="">Automatic</option>
@@ -406,8 +418,8 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 !canPrice()
                   ? 'Only someone who manages Pricing can type a price.'
                   : customTyped()
-                    ? 'Custom price. Clear it to use the zone price.'
-                    : 'Leave blank to use the zone price.'
+                    ? 'Custom price. Clear it to use the automatic price.'
+                    : 'Leave blank to use the automatic price.'
               "
               [error]="errorFor('custom_price')"
             >
@@ -424,8 +436,8 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
 
           @if (canViewPricing()) {
           <div class="mt-2 flex flex-wrap items-center gap-2 text-[13px]" role="status">
-            <span class="text-cr-ink-muted">Zone price</span>
-            @if (preview(); as q) {
+            <span class="text-cr-ink-muted">{{ tripType() === 'stock_transfer' ? 'Stock transfer rate' : 'Zone price' }}</span>
+            @if (currentPreview(); as q) {
               @if (q.cents !== null) {
                 <span class="cr-num font-semibold" [class.line-through]="customTyped()" [class.text-cr-ink-muted]="customTyped()">
                   {{ money(q.cents, q.currency) }}
@@ -441,32 +453,14 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 </span>
               }
             } @else {
-              <span class="text-[12px] text-cr-ink-muted">Choose a zone or enter the distance for a price preview.</span>
+              @if (tripType() !== 'stock_transfer') {
+                <span class="text-[12px] text-cr-ink-muted">Choose a zone or enter the distance for a price preview.</span>
+              }
             }
           </div>
           }
 
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
-            <app-field label="Driver salary (₱)" hint="Optional">
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                formControlName="driver_salary"
-                [class]="inputClass + ' cr-num'"
-                placeholder="0.00"
-              />
-            </app-field>
-            <app-field label="Total helper salary (₱)" hint="Split equally among the assigned helpers. Leave blank to use their per-trip contract rates.">
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                formControlName="helper_salary"
-                [class]="inputClass + ' cr-num'"
-                placeholder="0.00"
-              />
-            </app-field>
             <app-field label="Allowance (₱)" hint="Optional">
               <input
                 type="number"
@@ -488,6 +482,32 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
               />
             </app-field>
           </div>
+        </div>
+
+        <div class="rounded-control border border-cr-line px-3 py-3 sm:col-span-2">
+          <p class="text-[13px] font-semibold">Crew salaries</p>
+          <div class="mt-3 grid gap-3 sm:grid-cols-2">
+            <app-field label="Driver salary (₱)" hint="Leave blank to use the per-trip contract rate." [error]="errorFor('driver_salary')">
+              <input type="number" min="0" max="1000000" step="0.01" formControlName="driver_salary"
+                [class]="inputClass + ' cr-num'" [readOnly]="saving()" placeholder="0.00" />
+            </app-field>
+            <app-field label="Total helper salary (₱)" hint="Split among assigned helpers. Leave blank to use their per-trip contract rates." [error]="errorFor('helper_salary')">
+              <input type="number" min="0" max="1000000" step="0.01" formControlName="helper_salary"
+                [class]="inputClass + ' cr-num'" [readOnly]="saving()" placeholder="0.00" />
+            </app-field>
+          </div>
+          @if (trip()?.status === 'delivered' && canManageTrips()) {
+            <div class="mt-3 flex flex-wrap items-center gap-3">
+              <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+                [disabled]="saving() || (!form.controls.driver_salary.dirty && !form.controls.helper_salary.dirty)"
+                (click)="saveCrewSalaries()">Save crew salaries</button>
+              <p class="text-[12px] text-cr-ink-muted">Applies to the crew already assigned to this trip.</p>
+            </div>
+            @if (salaryFeedback(); as feedback) {
+              <p class="mt-2 text-[12px]" [class.text-cr-success]="feedback.saved" [class.text-cr-red]="!feedback.saved"
+                [attr.role]="feedback.saved ? 'status' : 'alert'">{{ feedback.message }}</p>
+            }
+          }
         </div>
 
         @if (showsPayment()) {
@@ -628,6 +648,8 @@ export class TripForm {
   private readonly storesApi = inject(DeliveryStoreService);
 
   private readonly dialog = inject(TripDialog);
+  private readonly costsPanel = viewChild(TripCostsPanel);
+  private readonly historyPanel = viewChild(TripHistory);
 
   protected readonly open = this.dialog.open;
   protected readonly trip = this.dialog.trip;
@@ -679,6 +701,7 @@ export class TripForm {
   protected readonly stops = signal<DeliveryStop[]>([]);
   private readonly savedStoreIds = signal<string[]>([]);
   protected readonly storeFeedback = signal<{ saved: boolean; message: string } | null>(null);
+  protected readonly salaryFeedback = signal<{ saved: boolean; message: string } | null>(null);
   protected readonly stopsChanged = computed(() => {
     const saved = this.savedStoreIds();
     const stops = this.stops();
@@ -719,13 +742,14 @@ export class TripForm {
     scheduled_at: ['', Validators.required],
     status: ['scheduled' as StatusValue],
     trip_type: ['normal' as TripType],
+    warehouse_name: [''],
     delivered_at: [''],
     receiver_name: [''],
     km: ['', Validators.min(0)],
     custom_price: ['', Validators.min(0)],
     zone_id: [''],
-    driver_salary: ['', Validators.min(0)],
-    helper_salary: ['', Validators.min(0)],
+    driver_salary: ['', [Validators.min(0), Validators.max(1_000_000)]],
+    helper_salary: ['', [Validators.min(0), Validators.max(1_000_000)]],
     allowance: ['', Validators.min(0)],
     toll: ['', Validators.min(0)],
     customer_id: [''],
@@ -742,6 +766,7 @@ export class TripForm {
   protected readonly today = new Date().toISOString().slice(0, 10);
 
   protected readonly canBill = computed(() => this.identity.can('billing.manage'));
+  protected readonly canManageTrips = computed(() => this.identity.can('trips.manage'));
   protected readonly canSeeCosts = computed(
     () => this.identity.can('finance.view') || this.identity.can('expenses.view'),
   );
@@ -776,8 +801,13 @@ export class TripForm {
 
   protected readonly customTyped = computed(() => String(this.typedPrice() ?? '').trim() !== '');
 
+  protected readonly currentPreview = computed(() => {
+    const quote = this.preview();
+    return quote && (quote.source === 'stock_transfer') === (this.tripType() === 'stock_transfer') ? quote : null;
+  });
+
   protected readonly pricePlaceholder = computed(() => {
-    const cents = this.preview()?.cents ?? null;
+    const cents = this.currentPreview()?.cents ?? null;
 
     return cents === null ? '0.00' : (cents / 100).toFixed(2);
   });
@@ -898,6 +928,13 @@ export class TripForm {
 
   constructor() {
     effect(() => {
+      const validators = this.tripType() === 'normal' ? Validators.required : null;
+      for (const field of [this.form.controls.origin, this.form.controls.destination]) {
+        field.setValidators(validators);
+        field.updateValueAndValidity({ emitEvent: false });
+      }
+    });
+    effect(() => {
       const control = this.form.controls.custom_price;
 
       if (this.canPrice()) control.enable({ emitEvent: false });
@@ -947,8 +984,9 @@ export class TripForm {
         open: this.open(),
         distance: this.previewDistance(),
         weight: Number(this.weight()) || 0,
+        tripType: this.tripType(),
         truck: this.truckClass(),
-        zone: this.zoneId() || null,
+        zone: this.tripType() === 'stock_transfer' ? null : this.zoneId() || null,
       })),
     )
       .pipe(
@@ -960,6 +998,7 @@ export class TripForm {
             .quote({
               distance_km: ask.distance.metres / 1000,
               weight_kg: ask.weight,
+              trip_type: ask.tripType,
               truck_category_id: ask.truck.category,
               truck_size_id: ask.truck.size,
               pricing_zone_id: ask.zone,
@@ -1001,6 +1040,7 @@ export class TripForm {
     this.stops.set(stops);
     this.savedStoreIds.set(stops.map((stop) => stop.store_id));
     this.storeFeedback.set(null);
+    this.salaryFeedback.set(null);
     this.origin.set({
       place: t?.origin ?? '',
       lat: t?.origin_lat ?? null,
@@ -1024,11 +1064,12 @@ export class TripForm {
       scheduled_at: t ? t.scheduled_at.slice(0, 16) : '',
       status: t?.status ?? 'scheduled',
       trip_type: t?.trip_type ?? 'normal',
+      warehouse_name: t?.warehouse_name ?? '',
       delivered_at: '',
       receiver_name: '',
       km: t && t.distance_total_m > 0 ? String(Math.ceil(t.distance_total_m / 1000)) : '',
       custom_price: t?.manually_priced && t.price_cents !== null ? String(t.price_cents / 100) : '',
-      zone_id: t?.zone_pinned ? (t.pricing_zone_id ?? '') : '',
+      zone_id: t?.trip_type !== 'stock_transfer' && t?.zone_pinned ? (t.pricing_zone_id ?? '') : '',
       driver_salary: this.pesos(t?.driver_salary_cents),
       helper_salary: this.pesos(t?.helper_salary_cents),
       allowance: this.pesos(t?.allowance_cents),
@@ -1134,6 +1175,45 @@ export class TripForm {
     return fmt.money(cents, currency);
   }
 
+  protected saveCrewSalaries(): void {
+    const trip = this.trip();
+    if (trip?.status !== 'delivered' || this.saving()) return;
+
+    const { driver_salary: driver, helper_salary: helpers } = this.form.controls;
+    if (!driver.dirty && !helpers.dirty) return;
+    this.salaryFeedback.set(null);
+    driver.markAsTouched();
+    helpers.markAsTouched();
+    if (driver.invalid || helpers.invalid) return;
+
+    this.saving.set(true);
+    this.tripApi.updateCrewSalaries(trip.id, this.salaryPayload()).subscribe({
+      next: (saved) => {
+        this.dialog.announceSaved(saved);
+        if (!this.open() || this.trip() !== trip) return;
+        driver.reset(this.pesos(saved.driver_salary_cents));
+        helpers.reset(this.pesos(saved.helper_salary_cents));
+        this.costsPanel()?.refreshIfShown();
+        this.historyPanel()?.refreshIfShown();
+        this.salaryFeedback.set({ saved: true, message: 'Crew salaries saved. In Crew Payroll, use Work out again to update an existing draft run.' });
+        this.saving.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        if (!this.open() || this.trip() !== trip) return;
+        this.salaryFeedback.set({ saved: false, message: error.error?.message ?? 'Could not save crew salaries.' });
+        this.saving.set(false);
+      },
+    });
+  }
+
+  private salaryPayload(): Pick<TripPayload, 'driver_salary_cents' | 'helper_salary_cents'> {
+    const { driver_salary: driver, helper_salary: helpers } = this.form.controls;
+    return {
+      ...(!this.editing() || driver.dirty ? { driver_salary_cents: this.cents(driver.value) } : {}),
+      ...(!this.editing() || helpers.dirty ? { helper_salary_cents: this.cents(helpers.value) } : {}),
+    };
+  }
+
   private pesos(cents: number | null | undefined): string {
     return cents === null || cents === undefined ? '' : String(cents / 100);
   }
@@ -1181,6 +1261,7 @@ export class TripForm {
     if (!c || c.valid || !(c.touched || c.dirty)) return null;
     if (c.hasError('required')) return 'This field is required.';
     if (c.hasError('min')) return 'Must be greater than zero.';
+    if (c.hasError('max')) return 'Must be at most ₱1,000,000.';
     return 'Check this value.';
   }
 
@@ -1226,6 +1307,8 @@ export class TripForm {
       vehicle_id: raw.vehicle_id || null,
       status: raw.status,
       trip_type: raw.trip_type,
+      ...(raw.trip_type === 'special' && (!existing || this.form.controls.warehouse_name.dirty)
+        ? { warehouse_name: raw.warehouse_name.trim() || null } : {}),
       ...(raw.trip_type === 'normal' && this.stopsChanged() ? { store_ids: this.stops().map((stop) => stop.store_id) } : {}),
       scheduled_at: new Date(raw.scheduled_at).toISOString(),
       ...(raw.status === 'delivered' && existing?.status !== 'delivered'
@@ -1237,9 +1320,8 @@ export class TripForm {
       eta: existing?.eta ?? null,
       ...this.kmPayload(raw.km),
       ...this.pricePayload(raw.custom_price),
-      ...(this.form.controls.zone_id.dirty ? { pricing_zone_id: raw.zone_id || null } : {}),
-      driver_salary_cents: this.cents(raw.driver_salary),
-      helper_salary_cents: this.cents(raw.helper_salary),
+      ...(raw.trip_type !== 'stock_transfer' && this.form.controls.zone_id.dirty ? { pricing_zone_id: raw.zone_id || null } : {}),
+      ...this.salaryPayload(),
       ...(!existing || this.form.controls.allowance.dirty ? { allowance_cents: this.cents(raw.allowance) } : {}),
       toll_cents: this.cents(raw.toll),
       ...this.paymentPayload(raw),

@@ -68,6 +68,19 @@ it('dates it to the scheduled time when no delivery time is given', function ():
         ->toBe('2026-06-10');
 });
 
+it('accepts a blank route and uppercases trip text for office-entered stock transfers and special trips', function (string $type, string $field): void {
+    $id = ($this->enter)([
+        'trip_type' => $type, 'origin' => null, 'destination' => null,
+        'cargo' => 'Mixed boxes', 'receiver_name' => 'Ana Cruz', $field => 'North Warehouse',
+    ])->assertCreated()->assertJsonPath('data.origin', '')->assertJsonPath('data.destination', '')
+        ->assertJsonPath('data.cargo', 'MIXED BOXES')->assertJsonPath("data.{$field}", 'NORTH WAREHOUSE')->json('data.id');
+
+    expect(Trip::findOrFail($id)->deliveryLog->receiver_name)->toBe('ANA CRUZ');
+    $this->patchJson("/api/v1/trips/{$id}", ['trip_type' => 'normal'])->assertUnprocessable()->assertJsonValidationErrors('origin');
+    $this->patchJson("/api/v1/trips/{$id}", ['destination' => 'South warehouse'])->assertOk()
+        ->assertJsonPath('data.origin', '')->assertJsonPath('data.destination', 'SOUTH WAREHOUSE');
+})->with([['stock_transfer', 'store_description'], ['special', 'warehouse_name']]);
+
 it('refuses a trip scheduled in the future', function (): void {
     ($this->enter)(['scheduled_at' => now()->addDay()->toIso8601String()])
         ->assertUnprocessable()
@@ -121,7 +134,14 @@ it('records a past trip as paid in full, on the day it was paid', function (): v
     $invoice = Invoice::query()->where('trip_id', $id)->firstOrFail();
     $payment = Payment::query()->firstOrFail();
 
+    $this->patchJson("/api/v1/trips/{$id}/crew-salaries", ['driver_salary_cents' => 80_000])->assertOk()
+        ->assertJsonPath('data.driver_salary_cents', 80_000)
+        ->assertJsonPath('data.price_cents', 500_000)
+        ->assertJsonPath('data.invoice.id', $invoice->id)
+        ->assertJsonPath('data.invoice.balance_cents', 0);
+
     expect($payment->amount_cents)->toBe($invoice->dueCents())
+        ->and(Payment::query()->count())->toBe(1)
         ->and($payment->paid_on->toDateString())->toBe('2026-06-20')
         ->and($payment->method)->toBe('cash')
         ->and($payment->reference)->toBe('OR-1182')

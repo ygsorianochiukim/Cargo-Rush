@@ -21,6 +21,7 @@ class CustomerRequest extends ApiFormRequest
         return [
             'name' => [$required, 'string', 'max:160'],
             'contact' => [$required, 'string', 'max:160'],
+            'billing_email' => ['nullable', 'email:filter', 'max:254'],
 
             'address' => ['nullable', 'string', 'max:255'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90', 'required_with:longitude'],

@@ -22,11 +22,18 @@ class BillingFuelController extends ApiController
 
     public function index(Request $request): JsonResponse
     {
-        $input = $request->validate(['cutoff' => ['required', 'date_format:Y-m-d']]);
-        $cutoff = $this->fuel->cutoff($input['cutoff']);
+        $input = $request->validate(['cutoff' => ['sometimes', 'date_format:Y-m-d']]);
+        $reviews = BillingFuelReview::query()->withCount('changes')->latest('id');
 
-        return $this->payload(BillingFuelReview::query()->where('cutoff_start', $cutoff['start'])
-            ->withCount('changes')->latest('id')->get()->all());
+        if (isset($input['cutoff'])) {
+            $cutoff = $this->fuel->cutoff($input['cutoff']);
+
+            return $this->payload($reviews->where('cutoff_start', $cutoff['start'])->get()->all());
+        }
+
+        $page = $reviews->paginate($this->perPage($request));
+
+        return $this->payload($page->items(), ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total()]);
     }
 
     public function changes(BillingFuelReview $review): JsonResponse

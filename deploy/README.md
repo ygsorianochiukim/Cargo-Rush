@@ -243,6 +243,16 @@ Settings**, then paste the Discord bot token and the AI key on the same page.
 Its log is `shared/discord-bot/bot.log`; its saved credentials and memory are in
 `shared/discord-bot/data/`.
 
+### Invoice email workflow
+
+Set the authorized sender in **Development → Automation Dashboard → Invoice email sender**. Newly billed trip invoices go to the customer's **Billing email**, or to **Contact** when it contains an email address. If either address is missing, **Billing & Invoice → Email history** shows the skipped transaction. After correcting the addresses, choose **Retry email** on that transaction.
+
+For each **Mark as billed** action, CargoApi's queue worker posts one JSON request per customer, billing cutoff, and currency to `https://n8n.cargorush-logistics.com/webhook/cargomail`. Each email includes one A3 trip billing sheet with the newly billed invoices in that group. Set `INVOICE_EMAIL_WEBHOOK_URL` to use a separate workflow for an environment. If the webhook uses Header Auth with an `Authorization: Bearer …` value, set `INVOICE_EMAIL_WEBHOOK_TOKEN` to the token on the API server. [n8n Webhook node](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/)
+
+The webhook body provides `event` (`invoice.billed`), `delivery_id`, `invoice_ids`, `invoice_numbers`, `to`, `from`, `from_name`, `subject`, `message`, `billing_cutoff`, and `attachment`. The compatibility fields `invoice_id` and `invoice_number` identify the first invoice in the group. Use `message` as the plain-text body to include the customer greeting and billing cutoff. The attachment has `filename`, `mime_type`, and `base64` fields. Pass `body.attachment.base64` into a binary field, then attach that field in the email step. `Idempotency-Key` matches `delivery_id`. [n8n binary data format](https://docs.n8n.io/build/work-with-data/understand-n8ns-data-structure/)
+
+Return `{"status":"sent"}` after the email step succeeds so Cargo Rush can record **Sent**. A successful HTTP response without that body records **Webhook accepted**. After a timeout, check the n8n execution before sending another copy. [n8n webhook response modes](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/#respond)
+
 ### 5. Push
 
 ```bash

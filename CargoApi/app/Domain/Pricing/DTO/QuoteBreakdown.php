@@ -102,7 +102,7 @@ final readonly class QuoteBreakdown
             'weight_kg' => $this->weightKg,
             'currency' => $this->currency,
             'source' => $this->source,
-            'needs_zone' => ! $this->priced(),
+            'needs_zone' => $this->source === 'unzoned',
             'reason' => $this->reason,
             'zone' => $this->zoneId === null ? null : [
                 'id' => $this->zoneId,

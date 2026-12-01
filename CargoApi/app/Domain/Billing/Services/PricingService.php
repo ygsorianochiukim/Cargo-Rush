@@ -18,6 +18,10 @@ class PricingService
 {
     public const UNPRICED = 'This run has no price yet — add a zone line on the Pricing card or enter a price.';
 
+    public const STOCK_TRANSFER_SOURCE = 'stock_transfer';
+
+    private const STOCK_TRANSFER_UNPRICED = 'Select a 28 or 54 CBM truck or enter a custom price for this stock transfer.';
+
     public function __construct(
         private readonly ZoneResolver $zones,
         private readonly BracketResolver $brackets,
@@ -40,6 +44,7 @@ class PricingService
             zoneId: $trip->pricing_zone_id,
             pinned: (bool) $trip->zone_pinned,
             dieselCents: $dieselCents,
+            tripType: $trip->trip_type,
         );
     }
 
@@ -51,9 +56,30 @@ class PricingService
         ?string $zoneId = null,
         bool $pinned = false,
         ?int $dieselCents = null,
+        ?string $tripType = null,
     ): QuoteBreakdown {
         $km = $this->kilometres($distanceM);
         $weightKg = max(0, $weightKg);
+
+        if ($tripType === 'stock_transfer') {
+            $cbm = $truckSizeId === null ? 28 : TruckSize::query()->whereKey($truckSizeId)->value('cbm');
+            $cents = match ($cbm) {
+                28 => 300_000,
+                54 => 500_000,
+                default => null,
+            };
+
+            return new QuoteBreakdown(
+                cents: $cents,
+                cardCents: $cents,
+                km: $km,
+                weightKg: $weightKg,
+                fuelAdjustmentBp: 0,
+                currency: $this->currency(),
+                source: self::STOCK_TRANSFER_SOURCE,
+                reason: $cents === null ? self::STOCK_TRANSFER_UNPRICED : null,
+            );
+        }
 
         $zone = $this->zones->resolve($zoneId, $km, $pinned);
         $pinned = $pinned && $zone !== null && $zone->id === $zoneId;
@@ -154,7 +180,7 @@ class PricingService
 
     public static function mustBePriced(Trip $trip): void
     {
-        abort_if($trip->price_cents === null, 422, self::UNPRICED);
+        abort_if($trip->price_cents === null, 422, $trip->trip_type === 'stock_transfer' ? self::STOCK_TRANSFER_UNPRICED : self::UNPRICED);
     }
 
     private function noZoneReason(int $km, ?string $truckCategoryId): string

@@ -9,6 +9,7 @@ use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trip\Models\DeliveryStore;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Barryvdh\DomPDF\PDF as Document;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Response;
 
@@ -19,9 +20,18 @@ class BillingSheet
     /** @param Collection<int, Invoice> $invoices */
     public function download(Collection $invoices): Response
     {
-        return Pdf::loadView('pdf.billing-sheet', $this->data($invoices))
-            ->setPaper('a3', 'landscape')
-            ->download('billing-sheet.pdf');
+        return $this->document($this->html($invoices))->download('billing-sheet.pdf');
+    }
+
+    /** @param Collection<int, Invoice> $invoices */
+    public function html(Collection $invoices): string
+    {
+        return view('pdf.billing-sheet', $this->data($invoices))->render();
+    }
+
+    public function document(string $html): Document
+    {
+        return Pdf::loadHTML($html)->setPaper('a3', 'landscape');
     }
 
     /** @param Collection<int, Invoice> $invoices */
@@ -60,12 +70,21 @@ class BillingSheet
                 'date' => $date,
                 'billed_date' => $invoice->billed_at?->copy()->setTimezone(BillingCutoff::TIMEZONE)->toDateString(),
                 'plate' => $trip->truckerVehicle?->plate ?? $trip->vehicle?->plate,
-                'destination' => $trip->destination,
+                'destination' => match ($trip->trip_type) {
+                    'stock_transfer' => 'STOCK TRANSFER',
+                    'special' => mb_strtoupper(implode(' - ', array_filter([$trip->destination, $trip->warehouse_name], filled(...)))),
+                    default => $trip->destination,
+                },
+                'store_description' => match ($trip->trip_type) {
+                    'stock_transfer' => mb_strtoupper(implode(' TO ', array_filter([$trip->origin, $trip->destination], filled(...)))),
+                    'special' => 'SPECIAL TRIP',
+                    default => null,
+                },
                 'stores' => array_map(static fn (array $stop): string => ($stop['store_number'] ?? '') !== ''
                     ? $stop['store_number']
                     : ($storeNumbers->get($stop['store_id'] ?? '') ?? $stop['name']), $type === null ? ($trip->delivery_stops ?? []) : []),
                 'rate_cents' => $invoice->net_amount_cents ?? ($invoice->amount_cents - $invoice->vat_cents),
-                'zone' => $trip->pricingZone?->code,
+                'zone' => $trip->trip_type === 'stock_transfer' ? null : $trip->pricingZone?->code,
                 'size' => $trip->truckSize?->name,
                 'reference' => $trip->reference,
                 'type' => $type,

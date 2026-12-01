@@ -37,37 +37,37 @@
     </style>
 </head>
 <body>
+@php
+    $isCargoRush = in_array($issuer?->code, ['cargo-rush', 'cargorush'], true);
+    $formatDate = static fn (string $date): string => \Illuminate\Support\Carbon::parse($date)->format('F j, Y');
+@endphp
 @foreach ($sections as $section)
     @php
         $rows = $section['rows'];
         $first = $rows->first();
         $customer = $first['invoice']->customer;
         $cutoff = $first['cutoff'];
-        $currency = $first['invoice']->currency;
         $billedDates = $rows->pluck('billed_date')->filter()->unique()->sort()->values();
         $invoiceNumbers = $rows->pluck('invoice.number')->unique()->sort(SORT_NATURAL)->values();
         $money = static fn ($cents) => number_format($cents / 100, 2);
     @endphp
     <section class="section">
         <header class="issuer">
-            <p class="issuer-name">{{ $issuer?->name }}</p>
-            @if ($issuer?->address)<p>{{ $issuer->address }}</p>@endif
-            @if ($issuer?->tin)<p>TIN {{ $issuer->tin }}</p>@endif
-            <h1>BILLING INVOICE</h1>
+            <p class="issuer-name">{{ $isCargoRush ? 'CargoRush Trucking Services' : $issuer?->name }}</p>
+            <p>{{ $issuer?->address ?: '-' }}</p>
+            <p><strong>TIN</strong> {{ $issuer?->tin ?: '-' }}</p>
+            <h1>{{ $isCargoRush ? 'Billing Invoice - RDC - CDO' : 'Billing Invoice' }}</h1>
         </header>
         <table class="meta"><tr>
             <td>
-                <p><strong>Customer’s name</strong> {{ $first['invoice']->counterparty() }}</p>
-                @if ($customer?->address)<p><strong>Address</strong> {{ $customer->address }}</p>@endif
-                @if ($customer?->tin)<p><strong>TIN</strong> {{ $customer->tin }}</p>@endif
+                <p><strong>Customer name</strong> {{ $first['invoice']->counterparty() }}</p>
+                <p><strong>Address</strong> {{ $customer?->address ?: '-' }}</p>
+                <p><strong>TIN</strong> {{ $customer?->tin ?: '-' }}</p>
             </td>
             <td class="right">
-                @if ($billedDates->isNotEmpty())
-                    <p><strong>Date</strong> {{ $billedDates->first() }}{{ $billedDates->count() > 1 ? ' to '.$billedDates->last() : '' }}</p>
-                @endif
-                <p><strong>Invoice no.</strong> {{ $invoiceNumbers->first() }}{{ $invoiceNumbers->count() > 1 ? ' to '.$invoiceNumbers->last().' ('.$invoiceNumbers->count().' selected)' : '' }}</p>
-                <p><strong>Covered period</strong> {{ $cutoff['start'] }} to {{ $cutoff['end'] }}</p>
-                <p><strong>Currency</strong> {{ $currency }}</p>
+                <p><strong>Date</strong> {{ $billedDates->isEmpty() ? '-' : $formatDate($billedDates->first()) }}{{ $billedDates->count() > 1 ? ' to '.$formatDate($billedDates->last()) : '' }}</p>
+                <p><strong>Invoice number</strong> {{ $invoiceNumbers->first() }}{{ $invoiceNumbers->count() > 1 ? ' to '.$invoiceNumbers->last().' ('.$invoiceNumbers->count().' selected)' : '' }}</p>
+                <p><strong>Covered dates</strong> {{ $formatDate($cutoff['start']) }} to {{ $formatDate($cutoff['end']) }}</p>
             </td>
         </tr></table>
         <p class="grid-title">TRIP BILLING</p>
@@ -89,8 +89,8 @@
                             <td class="center">{{ $loop->first ? $row['plate'] : '' }}</td>
                             <td class="center">{{ $loop->first ? (count($row['stores']) ?: '-') : '' }}</td>
                             <td>{{ $loop->first ? $row['destination'] : 'Stores continued' }}</td>
-                            @if ($row['type'] !== null)
-                                <td class="store-type">{{ strtoupper($row['type']) }}</td>
+                            @if ($row['store_description'] !== null)
+                                <td class="store-type">{{ $row['store_description'] }}</td>
                             @else
                                 <td class="stores">
                                     <table class="store-grid">

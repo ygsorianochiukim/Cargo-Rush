@@ -6,6 +6,7 @@ import {
   inject,
   linkedSignal,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -27,6 +28,7 @@ import { ErrorState } from '../../shared/states';
 import { statusLabel } from '../../shared/status';
 import { saveFile } from '../../shared/save-file';
 import { BillingFuel } from './billing-fuel';
+import { InvoiceEmailHistory } from './invoice-email-history';
 
 type Direction = 'all' | 'receivable' | 'payable';
 
@@ -35,7 +37,7 @@ import { allPages } from '../../services/shared/all-pages';
 @Component({
   selector: 'app-billing',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BillingFuel, Card, DataTable, FilterBar, FormsModule, Icon, ErrorState],
+  imports: [BillingFuel, Card, DataTable, FilterBar, FormsModule, Icon, ErrorState, InvoiceEmailHistory],
   templateUrl: './billing.page.html',
 })
 export class BillingPage {
@@ -47,8 +49,12 @@ export class BillingPage {
   private readonly spec = invoiceSpec();
 
   private settleId: string | null = this.route.snapshot.queryParamMap.get('settle');
-  private readonly requestedFuelCutoff = this.route.snapshot.queryParamMap.get('fuel');
-  protected readonly showFuel = signal(this.requestedFuelCutoff !== null);
+  protected readonly historyCutoff = signal(this.route.snapshot.queryParamMap.get('fuel'));
+  protected readonly billingView = signal<'invoices' | 'history' | 'email'>(this.historyCutoff() ? 'history' : 'invoices');
+  protected readonly billingViews = [
+    { key: 'invoices', label: 'Invoices' }, { key: 'history', label: 'Changes history' }, { key: 'email', label: 'Email history' },
+  ] as const;
+  protected readonly fuelHistory = viewChild(BillingFuel);
 
   protected readonly list = recordList<Invoice>(this.spec, () =>
     allPages((page) => this.billingApi.list(page)),
@@ -153,19 +159,11 @@ export class BillingPage {
     source: this.cutoffs,
     computation: (options, previous): string => {
       const selected = previous?.value;
-      if (selected && (selected === this.requestedFuelCutoff || selected === 'all' || options.some((option) => option.value === selected))) {
+      if (selected && (selected === 'all' || options.some((option) => option.value === selected))) {
         return selected;
-      }
-      if (this.requestedFuelCutoff && /^\d{4}-\d{2}-\d{2}$/.test(this.requestedFuelCutoff)) {
-        return this.requestedFuelCutoff;
       }
       return options[0]?.value ?? '';
     },
-  });
-
-  protected readonly fuelCutoff = computed(() => {
-    const date = this.selectedCutoff() || this.requestedFuelCutoff;
-    return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
   });
 
   protected readonly cutoffNavigation = computed(() => {

@@ -55,7 +55,7 @@ export function fuelAnswer(question: FuelQuestion, data: Overview): string {
   if (question.subject === "schedule") {
     return `For the **${cutoff}** cutoff, the billing window is **${data.billing_from} to ${data.billing_to}**. The Discord reminder is scheduled for **${data.reminder_on}** (Manila time).`;
   }
-  const link = data.review_url ? `[Open Fuel pricing history](${data.review_url})` : "Open **Billing → Fuel pricing history**.";
+  const link = data.review_url ? `[Open billing changes history](${data.review_url})` : "Open **Billing → Changes history**.";
   if (question.subject === "review") {
     return `**Fuel review · ${cutoff}**\nPending uploads: **${data.pending_count}**\nInvoice price changes from the latest approval: **${data.approved_changes_count}**\n${link}`;
   }

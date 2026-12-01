@@ -19,6 +19,7 @@ class CustomerResource extends ApiResource
             'id' => $this->id,
             'name' => $this->name,
             'contact' => $this->contact,
+            'billing_email' => $this->billing_email,
 
             'address' => $this->address,
             'latitude' => $this->latitude,
