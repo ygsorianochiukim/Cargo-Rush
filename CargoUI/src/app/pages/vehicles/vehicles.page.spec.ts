@@ -1,0 +1,52 @@
+import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
+import { expect, it, vi } from 'vitest';
+
+import { DriverService } from '../../services/driver/driver.service';
+import { IdentityService } from '../../services/identity/identity.service';
+import { RateCardService } from '../../services/pricing/pricing.service';
+import { TruckerService } from '../../services/trucker/trucker.service';
+import { VehicleService } from '../../services/vehicle/vehicle.service';
+import { RecordDialog } from '../../shared/record-dialog';
+import { VehiclesPage } from './vehicles.page';
+
+it('offers a newly added owner when creating or editing a vehicle', async () => {
+  const owner = { id: 'new-owner', name: 'Ana Reyes', business_name: 'Reyes Hauling', phone: '09171234567' };
+  const vehicle = { id: 'truck', plate: 'NCR 4412', model: 'Isuzu', arrangement: 'owned', status: 'available',
+    capacity_kg: 4000, registration_no: 'LTO-4412', odometer_km: 0, next_service_km: 10000, km_to_service: 10000 };
+  const vehicleUpdate = vi.fn(() => of(vehicle));
+  const empty = () => of({ data: [] });
+  TestBed.configureTestingModule({ providers: [
+    { provide: VehicleService, useValue: { list: () => of({ data: [vehicle] }), owners: empty, update: vehicleUpdate } },
+    { provide: IdentityService, useValue: { can: () => true } },
+    { provide: RateCardService, useValue: { truckCategories: empty, truckSizes: empty } },
+    { provide: DriverService, useValue: { list: empty } },
+    { provide: TruckerService, useValue: { createOwner: () => of(owner) } },
+  ] });
+  const fixture = TestBed.createComponent(VehiclesPage);
+  const dialog = TestBed.inject(RecordDialog);
+  const click = (label: string) => {
+    const node = [...fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>]
+      .find((button) => button.textContent?.trim() === label);
+    expect(node).toBeDefined();
+    node!.click();
+    fixture.detectChanges();
+  };
+
+  fixture.detectChanges();
+  click('Owners');
+  click('Add owner');
+  dialog.spec()!.save(owner).subscribe((saved) => dialog.announceSaved(saved));
+  fixture.detectChanges();
+  expect(fixture.nativeElement.querySelector('table').textContent).toContain(owner.name);
+
+  click('Vehicles');
+  for (const form of ['New vehicle', 'Edit']) {
+    click(form);
+    const field = dialog.spec()!.fields.find((item) => item.key === 'owner_trucker_id');
+    expect(field?.options?.('')).toContainEqual({ value: owner.id, label: 'Ana Reyes · Reyes Hauling · 09171234567' });
+  }
+  const spec = dialog.spec()!;
+  spec.save(spec.toPayload({ ...spec.toForm?.(vehicle), owner_trucker_id: owner.id }), vehicle.id).subscribe();
+  expect(vehicleUpdate).toHaveBeenCalledWith(vehicle.id, expect.objectContaining({ owner_trucker_id: owner.id }));
+});

@@ -106,7 +106,7 @@ class TruckRentService
             'date' => $period->copy()->endOfMonth()->toDateString(),
             'amount_cents' => (int) $vehicle->rent_cents,
             'currency' => 'PHP',
-            'payee' => $vehicle->owner_name,
+            'payee' => $vehicle->ownerPartner?->name ?? $vehicle->owner_name,
             'reference' => $reference,
             'note' => sprintf('Monthly rent for %s', $period->format('F Y')),
             'status' => StatusValue::Pending->value,

@@ -72,8 +72,18 @@ describe('the terms', function (): void {
         $this->getJson('/api/v1/vehicles/owners')->assertOk()
             ->assertJsonFragment(['id' => $owner, ...$details]);
 
-        ($this->add)(['arrangement' => 'subcontracted', 'owner_trucker_id' => $owner])
-            ->assertCreated()->assertJsonPath('data.owner_trucker_id', $owner);
+        $vehicle = ($this->add)(['arrangement' => 'subcontracted', 'owner_trucker_id' => $owner])
+            ->assertCreated()->assertJsonPath('data.owner_trucker_id', $owner)
+            ->assertJsonPath('data.owner_trucker_name', 'Ana Reyes')->json('data.id');
+        $url = "/api/v1/vehicles/{$vehicle}";
+        $replacement = Trucker::factory()->approved()->create(['name' => 'Jun Reyes']);
+
+        $this->patchJson($url, ['model' => 'Hino 500', 'owner_trucker_id' => $replacement->id])->assertOk()
+            ->assertJsonPath('data.model', 'Hino 500')->assertJsonPath('data.owner_trucker_name', 'Jun Reyes');
+        $this->patchJson($url, ['arrangement' => 'subcontracted', 'capacity_kg' => 5_000])->assertOk()
+            ->assertJsonPath('data.owner_trucker_id', $replacement->id)->assertJsonPath('data.capacity_kg', 5_000);
+        $this->patchJson($url, ['owner_trucker_id' => null])->assertUnprocessable()
+            ->assertJsonValidationErrors('owner_trucker_id');
     });
 
     it('lists selectable owner details for vehicle managers and scopes assignments to the company', function (): void {
@@ -106,6 +116,14 @@ describe('the terms', function (): void {
         expect($vehicle->rent_cents)->toBeNull()
             ->and($vehicle->share_bp)->toBeNull()
             ->and($vehicle->owner_trucker_id)->toBeNull();
+    });
+
+    it('records an optional fleet truck owner without creating a revenue sharing arrangement', function (): void {
+        $owner = Trucker::factory()->approved()->create();
+        ($this->add)(['arrangement' => 'owned', 'owner_trucker_id' => $owner->id])->assertCreated()
+            ->assertJsonPath('data.owner_trucker_id', $owner->id)
+            ->assertJsonPath('data.owner_trucker_name', $owner->name)
+            ->assertJsonPath('data.shares_revenue', false);
     });
 
     it('insists on the rent for a flat-rented truck', function (): void {

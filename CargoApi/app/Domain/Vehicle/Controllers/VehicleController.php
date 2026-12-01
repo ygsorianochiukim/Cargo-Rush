@@ -34,7 +34,7 @@ class VehicleController extends ApiController
 
     public function show(Vehicle $vehicle): JsonResponse
     {
-        return $this->item(new VehicleResource($vehicle));
+        return $this->item(new VehicleResource($vehicle->loadMissing('ownerPartner:id,name')));
     }
 
     public function owners(Request $request): JsonResponse
@@ -51,12 +51,16 @@ class VehicleController extends ApiController
 
     public function store(VehicleRequest $request): JsonResponse
     {
-        return $this->item(new VehicleResource($this->vehicles->create($request->toData())), status: 201);
+        $vehicle = $this->vehicles->create($request->toData())->loadMissing('ownerPartner:id,name');
+
+        return $this->item(new VehicleResource($vehicle), status: 201);
     }
 
     public function update(VehicleRequest $request, Vehicle $vehicle): JsonResponse
     {
-        return $this->item(new VehicleResource($this->vehicles->update($vehicle, $request->toData())));
+        $vehicle = $this->vehicles->update($vehicle, $request->toData())->loadMissing('ownerPartner:id,name');
+
+        return $this->item(new VehicleResource($vehicle));
     }
 
     public function destroy(Vehicle $vehicle): JsonResponse

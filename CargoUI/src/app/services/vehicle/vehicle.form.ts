@@ -1,11 +1,10 @@
-import { inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { computed, inject } from '@angular/core';
 
+import { TruckOwner } from '../../models/trucker/trucker.model';
 import { Vehicle } from '../../models/vehicle/vehicle.model';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
 import { DriverService } from '../driver/driver.service';
 import { RateCardService } from '../pricing/pricing.service';
-import { allPages } from '../shared/all-pages';
 import { VehicleService } from './vehicle.service';
 
 function isHired(values: Record<string, unknown>): boolean {
@@ -20,8 +19,7 @@ function sharesRevenue(values: Record<string, unknown>): boolean {
   return values['arrangement'] === 'rented_share' || values['arrangement'] === 'subcontracted';
 }
 
-export function vehicleSpec(
-): RecordSpec<Vehicle> {
+export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehicle> {
   const vehicles = inject(VehicleService);
   const drivers = inject(DriverService);
   const rateCard = inject(RateCardService);
@@ -32,14 +30,10 @@ export function vehicleSpec(
     roster.push(...res.data.map((d) => ({ value: d.id, label: d.name })));
   });
 
-  const partners = signal<{ value: string; label: string }[]>([]);
-  allPages((query) => vehicles.owners(query)).pipe(takeUntilDestroyed()).subscribe({
-    next: (rows) => partners.set(rows.map((trucker) => ({
-      value: trucker.id,
-      label: [trucker.name, trucker.business_name, trucker.phone].filter(Boolean).join(' · '),
-    }))),
-    error: () => partners.set([]),
-  });
+  const partners = computed(() => (owners() ?? []).map((owner) => ({
+    value: owner.id,
+    label: [owner.name, owner.business_name, owner.phone].filter(Boolean).join(' · '),
+  })));
 
   const types: { value: string; label: string }[] = [];
   rateCard.truckCategories(true).subscribe({
@@ -168,11 +162,17 @@ export function vehicleSpec(
       },
       {
         key: 'owner_trucker_id',
-        label: 'Owner',
+        label: 'Truck owner',
         kind: 'select',
-        options: partners,
-        showWhen: (values) => sharesRevenue(values),
-        hint: 'The share is credited to their wallet. They need a trucker record first.',
+        options: (initial) => {
+          const options = partners();
+          return typeof initial === 'string' && initial !== '' && !options.some((option) => option.value === initial)
+            ? [{ value: initial, label: 'Current owner' }, ...options]
+            : options;
+        },
+        hint: (values) => sharesRevenue(values)
+          ? 'Required for revenue sharing. Add missing records under Owners.'
+          : 'Optional. Add missing records under Owners.',
       },
     ],
 
@@ -227,7 +227,7 @@ export function vehicleSpec(
 
         rent_cents: rents ? toCents(number('rent_cents')) : null,
         share_bp: shares ? toCents(number('share_bp')) : null,
-        owner_trucker_id: shares ? values['owner_trucker_id'] || null : null,
+        owner_trucker_id: values['owner_trucker_id'] || null,
       };
     },
 
