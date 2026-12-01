@@ -1,11 +1,17 @@
 import { garageRowDepth, garageRows } from './garage-layout';
 import { Home, Zone, homePositions } from './office-activity';
 import { officeRightWall } from './office-furniture-layout';
-import { project, sceneHeight, sceneWidth } from './office-projection';
+import {
+  alignedOfficeFronts,
+  garageDepth,
+  garageRight,
+  garageTop,
+  projectRoom,
+} from './office-layout';
 
 export function officeCapacity(people: Record<Zone, number>, fleetSize: number) {
   const garage = garageRows(fleetSize);
-  const garageExtension = (garage.length - 1) * garageRowDepth;
+  const garageExtension = garageTop + garageDepth - 454 + (garage.length - 1) * garageRowDepth;
   const extraRows = (zone: Zone, columns: number) =>
     Math.max(0, Math.ceil((people[zone] - homePositions[zone].length) / columns));
 
@@ -45,21 +51,18 @@ export function officeCapacity(people: Record<Zone, number>, fleetSize: number) 
   };
 
   const fronts = {
-    crew: 454 + extraRows('crew', 7) * 85,
+    ...alignedOfficeFronts(extraRows('crew', 7) * 85, extraRows('admin', 4) * 76),
     garage: 454 + garageExtension + warehouseRows * 47 + (warehouseRows ? 9 : 0),
-    admin: 454 + extraRows('admin', 4) * 76,
   };
   const corners = [
-    project({ x: 22, y: fronts.crew }, -11),
-    project({ x: 512, y: fronts.crew }, -11),
-    project({ x: 520, y: fronts.garage }, -11),
-    project({ x: 971, y: fronts.garage }, -11),
-    project({ x: 990, y: fronts.admin }, -11),
-    project({ x: officeRightWall, y: fronts.admin }, -11),
+    projectRoom({ x: 22, y: fronts.crew }, 'crew', fronts.crew, -11),
+    projectRoom({ x: officeRightWall, y: fronts.admin }, 'admin', fronts.crew, -11),
+    projectRoom({ x: 520, y: fronts.garage }, 'garage', fronts.crew, -11),
+    projectRoom({ x: garageRight, y: fronts.garage }, 'garage', fronts.crew, -11),
   ];
   return {
-    width: Math.max(sceneWidth, Math.ceil(Math.max(...corners.map(({ x }) => x)) + 43)),
-    height: Math.max(sceneHeight, Math.ceil(Math.max(...corners.map(({ y }) => y)) + 33)),
+    width: Math.ceil(Math.max(...corners.map(({ x }) => x)) + 43),
+    height: Math.ceil(Math.max(...corners.map(({ y }) => y)) + 33),
     fronts,
     garage,
     garageExtension,

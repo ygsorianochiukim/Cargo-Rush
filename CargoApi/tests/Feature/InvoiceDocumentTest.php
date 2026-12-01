@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\Payment;
+use App\Domain\Billing\Services\BillingSheet;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Support\Money;
+use App\Domain\Trip\Models\DeliveryStore;
+use App\Domain\Trip\Models\Trip;
 use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\Demo\FleetSeeder;
 use Database\Seeders\NavigationSeeder;
@@ -74,6 +77,36 @@ beforeEach(function (): void {
 });
 
 describe('the delivery invoice', function (): void {
+    it('downloads the selected trip billing sheet when marking an invoice billed', function (): void {
+        $store = DeliveryStore::create(['name' => 'North Store', 'address' => 'North Road', 'store_number' => '0042']);
+        $selected = ($this->haul)(['store_ids' => [$store->id], 'trip_type' => 'special']);
+        Trip::findOrFail($selected)->update(['delivery_stops' => [[
+            'store_id' => $store->id, 'name' => $store->name, 'address' => $store->address,
+        ]]]);
+        $other = ($this->haul)();
+        $invoices = Invoice::query()->whereIn('trip_id', [$selected, $other])->get();
+        $invoice = $invoices->firstWhere('trip_id', $selected);
+        $invoice->updateQuietly([
+            'net_amount_cents' => 300_000, 'vat_cents' => 36_000,
+            'amount_cents' => 336_000, 'withholding_cents' => 0,
+        ]);
+        $payload = ['invoice_ids' => [$invoice->id], 'action' => 'billed', 'download_sheet' => true];
+
+        $this->actingAs($this->marco)->postJson('/api/v1/billing/trip-status', $payload)->assertForbidden();
+        $response = $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', $payload)
+            ->assertOk()->assertDownload('billing-sheet.pdf')->assertHeader('Content-Type', 'application/pdf');
+
+        $section = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get())['sections']->sole();
+        expect($response->getContent())->toStartWith('%PDF-')
+            ->and($invoice->refresh()->tripBillingStatus())->toBe('billed')
+            ->and($invoices->firstWhere('trip_id', $other)->refresh()->tripBillingStatus())->toBe('pending')
+            ->and($section['rows']->sole()['stores'])->toBe(['0042'])
+            ->and($section['rows']->sole()['type'])->toBe('Special trip')
+            ->and($section['deduction_cents'])->toBe(6_000)
+            ->and($section['due_cents'])->toBe(330_000)
+            ->and($invoice->withholding_cents)->toBe(0);
+    });
+
     it('marks selected trip invoices billed and settles them in full only after billing', function (?int $dateOffset): void {
         $first = ($this->haul)();
         $second = ($this->haul)();
@@ -152,10 +185,12 @@ describe('the delivery invoice', function (): void {
         expect($matching)->toContain($invoice->number, implode(',', $cutoff))
             ->and($other)->not->toContain($invoice->number);
     })->with([
-        '6 to 15' => ['2026-12-05', ['2026-12-06', '2026-12-15', '2026-12-17', '2026-12-18', '2026-12-28']],
-        '16 to 25' => ['2026-12-15', ['2026-12-16', '2026-12-25', '2026-12-27', '2026-12-28', '2027-01-07']],
-        '26 to 5' => ['2026-12-25', ['2026-12-26', '2027-01-05', '2027-01-07', '2027-01-08', '2027-01-18']],
-        'early in the following month' => ['2027-01-04', ['2026-12-26', '2027-01-05', '2027-01-07', '2027-01-08', '2027-01-18']],
+        '6 to 15' => ['2026-12-05', ['2026-12-06', '2026-12-15', '2026-12-17', '2026-12-18', '2026-12-29']],
+        '16 to 25' => ['2026-12-15', ['2026-12-16', '2026-12-25', '2026-12-27', '2026-12-28', '2027-01-09']],
+        '26 to 5' => ['2026-12-25', ['2026-12-26', '2027-01-05', '2027-01-07', '2027-01-08', '2027-01-19']],
+        'early in the following month' => ['2027-01-04', ['2026-12-26', '2027-01-05', '2027-01-07', '2027-01-08', '2027-01-19']],
+        'February without a 29th' => ['2027-02-05', ['2027-02-06', '2027-02-15', '2027-02-17', '2027-02-18', '2027-02-28']],
+        'February with a 29th' => ['2028-02-05', ['2028-02-06', '2028-02-15', '2028-02-17', '2028-02-18', '2028-02-29']],
     ]);
 
     it('says who is billing, with their TIN and their mark', function (): void {

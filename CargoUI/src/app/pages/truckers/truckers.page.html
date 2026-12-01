@@ -28,6 +28,15 @@
       <span class="cr-num text-[12px] opacity-70">{{ countOf($any(option.key)) }}</span>
     </button>
   }
+  @if (canAddOwner()) {
+    <button
+      type="button"
+      class="ml-auto inline-flex h-10 items-center gap-1.5 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface hover:bg-cr-blue-hover"
+      (click)="addOwner()">
+      <app-icon name="plus" [size]="16" />
+      Add owner
+    </button>
+  }
 </div>
 
 <app-card [padded]="false">

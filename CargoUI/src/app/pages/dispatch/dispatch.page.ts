@@ -18,6 +18,7 @@ import { allPages } from '../../services/shared/all-pages';
       <app-data-table
         [columns]="columns"
         [rows]="rows()"
+        [billingCutoff]="cutoffFor"
         [minWidth]="880"
         emptyIcon="dispatch"
         emptyTitle="Nothing dispatched yet"
@@ -27,6 +28,7 @@ import { allPages } from '../../services/shared/all-pages';
 })
 export class DispatchPage {
   private readonly dispatchApi = inject(DispatchService);
+  protected readonly cutoffFor = (record: DispatchRecord) => record.billing_cutoff;
 
   protected readonly rows = toSignal(allPages((page) => this.dispatchApi.list(page)), {
     initialValue: null,

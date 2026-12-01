@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 use App\Domain\Billing\Models\Payment;
 use App\Domain\Customer\Models\Customer;
+use App\Domain\Finance\Models\Expense;
+use App\Domain\Finance\Models\ExpenseCategory;
+use App\Domain\Finance\Models\Truck;
 use App\Domain\Identity\Models\User;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
+use App\Domain\Vehicle\Models\MaintenanceJob;
+use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
+use Illuminate\Support\Carbon;
 
 beforeEach(function (): void {
     $this->seed(PermissionSeeder::class);
@@ -47,6 +53,37 @@ beforeEach(function (): void {
             'reference' => 'TT-90218',
             'allocations' => [['invoice_id' => $invoice, 'amount_cents' => $amount]],
         ]);
+});
+
+it('shows truck expenses and the unpaid balance of supplier bills in their cutoff', function (): void {
+    $this->travelTo(Carbon::parse('2026-11-27 12:00:00'));
+    $this->company->update(['payroll_cutoff_days' => [10, 20, 31]]);
+    $vehicle = Vehicle::create(['plate' => 'CUT-123', 'model' => 'Hino', 'registration_no' => 'CUT-123', 'capacity_kg' => 4000]);
+    $truck = Truck::create(['label' => 'Cutoff truck', 'vehicle_id' => $vehicle->id]);
+    $category = ExpenseCategory::create(['name' => 'Truck fees', 'key' => 'truck-fees']);
+    $expense = ['category_id' => $category->id, 'currency' => 'PHP', 'amount_cents' => 25_000, 'status' => 'pending'];
+    Expense::create([...$expense, 'truck_id' => $truck->id, 'date' => '2026-11-12']);
+    Expense::create([...$expense, 'vehicle_id' => $vehicle->id, 'date' => '2026-11-05', 'scheduled_due_on' => '2026-11-20']);
+    Expense::create([...$expense, 'vehicle_id' => $vehicle->id, 'date' => '2026-11-10']);
+    Expense::create([...$expense, 'vehicle_id' => $vehicle->id, 'date' => '2026-11-15', 'status' => 'active']);
+    Expense::create([...$expense, 'date' => '2026-11-15']);
+
+    $bill = ($this->bill)(['issued_at' => '2026-11-20'])->assertCreated()->json('data');
+    MaintenanceJob::create(['vehicle_id' => $vehicle->id, 'invoice_id' => $bill['id'], 'kind' => 'Repair', 'due_at' => '2026-11-20']);
+    ($this->payOut)($bill['id'], 300_000)->assertCreated();
+
+    $driver = User::factory()->create(['role' => 'driver']);
+    $this->actingAs($driver)->getJson('/api/v1/finance/payables/trucks')->assertForbidden();
+    $this->actingAs($this->admin)->getJson('/api/v1/finance/payables/trucks')->assertOk()
+        ->assertJsonPath('data.start', '2026-11-11')
+        ->assertJsonPath('data.end', '2026-11-20')
+        ->assertJsonCount(1, 'data.trucks')
+        ->assertJsonPath('data.trucks.0.plate', 'CUT-123')
+        ->assertJsonPath('data.trucks.0.expense_cents', 50_000)
+        ->assertJsonPath('data.trucks.0.supplier_cents', 500_000)
+        ->assertJsonPath('data.total_cents', 550_000);
+    $this->getJson('/api/v1/finance/payables/trucks?date=2026-11-10')->assertOk()
+        ->assertJsonPath('data.total_cents', 25_000);
 });
 
 describe('entering a bill', function (): void {

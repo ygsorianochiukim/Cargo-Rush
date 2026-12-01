@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, input, signal } from '@angular/core';
 
 import { fmt } from './format';
+import { CutoffForRow, groupByCutoff } from './billing-cutoff';
 import { TablePager } from './table-pager';
 import { matchesTableSearch, TableSearch } from './table-search';
 
@@ -43,6 +44,7 @@ export class TableView<T> {
   readonly rows = input.required<readonly T[] | null>();
   readonly fields = input.required<readonly string[]>();
   readonly label = input('Search this table');
+  readonly billingCutoff = input<CutoffForRow<T> | null>(null);
 
   protected readonly term = signal('');
   protected readonly index = signal(0);
@@ -56,8 +58,13 @@ export class TableView<T> {
 
   readonly page = computed(() => {
     const start = this.index() * this.size();
-    return this.matched().slice(start, start + this.size());
+    const matched = this.matched();
+    const cutoff = this.billingCutoff();
+    const rows = cutoff ? groupByCutoff(matched, cutoff).flatMap((group) => group.rows) : matched;
+    return rows.slice(start, start + this.size());
   });
+
+  readonly pageGroups = computed(() => groupByCutoff(this.page(), this.billingCutoff()));
 
   constructor() {
     effect(() => {

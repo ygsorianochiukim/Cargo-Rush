@@ -87,6 +87,8 @@ class TripTicketService
                 'start_off_at' => $trip->dispatchRecord?->dispatched_at?->toIso8601String(),
                 'origin' => $trip->pickup_place ?: $trip->origin,
                 'destination' => $trip->dropoff_place ?: $trip->destination,
+                'trip_type' => $trip->trip_type,
+                'delivery_stops' => $trip->delivery_stops ?? [],
                 'cargo' => $trip->cargo,
                 'weight_kg' => $trip->weight_kg,
                 'pieces' => $trip->pieces,
@@ -116,7 +118,8 @@ class TripTicketService
                 'name' => $trip->customer?->name,
                 'contact' => $trip->customer?->contact,
             ],
-            'allowance_cents' => (int) LedgerEntry::query()->where('trip_id', $trip->getKey())->sum('allowance_cents') ?: null,
+            'allowance_cents' => $trip->totalAllowanceCents()
+                ?? ((int) LedgerEntry::query()->where('trip_id', $trip->getKey())->sum('allowance_cents') ?: null),
             'toll_cents' => $trip->toll_cents ?: null,
             'checklist' => $this->answered($trip),
             'checked' => [

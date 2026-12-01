@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { map, of } from 'rxjs';
+import { Trip } from '../../models/trip/trip.model';
 
 import { DashboardService } from '../../services/dashboard/dashboard.service';
 import { IdentityService } from '../../services/identity/identity.service';
@@ -42,6 +43,7 @@ export class DashboardPage {
       initialValue: null,
     },
   );
+  protected readonly cutoffFor = (trip: Trip) => trip.billing_cutoff;
 
   protected readonly fleet = toSignal(this.dashboard.fleet(), {
     initialValue: null,

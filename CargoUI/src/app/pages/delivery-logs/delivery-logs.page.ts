@@ -30,6 +30,7 @@ import { allPages } from '../../services/shared/all-pages';
     <app-card [padded]="false" class="mt-4 block">
       <app-data-table
         [columns]="columns"
+        [billingCutoff]="cutoffFor"
         [rows]="rows()"
         [minWidth]="1080"
         [rowAction]="canEncode() ? 'Encode fuel' : null"
@@ -153,6 +154,8 @@ export class DeliveryLogsPage {
     const f = this.filter();
     return f === 'all' ? rows : rows.filter((r) => r.status === f);
   });
+
+  protected readonly cutoffFor = (log: DeliveryLog) => log.billing_cutoff;
 
   protected readonly columns: Column<DeliveryLog>[] = [
     { label: 'Reference', kind: 'strong', value: (l) => l.reference },

@@ -45,7 +45,7 @@ class OfficeRecords
         'Finance, customers and suppliers' => [
             'dashboard/business', 'dashboard/trucks', 'dashboard/trucks/{truck}', 'dashboard/receivables',
             'finance/sales', 'finance/profitability', 'finance/summary', 'finance/truck-report', 'finance/expense-lines',
-            'finance/receivable-lines', 'finance/payables', 'finance/payables/owners', 'truckers/{trucker}/wallet',
+            'finance/receivable-lines', 'finance/payables', 'finance/payables/trucks', 'finance/payables/owners', 'truckers/{trucker}/wallet',
             'billing', 'billing/totals', 'billing/aging', 'billing/{invoice}', 'billing/statement/{customer}',
             'payments', 'payments/{payment}', 'payment-sources', 'expenses', 'expenses/{expense}', 'expenses/report', 'expenses/categories',
             'expenses/scheduled', 'fuel', 'fuel/budget', 'fuel/trips', 'accounting/statements/income',

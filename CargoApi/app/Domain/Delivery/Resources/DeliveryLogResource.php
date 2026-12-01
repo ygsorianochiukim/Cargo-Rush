@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Delivery\Resources;
 
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
@@ -13,6 +14,8 @@ class DeliveryLogResource extends ApiResource
 {
     public function toArray(Request $request): array
     {
+        $date = $this->delivered_at ?? $this->trip?->scheduled_at;
+
         return [
             'id' => $this->id,
             'trip_id' => $this->trip_id,
@@ -22,6 +25,7 @@ class DeliveryLogResource extends ApiResource
             'driver_name' => $this->trip?->driver?->name,
             'helper_names' => $this->trip?->helpers->pluck('name')->all() ?? [],
             'delivered_at' => $this->iso($this->delivered_at),
+            'billing_cutoff' => $date === null ? null : BillingCutoff::forDate($date),
             'pod_ref' => $this->pod_ref,
             'pod_image_url' => $this->podImageUrl(),
             'receiver_name' => $this->receiver_name,

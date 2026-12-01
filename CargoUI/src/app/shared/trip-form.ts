@@ -11,7 +11,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { catchError, debounceTime, map, of, switchMap } from 'rxjs';
+import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
 
 import { Customer } from '../models/customer/customer.model';
 import { Driver } from '../models/driver/driver.model';
@@ -21,9 +21,11 @@ import { IdentityService } from '../services/identity/identity.service';
 import { PricingService } from '../services/pricing/pricing.service';
 import { fmt } from './format';
 import { StatusValue } from '../models/shared/status.model';
-import { Trip, TripPayload, TripPaymentStatus } from '../models/trip/trip.model';
+import { DeliveryStop, TRIP_TYPE_LABELS, Trip, TripPayload, TripPaymentStatus, TripType } from '../models/trip/trip.model';
 import { Vehicle } from '../models/vehicle/vehicle.model';
 import { DriverService } from '../services/driver/driver.service';
+import { allPages } from '../services/shared/all-pages';
+import { DeliveryStoreService } from '../services/trip/delivery-store.service';
 import { TripService } from '../services/trip/trip.service';
 import { VehicleService } from '../services/vehicle/vehicle.service';
 import { statusLabel } from './status';
@@ -150,6 +152,60 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           (touched)="form.get('destination')?.markAsTouched()"
         />
 
+        <section class="rounded-control border border-cr-line p-3 sm:col-span-2">
+          <app-field
+            label="Delivery stores (optional)"
+            [hint]="editing()
+              ? 'Add or reorder stops in delivery order. Saving delivery stores keeps the trip’s existing destination.'
+              : 'You can add stores later. If you select stores now, the final stop fills in the destination.'"
+          >
+            <select
+              #storePicker
+              [class]="inputClass"
+              [disabled]="saving() || !availableStores().length || stops().length >= 50"
+              (change)="addStop(storePicker.value); storePicker.value = ''"
+            >
+              <option value="">{{ storePickerLabel() }}</option>
+              @for (store of availableStores(); track store.id) {
+                <option [value]="store.id">{{ store.store_number ? store.store_number + ' · ' : '' }}{{ store.name }} · {{ store.address }}</option>
+              }
+            </select>
+          </app-field>
+
+          @if (stops().length) {
+            <ol class="mt-3 divide-y divide-cr-line border-t border-cr-line">
+              @for (stop of stops(); track stop.store_id; let index = $index; let last = $last) {
+                <li class="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
+                  <div class="min-w-0 break-words">
+                    <div class="font-semibold">{{ index + 1 }}. {{ stop.name }}{{ stop.store_number ? ' · ' + stop.store_number : '' }}</div>
+                    <div class="text-cr-ink-muted">{{ stop.address }}</div>
+                  </div>
+                  <div class="flex flex-wrap gap-1">
+                    <button type="button" [class]="stopActionClass" [disabled]="saving() || index === 0"
+                      [attr.aria-label]="'Move ' + stop.name + ' up'" (click)="moveStop(index, -1)">↑</button>
+                    <button type="button" [class]="stopActionClass" [disabled]="saving() || last"
+                      [attr.aria-label]="'Move ' + stop.name + ' down'" (click)="moveStop(index, 1)">↓</button>
+                    <button type="button" [class]="stopActionClass" [disabled]="saving()"
+                      [attr.aria-label]="'Remove ' + stop.name" (click)="removeStop(index)">Remove</button>
+                  </div>
+                </li>
+              }
+            </ol>
+          }
+
+          @if (editing()) {
+            <div class="mt-3 flex flex-wrap items-center gap-3 text-[13px]">
+              <button type="button" [class]="stopActionClass"
+                [disabled]="saving() || !stopsChanged()" (click)="saveDeliveryStores()">
+                Save delivery stores
+              </button>
+              @if (storeFeedback(); as feedback) {
+                <span [class.text-cr-red]="!feedback.saved" role="status">{{ feedback.message }}</span>
+              }
+            </div>
+          }
+        </section>
+
         <app-field
           label="Cargo"
           required
@@ -252,6 +308,14 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           <input type="datetime-local" formControlName="scheduled_at" [class]="inputClass" />
         </app-field>
 
+        <app-field label="Trip type">
+          <select formControlName="trip_type" [class]="inputClass">
+            @for (type of tripTypes; track type) {
+              <option [value]="type">{{ tripTypeLabels[type] }}</option>
+            }
+          </select>
+        </app-field>
+
         <app-field label="Status" [hint]="statusHint()">
           <select formControlName="status" [class]="inputClass">
             @for (s of statuses; track s) {
@@ -297,13 +361,30 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             }
           }
 
-          <div class="mt-3 grid gap-3 sm:grid-cols-2">
+          <div class="mt-3 grid gap-3" [class]="canViewPricing() ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
+            @if (canViewPricing()) {
+              <app-field label="Pricing zone" hint="Choose a zone directly or let the distance pick one.">
+                <select formControlName="zone_id" [class]="inputClass">
+                  <option value="">Automatic</option>
+                  @if (savedZoneOption(); as zone) {
+                    <option [value]="zone.id">{{ zone.name }}</option>
+                  }
+                  @for (zone of zones(); track zone.id) {
+                    <option [value]="zone.id">{{ zone.name }} · {{ zone.band }}</option>
+                  }
+                </select>
+                @if (zoneLoadFailed()) {
+                  <p class="mt-1 text-xs text-cr-red" role="status">Could not load pricing zones.</p>
+                }
+              </app-field>
+            }
             <app-field
-              label="Kilometers"
+              label="Kilometers (optional)"
+              [error]="errorFor('km')"
               [hint]="
-                customTyped()
-                  ? 'Recorded for the trip. It does not change a custom price.'
-                  : 'Picks the zone, and the zone sets the price.'
+                stops().length > 1
+                  ? 'If entered, include the full route through all stops.'
+                  : 'Leave blank when the distance is unknown.'
               "
             >
               <input
@@ -312,7 +393,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 step="1"
                 formControlName="km"
                 [class]="inputClass + ' cr-num'"
-                placeholder="0"
+                placeholder="e.g. 200"
               />
             </app-field>
             <app-field
@@ -337,6 +418,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             </app-field>
           </div>
 
+          @if (canViewPricing()) {
           <div class="mt-2 flex flex-wrap items-center gap-2 text-[13px]" role="status">
             <span class="text-cr-ink-muted">Zone price</span>
             @if (preview(); as q) {
@@ -345,7 +427,9 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                   {{ money(q.cents, q.currency) }}
                 </span>
                 <span class="text-[12px] text-cr-ink-muted">
-                  · {{ q.km }} km{{ q.zone ? ' · ' + q.zone.name : '' }}{{ customTyped() ? ' · not used, the custom price applies' : '' }}
+                  @if (q.km > 0) { · {{ q.km }} km }
+                  @if (q.zone) { · {{ q.zone.name }} }
+                  @if (customTyped()) { · Custom price applies }
                 </span>
               } @else {
                 <span class="text-[12px] text-cr-ink-muted">
@@ -353,27 +437,38 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 </span>
               }
             } @else {
-              <span class="text-[12px] text-cr-ink-muted">Type the kilometers to see it.</span>
+              <span class="text-[12px] text-cr-ink-muted">Choose a zone or enter the distance for a price preview.</span>
             }
           </div>
+          }
 
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
-            <app-field label="Driver allowance (₱)" hint="Optional">
+            <app-field label="Driver salary (₱)" hint="Optional">
               <input
                 type="number"
                 min="0"
                 step="0.01"
-                formControlName="driver_allowance"
+                formControlName="driver_salary"
                 [class]="inputClass + ' cr-num'"
                 placeholder="0.00"
               />
             </app-field>
-            <app-field label="Helper allowance (₱)" hint="Optional">
+            <app-field label="Total helper salary (₱)" hint="Split equally among the assigned helpers. Leave blank to use their per-trip contract rates.">
               <input
                 type="number"
                 min="0"
                 step="0.01"
-                formControlName="helper_allowance"
+                formControlName="helper_salary"
+                [class]="inputClass + ' cr-num'"
+                placeholder="0.00"
+              />
+            </app-field>
+            <app-field label="Allowance (₱)" hint="Optional">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                formControlName="allowance"
                 [class]="inputClass + ' cr-num'"
                 placeholder="0.00"
               />
@@ -526,6 +621,7 @@ export class TripForm {
   private readonly identity = inject(IdentityService);
   private readonly pricingApi = inject(PricingService);
   private readonly customersApi = inject(CustomerService);
+  private readonly storesApi = inject(DeliveryStoreService);
 
   private readonly dialog = inject(TripDialog);
 
@@ -546,6 +642,10 @@ export class TripForm {
   protected readonly billed = computed(() => !!this.trip()?.billed_at);
   protected readonly failure = signal<string | null>(null);
   protected readonly statuses = STATUSES;
+  protected readonly tripTypeLabels = TRIP_TYPE_LABELS;
+  protected readonly tripTypes = Object.keys(TRIP_TYPE_LABELS) as TripType[];
+  protected readonly stopActionClass =
+    'rounded-control border border-cr-line px-2 py-1 font-semibold hover:bg-cr-tint disabled:opacity-40';
 
   protected readonly inputClass =
     'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none';
@@ -553,6 +653,15 @@ export class TripForm {
   protected readonly vehicles = signal<Vehicle[]>([]);
   private readonly crew = signal<Driver[]>([]);
   protected readonly zones = signal<PricingZone[]>([]);
+  protected readonly zoneLoadFailed = signal(false);
+  protected readonly savedZoneOption = computed(() => {
+    const trip = this.trip();
+    const id = trip?.zone_pinned ? trip.pricing_zone_id : null;
+
+    return id && !this.zones().some((zone) => zone.id === id)
+      ? { id, name: trip?.pricing_zone ?? 'Saved pricing zone' }
+      : null;
+  });
 
   protected readonly drivers = computed(() => this.crew().filter((d) => d.role === 'driver'));
   protected readonly helperChoices = computed(() => {
@@ -563,6 +672,38 @@ export class TripForm {
 
   protected readonly origin = signal<TripLocation>(BLANK_LOCATION);
   protected readonly destination = signal<TripLocation>(BLANK_LOCATION);
+  protected readonly stops = signal<DeliveryStop[]>([]);
+  private readonly savedStoreIds = signal<string[]>([]);
+  protected readonly storeFeedback = signal<{ saved: boolean; message: string } | null>(null);
+  protected readonly stopsChanged = computed(() => {
+    const saved = this.savedStoreIds();
+    const stops = this.stops();
+    return stops.length !== saved.length || stops.some((stop, index) => stop.store_id !== saved[index]);
+  });
+  private readonly storeDirectory = toSignal(
+    toObservable(this.open).pipe(
+      switchMap((open) => open
+        ? allPages((query) => this.storesApi.list({ ...query, status: 'active' })).pipe(
+            startWith(null),
+            catchError(() => of('unavailable' as const)),
+          )
+        : of(null)),
+    ),
+    { initialValue: null },
+  );
+  protected readonly availableStores = computed(() => {
+    const stores = this.storeDirectory();
+    const selected = new Set(this.stops().map((stop) => stop.store_id));
+    return Array.isArray(stores) ? stores.filter((store) => !selected.has(store.id)) : [];
+  });
+  protected readonly storePickerLabel = computed(() => {
+    const directory = this.storeDirectory();
+    if (directory === null) return 'Loading stores…';
+    if (directory === 'unavailable') return 'Could not load stores. Reopen the trip to retry.';
+    if (this.stops().length >= 50) return '50 stops added';
+    if (!directory.length) return 'No active stores in Store Management yet';
+    return this.availableStores().length ? 'Add a delivery store…' : 'All available stores added';
+  });
 
   protected readonly form = this.fb.nonNullable.group({
     origin: ['', Validators.required],
@@ -573,13 +714,15 @@ export class TripForm {
     driver_id: ['', Validators.required],
     scheduled_at: ['', Validators.required],
     status: ['scheduled' as StatusValue],
+    trip_type: ['normal' as TripType],
     delivered_at: [''],
     receiver_name: [''],
     km: ['', Validators.min(0)],
     custom_price: ['', Validators.min(0)],
     zone_id: [''],
-    driver_allowance: ['', Validators.min(0)],
-    helper_allowance: ['', Validators.min(0)],
+    driver_salary: ['', Validators.min(0)],
+    helper_salary: ['', Validators.min(0)],
+    allowance: ['', Validators.min(0)],
     toll: ['', Validators.min(0)],
     customer_id: [''],
     new_customer_name: [''],
@@ -616,6 +759,7 @@ export class TripForm {
   });
 
   protected readonly canPrice = computed(() => this.identity.can('pricing.manage'));
+  protected readonly canViewPricing = computed(() => this.identity.can('pricing.view'));
 
   protected readonly manuallyPriced = computed(() => !!this.trip()?.manually_priced);
 
@@ -706,7 +850,9 @@ export class TripForm {
       d.lat === t.destination_lat &&
       d.lng === t.destination_lng;
 
-    if (unmoved && t.distance_total_m > 0) return { metres: t.distance_total_m, estimate: false };
+    if (unmoved && !this.form.controls.km.dirty && t.distance_total_m > 0) {
+      return { metres: t.distance_total_m, estimate: false };
+    }
     if (o.lat === null || o.lng === null || d.lat === null || d.lng === null) {
       return { metres: 0, estimate: false };
     }
@@ -780,10 +926,13 @@ export class TripForm {
         }
       });
 
-    if (this.identity.can('pricing.view')) {
-      this.pricingApi
-        .list({ per_page: 100, status: 'active' })
-        .subscribe((res) => this.zones.set(res.data));
+    if (this.canViewPricing()) {
+      allPages((query) => this.pricingApi.list({ ...query, status: 'active' }))
+        .pipe(takeUntilDestroyed())
+        .subscribe({
+          next: (zones) => this.zones.set(zones),
+          error: () => this.zoneLoadFailed.set(true),
+        });
     }
 
     toObservable(
@@ -798,7 +947,7 @@ export class TripForm {
       .pipe(
         debounceTime(300),
         switchMap((ask) => {
-          if (!ask.open || !this.identity.can('pricing.view')) return of(null);
+          if (!ask.open || !this.canViewPricing()) return of(null);
 
           return this.pricingApi
             .quote({
@@ -841,6 +990,10 @@ export class TripForm {
 
   private initializeDraft(t: Trip | null): void {
     this.suggestedDriverId = null;
+    const stops = t?.delivery_stops ?? [];
+    this.stops.set(stops);
+    this.savedStoreIds.set(stops.map((stop) => stop.store_id));
+    this.storeFeedback.set(null);
     this.origin.set({
       place: t?.origin ?? '',
       lat: t?.origin_lat ?? null,
@@ -863,13 +1016,15 @@ export class TripForm {
       driver_id: t?.driver_id ?? '',
       scheduled_at: t ? t.scheduled_at.slice(0, 16) : '',
       status: t?.status ?? 'scheduled',
+      trip_type: t?.trip_type ?? 'normal',
       delivered_at: '',
       receiver_name: '',
       km: t && t.distance_total_m > 0 ? String(Math.ceil(t.distance_total_m / 1000)) : '',
       custom_price: t?.manually_priced && t.price_cents !== null ? String(t.price_cents / 100) : '',
       zone_id: t?.zone_pinned ? (t.pricing_zone_id ?? '') : '',
-      driver_allowance: this.pesos(t?.driver_allowance_cents),
-      helper_allowance: this.pesos(t?.helper_allowance_cents),
+      driver_salary: this.pesos(t?.driver_salary_cents),
+      helper_salary: this.pesos(t?.helper_salary_cents),
+      allowance: this.pesos(t?.allowance_cents),
       toll: this.pesos(t?.toll_cents),
       customer_id: t?.customer_id ?? '',
       new_customer_name: '',
@@ -904,6 +1059,65 @@ export class TripForm {
     return s === 'in_transit' ? 'Traveling (started)' : statusLabel(s);
   }
 
+  protected addStop(id: string): void {
+    const store = this.availableStores().find((item) => item.id === id);
+    if (!store || this.stops().length >= 50) return;
+    this.setStops([...this.stops(), {
+      store_id: store.id,
+      name: store.name,
+      store_number: store.store_number,
+      address: store.address,
+    }]);
+  }
+
+  protected removeStop(index: number): void {
+    this.setStops(this.stops().filter((_, position) => position !== index));
+  }
+
+  protected moveStop(index: number, direction: -1 | 1): void {
+    const stops = [...this.stops()];
+    const next = index + direction;
+    if (next < 0 || next >= stops.length) return;
+    [stops[index], stops[next]] = [stops[next], stops[index]];
+    this.setStops(stops);
+  }
+
+  private setStops(stops: DeliveryStop[]): void {
+    const previous = this.stops().at(-1);
+    const last = stops.at(-1);
+    this.stops.set(stops);
+    this.storeFeedback.set(null);
+
+    if (!this.editing() && last && previous?.store_id !== last.store_id && this.destination().place !== last.address) {
+      this.destination.set({ place: last.address, lat: null, lng: null });
+    }
+  }
+
+  protected saveDeliveryStores(): void {
+    const trip = this.trip();
+    if (!trip || this.saving() || !this.stopsChanged()) return;
+
+    const storeIds = this.stops().map((stop) => stop.store_id);
+    this.saving.set(true);
+    this.storeFeedback.set(null);
+    this.tripApi.updateDeliveryStores(trip.id, storeIds).subscribe({
+      next: (saved) => {
+        this.dialog.announceSaved(saved);
+        if (!this.open() || this.trip() !== trip) return;
+        const stops = saved.delivery_stops ?? [];
+        this.stops.set(stops);
+        this.savedStoreIds.set(stops.map((stop) => stop.store_id));
+        this.storeFeedback.set({ saved: true, message: 'Delivery stores saved.' });
+        this.saving.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        if (!this.open() || this.trip() !== trip) return;
+        this.storeFeedback.set({ saved: false, message: error.error?.message ?? 'Could not save delivery stores.' });
+        this.saving.set(false);
+      },
+    });
+  }
+
   protected money(cents: number, currency?: string): string {
     return fmt.money(cents, currency);
   }
@@ -921,7 +1135,8 @@ export class TripForm {
   private kmPayload(raw: string): { distance_total_m?: number } {
     const km = Number(String(raw ?? '').trim());
 
-    if (!this.form.controls.km.dirty || !(km > 0)) return {};
+    if (!this.form.controls.km.dirty) return {};
+    if (!(km > 0)) return this.trip() ? { distance_total_m: 0 } : {};
 
     return { distance_total_m: Math.round(km * 1000) };
   }
@@ -998,6 +1213,8 @@ export class TripForm {
       helper_ids: this.helpers().filter((id) => id !== raw.driver_id),
       vehicle_id: raw.vehicle_id || null,
       status: raw.status,
+      trip_type: raw.trip_type,
+      ...(this.stopsChanged() ? { store_ids: this.stops().map((stop) => stop.store_id) } : {}),
       scheduled_at: new Date(raw.scheduled_at).toISOString(),
       ...(raw.status === 'delivered' && existing?.status !== 'delivered'
         ? {
@@ -1009,8 +1226,9 @@ export class TripForm {
       ...this.kmPayload(raw.km),
       ...this.pricePayload(raw.custom_price),
       ...(this.form.controls.zone_id.dirty ? { pricing_zone_id: raw.zone_id || null } : {}),
-      driver_allowance_cents: this.cents(raw.driver_allowance),
-      helper_allowance_cents: this.cents(raw.helper_allowance),
+      driver_salary_cents: this.cents(raw.driver_salary),
+      helper_salary_cents: this.cents(raw.helper_salary),
+      ...(!existing || this.form.controls.allowance.dirty ? { allowance_cents: this.cents(raw.allowance) } : {}),
       toll_cents: this.cents(raw.toll),
       ...this.paymentPayload(raw),
     };

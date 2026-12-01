@@ -6,9 +6,9 @@
     </div>
     <div class="scene-controls">
       <div class="area-shortcuts" role="group" aria-label="Jump to floor area">
-        <button type="button" class="zoom" (click)="jumpTo('crew')">Crew</button>
-        <button type="button" class="zoom" (click)="jumpTo('garage')">Garage</button>
-        <button type="button" class="zoom" (click)="jumpTo('admin')">AI &amp; Admin</button>
+        <button type="button" class="zoom" (click)="jumpTo('crew')">Crew Quarters</button>
+        <button type="button" class="zoom" (click)="jumpTo('garage')">Truck Garage</button>
+        <button type="button" class="zoom" (click)="jumpTo('admin')">Admin Office</button>
       </div>
       <button type="button" class="zoom" [attr.aria-pressed]="!motion()" (click)="toggleMotion()">
         {{ motion() ? 'Pause movement' : 'Resume movement' }}
@@ -64,7 +64,7 @@
           [attr.aria-label]="bay.truck.plate + ', ' + fleetLabels[bay.truck.fleet_status]"
           (click)="truckSelected.emit(bay.truck.id)"
         >
-          <app-garage-truck />
+          <app-garage-truck [sideways]="true" />
           <span class="truck-indicator" aria-hidden="true"></span>
           <span class="pin-label" aria-hidden="true"
             >{{ bay.truck.plate }} · {{ fleetLabels[bay.truck.fleet_status] }}</span
@@ -96,7 +96,11 @@
           [class.away]="actor.person.work_status === 'on_delivery'"
           [class.followed]="actor.person.id === followedId()"
           [attr.data-room]="actor.person.room"
-          [attr.aria-label]="actor.person.name + ', ' + (actor.person.activity?.task ?? actor.person.activity?.page ?? actor.pose.label)"
+          [attr.aria-label]="
+            actor.person.name +
+            ', ' +
+            (actor.person.activity?.task ?? actor.person.activity?.page ?? actor.pose.label)
+          "
           (click)="personSelected.emit(actor.person.id)"
         >
           <app-operations-avatar
@@ -111,7 +115,10 @@
             <span class="activity-bubble" aria-hidden="true">{{ actor.pose.icon }}</span>
           }
           <span class="pin-label" aria-hidden="true"
-            >{{ actor.person.name }} · {{ actor.person.activity?.task ?? actor.person.activity?.page ?? actor.pose.label }}</span
+            >{{ actor.person.name }} ·
+            {{
+              actor.person.activity?.task ?? actor.person.activity?.page ?? actor.pose.label
+            }}</span
           >
         </button>
       }
@@ -123,15 +130,45 @@
           [style.top.%]="(actor.screen.y / height()) * 100"
           [style.--depth]="actor.depth"
           [class.ready]="actor.desk.id === 'discord' ? discordOnline() : agentsReady()"
+          [class.walking]="actor.pose.walking && motion()"
+          [attr.data-activity]="actor.pose.label"
           [attr.aria-label]="'Open ' + actor.desk.name"
           (click)="deskSelected.emit(actor.desk)"
         >
-          <app-operations-avatar [appearance]="actor.appearance" [posture]="actor.posture" [animate]="motion()" room="ai" />
+          <app-operations-avatar
+            [appearance]="actor.appearance"
+            [posture]="actor.pose.posture"
+            [walking]="!!actor.pose.walking && motion()"
+            [facing]="actor.facing"
+            [animate]="motion()"
+            room="ai"
+          />
+          @if (actor.pose.icon) {
+            <span class="activity-bubble" aria-hidden="true">{{ actor.pose.icon }}</span>
+          }
           <span class="agent-name" aria-hidden="true">{{ actor.desk.name }}</span>
-          <span class="pin-label" aria-hidden="true">{{ actor.desk.name }}</span>
+          <span class="pin-label" aria-hidden="true"
+            >{{ actor.desk.name }} · {{ actor.pose.label }}</span
+          >
         </button>
       }
     </div>
+  </div>
+  <div class="activity-bar" role="group" aria-label="AI agent activities">
+    <span>AI agent activities</span>
+    @for (activity of agentActivities; track activity.id) {
+      <button
+        type="button"
+        class="zoom"
+        (click)="doAgentActivity(activity)"
+        [disabled]="agentHomes().length < (activity.id === 'chat' ? 2 : 1)"
+      >
+        <span aria-hidden="true">{{ activity.icon }}</span> {{ activity.label }}
+      </button>
+    }
+    @if (agentActivitySummary(); as activity) {
+      <span class="activity-notice">{{ activity }}</span>
+    }
   </div>
   <div class="garage-page" aria-label="Garage bays">
     <span aria-live="polite">
@@ -140,16 +177,33 @@
   </div>
   @if (agentPageCount() > 1) {
     <div class="garage-page" role="group" aria-label="AI Agent Office pages">
-      <span aria-live="polite">AI Agent Office · Page {{ agentPage() + 1 }} of {{ agentPageCount() }}</span>
-      <button type="button" class="zoom" (click)="changeAgentPage(-1)" [disabled]="agentPage() === 0">Previous</button>
-      <button type="button" class="zoom" (click)="changeAgentPage(1)" [disabled]="agentPage() + 1 === agentPageCount()">Next</button>
+      <span aria-live="polite"
+        >AI Agent Office · Page {{ agentPage() + 1 }} of {{ agentPageCount() }}</span
+      >
+      <button
+        type="button"
+        class="zoom"
+        (click)="changeAgentPage(-1)"
+        [disabled]="agentPage() === 0"
+      >
+        Previous
+      </button>
+      <button
+        type="button"
+        class="zoom"
+        (click)="changeAgentPage(1)"
+        [disabled]="agentPage() + 1 === agentPageCount()"
+      >
+        Next
+      </button>
     </div>
   }
   @if (followedId()) {
     <div class="follow-panel">
       @if (followed(); as actor) {
         <span
-          ><strong>{{ actor.person.name }}</strong> · {{ actor.person.activity?.task ?? actor.person.activity?.page ?? actor.pose.label }}</span
+          ><strong>{{ actor.person.name }}</strong> ·
+          {{ actor.person.activity?.task ?? actor.person.activity?.page ?? actor.pose.label }}</span
         >
       } @else {
         <span>This employee is no longer on the floor.</span>

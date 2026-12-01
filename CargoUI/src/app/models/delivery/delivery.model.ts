@@ -1,7 +1,10 @@
 import { StatusValue } from '../shared/status.model';
 import { Timestamped } from '../shared/envelope.model';
 
+import { BillingCutoff } from '../billing/billing.model';
+
 export interface DeliveryLog extends Timestamped {
+  billing_cutoff?: BillingCutoff | null;
   id: string;
   trip_id: string;
   reference: string | null;

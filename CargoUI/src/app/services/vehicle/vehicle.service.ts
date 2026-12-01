@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { ApiService } from '../shared/api.service';
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 import { StatusValue } from '../../models/shared/status.model';
+import { Trucker } from '../../models/trucker/trucker.model';
 import {
   MaintenanceJob,
   Vehicle,
@@ -20,6 +21,10 @@ export class VehicleService {
 
   find(id: string): Observable<Vehicle> {
     return this.api.get<Vehicle>(`vehicles/${id}`);
+  }
+
+  owners(query: ListQuery): Observable<Envelope<Pick<Trucker, 'id' | 'name' | 'business_name' | 'phone'>[]>> {
+    return this.api.envelope('vehicles/owners', query);
   }
 
   create(payload: VehiclePayload): Observable<Vehicle> {

@@ -156,7 +156,7 @@ describe('pay while assigned to a hired truck', function (): void {
             ->and($line['hired_out'][0]['to'])->toBe('2026-09-10');
     });
 
-    it('leaves a driver off the run when they held a hired truck the whole cutoff', function (): void {
+    it('lists the driver with zero pay when they held a hired truck the whole cutoff and no salaries were recorded', function (): void {
         $driver = ($this->driver)();
         $truck = ($this->truck)(['arrangement' => 'rented', 'rent_cents' => 5_000_000]);
 
@@ -164,7 +164,32 @@ describe('pay while assigned to a hired truck', function (): void {
         ($this->haul)('2026-09-13', $driver['id']);
         ($this->assign)($truck, $driver['id'], '2026-08-20');
 
-        expect(($this->open)()['staff_count'])->toBe(0);
+        $run = ($this->open)();
+        expect($run['staff_count'])->toBe(1)
+            ->and($run['lines'][0]['trips'])->toBe(0)
+            ->and($run['lines'][0]['basic_cents'])->toBe(0);
+    });
+
+    it('includes recorded salaries and excludes the blank trip when rebuilding a whole-cutoff hired driver', function (): void {
+        $driver = ($this->driver)();
+        $truck = ($this->truck)(['arrangement' => 'rented', 'rent_cents' => 5_000_000]);
+        ($this->assign)($truck, $driver['id'], '2026-08-20');
+        $run = ($this->open)();
+
+        ($this->haul)('2026-09-03', $driver['id']);
+        foreach (['2026-09-04' => 50_000, '2026-09-05' => 100_000, '2026-09-06' => 100_000] as $day => $cents) {
+            ($this->haul)($day, $driver['id'])->update(['driver_salary_cents' => $cents]);
+        }
+
+        $rebuilt = $this->postJson("/api/v1/payroll/{$run['id']}/rebuild")->assertOk()->json('data');
+        $summary = collect($this->getJson('/api/v1/payroll/crew-report/salaries?from=2026-09-01&to=2026-09-15')
+            ->assertOk()->json('data'))->firstWhere('employee_id', $driver['employee_id']);
+
+        expect($rebuilt['lines'][0]['basic_cents'])->toBe(250_000)
+            ->and($rebuilt['lines'][0]['trips'])->toBe(3)
+            ->and($summary['trip_pay_cents'])->toBe(250_000)
+            ->and($summary['trips'][0]['counted'])->toBeFalse()
+            ->and($summary['trips'][1]['counted'])->toBeTrue();
     });
 
     it('counts a sub-contracted truck the same way as a rented one', function (): void {

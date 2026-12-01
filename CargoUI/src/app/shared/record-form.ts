@@ -62,6 +62,11 @@ export class RecordForm {
   });
 
   private readonly values = signal<Record<string, unknown>>({});
+  private readonly initialValues = computed(() => {
+    const spec = this.spec();
+    const record = this.record();
+    return record && spec?.toForm ? spec.toForm(record) : {};
+  });
 
   protected readonly visibleFields = computed(() => {
     const spec = this.spec();
@@ -107,8 +112,7 @@ export class RecordForm {
       const spec = this.spec();
       if (spec === null) return;
 
-      const record = this.record();
-      const values = record && spec.toForm ? spec.toForm(record) : {};
+      const values = this.initialValues();
 
       const controls: Record<string, FormControl> = {};
 
@@ -148,7 +152,7 @@ export class RecordForm {
   }
 
   protected optionsFor(field: FieldSpec) {
-    return field.options?.() ?? [];
+    return field.options?.(this.initialValues()[field.key]) ?? [];
   }
 
   protected errorFor(key: string): string | null {

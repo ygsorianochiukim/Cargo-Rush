@@ -6,6 +6,7 @@ namespace App\Domain\Finance\Services;
 
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\PayRunLine;
+use App\Domain\Payroll\Models\PayRunLineTrip;
 use App\Domain\Payroll\Services\TripPayService;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
@@ -19,7 +20,7 @@ class PayrollCostService
     public function paidBetween(CarbonInterface $from, CarbonInterface $to): Collection
     {
         return PayRun::query()
-            ->with('lines.employee')
+            ->with(['lines.employee' => fn ($employees) => $employees->withTrashed()])
             ->where('status', PayRun::PAID)
             ->get()
             ->filter(fn (PayRun $run): bool => $this->within($this->paidOn($run), $from, $to))
@@ -86,7 +87,7 @@ class PayrollCostService
         $lines = [];
 
         $runs = PayRun::query()
-            ->with('lines.employee')
+            ->with(['lines.employee' => fn ($employees) => $employees->withTrashed()])
             ->whereIn('status', [PayRun::APPROVED, PayRun::PAID])
             ->get();
 
@@ -175,16 +176,21 @@ class PayrollCostService
 
         $employees = $run->lines->pluck('employee')->filter()->unique('id')->values();
 
-        if ($employees->isEmpty()) {
-            return [];
-        }
-
         $sheet = $this->tripPay->forEmployees($employees, $run->period_start, $run->period_end);
+        if ($run->isPaid()) {
+            $run->lines->loadSum('tripLinks', 'costed_cents');
+        } else {
+            $run->loadMissing(['lines.tripLinks' => fn ($links) => $links->where('costed_cents', '>', 0)
+                ->with(['trip.helpers' => fn ($helpers) => $helpers->withTrashed(), 'trip.deliveryLog'])]);
+        }
 
         $byLine = [];
 
         foreach ($run->lines as $line) {
-            $byLine[$line->getKey()] = (int) ($sheet[$line->employee_id]['earned_cents'] ?? 0);
+            $tripCosts = $run->isPaid()
+                ? (int) $line->trip_links_sum_costed_cents
+                : (int) $line->tripLinks->sum(fn (PayRunLineTrip $link): int => $link->currentCostedCents($line->employee?->driver_id));
+            $byLine[$line->getKey()] = (int) ($sheet[$line->employee_id]['earned_cents'] ?? 0) + $tripCosts;
         }
 
         return $byLine;

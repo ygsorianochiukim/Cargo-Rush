@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Trucker\Controllers;
 
+use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\WalletEntryKind;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Trip\Models\Trip;
@@ -48,6 +49,19 @@ class TruckerController extends ApiController
         $truckers = $this->truckers->available();
 
         return $this->collection(TruckerResource::collection($truckers), $truckers);
+    }
+
+    public function storeOwner(Request $request): JsonResponse
+    {
+        $details = $request->validate([
+            'name' => ['required', 'string', 'max:160'],
+            'business_name' => ['nullable', 'string', 'max:160'],
+            'phone' => ['required', 'string', 'max:40'],
+        ]);
+
+        $owner = Trucker::create([...$details, 'status' => StatusValue::Active, 'is_online' => false]);
+
+        return $this->item(new TruckerResource($owner->refresh()), status: 201);
     }
 
     public function approve(Trucker $trucker): JsonResponse

@@ -27,13 +27,36 @@
   }
 </style>
 
+@if (isCrew()) {
+  <div class="cr-no-print mb-3 flex flex-wrap gap-2" role="group" aria-label="Crew Payroll views">
+    <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold"
+      [class.bg-cr-blue]="showSalaryRecords()" [class.text-cr-surface]="showSalaryRecords()"
+      [class.bg-cr-surface]="!showSalaryRecords()" [attr.aria-pressed]="showSalaryRecords()"
+      (click)="crewView.set('salaries')">Salary records</button>
+    <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold"
+      [class.bg-cr-blue]="crewView() === 'runs'" [class.text-cr-surface]="crewView() === 'runs'"
+      [class.bg-cr-surface]="crewView() !== 'runs'" [attr.aria-pressed]="crewView() === 'runs'"
+      (click)="openCutoffRun()">Pay run</button>
+    <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold"
+      [class.bg-cr-blue]="showRunHistory()" [class.text-cr-surface]="showRunHistory()"
+      [class.bg-cr-surface]="!showRunHistory()" [attr.aria-pressed]="showRunHistory()"
+      (click)="crewView.set('history')">Run history</button>
+    <a routerLink="/crew-pay-report" class="rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint">
+      Crew pay history
+    </a>
+  </div>
+}
+
+@if (!showSalaryRecords() && !showRunHistory()) {
 <div class="cr-no-print mb-4 rounded-card bg-cr-surface p-4 shadow-card ring-1 ring-cr-line/60">
   <div class="flex flex-wrap items-end gap-3">
+    @if (!isCrew()) {
     <app-field label="Month">
       <input
         type="month"
         [class]="inputClass"
         [value]="month()"
+        [disabled]="loadingPeriods()"
         (change)="loadPeriods($any($event.target).value)"
       />
     </app-field>
@@ -65,7 +88,9 @@
         }
       </div>
     </app-field>
+    }
 
+    @if (!isCrew() || (filterRunsByCutoff() && !cutoffRun())) {
     <app-field label="Pay date">
       <input
         type="date"
@@ -82,13 +107,15 @@
       (click)="build()"
     >
       <app-icon name="wallet" [size]="16" />
-      Work out a new run
+      {{ isCrew() ? 'Create draft' : 'Work out a new run' }}
     </button>
+    }
 
     <div class="ml-auto flex items-center gap-2">
       <button
         type="button"
         class="flex h-10 items-center gap-1.5 rounded-control px-4 text-[14px] font-semibold text-cr-blue ring-1 ring-cr-line transition-colors hover:bg-cr-tint"
+        [disabled]="savingPdf() || visibleRun() === null"
         (click)="print()"
       >
         <app-icon name="clipboard" [size]="16" />
@@ -98,8 +125,8 @@
       <button
         type="button"
         class="flex h-10 items-center gap-1.5 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
-        [disabled]="savingPdf() || run() === null"
-        [title]="run() === null ? 'Pick a run first' : payslip() ? 'This payslip' : 'The whole run'"
+        [disabled]="savingPdf() || visibleRun() === null"
+        [title]="visibleRun() === null ? 'Pick a run first' : payslip() ? 'This payslip' : 'The whole run'"
         (click)="savePdf()"
       >
         <app-icon name="billing" [size]="16" />
@@ -112,6 +139,7 @@
     <p role="alert" class="mt-3 text-[12px] font-medium text-cr-red">{{ message }}</p>
   }
 
+  @if (!isCrew()) {
   <p class="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-cr-ink-muted">
     <span
       class="rounded-full px-2 py-[2px] text-[10px] font-semibold tracking-[0.06em] uppercase"
@@ -125,8 +153,27 @@
   @if (periodSummary(); as summary) {
     <p class="mt-3 text-[13px] text-cr-ink-muted">{{ summary }}</p>
   }
+  }
 
-  @if (run(); as current) {
+  @if (visibleRun(); as current) {
+    @if (isCrew()) {
+      @if (canSetPolicy()) {
+        <details class="mt-3 border-t border-cr-line/70 pt-2 text-[13px]">
+          <summary class="w-fit cursor-pointer font-semibold text-cr-blue">Contribution schedule</summary>
+          <div class="mt-2 flex flex-wrap gap-1" role="group" aria-label="Contribution schedule">
+            @for (option of schedules; track option.value) {
+              <button type="button"
+                class="rounded-control border border-cr-line px-2.5 py-1.5 text-[12px] font-semibold disabled:opacity-60"
+                [class.bg-cr-tint]="current.deduct_on === option.value"
+                [attr.aria-pressed]="current.deduct_on === option.value"
+                [disabled]="busy()" (click)="setSchedule(option.value)">
+                {{ option.label }}
+              </button>
+            }
+          </div>
+        </details>
+      }
+    } @else {
     <div class="mt-3 flex flex-wrap items-center gap-3 border-t border-cr-line/70 pt-3">
       <span class="cr-meta">SSS, PhilHealth and Pag-IBIG come off</span>
 
@@ -158,9 +205,88 @@
         current.deduct_on_detail
       }}</span>
     </div>
+    }
   }
 </div>
+}
 
+<ng-template #crewCutoffNavigation let-salary="salary" let-history="history">
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-t-card border-b border-cr-line bg-cr-tint/35 px-4 py-3">
+      <nav aria-label="Crew payroll cutoff"
+        class="flex min-w-0 items-center gap-1.5 rounded-card border border-cr-line bg-cr-surface p-1.5 shadow-card">
+        <button type="button" aria-label="Previous cutoff"
+          class="grid size-10 shrink-0 place-items-center rounded-control bg-cr-tint/65 text-cr-blue hover:bg-cr-tint focus-visible:ring-2 focus-visible:ring-cr-blue disabled:bg-transparent disabled:text-cr-ink-muted/45"
+          [disabled]="loadingPeriods() || period() === null" (click)="moveCutoff(-1)">
+          <app-icon name="chevron-left" [size]="18" />
+        </button>
+        <div class="relative min-w-0 rounded-control px-2 py-1 hover:bg-cr-tint/35 focus-within:ring-2 focus-within:ring-cr-blue">
+          <p class="text-[10px] font-semibold tracking-wide text-cr-blue uppercase">Payroll cutoff</p>
+          <p aria-live="polite" class="mt-0.5 flex items-center gap-1.5 text-[14px] font-semibold text-cr-ink tabular-nums sm:text-[15px]">
+            @if (history && !filterRunsByCutoff()) {
+              <span>All cutoffs</span>
+            } @else if (period(); as cutoff) {
+              <span>{{ fmt.date(cutoff.start) }} – {{ fmt.date(cutoff.end) }}</span>
+            } @else {
+              <span>{{ loadingPeriods() ? 'Loading cutoffs…' : 'No cutoff loaded' }}</span>
+            }
+            <app-icon name="chevron-right" [size]="13" class="rotate-90 text-cr-ink-muted" />
+          </p>
+          <select aria-label="Choose a payroll cutoff" class="absolute inset-0 size-full cursor-pointer opacity-0"
+            [disabled]="loadingPeriods() || periods().length === 0"
+            (change)="selectCrewCutoff($any($event.target).value)">
+            @if (history) {
+              <option value="all" [selected]="!filterRunsByCutoff()">All cutoffs</option>
+            }
+            @for (option of periods(); track option.index) {
+              <option [value]="option.index" [selected]="(!history || filterRunsByCutoff()) && option.index === periodIndex()">{{ option.label }}</option>
+            }
+          </select>
+        </div>
+        <button type="button" aria-label="Next cutoff"
+          class="grid size-10 shrink-0 place-items-center rounded-control bg-cr-tint/65 text-cr-blue hover:bg-cr-tint focus-visible:ring-2 focus-visible:ring-cr-blue disabled:bg-transparent disabled:text-cr-ink-muted/45"
+          [disabled]="loadingPeriods() || period() === null" (click)="moveCutoff(1)">
+          <app-icon name="chevron-right" [size]="18" />
+        </button>
+      </nav>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <label class="flex items-center gap-2 text-[12px] text-cr-ink-muted">
+          Month
+          <input type="month" class="h-9 min-w-0 rounded-control border border-cr-line bg-cr-surface px-2 text-[13px] text-cr-ink"
+            [value]="month()" [disabled]="loadingPeriods()"
+            (change)="browseCrewMonth($any($event.target).value)" />
+        </label>
+        @if ((!history || filterRunsByCutoff()) && period(); as cutoff) {
+          <dl class="flex items-center gap-2.5 rounded-control border border-cr-line/80 bg-cr-surface px-3 py-2">
+            <app-icon name="calendar" [size]="17" class="text-cr-blue" />
+            <div>
+              <dt class="text-[11px] leading-tight text-cr-ink-muted">Scheduled pay date</dt>
+              <dd class="mt-0.5 text-[13px] font-semibold tabular-nums">{{ fmt.date(cutoff.release) }}</dd>
+            </div>
+          </dl>
+          @if (salary || (!history && cutoffRun() && visibleRun() === null)) {
+            <button type="button"
+              class="h-9 whitespace-nowrap rounded-control border border-cr-line bg-cr-surface px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint"
+              (click)="openCutoffRun()">
+            {{ cutoffRun() ? 'View pay run' : 'Pay run' }}
+            </button>
+          }
+        }
+      </div>
+      @if (periodsError()) {
+        <p role="alert" class="w-full text-[13px] text-cr-red">
+          Could not load the payroll cutoffs.
+          <button type="button" class="font-semibold text-cr-blue hover:underline" (click)="loadPeriods(month() || undefined)">Reload cutoffs</button>
+        </p>
+      }
+    </div>
+</ng-template>
+
+@if (showSalaryRecords()) {
+  <app-crew-salary-records [period]="period()">
+    <ng-container cutoff-navigation [ngTemplateOutlet]="crewCutoffNavigation" [ngTemplateOutletContext]="{ salary: true }" />
+  </app-crew-salary-records>
+} @else {
 @if (notice(); as message) {
   <div
     class="cr-no-print mb-4 flex items-start gap-3 rounded-card bg-cr-tint px-4 py-3 text-[13px] text-cr-ink"
@@ -176,7 +302,30 @@
 @if (error(); as message) {
   <app-error-state [message]="message" (retry)="load()" />
 } @else {
-  <div class="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+  <div class="grid grid-cols-1 gap-4" [class]="isCrew() ? '' : 'lg:grid-cols-[280px_minmax(0,1fr)]'">
+    @if (showRunHistory()) {
+      <app-card class="cr-no-print min-w-0" [padded]="false">
+        <ng-container [ngTemplateOutlet]="crewCutoffNavigation" [ngTemplateOutletContext]="{ history: true }" />
+        <app-data-table
+          [rows]="visibleCrewRuns()"
+          [columns]="crewRunColumns"
+          [minWidth]="970"
+          [compactFilters]="true"
+          searchPlaceholder="Search pay runs…"
+          rowAction="View pay run"
+          emptyIcon="wallet"
+          [emptyTitle]="filterRunsByCutoff() ? 'No pay runs for this cutoff' : 'No pay runs yet'"
+          emptyBody="Choose another cutoff or select All cutoffs."
+          (open)="openHistoryRun($event.id)"
+        />
+      </app-card>
+    } @else if (isCrew()) {
+      @if (filterRunsByCutoff() || visibleRun() === null) {
+        <app-card class="cr-no-print" [padded]="false">
+          <ng-container [ngTemplateOutlet]="crewCutoffNavigation" />
+        </app-card>
+      }
+    } @else {
     <app-card class="cr-no-print" heading="Pay runs" icon="wallet" [padded]="false">
       @if (runs(); as list) {
         @if (list.length === 0) {
@@ -229,11 +378,13 @@
         <p class="p-4 text-[13px] text-cr-ink-muted">Reading the payroll…</p>
       }
     </app-card>
+    }
 
-    @if (run(); as current) {
+    @if (!showRunHistory()) {
+    @if (visibleRun(); as current) {
       @if (payslip(); as slip) {
         <article class="cr-sheet rounded-card bg-cr-surface p-8 shadow-card ring-1 ring-cr-line/60">
-          <div class="cr-no-print mb-4">
+          <div class="cr-no-print mb-4 flex flex-wrap items-center gap-2">
             <button
               type="button"
               class="flex h-9 items-center gap-1.5 rounded-control px-3 text-[13px] font-semibold text-cr-ink-muted transition-colors hover:bg-cr-tint hover:text-cr-ink"
@@ -242,6 +393,13 @@
               <app-icon name="chevron-left" [size]="16" />
               Back to the run
             </button>
+            @if (isCrew()) {
+              <a routerLink="/crew-pay-report"
+                [queryParams]="{ employee: slip.employee_id, cutoff: current.period_start }"
+                class="inline-flex h-9 items-center rounded-control px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint">
+                Pay history
+              </a>
+            }
           </div>
 
           <header
@@ -384,7 +542,8 @@
                       <th class="cr-meta py-1.5">Trip</th>
                       <th class="cr-meta py-1.5">Route</th>
                       <th class="cr-meta py-1.5">Truck</th>
-                      <th class="cr-meta py-1.5 text-right">Seat</th>
+                      <th class="cr-meta py-1.5">Seat</th>
+                      <th class="cr-meta py-1.5 text-right">Recorded salary</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-cr-ink/5">
@@ -394,7 +553,8 @@
                         <td class="cr-num py-1.5 font-semibold">{{ trip.reference }}</td>
                         <td class="py-1.5">{{ trip.origin }} → {{ trip.destination }}</td>
                         <td class="cr-num py-1.5">{{ trip.plate ?? '—' }}</td>
-                        <td class="py-1.5 text-right">{{ seatLabel(trip) }}</td>
+                        <td class="py-1.5">{{ seatLabel(trip) }}</td>
+                        <td class="cr-num py-1.5 text-right">{{ trip.salary_cents == null ? '—' : fmt.pesos(trip.salary_cents, current.currency) }}</td>
                       </tr>
                     }
                   </tbody>
@@ -451,7 +611,7 @@
                   </span>
                 </h1>
                 <p class="cr-num text-[13px] text-cr-ink-muted">
-                  {{ current.reference }} · money out on {{ fmt.date(current.pay_date) }}
+                  {{ current.reference }} · {{ isCrew() ? 'Pay date' : 'money out on' }} {{ fmt.date(current.pay_date) }}
                 </p>
                 @if (current.approved_by_name) {
                   <p class="text-[12px] text-cr-ink-muted">
@@ -513,7 +673,7 @@
               </div>
             </header>
 
-            @if (nextStep(); as next) {
+            @if (!isCrew() && nextStep(); as next) {
               <p
                 class="mt-4 flex items-start gap-2 rounded-control bg-cr-tint px-3 py-2.5 text-[13px]"
               >
@@ -533,10 +693,12 @@
                     <p class="font-semibold">
                       Nobody on this run has SSS, PhilHealth or Pag-IBIG deducted.
                     </p>
-                    <p class="mt-0.5 text-cr-ink-muted">
-                      Expected if the company has benefits switched off. Otherwise, tick each person
-                      on the Benefits page, then work this run out again.
-                    </p>
+                    @if (!isCrew()) {
+                      <p class="mt-0.5 text-cr-ink-muted">
+                        Expected if the company has benefits switched off. Otherwise, tick each person
+                        on the Benefits page, then work this run out again.
+                      </p>
+                    }
                   } @else {
                     <p class="font-semibold">
                       {{ missing.people.length }}
@@ -553,15 +715,17 @@
                         </li>
                       }
                     </ul>
-                    <p class="mt-1 text-cr-ink-muted">
-                      If they are registered, tick them on the Benefits page, then
-                      work this run out again.
-                    </p>
+                    @if (!isCrew()) {
+                      <p class="mt-1 text-cr-ink-muted">
+                        If they are registered, tick them on the Benefits page, then work this run out again.
+                      </p>
+                    }
                   }
                 </div>
               </div>
             }
 
+            @if (!isCrew()) {
             <ol class="cr-no-print mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
               @for (step of steps(); track step.n) {
                 <li
@@ -598,36 +762,43 @@
                 </li>
               }
             </ol>
+            }
 
             <section
               class="mt-4 grid grid-cols-2 gap-4 border-t border-cr-ink/10 pt-4 sm:grid-cols-4"
             >
               <div>
-                <p class="cr-meta">People paid</p>
+                <p class="cr-meta">{{ isCrew() ? 'Crew on run' : 'People paid' }}</p>
                 <p class="cr-num mt-1 text-[22px] leading-none font-semibold">
                   {{ current.staff_count }}
                 </p>
               </div>
               <div>
-                <p class="cr-meta">Total earned</p>
+                <p class="cr-meta">{{ isCrew() ? 'Gross pay' : 'Total earned' }}</p>
                 <p class="cr-num mt-1 text-[22px] leading-none font-semibold">
                   {{ fmt.pesos(current.gross_cents, current.currency) }}
                 </p>
-                <p class="text-[11px] text-cr-ink-muted">what it costs the company</p>
+                @if (!isCrew()) {
+                  <p class="text-[11px] text-cr-ink-muted">what it costs the company</p>
+                }
               </div>
               <div>
-                <p class="cr-meta">Held back</p>
+                <p class="cr-meta">{{ isCrew() ? 'Deductions' : 'Held back' }}</p>
                 <p class="cr-num mt-1 text-[22px] leading-none font-semibold">
                   {{ fmt.pesos(current.deductions_cents, current.currency) }}
                 </p>
-                <p class="text-[11px] text-cr-ink-muted">goes to the funds and the BIR</p>
+                @if (!isCrew()) {
+                  <p class="text-[11px] text-cr-ink-muted">goes to the funds and the BIR</p>
+                }
               </div>
               <div>
                 <p class="cr-meta">Take-home pay</p>
                 <p class="cr-num mt-1 text-[22px] leading-none font-semibold text-cr-blue">
                   {{ fmt.pesos(current.net_cents, current.currency) }}
                 </p>
-                <p class="text-[11px] text-cr-ink-muted">what the staff receive</p>
+                @if (!isCrew()) {
+                  <p class="text-[11px] text-cr-ink-muted">what the staff receive</p>
+                }
               </div>
             </section>
 
@@ -648,7 +819,7 @@
                   "
                   (click)="view.set('simple')"
                 >
-                  One person at a time
+                  {{ isCrew() ? 'By crew member' : 'One person at a time' }}
                 </button>
                 <button
                   type="button"
@@ -665,6 +836,7 @@
                   Full register
                 </button>
               </div>
+              @if (!isCrew()) {
               <p class="text-[12px] text-cr-ink-muted">
                 {{
                   view() === 'simple'
@@ -672,6 +844,7 @@
                     : 'Everybody and every column, with totals along the foot — the sheet for the payroll file.'
                 }}
               </p>
+              }
             </div>
 
             @if (view() === 'simple') {
@@ -942,8 +1115,7 @@
                                 <span class="min-w-0 flex-1">
                                   Assigned to <span class="cr-num font-semibold">{{ span.plate ?? 'a truck' }}</span>
                                   ({{ span.arrangement_label }}) from {{ fmt.date(span.from) }} to
-                                  {{ fmt.date(span.to) }}. Hauls and sheet days in that stretch are not paid
-                                  here — whoever hires the truck pays them.
+                                  {{ fmt.date(span.to) }}. Crew Payroll includes expressly recorded salaries for per-trip crew during this assignment.
                                 </span>
                               </p>
                             }
@@ -1262,6 +1434,7 @@
             }
           </article>
 
+          @if (!isCrew()) {
           <app-card
             class="cr-remittances"
             heading="Held back from the payslips — and who it goes to"
@@ -1323,9 +1496,10 @@
               it as an expense and adds it to what the company owes each agency.
             </p>
           </app-card>
+          }
         </div>
       }
-    } @else {
+    } @else if (!isCrew()) {
       <app-card>
         <app-empty-state
           icon="wallet"
@@ -1334,5 +1508,7 @@
         />
       </app-card>
     }
+    }
   </div>
+}
 }

@@ -27,6 +27,98 @@
     </p>
   }
 
+  <app-card heading="Truck payables by cutoff" icon="fleet" class="mt-4 block" [padded]="false">
+    @let cutoff = truckPayables();
+    <div class="flex flex-wrap items-end justify-between gap-3 px-4 py-3">
+      <div>
+        <p class="text-sm font-semibold">{{ cutoff.report?.label ?? 'Choose a cutoff' }}</p>
+        @if (cutoff.report?.billing_on; as billingOn) {
+          <p class="mt-1 text-xs text-cr-ink-muted">Owner billing date {{ fmt.date(billingOn) }}</p>
+        }
+        <button type="button" class="mt-2 rounded-control border border-cr-line px-3 py-2 text-xs font-semibold hover:bg-cr-tint"
+          (click)="ratesOpen.set(true)">Subcontractor rates</button>
+        <a routerLink="/owner-pay-report" class="ml-3 text-xs font-semibold text-cr-blue hover:underline">Owner billing statements</a>
+      </div>
+      <div class="flex flex-wrap items-end gap-2">
+        <label class="grid gap-1 text-xs font-medium text-cr-ink-muted">
+          Cutoff calendar
+          <select class="h-9 rounded-control border border-cr-line px-2 text-[13px] text-cr-ink"
+            [value]="cutoffBasis()" (change)="cutoffBasis.set($any($event.target).value)">
+            <option value="owner">Owner billing</option>
+            <option value="payroll">Payroll</option>
+          </select>
+        </label>
+        <button type="button" aria-label="Previous cutoff"
+          class="grid h-9 w-9 place-items-center rounded-control border border-cr-line hover:bg-cr-tint disabled:opacity-50"
+          [disabled]="!cutoff.report" (click)="cutoffDate.set(cutoff.report?.previous ?? '')">
+          <app-icon name="chevron-left" [size]="16" />
+        </button>
+        <label class="grid gap-1 text-xs font-medium text-cr-ink-muted">
+          Any day in the cutoff
+          <input type="date" class="cr-num h-9 rounded-control border border-cr-line px-2 text-[13px] text-cr-ink"
+            [value]="cutoffDate() || cutoff.report?.end || ''" (change)="cutoffDate.set($any($event.target).value)" />
+        </label>
+        <button type="button" aria-label="Next cutoff"
+          class="grid h-9 w-9 place-items-center rounded-control border border-cr-line hover:bg-cr-tint disabled:opacity-50"
+          [disabled]="!cutoff.report" (click)="cutoffDate.set(cutoff.report?.next ?? '')">
+          <app-icon name="chevron-right" [size]="16" />
+        </button>
+      </div>
+    </div>
+    @if (cutoff.report; as report) {
+      @if (report.open) {
+        <p class="px-4 pb-3 text-xs text-cr-ink-muted">Owner balances appear after the cutoff closes.</p>
+      }
+      @if (report.trucks.length) {
+        <app-table-view #truckRows [rows]="report.trucks" [fields]="['plate', 'label']" label="Search trucks by plate or name">
+          <div class="overflow-x-auto">
+            <table class="cr-fixed-table w-full min-w-[650px] text-left text-sm" aria-label="Truck payables for the selected cutoff">
+              <thead class="border-y border-cr-line bg-cr-tint text-cr-ink-muted">
+                <tr>
+                  <th scope="col" class="px-4 py-2 font-semibold">Truck</th>
+                  <th scope="col" class="px-4 py-2 text-right font-semibold">Owner balance</th>
+                  <th scope="col" class="px-4 py-2 text-right font-semibold">Rent &amp; expenses</th>
+                  <th scope="col" class="px-4 py-2 text-right font-semibold">Supplier bills</th>
+                  <th scope="col" class="px-4 py-2 text-right font-semibold">Total outstanding</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-cr-line">
+                @for (truck of truckRows.page(); track truck.id) {
+                  <tr>
+                    <th scope="row" class="px-4 py-3 font-semibold">
+                      {{ truck.plate || truck.label }}
+                      @if (truck.plate && truck.label) {
+                        <span class="block text-xs font-normal text-cr-ink-muted">{{ truck.label }}</span>
+                      }
+                    </th>
+                    <td class="cr-num px-4 py-3 text-right">{{ money(truck.owner_cents) }}</td>
+                    <td class="cr-num px-4 py-3 text-right">{{ money(truck.expense_cents) }}</td>
+                    <td class="cr-num px-4 py-3 text-right">{{ money(truck.supplier_cents) }}</td>
+                    <td class="cr-num px-4 py-3 text-right font-semibold">{{ money(truck.total_cents) }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5" class="px-4 py-3 text-cr-ink-muted">No trucks match this search.</td></tr>
+                }
+              </tbody>
+              <tfoot class="border-t border-cr-line bg-cr-tint">
+                <tr>
+                  <th scope="row" colspan="4" class="px-4 py-3 text-right font-semibold">All trucks in this cutoff</th>
+                  <td class="cr-num px-4 py-3 text-right font-bold">{{ money(report.total_cents) }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </app-table-view>
+      } @else {
+        <p class="px-4 pb-4 pt-2 text-sm text-cr-ink-muted">No outstanding truck payables for this cutoff.</p>
+      }
+    } @else if (cutoff.failed) {
+      <p role="alert" class="px-4 pb-4 text-sm text-cr-red">Could not load truck payables. Try another cutoff or refresh the page.</p>
+    } @else {
+      <p role="status" class="px-4 pb-4 text-sm text-cr-ink-muted">Loading truck payables…</p>
+    }
+  </app-card>
+
   @if (p.payroll_drafts?.length) {
     <app-card heading="Payroll awaiting approval" icon="badge" class="mt-4 block" [padded]="false">
       <app-table-view
@@ -107,7 +199,7 @@
                   @if (line.due_on) {
                     ·
                     <span [class.font-semibold]="line.overdue" [class.text-cr-red]="line.overdue">
-                      {{ line.overdue ? 'was due' : 'due' }} {{ date(line.due_on) }}
+                      {{ group.key === 'truck_owners' ? 'billing date' : line.overdue ? 'was due' : 'due' }} {{ date(line.due_on) }}
                     </span>
                   }
                 </span>
@@ -169,4 +261,8 @@
 
 @if (ownerFor(); as line) {
   <app-owner-cutoff-dialog [line]="line" (settled)="ownerSettled()" (closed)="ownerFor.set(null)" />
+}
+
+@if (ratesOpen()) {
+  <app-subcontractor-rates-dialog (closed)="ratesOpen.set(false)" (changed)="reload()" />
 }

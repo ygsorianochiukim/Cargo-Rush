@@ -263,6 +263,10 @@ class TripService
         $pinsMoved = $trip->wasRecentlyCreated
             || $trip->wasChanged(['origin_lat', 'origin_lng', 'destination_lat', 'destination_lng']);
 
+        if ($data->wasGiven('distance_total_m') && ! $trip->isMapped() && $trip->distance_source !== null) {
+            $trip->forceFill(['distance_source' => null])->save();
+        }
+
         if (! $trip->isMapped() || ($trip->distance_total_m > 0 && ! $pinsMoved)) {
             return;
         }

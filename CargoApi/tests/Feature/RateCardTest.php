@@ -371,6 +371,30 @@ describe('a booked trip', function (): void {
         expect($trip->price_cents)->toBe(441_200);
     });
 
+    it('prices a manually selected zone with no kilometers and can clear a recorded distance', function (): void {
+        $zone = ($this->createBand)([
+            'name' => 'Zone B', 'code' => 'B', 'min_km' => 41, 'max_km' => 81,
+            'brackets' => [['label' => 'Current fleet', 'base_cents' => 523_000]],
+        ])->assertCreated()->json('data');
+
+        $id = $this->actingAs($this->admin)->postJson('/api/v1/trips', [
+            'origin' => 'Warehouse', 'destination' => 'Store', 'cargo' => 'Dry goods',
+            'weight_kg' => 500, 'scheduled_at' => now()->addHours(3)->toIso8601String(),
+            'pricing_zone_id' => $zone['id'],
+        ])->assertCreated()
+            ->assertJsonPath('data.price_cents', 523_000)
+            ->assertJsonPath('data.distance_total_m', 0)
+            ->assertJsonPath('data.zone_pinned', true)
+            ->json('data.id');
+
+        $url = "/api/v1/trips/{$id}";
+        $this->patchJson($url, ['distance_total_m' => 60_000])->assertOk()->assertJsonPath('data.distance_source', 'manual');
+        $this->patchJson($url, ['distance_total_m' => 0])->assertOk()
+            ->assertJsonPath('data.distance_source', null)
+            ->assertJsonPath('data.pricing_zone_id', $zone['id'])
+            ->assertJsonPath('data.price_cents', 523_000);
+    });
+
     it('re-bands a trip whose distance has moved out of the band it was in', function (): void {
         ($this->createBand)();
         $b = ($this->createBand)([

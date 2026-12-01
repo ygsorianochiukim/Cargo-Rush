@@ -1,0 +1,113 @@
+<app-filter-bar class="mb-4 block" [options]="filters()" [selected]="role()"
+  label="Filter crew by role" (select)="role.set($event)" />
+
+<app-card [padded]="false">
+  <ng-content select="[cutoff-navigation]" />
+  @if (records().failed) {
+    <div class="p-4"><app-error-state message="Could not load crew salary records." (retry)="retry()" /></div>
+  } @else if (visibleCrew(); as crew) {
+    @if (crew.length === 0) {
+      <div class="p-4"><app-empty-state icon="route"
+        [title]="role() === 'Driver' ? 'No drivers for this cutoff' : role() === 'Helper' ? 'No helpers for this cutoff' : 'No company drivers or helpers'" /></div>
+    } @else {
+      <app-table-view #recordsTable class="[&_app-table-search]:max-w-md"
+        [rows]="crew" [fields]="['name', 'employee_no', 'role_label', 'pay_basis_label', 'run.reference']"
+        label="Search drivers and helpers">
+        <div class="overflow-x-auto">
+          <table class="w-full min-w-[880px] text-left text-[13px]" aria-label="Crew salary records by cutoff">
+            <thead>
+              <tr class="border-b border-cr-line">
+                <th scope="col" class="cr-th px-4 py-2.5">Crew member</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right">Delivered trips</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right">Recorded trip salary</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right">Estimated trip pay</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right">Payslip net</th>
+                <th scope="col" class="cr-th px-4 py-2.5">Status</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-cr-line">
+              @for (member of recordsTable.page(); track member.employee_id) {
+                <tr class="align-middle transition-colors hover:bg-cr-tint/45">
+                  <th scope="row" class="px-4 py-3">
+                    <button type="button" class="text-left font-semibold text-cr-blue hover:underline"
+                      [attr.aria-expanded]="expanded(member.employee_id)" (click)="toggle(member.employee_id)">
+                      {{ member.name }}
+                    </button>
+                    <p class="text-xs font-normal text-cr-ink-muted">{{ member.role_label }} · {{ member.pay_basis_label }}</p>
+                  </th>
+                  <td class="cr-num px-4 py-3 text-right">{{ member.trips.length }}</td>
+                  <td class="cr-num px-4 py-3 text-right">{{ member.recorded_cents === null ? '—' : fmt.pesos(member.recorded_cents) }}</td>
+                  <td class="cr-num px-4 py-3 text-right">{{ member.trip_pay_cents === null ? '—' : fmt.pesos(member.trip_pay_cents) }}</td>
+                  <td class="px-4 py-3 text-right">
+                    @if (member.run; as run) {
+                      <span class="cr-num block">{{ fmt.pesos(run.net_cents) }}</span>
+                      <span class="text-xs text-cr-ink-muted">{{ run.reference }}</span>
+                    } @else { — }
+                  </td>
+                  <td class="px-4 py-3">
+                    @if (member.run; as run) {
+                      <span class="inline-flex items-center gap-1.5 rounded-full px-2 py-[3px] text-[10px] font-semibold tracking-wide uppercase"
+                        [class]="run.status === 'paid' ? 'bg-cr-success-bg text-cr-success' : run.status === 'approved' ? 'bg-cr-tint text-cr-blue' : 'bg-cr-warning-bg text-cr-warning'">
+                        <span class="size-1.5 rounded-full bg-current"></span>{{ run.status }}
+                      </span>
+                    } @else {
+                      <span class="text-xs text-cr-ink-muted">No pay run</span>
+                    }
+                  </td>
+                  <td class="px-4 py-3 text-right">
+                    <a routerLink="/crew-pay-report"
+                      [queryParams]="{ employee: member.employee_id, cutoff: period()?.start }"
+                      [attr.aria-label]="'Pay history for ' + member.name"
+                      class="inline-flex items-center gap-1 whitespace-nowrap rounded-control border border-cr-line bg-cr-surface px-2.5 py-1.5 font-semibold text-cr-blue hover:bg-cr-tint">
+                      Pay history
+                      <app-icon name="chevron-right" [size]="14" />
+                    </a>
+                  </td>
+                </tr>
+                @if (expanded(member.employee_id)) {
+                  <tr><td colspan="7" class="bg-cr-tint/50 px-4 py-4">
+                    @if (member.trips.length === 0) {
+                      <p class="text-cr-ink-muted">No delivered trips for this cutoff.</p>
+                    } @else {
+                      <table class="w-full text-left text-[13px]" [attr.aria-label]="member.name + ' delivered trips'">
+                        <thead><tr class="border-b border-cr-line text-cr-ink-muted">
+                          <th scope="col" class="py-2">Date and trip</th>
+                          <th scope="col" class="py-2">Destination</th>
+                          <th scope="col" class="py-2">Truck</th>
+                          <th scope="col" class="py-2 pr-4 text-right">Recorded salary</th>
+                          <th scope="col" class="py-2 pr-4 text-right">Trip pay</th>
+                          <th scope="col" class="py-2">Payroll</th>
+                        </tr></thead>
+                        <tbody class="divide-y divide-cr-line/60">
+                          @for (trip of member.trips; track trip.id) {
+                            <tr>
+                              <td class="py-2">{{ fmt.date(trip.on) }} <span class="block font-semibold">{{ trip.reference }}</span></td>
+                              <td class="py-2">{{ trip.destination }}</td>
+                              <td class="py-2">{{ trip.plate ?? '—' }}</td>
+                              <td class="cr-num py-2 pr-4 text-right">{{ trip.salary_cents === null ? '—' : fmt.pesos(trip.salary_cents) }}</td>
+                              <td class="cr-num py-2 pr-4 text-right">{{ trip.pay_cents === null ? '—' : fmt.pesos(trip.pay_cents) }}</td>
+                              <td class="py-2">
+                                @if (trip.withheld_reason) {
+                                  <span class="text-cr-ink-muted">{{ trip.withheld_reason }}</span>
+                                } @else if (trip.paid_on_run) {
+                                  {{ trip.paid_on_run }} · {{ trip.paid_on_run_status }}
+                                } @else { No pay run }
+                              </td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    }
+                  </td></tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      </app-table-view>
+    }
+  } @else if (period()) {
+    <div class="p-4"><app-skeleton-rows [count]="5" /></div>
+  }
+</app-card>

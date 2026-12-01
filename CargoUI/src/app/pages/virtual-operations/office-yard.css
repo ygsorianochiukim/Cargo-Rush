@@ -183,7 +183,7 @@
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
-  max-width: calc(7200cqw / var(--scene-width));
+  max-width: calc(14600cqw / var(--scene-width));
   overflow: hidden;
   padding: 2px 4px;
   border-radius: 4px;

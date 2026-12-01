@@ -1,14 +1,18 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TRUCK_PHOTO_SLOTS, Trucker, TruckerVehicle } from '../../models/trucker/trucker.model';
+import { IdentityService } from '../../services/identity/identity.service';
 import { TruckerService } from '../../services/trucker/trucker.service';
 import { Card } from '../../shared/card';
 import { Confirm } from '../../shared/confirm';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { Modal } from '../../shared/modal';
+import { RecordDialog } from '../../shared/record-dialog';
+import { RecordSpec } from '../../shared/record-form-spec';
 import { EmptyState, ErrorState, SkeletonRows } from '../../shared/states';
 import { StatusPill } from '../../shared/status-pill';
 import { WalletPanel } from '../../shared/wallet-panel';
@@ -27,11 +31,27 @@ import { allPages } from '../../services/shared/all-pages';
 })
 export class TruckersPage {
   private readonly truckersApi = inject(TruckerService);
+  private readonly identity = inject(IdentityService);
+  private readonly recordDialog = inject(RecordDialog);
   private readonly confirm = inject(Confirm);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
   protected readonly fmt = fmt;
+  protected readonly canAddOwner = computed(() => this.identity.can('truckers.manage'));
+
+  private readonly ownerSpec: RecordSpec<Trucker> = {
+    noun: 'truck owner',
+    icon: 'fleet',
+    title: (owner) => owner.name,
+    fields: [
+      { key: 'name', label: 'Owner name', kind: 'text', required: true, wide: true },
+      { key: 'business_name', label: 'Business name', kind: 'text' },
+      { key: 'phone', label: 'Contact number', kind: 'text', required: true },
+    ],
+    toPayload: (values) => values,
+    save: (values) => this.truckersApi.createOwner(values),
+  };
 
   protected readonly truckers = signal<Trucker[] | null>(null);
   protected readonly loadError = signal<string | null>(null);
@@ -43,11 +63,19 @@ export class TruckersPage {
   protected readonly formError = signal<string | null>(null);
 
   constructor() {
+    this.recordDialog.savedFor(this.ownerSpec).pipe(takeUntilDestroyed()).subscribe(() => {
+      this.tab.set('active');
+      this.refresh();
+    });
     this.refresh();
 
     const settle = this.route.snapshot.queryParamMap.get('settle');
 
     if (settle !== null) this.openById(settle);
+  }
+
+  protected addOwner(): void {
+    this.recordDialog.create(this.ownerSpec);
   }
 
   private openById(id: string): void {

@@ -15,6 +15,37 @@ export interface Payables {
   }[];
 }
 
+export interface TruckPayablesCutoff {
+  start: string;
+  end: string;
+  label: string;
+  previous: string;
+  next: string;
+  billing_on: string | null;
+  open: boolean;
+  total_cents: number;
+  trucks: {
+    id: string;
+    plate: string | null;
+    label: string | null;
+    owner_cents: number;
+    expense_cents: number;
+    supplier_cents: number;
+    total_cents: number;
+  }[];
+}
+
+export interface SubcontractorRate {
+  id: string;
+  plate: string;
+  model: string;
+  owner: string | null;
+  owner_id: string;
+  owner_business_name: string | null;
+  owner_phone: string | null;
+  share_bp: number;
+}
+
 export interface PayableGroup {
   key: 'truckers' | 'truck_owners' | 'rented_trucks' | 'supplier_bills' | 'payroll' | 'other';
   label: string;
@@ -65,7 +96,7 @@ export interface OwnerRun {
   paid_elsewhere: string | null;
 }
 
-export type OwnerCostKind = 'fuel' | 'allowance' | 'maintenance';
+export type OwnerCostKind = 'fuel' | 'allowance' | 'wages' | 'maintenance';
 
 export interface OwnerCost {
   kind: OwnerCostKind;
@@ -105,6 +136,7 @@ export interface OwnerCutoff {
   paid_elsewhere_cents: number;
   fuel_cents: number;
   allowance_cents: number;
+  wages_cents: number;
   maintenance_cents: number;
   costs_cents: number;
   net_cents: number;
@@ -124,6 +156,7 @@ export interface OwnerStatementOwner {
   id: string;
   name: string;
   business_name: string | null;
+  phone: string | null;
   plates: string[];
   trucks: OwnerStatementTruck[];
   cutoffs: OwnerCutoff[];
@@ -134,6 +167,7 @@ export interface OwnerStatementOwner {
     share_cents: number;
     fuel_cents: number;
     allowance_cents: number;
+    wages_cents: number;
     maintenance_cents: number;
     costs_cents: number;
     net_cents: number;

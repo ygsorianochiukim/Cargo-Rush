@@ -64,7 +64,7 @@ class CustomerService extends CrudService
     {
         return [
             'trips' => $customer->trips()
-                ->with(['driver:id,name', 'vehicle:id,plate'])
+                ->with(['driver:id,name', 'vehicle:id,plate', 'deliveryLog:id,trip_id,delivered_at,pod_image_path'])
                 ->orderByDesc('scheduled_at')
                 ->limit($limit)
                 ->get(),

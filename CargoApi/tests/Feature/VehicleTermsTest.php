@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\User;
+use App\Domain\Identity\Services\AccessService;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
+use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
@@ -54,6 +56,48 @@ describe('the driver', function (): void {
 });
 
 describe('the terms', function (): void {
+    it('lets the office register a truck owner and assign them without a mobile account', function (): void {
+        $details = ['name' => 'Ana Reyes', 'business_name' => 'Reyes Hauling', 'phone' => '09171234567'];
+        $role = app(AccessService::class)->createRole(['name' => 'Truckers viewer', 'permissions' => ['truckers.view']]);
+        $viewer = User::factory()->create(['role' => $role->key]);
+
+        $this->actingAs($viewer)->postJson('/api/v1/truckers/owners', $details)->assertForbidden();
+        $owner = $this->actingAs($this->admin)->postJson('/api/v1/truckers/owners', $details)
+            ->assertCreated()
+            ->assertJsonPath('data.user_id', null)
+            ->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('data.can_take_work', false)
+            ->json('data.id');
+
+        $this->getJson('/api/v1/vehicles/owners')->assertOk()
+            ->assertJsonFragment(['id' => $owner, ...$details]);
+
+        ($this->add)(['arrangement' => 'subcontracted', 'owner_trucker_id' => $owner])
+            ->assertCreated()->assertJsonPath('data.owner_trucker_id', $owner);
+    });
+
+    it('lists selectable owner details for vehicle managers and scopes assignments to the company', function (): void {
+        $owner = Trucker::factory()->approved()->create([
+            'name' => 'Jun Reyes', 'business_name' => 'Reyes Hauling', 'phone' => '09171234567',
+        ]);
+        $foreign = $this->asCompany($this->makeCompany('Other owners'), fn () => Trucker::factory()->approved()->create());
+        $role = app(AccessService::class)->createRole(['name' => 'Fleet manager', 'permissions' => ['vehicles.manage']]);
+        $manager = User::factory()->create(['role' => $role->key]);
+
+        $this->actingAs($manager)->getJson('/api/v1/vehicles/owners?per_page=1')->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0', [
+                'id' => $owner->id,
+                'name' => 'Jun Reyes',
+                'business_name' => 'Reyes Hauling',
+                'phone' => '09171234567',
+            ]);
+        ($this->add)(['arrangement' => 'subcontracted', 'owner_trucker_id' => $foreign->id])
+            ->assertJsonValidationErrors('owner_trucker_id');
+        ($this->add)(['arrangement' => 'subcontracted', 'owner_trucker_id' => $owner->id])
+            ->assertCreated()->assertJsonPath('data.owner_trucker_id', $owner->id);
+    });
+
     it('owes nobody anything on a truck the fleet owns', function (): void {
         ($this->add)(['arrangement' => 'owned'])->assertCreated();
 

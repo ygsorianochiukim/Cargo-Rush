@@ -40,6 +40,11 @@ final class TripData extends Data
         public readonly ?string $eta = null,
         public readonly ?int $distance_total_m = null,
         public readonly ?int $requested_by = null,
+        public readonly ?string $trip_type = null,
+        public readonly ?array $delivery_stops = null,
+        public readonly ?int $driver_salary_cents = null,
+        public readonly ?int $helper_salary_cents = null,
+        public readonly ?int $allowance_cents = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -59,6 +64,9 @@ final class TripData extends Data
             price_cents: isset($attributes['price_cents']) ? (int) $attributes['price_cents'] : null,
             driver_allowance_cents: isset($attributes['driver_allowance_cents']) ? (int) $attributes['driver_allowance_cents'] : null,
             helper_allowance_cents: isset($attributes['helper_allowance_cents']) ? (int) $attributes['helper_allowance_cents'] : null,
+            driver_salary_cents: isset($attributes['driver_salary_cents']) ? (int) $attributes['driver_salary_cents'] : null,
+            helper_salary_cents: isset($attributes['helper_salary_cents']) ? (int) $attributes['helper_salary_cents'] : null,
+            allowance_cents: isset($attributes['allowance_cents']) ? (int) $attributes['allowance_cents'] : null,
             toll_cents: isset($attributes['toll_cents']) ? (int) $attributes['toll_cents'] : null,
             currency: $attributes['currency'] ?? null,
             driver_id: $attributes['driver_id'] ?? null,
@@ -74,6 +82,8 @@ final class TripData extends Data
             eta: $attributes['eta'] ?? null,
             distance_total_m: isset($attributes['distance_total_m']) ? (int) $attributes['distance_total_m'] : null,
             requested_by: isset($attributes['requested_by']) ? (int) $attributes['requested_by'] : null,
+            trip_type: $attributes['trip_type'] ?? null,
+            delivery_stops: $attributes['delivery_stops'] ?? null,
         );
     }
 
@@ -94,6 +104,9 @@ final class TripData extends Data
             'price_cents' => $this->price_cents,
             'driver_allowance_cents' => $this->driver_allowance_cents,
             'helper_allowance_cents' => $this->helper_allowance_cents,
+            'driver_salary_cents' => $this->driver_salary_cents,
+            'helper_salary_cents' => $this->helper_salary_cents,
+            'allowance_cents' => $this->allowance_cents,
             'toll_cents' => $this->toll_cents,
             'currency' => $this->currency,
             'driver_id' => $this->driver_id,
@@ -108,6 +121,8 @@ final class TripData extends Data
             'eta' => $this->eta,
             'distance_total_m' => $this->distance_total_m,
             'requested_by' => $this->requested_by,
+            'trip_type' => $this->trip_type,
+            'delivery_stops' => $this->delivery_stops,
         ];
     }
 }

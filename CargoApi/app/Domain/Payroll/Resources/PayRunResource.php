@@ -154,7 +154,8 @@ class PayRunResource extends ApiResource
                 'origin' => $link->trip->origin,
                 'destination' => $link->trip->destination,
                 'plate' => $link->trip->vehicle?->plate,
-                'seat' => $driverId !== null && $link->trip->driver_id === $driverId ? 'driver' : 'helper',
+                'seat' => $link->seat ?? ($driverId !== null && $link->trip->driver_id === $driverId ? 'driver' : 'helper'),
+                'salary_cents' => $link->salary_cents,
                 'on' => self::dayOf($link->trip->deliveryLog?->delivered_at ?? $link->trip->scheduled_at),
             ])
             ->filter()

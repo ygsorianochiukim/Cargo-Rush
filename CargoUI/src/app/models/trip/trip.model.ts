@@ -1,5 +1,21 @@
 import { StatusValue } from '../shared/status.model';
 import { Timestamped } from '../shared/envelope.model';
+import { BillingCutoff } from '../billing/billing.model';
+
+export const TRIP_TYPE_LABELS = {
+  normal: 'Normal trip',
+  stock_transfer: 'Stock transfer',
+  special: 'Special trip',
+} as const;
+
+export type TripType = keyof typeof TRIP_TYPE_LABELS;
+
+export interface DeliveryStop {
+  store_id: string;
+  name: string;
+  store_number?: string | null;
+  address: string;
+}
 
 export interface TripCheckItem {
   key: string;
@@ -26,6 +42,8 @@ export interface Trip extends Timestamped {
   reference: string;
   origin: string;
   destination: string;
+  trip_type?: TripType;
+  delivery_stops?: DeliveryStop[];
   origin_lat: number | null;
   origin_lng: number | null;
   destination_lat: number | null;
@@ -40,8 +58,9 @@ export interface Trip extends Timestamped {
 
   price_cents: number | null;
   currency: string;
-  driver_allowance_cents?: number | null;
-  helper_allowance_cents?: number | null;
+  driver_salary_cents?: number | null;
+  helper_salary_cents?: number | null;
+  allowance_cents?: number | null;
   toll_cents?: number | null;
   needs_zone: boolean;
   pricing_note: string | null;
@@ -90,6 +109,7 @@ export interface Trip extends Timestamped {
   pickup_place: string | null;
   dropoff_place: string | null;
   scheduled_at: string;
+  billing_cutoff?: BillingCutoff | null;
   dispatched_at?: string | null;
   eta: string | null;
   distance_total_m: number;
@@ -119,6 +139,8 @@ export interface TripPayload {
   origin_lat?: number | null;
   origin_lng?: number | null;
   destination: string;
+  trip_type?: TripType;
+  store_ids?: string[];
   destination_lat?: number | null;
   destination_lng?: number | null;
   cargo: string;
@@ -137,8 +159,9 @@ export interface TripPayload {
   receiver_name?: string | null;
   price_cents?: number | null;
   pricing_zone_id?: string | null;
-  driver_allowance_cents?: number | null;
-  helper_allowance_cents?: number | null;
+  driver_salary_cents?: number | null;
+  helper_salary_cents?: number | null;
+  allowance_cents?: number | null;
   toll_cents?: number | null;
   distance_total_m?: number;
   payment_status?: TripPaymentStatus;

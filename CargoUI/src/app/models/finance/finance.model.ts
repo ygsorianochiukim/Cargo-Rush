@@ -1,4 +1,5 @@
 import { Timestamped } from '../shared/envelope.model';
+import { BillingCutoff } from '../billing/billing.model';
 
 export interface Truck {
   id: string;
@@ -9,6 +10,7 @@ export interface Truck {
 }
 
 export interface LedgerEntry extends Timestamped {
+  billing_cutoff?: BillingCutoff | null;
   id: string;
   truck_id: string;
   truck_label: string | null;

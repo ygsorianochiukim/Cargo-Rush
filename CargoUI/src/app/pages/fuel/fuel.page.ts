@@ -58,6 +58,7 @@ export class FuelPage {
   );
 
   protected readonly tripFuel = toSignal(this.fuelApi.trips(), { initialValue: null });
+  protected readonly cutoffFor = (trip: TripFuel) => trip.billing_cutoff;
 
   protected readonly tripLitres = computed(() =>
     (this.tripFuel() ?? []).reduce((sum, r) => sum + (r.litres ?? 0), 0),

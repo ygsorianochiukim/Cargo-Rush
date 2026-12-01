@@ -20,7 +20,7 @@ class DeliveryLogRepository extends Repository
     public function query(): Builder
     {
         return NumberOrder::newestTripFirst(DeliveryLog::query()
-            ->with(['trip:id,reference,destination,customer_id,driver_id',
+            ->with(['trip:id,reference,destination,customer_id,driver_id,scheduled_at',
                 'trip.customer:id,name', 'trip.driver:id,name', 'trip.helpers',
                 'paymentSource:id,name,kind,last_four']))
             ->orderByDesc('delivered_at');

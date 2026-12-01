@@ -14,7 +14,7 @@ class TripCostService
 {
     public const RELATIONS = [
         'customer:id,name,vat_treatment',
-        'deliveryLog:id,trip_id,fuel_cost_cents,posted_toll_expense_id,payment_source_id',
+        'deliveryLog:id,trip_id,delivered_at,fuel_cost_cents,posted_toll_expense_id,payment_source_id',
         'deliveryLog.paymentSource:id,name,kind,last_four',
         'expenses.category:id,name',
         'expenses.paymentSource:id,name,kind,last_four',
@@ -92,6 +92,9 @@ class TripCostService
             'fuel' => ['Fuel', (int) ($log?->fuel_cost_cents ?? 0)],
             'driver_allowance' => ['Driver allowance', (int) $trip->driver_allowance_cents],
             'helper_allowance' => ['Helper allowance', (int) $trip->helper_allowance_cents],
+            'allowance' => ['Allowance', (int) $trip->allowance_cents],
+            'driver_salary' => ['Driver salary', (int) $trip->driver_salary_cents],
+            'helper_salary' => ['Helper salary', (int) $trip->helper_salary_cents],
             'toll' => ['Toll', $log?->posted_toll_expense_id === null ? (int) $trip->toll_cents : 0],
             'owner_share' => ["Owner's share", (int) $trip->walletEntries
                 ->filter(static fn (WalletEntry $entry): bool => $entry->kind === WalletEntryKind::Earning)

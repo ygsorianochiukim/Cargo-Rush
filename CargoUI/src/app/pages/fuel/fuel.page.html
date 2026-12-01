@@ -110,6 +110,7 @@
   <app-data-table
     [columns]="tripColumns"
     [rows]="tripFuel()"
+    [billingCutoff]="cutoffFor"
     [minWidth]="820"
     rowAction="Open delivery logs"
     emptyIcon="fuel"

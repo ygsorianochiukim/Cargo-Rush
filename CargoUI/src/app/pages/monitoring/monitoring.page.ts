@@ -67,6 +67,8 @@ export class MonitoringPage {
       .sort((a, b) => a.date.localeCompare(b.date));
   });
 
+  protected readonly cutoffFor = (entry: LedgerEntry) => entry.billing_cutoff;
+
   protected readonly totals = computed(() => {
     const rows = this.rows() ?? [];
     const sum = (pick: (e: LedgerEntry) => number) => rows.reduce((t, e) => t + pick(e), 0);

@@ -37,6 +37,8 @@ export interface CrewPayTripRow {
   destination: string;
   plate: string | null;
   seat: 'driver' | 'helper';
+  salary_cents: number | null;
+  pay_cents: number | null;
   driver_allowance_cents: number;
   helper_allowance_cents: number;
   counted: boolean;
@@ -67,6 +69,7 @@ export interface CrewPayCutoff {
   withheld_trips: number;
   counted_days: number;
   expected_cents: number;
+  trip_salary_cents: number;
   held_whole_cutoff: boolean;
   hired_out: PayslipHiredOut[];
   run: {
@@ -76,6 +79,8 @@ export interface CrewPayCutoff {
     on_run: boolean;
     basic_cents: number | null;
     gross_cents: number | null;
+    deductions_cents: number | null;
+    deductions: { label: string; amount_cents: number }[];
     net_cents: number | null;
     trips: number | null;
     days_worked: number | null;
@@ -97,7 +102,8 @@ export interface CrewPayReport {
   from: string;
   to: string;
   cutoffs: CrewPayCutoff[];
-  totals: { trips: number; withheld_trips: number; days: number; expected_cents: number };
+  historical_runs: (NonNullable<CrewPayCutoff['run']> & { start: string; end: string; label: string })[];
+  totals: { trips: number; withheld_trips: number; days: number; expected_cents: number; trip_salary_cents: number };
 }
 
 export interface PayslipTrip {
@@ -107,7 +113,20 @@ export interface PayslipTrip {
   destination: string;
   plate: string | null;
   seat: 'driver' | 'helper';
+  salary_cents?: number | null;
   on: string | null;
+}
+
+export interface CrewCutoffSalary {
+  employee_id: string;
+  employee_no: string | null;
+  name: string;
+  role_label: string;
+  pay_basis_label: string;
+  trips: CrewPayTripRow[];
+  recorded_cents: number | null;
+  trip_pay_cents: number | null;
+  run: { reference: string; status: PayRunStatus; net_cents: number } | null;
 }
 
 export interface PayRunStatutory {

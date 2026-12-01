@@ -142,11 +142,27 @@ class TripTicketPrintable implements Printable
     {
         $values = TripTicketValues::values($ticket);
         $trip = $ticket['trip'];
+        $stops = $trip['delivery_stops'] ?? [];
+
+        $dropoffs = [];
+        foreach ($stops as $index => $stop) {
+            $label = match (true) {
+                $index === 0 => 'First Drop-off',
+                $index === array_key_last($stops) => 'Last Drop-off',
+                default => 'Stop '.($index + 1),
+            };
+            $dropoffs[] = [$label, $stop['name'].' · '.$stop['address'], ''];
+        }
+        if ($dropoffs === []) {
+            $dropoffs[] = ['First Drop-off', (string) ($trip['destination'] ?? ''), ''];
+        }
+        if (count($dropoffs) === 1) {
+            $dropoffs[] = ['Last Drop-off', '', ''];
+        }
 
         $legs = [
             ['Origin / Departure', (string) ($trip['origin'] ?? ''), $values['trip.start_off_at']],
-            ['First Drop-off', (string) ($trip['destination'] ?? ''), ''],
-            ['Last Drop-off', '', ''],
+            ...$dropoffs,
             ['Final Return Hub', '', ''],
         ];
 

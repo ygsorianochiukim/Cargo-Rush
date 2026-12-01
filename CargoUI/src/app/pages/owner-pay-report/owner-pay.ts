@@ -1,7 +1,7 @@
 import { OwnerCostKind, OwnerCutoff, OwnerTransaction } from '../../models/finance/payables.model';
 import { fmt } from '../../shared/format';
 
-export const COST_KINDS: readonly OwnerCostKind[] = ['fuel', 'allowance', 'maintenance'];
+export const COST_KINDS: readonly OwnerCostKind[] = ['fuel', 'allowance', 'wages', 'maintenance'];
 
 export function costWord(kind: OwnerCostKind): string {
   switch (kind) {
@@ -9,6 +9,8 @@ export function costWord(kind: OwnerCostKind): string {
       return 'Fuel';
     case 'allowance':
       return 'Allowance';
+    case 'wages':
+      return 'Wages';
     case 'maintenance':
       return 'Maintenance';
   }

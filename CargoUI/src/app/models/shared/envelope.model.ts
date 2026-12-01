@@ -46,6 +46,7 @@ export interface ListQuery {
   month?: string;
   period?: string;
   date?: string;
+  basis?: 'owner' | 'payroll';
   kind?: string;
   payment_source_id?: string;
   vatable?: boolean | number;

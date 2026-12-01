@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TripTicket } from '../../models/trip/trip-ticket.model';
+import { TRIP_TYPE_LABELS } from '../../models/trip/trip.model';
 import { TripService } from '../../services/trip/trip.service';
 import { fmt } from '../../shared/format';
 import { FileDelivery, deliverFile } from '../../shared/save-file';
@@ -24,6 +25,7 @@ export class TripTicketPage {
   protected readonly pdfError = signal<string | null>(null);
 
   protected readonly logo = computed(() => this.ticket()?.issuer.logo_url ?? 'brand/logo-mark.png');
+  protected readonly tripType = computed(() => TRIP_TYPE_LABELS[this.ticket()?.trip.trip_type ?? 'normal']);
 
   protected readonly route = computed(() => {
     const t = this.ticket()?.trip;
@@ -46,11 +48,16 @@ export class TripTicketPage {
 
   protected readonly legs = computed(() => {
     const t = this.ticket()?.trip;
+    const stops = t?.delivery_stops ?? [];
 
     return [
       { label: 'Origin / Departure', place: t?.origin ?? '', at: t?.start_off_at ?? null },
-      { label: 'First Drop-off', place: t?.destination ?? '', at: null },
-      { label: 'Last Drop-off', place: '', at: null },
+      ...(stops.length ? stops.map((stop, index) => ({
+        label: `Stop ${index + 1} · ${stop.name}`, place: stop.address, at: null,
+      })) : [
+        { label: 'First Drop-off', place: t?.destination ?? '', at: null },
+        { label: 'Last Drop-off', place: '', at: null },
+      ]),
       { label: 'Final Return Hub', place: '', at: null },
     ];
   });

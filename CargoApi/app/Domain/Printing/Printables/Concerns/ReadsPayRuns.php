@@ -18,6 +18,34 @@ trait ReadsPayRuns
         return ($cents < 0 ? '-' : '').'₱'.number_format(abs($cents) / 100, 2);
     }
 
+    protected static function tripRecordColumns(): array
+    {
+        return [
+            ['key' => 'date', 'label' => 'Date'],
+            ['key' => 'reference', 'label' => 'Trip'],
+            ['key' => 'route', 'label' => 'Route'],
+            ['key' => 'plate', 'label' => 'Truck'],
+            ['key' => 'seat', 'label' => 'Seat'],
+            ['key' => 'salary', 'label' => 'Recorded salary', 'align' => 'right'],
+        ];
+    }
+
+    protected static function tripRecordRows(array $line): array
+    {
+        if (! ($line['crew'] ?? false)) {
+            return [];
+        }
+
+        return array_map(static fn (array $trip): array => [
+            'date' => Format::date($trip['on']),
+            'reference' => $trip['reference'],
+            'route' => $trip['origin'].' to '.$trip['destination'],
+            'plate' => $trip['plate'] ?? '-',
+            'seat' => $trip['seat'] === 'driver' ? 'Driver' : 'Helper',
+            'salary' => $trip['salary_cents'] === null ? '-' : self::peso($trip['salary_cents']),
+        ], $line['trip_details'] ?? []);
+    }
+
     /** @return array<string, mixed>|null */
     protected function latestRun(): ?array
     {

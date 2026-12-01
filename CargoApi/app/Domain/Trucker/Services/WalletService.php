@@ -332,6 +332,8 @@ class WalletService
             $trucker, $entryIds, $costsCents, $costsNote, $periodStart, $periodEnd, $periodLabel,
             $reference, $note, $recordedBy, $occurredOn, $method, $cleared
         ): WalletEntry {
+            Trucker::query()->lockForUpdate()->findOrFail($trucker->getKey());
+
             abort_if(
                 WalletEntry::query()->forCutoff($trucker->getKey(), $periodStart->toDateString(), $periodEnd->toDateString())->exists(),
                 422,

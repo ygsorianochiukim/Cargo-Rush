@@ -10,7 +10,7 @@ export interface FloorPoint {
   y: number;
 }
 export type Zone = 'crew' | 'garage' | 'admin';
-export type AvatarPosture = 'standing' | 'seated' | 'working' | 'sleeping' | 'talking' | 'coffee';
+export type AvatarPosture = 'standing' | 'seated' | 'working' | 'sleeping' | 'talking' | 'coffee' | 'watering';
 
 export interface OfficeStation extends FloorPoint {
   id: string;
@@ -173,7 +173,7 @@ const visitDuration = (station: OfficeStation) =>
   station.posture === 'sleeping' ? 15_000 : station.posture === 'talking' ? 7_200 : 4_800;
 const roundTripDuration = (station: OfficeStation) => walkDuration * 2 + visitDuration(station);
 
-function walk(path: FloorPoint[], progress: number): OfficePose {
+export function walkOfficePath(path: FloorPoint[], progress: number): OfficePose {
   const distances = path
     .slice(1)
     .map((end, index) => Math.hypot(end.x - path[index].x, end.y - path[index].y));
@@ -261,9 +261,9 @@ function visitPose(
 ): OfficePose {
   const returnTime = walkDuration + visitDuration(station);
   if (elapsed < walkDuration)
-    return walk(pathTo(from, station, station.zone), elapsed / walkDuration);
+    return walkOfficePath(pathTo(from, station, station.zone), elapsed / walkDuration);
   if (elapsed < returnTime) return { ...station, label: station.action, icon: station.icon };
-  return walk(pathTo(home, station, station.zone).reverse(), (elapsed - returnTime) / walkDuration);
+  return walkOfficePath(pathTo(home, station, station.zone).reverse(), (elapsed - returnTime) / walkDuration);
 }
 
 export function officePose(

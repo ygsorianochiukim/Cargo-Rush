@@ -13,7 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { interval } from 'rxjs';
 
 import { FleetMonitor, fleetLabels, YardSnapshot } from './fleet-monitor';
-import { GarageTruck, truckBounds } from './garage-truck';
+import { GarageTruck, parkedTruckBounds } from './garage-truck';
 import {
   FloorPoint,
   ConversationPair,
@@ -28,11 +28,22 @@ import {
   stations,
 } from './office-activity';
 import { OfficeDesk, agentsPerPage, officeAgentPage } from './office-agents';
+import {
+  AgentActivity,
+  AgentVisit,
+  agentActivities,
+  agentPose,
+  agentVisitTime,
+  agentWalkTime,
+  automaticAgentVisit,
+  startAgentVisit,
+} from './office-agent-activity';
 import { OfficeCamera } from './office-camera';
 import { officeCapacity } from './office-capacity';
 import { bedCoverHeight, chairSeatHeight } from './office-furniture';
 import { adminWorkstations } from './office-furniture-layout';
 import { OfficePlan } from './office-plan';
+import { garageLeft, garageRight, garageTop, projectRoom } from './office-layout';
 import { project } from './office-projection';
 import { Appearance, OperationsAvatar } from './operations-avatar';
 
@@ -75,6 +86,8 @@ export class OfficeYard {
   private readonly viewport = viewChild<ElementRef<HTMLDivElement>>('viewport');
   protected readonly camera = viewChild(OfficeCamera);
   private readonly visits = signal<Record<string, StationVisit>>({});
+  private readonly agentVisit = signal<(AgentVisit & { page: number }) | null>(null);
+  private nextAgent = 0;
   protected readonly motion = signal(
     typeof matchMedia === 'undefined' || !matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
@@ -95,19 +108,52 @@ export class OfficeYard {
   protected readonly stations = computed(() =>
     stations.map((station) => {
       const y = station.y + (station.zone === 'garage' ? this.capacity().garageExtension : 0);
-      return { ...station, y, screen: project({ x: station.x, y }) };
+      return { ...station, y, screen: this.projectInRoom({ x: station.x, y }, station.zone) };
     }),
   );
   protected readonly fleetLabels = fleetLabels;
-  protected readonly truckWidth = computed(() => (truckBounds.width / this.width()) * 100);
-  protected readonly truckAnchor = `translate(${(-truckBounds.left / truckBounds.width) * 100}%, ${(-truckBounds.top / truckBounds.height) * 100}%)`;
-  protected readonly agentPageCount = computed(() => Math.max(1, Math.ceil(this.agentDesks().length / agentsPerPage)));
-  protected readonly agentPage = computed(() => Math.min(this.selectedAgentPage(), this.agentPageCount() - 1));
-  protected readonly desks = computed(() =>
-    officeAgentPage(this.agentDesks(), this.agentPage()).map((actor) => {
-      const screen = project(actor, actor.posture === 'working' ? chairSeatHeight : 0);
-      return { ...actor, screen, depth: 200 + Math.round((screen.y / this.height()) * 1000) };
-    }),
+  protected readonly truckWidth = computed(() => (parkedTruckBounds.width / this.width()) * 100);
+  protected readonly truckAnchor = `translate(${(-parkedTruckBounds.left / parkedTruckBounds.width) * 100}%, ${(-parkedTruckBounds.top / parkedTruckBounds.height) * 100}%)`;
+  protected readonly agentPageCount = computed(() =>
+    Math.max(1, Math.ceil(this.agentDesks().length / agentsPerPage)),
+  );
+  protected readonly agentPage = computed(() =>
+    Math.min(this.selectedAgentPage(), this.agentPageCount() - 1),
+  );
+  protected readonly agentActivities = agentActivities;
+  protected readonly agentHomes = computed(() =>
+    officeAgentPage(this.agentDesks(), this.agentPage()),
+  );
+  protected readonly desks = computed(() => {
+    const homes = this.agentHomes();
+    const time = this.time();
+    const commanded = this.agentVisit();
+    const endOfCommand = commanded?.page === this.agentPage() ? commanded.started + agentVisitTime : 0;
+    const visit =
+      commanded && time < endOfCommand &&
+      commanded.participants.every(({ id }) => homes.some(({ desk }) => desk.id === id))
+        ? commanded
+        : automaticAgentVisit(homes, time, endOfCommand);
+    return homes.map((actor) => {
+      const pose = agentPose(actor, homes, visit, time);
+      const seated = pose.posture === 'working' || pose.posture === 'talking';
+      const screen = this.projectInRoom(pose, 'admin', seated ? chairSeatHeight : 0);
+      const facing =
+        pose.facing ?? (pose.heading && (pose.heading.x || pose.heading.y) < 0 ? 'left' : 'right');
+      return {
+        ...actor,
+        pose,
+        facing,
+        screen,
+        depth: 200 + Math.round((screen.y / this.height()) * 1000),
+      };
+    });
+  });
+  protected readonly agentActivitySummary = computed(() =>
+    this.desks()
+      .filter(({ pose }) => (pose.icon || pose.walking) && !(pose.posture === 'talking' && pose.facing === 'left'))
+      .map(({ desk, pose }) => `${desk.name} · ${pose.label}`)
+      .join('  |  '),
   );
 
   protected readonly parking = computed(() => {
@@ -116,7 +162,7 @@ export class OfficeYard {
       bays.flatMap((bay) => {
         const truck = fleet[bay.number - 1];
         if (!truck || truck.fleet_status === 'traveling') return [];
-        return [{ truck, screen: project({ x: bay.center, y: bay.bumper }) }];
+        return [{ truck, screen: this.projectInRoom(bay, 'garage') }];
       }),
     );
   });
@@ -165,7 +211,11 @@ export class OfficeYard {
               partners.get(person.id),
               garageExtension,
             );
-      const screen = project(pose, pose.posture === 'sleeping' ? bedCoverHeight : 0);
+      const screen = this.projectInRoom(
+        pose,
+        zone,
+        pose.posture === 'sleeping' ? bedCoverHeight : 0,
+      );
       const facing =
         pose.facing ??
         (pose.heading && project(pose.heading).x < project({ x: 0, y: 0 }).x
@@ -222,7 +272,7 @@ export class OfficeYard {
         if (this.followedId() !== id || !viewport.isConnected) return;
         viewport.scrollIntoView({ block: 'nearest' });
         const actor = this.followed();
-        if (actor) this.panTo(actor.pose, 'auto');
+        if (actor) this.panTo(actor.screen, 'auto');
         viewport.focus({ preventScroll: true });
       });
     });
@@ -235,7 +285,26 @@ export class OfficeYard {
   }
 
   protected changeAgentPage(step: number): void {
-    this.selectedAgentPage.set(Math.max(0, Math.min(this.agentPage() + step, this.agentPageCount() - 1)));
+    this.selectedAgentPage.set(
+      Math.max(0, Math.min(this.agentPage() + step, this.agentPageCount() - 1)),
+    );
+  }
+
+  protected doAgentActivity(activity: AgentActivity): void {
+    const actors = this.desks();
+    const focused = actors.findIndex(({ desk }) => desk.id === this.focusedAgentId());
+    const visit = startAgentVisit(
+      activity,
+      actors.map(({ desk, pose }) => ({ desk, ...pose })),
+      this.time() - (this.motion() ? 0 : agentWalkTime),
+      focused >= 0 ? focused : this.nextAgent,
+    );
+    if (!visit) return;
+    this.nextAgent++;
+    this.agentVisit.set({ ...visit, page: this.agentPage() });
+    this.stopFollowing.emit();
+    this.camera()?.inspect();
+    this.panTo(this.projectInRoom(activity.spot, 'admin'));
   }
 
   protected toggleMotion(): void {
@@ -255,7 +324,7 @@ export class OfficeYard {
       return;
     }
 
-    if (!followed) this.panTo(station);
+    if (!followed) this.panTo(this.projectInRoom(station, station.zone));
     const eligible = this.actors().filter(
       (actor) => actor.zone === station.zone && actor.person.work_status !== 'on_delivery',
     );
@@ -313,10 +382,9 @@ export class OfficeYard {
   }
 
   protected panTo(
-    point: FloorPoint,
+    screen: FloorPoint,
     behavior: ScrollBehavior = this.motion() ? 'smooth' : 'auto',
   ): void {
-    const screen = project(point);
     this.camera()?.center(screen.x / this.width(), screen.y / this.height(), behavior);
   }
 
@@ -324,11 +392,15 @@ export class OfficeYard {
     const { crew, garage, admin } = this.capacity().fronts;
     const centers: Record<Zone, FloorPoint> = {
       crew: { x: 265, y: (150 + crew) / 2 },
-      garage: { x: 748, y: (150 + garage) / 2 },
+      garage: { x: (garageLeft + garageRight) / 2, y: (garageTop + garage) / 2 },
       admin: { x: 1140, y: (31 + admin) / 2 },
     };
     this.stopFollowing.emit();
     this.camera()?.inspect();
-    this.panTo(centers[zone]);
+    this.panTo(this.projectInRoom(centers[zone], zone));
+  }
+
+  private projectInRoom(point: FloorPoint, zone: Zone, elevation = 0): FloorPoint {
+    return projectRoom(point, zone, this.capacity().fronts.crew, elevation);
   }
 }

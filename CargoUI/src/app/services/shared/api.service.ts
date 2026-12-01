@@ -37,6 +37,10 @@ export class ApiService {
     });
   }
 
+  postBlob(path: string, body: unknown): Observable<Blob> {
+    return this.http.post(this.url(path), body, { ...this.options, responseType: 'blob' });
+  }
+
   post<T>(path: string, body: unknown): Observable<T> {
     return this.http.post<Envelope<T>>(this.url(path), body, this.options).pipe(map((r) => r.data));
   }

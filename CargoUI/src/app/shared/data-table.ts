@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 
 import { StatusValue } from '../models/shared/status.model';
+import { CutoffForRow, groupByCutoff } from './billing-cutoff';
 import { Icon } from './icon';
 import { SkeletonRows } from './states';
 import { statusLabel } from './status';
@@ -169,8 +170,17 @@ export function dayOf(value: string | null | undefined): string | null {
                 }
               </tr>
             </thead>
+            @for (group of pageGroups(); track group.key) {
             <tbody>
-              @for (row of page(); track $index) {
+              @if (billingCutoff()) {
+                <tr class="border-y border-cr-line bg-cr-tint">
+                  <th scope="rowgroup" class="px-4 py-2 text-[13px] font-semibold"
+                    [attr.colspan]="columns().length + (rowSelection() ? 1 : 0) + (rowAction() ? 1 : 0)">
+                    {{ group.label }}
+                  </th>
+                </tr>
+              }
+              @for (row of group.rows; track $index) {
                 <tr
                   class="border-b border-cr-line/70 transition-colors last:border-0 hover:bg-cr-tint"
                 >
@@ -265,6 +275,7 @@ export function dayOf(value: string | null | undefined): string | null {
                 </tr>
               }
             </tbody>
+            }
           </table>
         </div>
 
@@ -285,6 +296,7 @@ export function dayOf(value: string | null | undefined): string | null {
 })
 export class DataTable {
   readonly columns = input.required<Column[]>();
+  readonly billingCutoff = input<CutoffForRow<any> | null>(null);
   readonly rows = input.required<any[] | null>();
   readonly minWidth = input(720);
   readonly skeletonCount = input(6);
@@ -378,12 +390,17 @@ export class DataTable {
   });
 
   protected readonly page = computed(() => {
-    if (!this.paginated()) return this.matched();
+    const cutoff = this.billingCutoff();
+    const matched = this.matched();
+    const rows = cutoff ? groupByCutoff(matched, cutoff).flatMap((group) => group.rows) : matched;
+    if (!this.paginated()) return rows;
 
     const start = this.pageIndex() * this.size();
 
-    return this.matched().slice(start, start + this.size());
+    return rows.slice(start, start + this.size());
   });
+
+  protected readonly pageGroups = computed(() => groupByCutoff(this.page(), this.billingCutoff()));
 
   constructor() {
     effect(() => {

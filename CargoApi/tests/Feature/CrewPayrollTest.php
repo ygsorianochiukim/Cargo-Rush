@@ -83,6 +83,28 @@ beforeEach(function (): void {
 });
 
 describe('who goes on which run', function (): void {
+    it('includes active company crew when they have no rate or no trips', function (): void {
+        $unrated = ($this->crew)('No Rate', rateCents: null);
+        $helper = ($this->crew)('Crew Helper', role: 'helper', rateCents: null);
+        $future = ($this->crew)('Future Hire', rateCents: null);
+        ($this->crew)('No Trips');
+        Employee::whereKey([$unrated['employee_id'], $helper['employee_id']])->update(['hired_on' => '2026-09-01']);
+        Employee::whereKey($future['employee_id'])->update(['hired_on' => '2026-09-16']);
+        ($this->haul)('2026-09-03', $unrated['id'], [$helper['id']]);
+
+        $run = ($this->open)('crew')->assertCreated()->json('data');
+        $lines = collect($run['lines'])->keyBy('name');
+
+        expect($lines->keys()->all())->toEqualCanonicalizing(['No Rate', 'Crew Helper', 'No Trips'])
+            ->and($lines->sum('net_cents'))->toBe(0)
+            ->and($lines['No Rate']['trip_details'])->toBeEmpty()
+            ->and($lines['No Rate']['zero_explanation'])->toContain('No basic pay');
+
+        $this->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
+        $this->postJson("/api/v1/payroll/{$run['id']}/pay")->assertOk()
+            ->assertJsonPath('data.status', 'paid')->assertJsonPath('data.journal_entry_id', null);
+    });
+
     it('pays the company’s own crew on the crew run and nobody from the office', function (): void {
         ($this->office)();
         $driver = ($this->crew)('Marco Villanueva');

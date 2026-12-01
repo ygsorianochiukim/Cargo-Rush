@@ -2,9 +2,18 @@
 
 declare(strict_types=1);
 
+use App\Domain\Accounting\Models\Account;
+use App\Domain\Accounting\Models\JournalEntry;
+use App\Domain\Accounting\Services\FinancialStatementService;
+use App\Domain\Delivery\Models\DeliveryLog;
+use App\Domain\Delivery\Services\TripCostPostingService;
+use App\Domain\Driver\Models\Driver;
+use App\Domain\Finance\Services\PayrollCostService;
+use App\Domain\Finance\Services\FinanceService;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
 use App\Domain\Trip\Models\Trip;
+use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\ChartOfAccountsSeeder;
 use Database\Seeders\Demo\FleetSeeder;
 use Database\Seeders\NavigationSeeder;
@@ -100,6 +109,149 @@ describe('the roster', function (): void {
     });
 });
 
+it('shows drivers and helpers with their individual trip salaries in the selected payroll cutoff', function (): void {
+    $first = ($this->crew)('Marco Villanueva', rate: 80_000);
+    $second = ($this->crew)('Jorge Reyes');
+    $helper = ($this->crew)('Pedro Santos', role: 'helper');
+    $otherHelper = ($this->crew)('Juan Cruz', role: 'helper');
+    ($this->crew)('Rey Ortega', 'subcontractor');
+    $paidTrip = ($this->haul)('2026-09-03', $first['id'], [$helper['id'], $otherHelper['id']]);
+    $paidTrip->update(['driver_salary_cents' => 90_000, 'helper_salary_cents' => 25_001]);
+    ($this->haul)('2026-09-04', $first['id']);
+    ($this->haul)('2026-09-05', $first['id'])->update(['driver_salary_cents' => 0]);
+    ($this->haul)('2026-09-16', $first['id'])->update(['driver_salary_cents' => 10_000]);
+
+    $run = $this->postJson('/api/v1/payroll', [
+        'scope' => 'crew', 'period_start' => '2026-09-01', 'period_end' => '2026-09-15', 'pay_date' => '2026-09-15',
+    ])->assertCreated()->json('data');
+    $this->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
+    $paidTrip->update(['driver_id' => $second['id'], 'driver_salary_cents' => 10_000]);
+    $paidTrip->setHelpers([$otherHelper['id']]);
+
+    $url = '/api/v1/payroll/crew-report/drivers?from=2026-09-01&to=2026-09-15';
+    $drivers = collect($this->getJson($url)->assertOk()->json('data'))->keyBy('name');
+    $record = $drivers['Marco Villanueva'];
+
+    expect($drivers->has('Pedro Santos'))->toBeFalse()
+        ->and($drivers->has('Rey Ortega'))->toBeFalse()
+        ->and($drivers['Jorge Reyes']['trips'])->toBeEmpty()
+        ->and($record['recorded_cents'])->toBe(90_000)
+        ->and($record['trip_pay_cents'])->toBe(170_000)
+        ->and($record['run']['status'])->toBe('approved')
+        ->and(array_column($record['trips'], 'salary_cents'))->toBe([90_000, null, 0])
+        ->and(array_column($record['trips'], 'pay_cents'))->toBe([90_000, 80_000, 0]);
+
+    $salaryUrl = '/api/v1/payroll/crew-report/salaries?from=2026-09-01&to=2026-09-15';
+    $crew = collect($this->getJson($salaryUrl)->assertOk()->json('data'))->keyBy('name');
+    expect($crew['Marco Villanueva']['role_label'])->toBe('Driver')
+        ->and($crew['Pedro Santos']['role_label'])->toBe('Helper')
+        ->and($crew['Pedro Santos']['recorded_cents'])->toBe(12_501)
+        ->and($crew['Juan Cruz']['recorded_cents'])->toBe(12_500)
+        ->and($crew['Pedro Santos']['trips'][0]['seat'])->toBe('helper');
+
+    $this->getJson('/api/v1/payroll/crew-report/salaries?from=2026-09-01&to=2026-09-30')->assertUnprocessable();
+    $this->actingAs(User::where('email', 'marco@cargorush.ph')->firstOrFail())->getJson($salaryUrl)->assertForbidden();
+});
+
+it('splits recorded helper salaries to the cent and shows each helper’s cutoff pay and deductions', function (): void {
+    $driver = ($this->crew)('Marco Villanueva');
+    $first = ($this->crew)('Pedro Santos', role: 'helper', rate: 50_000);
+    $second = ($this->crew)('Juan Reyes', role: 'helper', rate: 50_000);
+
+    $split = ($this->haul)('2026-09-03', $driver['id'], [$first['id'], $second['id']]);
+    $split->update([
+        'helper_salary_cents' => 90_001, 'driver_salary_cents' => 120_000,
+        'vehicle_id' => Vehicle::where('plate', 'NCR 4412')->firstOrFail()->id,
+    ]);
+    $log = DeliveryLog::create(['trip_id' => $split->id, 'delivered_at' => '2026-09-03 12:00:00', 'status' => 'delivered']);
+    app(TripCostPostingService::class)->sync($log);
+    ($this->haul)('2026-09-10', $driver['id'], [$first['id']])->update(['helper_salary_cents' => 60_000]);
+    ($this->haul)('2026-09-11', $driver['id'], [$first['id']]);
+    ($this->haul)('2026-09-12', $driver['id'], [$second['id']])->update(['helper_salary_cents' => 0]);
+
+    $run = $this->actingAs($this->admin)->postJson('/api/v1/payroll', [
+        'scope' => 'crew', 'period_start' => '2026-09-01', 'period_end' => '2026-09-15', 'pay_date' => '2026-09-15',
+    ])->assertCreated()->json('data');
+    $lines = collect($run['lines'])->keyBy('employee_id');
+    $line = $lines[$first['employee_id']];
+
+    expect($line['basic_cents'])->toBe(155_001)
+        ->and($lines[$second['employee_id']]['basic_cents'])->toBe(45_000)
+        ->and($lines[$driver['employee_id']]['basic_cents'])->toBe(570_000);
+
+    $this->actingAs($this->admin)->patchJson("/api/v1/payroll/{$run['id']}/lines/{$line['id']}", [
+        'other_deductions_cents' => 5_000, 'deduction_note' => 'Cash advance',
+    ])->assertOk();
+    $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
+    $paid = $this->postJson("/api/v1/payroll/{$run['id']}/pay")->assertOk()->json('data');
+
+    $accrued = Account::where('code', config('cargo.accounting.auto_post.accounts.crew_pay_accrued'))->firstOrFail();
+    $journal = JournalEntry::findOrFail($paid['journal_entry_id']);
+    $cost = app(PayrollCostService::class)->paidBetween(Carbon::parse('2026-09-01'), Carbon::parse('2026-09-30'))->sole();
+    expect($cost['sheet_cents'])->toBe(210_001)
+        ->and((int) $journal->lines()->where('account_id', $accrued->id)->sum('debit_cents'))->toBe(210_001);
+
+    $split->setHelpers([$second['id']]);
+
+    $cutoff = collect(($this->report)($first['employee_id'])['cutoffs'])->keyBy('start')['2026-09-01'];
+    expect(array_column($cutoff['trips'], 'salary_cents'))->toBe([45_001, 60_000, null])
+        ->and(array_column($cutoff['trips'], 'pay_cents'))->toBe([45_001, 60_000, 50_000])
+        ->and($cutoff['trip_salary_cents'])->toBe(105_001)
+        ->and($cutoff['run']['deductions'])->toContain(['label' => 'Cash advance', 'amount_cents' => 5_000])
+        ->and($cutoff['run']['net_cents'])->toBe($cutoff['run']['gross_cents'] - $cutoff['run']['deductions_cents']);
+
+    Employee::findOrFail($first['employee_id'])->delete();
+    Driver::findOrFail($first['id'])->delete();
+
+    $archived = ($this->report)($first['employee_id']);
+    expect($archived['employee']['role_label'])->toBe('Helper')
+        ->and(collect($archived['cutoffs'])->keyBy('start')['2026-09-01']['run'])->toBe($cutoff['run']);
+});
+
+it('reconciles payroll and expense reports when posted trip salaries are corrected after approval', function (): void {
+    $driver = ($this->crew)('Marco Villanueva');
+    $helper = ($this->crew)('Pedro Santos', role: 'helper');
+    $trip = ($this->haul)('2026-09-03', $driver['id'], [$helper['id']]);
+    $trip->update([
+        'driver_salary_cents' => 100_000, 'helper_salary_cents' => 80_000, 'allowance_cents' => 20_000,
+        'vehicle_id' => Vehicle::where('plate', 'NCR 4412')->firstOrFail()->id,
+    ]);
+    $log = DeliveryLog::create(['trip_id' => $trip->id, 'delivered_at' => '2026-09-03 12:00:00', 'status' => 'delivered']);
+    $posting = app(TripCostPostingService::class);
+    $posting->sync($log);
+
+    $run = $this->actingAs($this->admin)->postJson('/api/v1/payroll', [
+        'scope' => 'crew', 'period_start' => '2026-09-01', 'period_end' => '2026-09-15', 'pay_date' => '2026-09-15',
+    ])->assertCreated()->json('data');
+    $this->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
+
+    $trip->update(['driver_salary_cents' => 30_000, 'helper_salary_cents' => 0]);
+    $posting->sync($log);
+    $payrollCosts = app(PayrollCostService::class);
+    $unpaid = collect($payrollCosts->owedAsOf(now(), current: true))->firstWhere('id', $run['id']);
+    expect($unpaid['costed_cents'])->toBe(30_000);
+
+    $paid = $this->postJson("/api/v1/payroll/{$run['id']}/pay")->assertOk()->json('data');
+    $journal = JournalEntry::findOrFail($paid['journal_entry_id']);
+    $accrued = Account::where('code', config('cargo.accounting.auto_post.accounts.crew_pay_accrued'))->firstOrFail();
+    $from = Carbon::parse('2026-09-01');
+    $to = Carbon::parse('2026-09-30');
+    $cost = $payrollCosts->paidBetween($from, $to)->sole();
+    expect(collect($paid['lines'])->sum('basic_cents'))->toBe(180_000)
+        ->and((int) $journal->lines()->where('account_id', $accrued->id)->sum('debit_cents'))->toBe(30_000)
+        ->and($cost['wages_cents'])->toBe(150_000);
+
+    $expenses = $this->getJson('/api/v1/finance/expense-lines?from=2026-09-01&to=2026-09-30')
+        ->assertOk()->json('data');
+    $truck = $this->getJson('/api/v1/finance/truck-report?period=month&date=2026-09-15')->assertOk()->json('data');
+    $summary = app(FinanceService::class)->periodRollup($from, $to)['totals'];
+    $accounts = app(FinancialStatementService::class)->incomeStatement($from, $to);
+    expect($expenses['total_cents'])->toBe(200_000 + $cost['employer_cents'])
+        ->and($truck['totals']['expenses_cents'])->toBe($expenses['total_cents'])
+        ->and($summary['total_expenses_cents'])->toBe($expenses['total_cents'])
+        ->and($accounts['expenses']['total_cents'])->toBe($expenses['total_cents']);
+});
+
 describe('one person’s trips per cutoff', function (): void {
     it('splits the trips into cutoffs and works the pay out from the rate', function (): void {
         $driver = ($this->crew)('Marco Villanueva');
@@ -178,6 +330,26 @@ describe('one person’s trips per cutoff', function (): void {
 
         expect($stale['expected_cents'])->toBe(300_000)
             ->and($stale['run']['agrees'])->toBeFalse();
+    });
+
+    it('keeps an existing crew run accessible after the company cutoff dates change', function (): void {
+        $driver = ($this->crew)('Marco Villanueva');
+        ($this->haul)('2026-09-03', $driver['id']);
+        $run = $this->actingAs($this->admin)->postJson('/api/v1/payroll', [
+            'scope' => 'crew', 'period_start' => '2026-09-01', 'period_end' => '2026-09-15', 'pay_date' => '2026-09-15',
+        ])->assertCreated()->json('data');
+
+        $this->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
+        $this->patchJson('/api/v1/company', ['payroll_cutoff_days' => [5, 15, 25]])->assertOk();
+
+        $report = ($this->report)($driver['employee_id']);
+        $historical = collect($report['historical_runs'])->sole();
+        expect($historical['id'])->toBe($run['id'])
+            ->and($historical['start'])->toBe('2026-09-01')
+            ->and($historical['end'])->toBe('2026-09-15')
+            ->and($historical['on_run'])->toBeTrue()
+            ->and($historical['basic_cents'])->toBe(150_000)
+            ->and(collect($report['cutoffs'])->pluck('run.id')->filter()->contains($run['id']))->toBeFalse();
     });
 
     it('refuses an office employee, who has no trips to list', function (): void {

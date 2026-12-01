@@ -25,6 +25,7 @@ import { invoiceSpec } from '../../services/billing/billing.form';
 import { recordList } from '../../shared/record-list';
 import { ErrorState } from '../../shared/states';
 import { statusLabel } from '../../shared/status';
+import { saveFile } from '../../shared/save-file';
 
 type Direction = 'all' | 'receivable' | 'payable';
 
@@ -231,8 +232,9 @@ export class BillingPage {
 
     this.updating.set(true);
     this.actionError.set(null);
-    this.billingApi.updateTripStatus(ids, 'billed').subscribe({
-      next: () => {
+    this.billingApi.markBilledAndDownload(ids).subscribe({
+      next: (sheet) => {
+        saveFile(sheet, 'billing-sheet.pdf');
         const changed = new Set(ids);
         this.selectedIds.update(
           (selected) => new Set([...selected].filter((id) => !changed.has(id))),
@@ -240,11 +242,22 @@ export class BillingPage {
         this.list.refresh();
         this.updating.set(false);
       },
-      error: (failure: { error?: { message?: string } }) => {
-        this.actionError.set(failure.error?.message ?? 'Could not mark those trips as billed.');
-        this.updating.set(false);
-      },
+      error: (failure: { error?: unknown }) => void this.showBillingError(failure.error),
     });
+  }
+
+  private async showBillingError(error: unknown): Promise<void> {
+    let message = 'Could not mark those trips as billed and generate the billing sheet.';
+    if (error instanceof Blob && error.type.includes('json')) {
+      try {
+        const body = JSON.parse(await error.text());
+        if (typeof body?.message === 'string') message = body.message;
+      } catch {
+        // Keep the default message if the response does not contain readable JSON.
+      }
+    }
+    this.actionError.set(message);
+    this.updating.set(false);
   }
 
   protected markPaid(): void {

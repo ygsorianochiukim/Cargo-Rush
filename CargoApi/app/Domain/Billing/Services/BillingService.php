@@ -14,6 +14,7 @@ use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Tenancy\Support\RateBook;
 use App\Domain\Trip\Models\Trip;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
@@ -168,10 +169,13 @@ class BillingService
         return $invoice->refresh();
     }
 
-    /** @param list<string> $ids */
-    public function updateTripBilling(array $ids, string $action, array $payment, ?int $userId): void
+    /**
+     * @param  list<string>  $ids
+     * @return EloquentCollection<int, Invoice>
+     */
+    public function updateTripBilling(array $ids, string $action, array $payment, ?int $userId): EloquentCollection
     {
-        DB::transaction(function () use ($ids, $action, $payment, $userId): void {
+        return DB::transaction(function () use ($ids, $action, $payment, $userId): EloquentCollection {
             $invoices = Invoice::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
             abort_unless($invoices->count() === count($ids), 422, 'One or more selected invoices are unavailable.');
 
@@ -190,6 +194,8 @@ class BillingService
                     }
                 }
             }
+
+            return $invoices;
         }, 3);
     }
 

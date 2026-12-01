@@ -1,0 +1,20 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Trip\Models;
+
+use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
+use Illuminate\Database\Eloquent\Model;
+
+class DeliveryStore extends Model
+{
+    use BelongsToCompany, HasUlids;
+
+    protected $fillable = ['name', 'store_number', 'address', 'contact', 'status'];
+
+    protected $hidden = ['company_id'];
+
+    protected $attributes = ['status' => 'active', 'store_number' => null];
+}

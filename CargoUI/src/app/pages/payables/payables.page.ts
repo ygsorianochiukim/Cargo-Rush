@@ -1,10 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { Observable } from 'rxjs';
+import { Observable, Subject, catchError, map, of, startWith, switchMap } from 'rxjs';
 
-import { Payables, PayableLine } from '../../models/finance/payables.model';
+import { Payables, PayableLine, TruckPayablesCutoff } from '../../models/finance/payables.model';
 import { BillingService } from '../../services/billing/billing.service';
 import { expenseSpec } from '../../services/expense/expense.form';
 import { ExpenseService } from '../../services/expense/expense.service';
@@ -20,6 +20,7 @@ import { TableView } from '../../shared/table-view';
 import { WalletPanel } from '../../shared/wallet-panel';
 import { OwnerCutoffDialog } from './owner-cutoff-dialog';
 import { PayrollSettleDialog } from './payroll-settle-dialog';
+import { SubcontractorRatesDialog } from './subcontractor-rates-dialog';
 
 @Component({
   selector: 'app-payables',
@@ -33,6 +34,7 @@ import { PayrollSettleDialog } from './payroll-settle-dialog';
     SkeletonRows,
     OwnerCutoffDialog,
     PayrollSettleDialog,
+    SubcontractorRatesDialog,
     RouterLink,
     TableView,
     WalletPanel,
@@ -57,6 +59,23 @@ export class PayablesPage {
   protected readonly opening = signal<string | null>(null);
 
   protected readonly failure = signal<string | null>(null);
+  protected readonly cutoffDate = signal('');
+  protected readonly cutoffBasis = signal<'owner' | 'payroll'>('owner');
+  protected readonly ratesOpen = signal(false);
+  private readonly refreshTruckPayables = new Subject<void>();
+  protected readonly truckPayables = toSignal(
+    toObservable(computed(() => ({ date: this.cutoffDate(), basis: this.cutoffBasis() }))).pipe(
+      switchMap(({ date, basis }) => this.refreshTruckPayables.pipe(
+        startWith(undefined),
+        switchMap(() => this.finance.truckPayables(date || undefined, basis).pipe(
+          map((report) => ({ report, failed: false })),
+          catchError(() => of({ report: null, failed: true })),
+          startWith({ report: null, failed: false }),
+        )),
+      )),
+    ),
+    { initialValue: { report: null as TruckPayablesCutoff | null, failed: false } },
+  );
 
   constructor() {
     this.reload();
@@ -132,6 +151,7 @@ export class PayablesPage {
   }
 
   protected reload(): void {
+    this.refreshTruckPayables.next();
     this.finance.payables().subscribe({
       next: (payables) => this.payables.set(payables),
       error: () => this.failure.set('Could not load what is owed. Check the connection.'),

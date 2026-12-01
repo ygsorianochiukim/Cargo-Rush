@@ -108,6 +108,16 @@ class TripController extends ApiController
         return $this->item(new TripResource($updated->loadMissing('dispatchRecord:trip_id,dispatched_at')));
     }
 
+    public function updateDeliveryStores(TripRequest $request, Trip $trip): JsonResponse
+    {
+        DB::transaction(function () use ($request, $trip): void {
+            $locked = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
+            $locked->update(['delivery_stops' => $request->deliveryStops($locked)]);
+        });
+
+        return $this->item(new TripResource($this->trips->find($trip->getKey())));
+    }
+
     private function registerNewCustomer(TripRequest $request): void
     {
         $fields = $request->newCustomer();

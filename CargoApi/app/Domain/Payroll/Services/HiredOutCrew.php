@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Payroll\Services;
 
+use App\Domain\Shared\Enums\PayBasis;
 use App\Domain\Shared\Enums\VehicleArrangement;
 use App\Domain\Vehicle\Models\VehicleDriverAssignment;
 use Carbon\CarbonInterface;
@@ -11,6 +12,11 @@ use Illuminate\Support\Carbon;
 
 class HiredOutCrew
 {
+    public static function hasRecordedTripPay(PayBasis $basis, ?int $salaryCents): bool
+    {
+        return $basis === PayBasis::PerTrip && $salaryCents > 0;
+    }
+
     /**
      * @param  string[]  $driverIds
      * @return array<string, list<array{from: Carbon, to: Carbon, plate: string|null, arrangement: string, arrangement_label: string}>>

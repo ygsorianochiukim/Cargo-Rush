@@ -9,9 +9,12 @@ use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Requests\ApiFormRequest;
 use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trip\DTO\TripData;
+use App\Domain\Trip\Models\DeliveryStore;
+use App\Domain\Trip\Models\Trip;
 use App\Domain\Trip\Requests\Concerns\GuardsTheTypedPrice;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 class TripRequest extends ApiFormRequest
@@ -33,6 +36,16 @@ class TripRequest extends ApiFormRequest
 
     public function rules(): array
     {
+        $storesOnly = $this->routeIs('trips.delivery-stores.update');
+        $storeRules = [
+            'store_ids' => [$storesOnly ? 'present' : 'sometimes', 'array', 'list', 'max:50'],
+            'store_ids.*' => ['required', 'ulid', 'distinct:ignore_case'],
+        ];
+
+        if ($storesOnly) {
+            return $storeRules;
+        }
+
         $required = $this->requiredOnCreate();
 
         return [
@@ -44,9 +57,13 @@ class TripRequest extends ApiFormRequest
             'origin' => [$required, 'string', 'max:160'],
             'origin_lat' => ['nullable', 'numeric', 'between:-90,90', 'required_with:origin_lng'],
             'origin_lng' => ['nullable', 'numeric', 'between:-180,180', 'required_with:origin_lat'],
-            'destination' => [$required, 'string', 'max:160'],
+            'destination' => $this->creating()
+                ? ['required_without:store_ids', 'string', 'max:160']
+                : ['sometimes', 'required', 'string', 'max:160'],
             'destination_lat' => ['nullable', 'numeric', 'between:-90,90', 'required_with:destination_lng'],
             'destination_lng' => ['nullable', 'numeric', 'between:-180,180', 'required_with:destination_lat'],
+            'trip_type' => ['sometimes', Rule::in(['normal', 'stock_transfer', 'special'])],
+            ...$storeRules,
             'cargo' => [$required, 'string', 'max:255'],
             'weight_kg' => [$required, 'integer', 'min:0', 'max:60000'],
             'pieces' => ['sometimes', 'integer', 'min:1', 'max:9999'],
@@ -54,6 +71,9 @@ class TripRequest extends ApiFormRequest
             'price_cents' => $this->priceRules(),
             'driver_allowance_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
             'helper_allowance_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
+            'driver_salary_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
+            'helper_salary_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
+            'allowance_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:200000000'],
             'toll_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
             'driver_id' => ['nullable', 'string', Rule::exists('drivers', 'id')->where('role', CrewRole::Driver->value)],
             'helper_ids' => ['sometimes', 'nullable', 'array', 'max:5'],
@@ -96,6 +116,10 @@ class TripRequest extends ApiFormRequest
 
     public function after(): array
     {
+        if ($this->routeIs('trips.delivery-stores.update')) {
+            return [];
+        }
+
         return [$this->mustBeAllowedToPrice(...), $this->oneHaulierOnly(...), $this->mayRecordPayment(...), function (Validator $validator): void {
             if ($this->input('status') !== StatusValue::Delivered->value) {
                 return;
@@ -181,12 +205,61 @@ class TripRequest extends ApiFormRequest
     public function payload(): array
     {
         $payload = collect($this->withoutUnmovedPrice($this->validated()))
-            ->except(['new_customer', ...self::PAYMENT_FIELDS])
+            ->except(['new_customer', 'store_ids', ...self::PAYMENT_FIELDS])
             ->all();
+
+        if (array_key_exists('allowance_cents', $payload)) {
+            $payload['driver_allowance_cents'] = null;
+            $payload['helper_allowance_cents'] = null;
+        }
+
+        if ($this->validated('store_ids') !== null) {
+            $stops = $payload['delivery_stops'] = $this->deliveryStops($this->route('trip'));
+            if ($stops !== [] && ! isset($payload['destination'])) {
+                $last = $stops[array_key_last($stops)];
+                $previous = $this->route('trip')?->delivery_stops ?? [];
+                if (($previous[array_key_last($previous)]['store_id'] ?? null) !== $last['store_id']) {
+                    $payload['destination'] = $last['address'];
+                    $payload['destination_lat'] ??= null;
+                    $payload['destination_lng'] ??= null;
+                }
+            }
+        }
 
         return $this->createdCustomer === null
             ? $payload
             : [...$payload, 'customer_id' => $this->createdCustomer];
+    }
+
+    public function deliveryStops(?Trip $trip): array
+    {
+        $ids = $this->validated('store_ids');
+        $saved = array_column($trip?->delivery_stops ?? [], null, 'store_id');
+        $stores = DeliveryStore::query()->where('status', 'active')
+            ->whereKey(array_diff($ids, array_keys($saved)))->get()->keyBy('id');
+
+        $stops = [];
+        foreach ($ids as $index => $id) {
+            if (isset($saved[$id])) {
+                $stops[] = $saved[$id];
+
+                continue;
+            }
+
+            $store = $stores->get($id);
+            if ($store === null) {
+                throw ValidationException::withMessages(["store_ids.$index" => 'Choose an active store from your company.']);
+            }
+
+            $stops[] = [
+                'store_id' => $store->id,
+                'name' => $store->name,
+                'store_number' => $store->store_number,
+                'address' => $store->address,
+            ];
+        }
+
+        return $stops;
     }
 
     /** @return array{amount_cents: int|null, paid_on: string|null, method: string|null, reference: string|null}|null */

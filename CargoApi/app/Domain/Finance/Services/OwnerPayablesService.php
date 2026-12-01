@@ -11,13 +11,13 @@ use App\Domain\Fuel\Models\FuelRecord;
 use App\Domain\Payroll\Support\PayPeriod;
 use App\Domain\Payroll\Support\PayrollCalendar;
 use App\Domain\Shared\Enums\WalletEntryKind;
-use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Models\WalletEntry;
 use App\Domain\Trucker\Services\WalletService;
 use App\Domain\Vehicle\Models\MaintenanceJob;
 use App\Domain\Vehicle\Models\Vehicle;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -41,12 +41,11 @@ class OwnerPayablesService
 
     public const MAINTENANCE = 'maintenance';
 
-    public const COST_KINDS = [self::FUEL, self::ALLOWANCE, self::MAINTENANCE];
+    public const WAGES = 'wages';
 
-    public function __construct(
-        private readonly WalletService $wallet,
-        private readonly Tenant $tenant,
-    ) {}
+    public const COST_KINDS = [self::FUEL, self::ALLOWANCE, self::WAGES, self::MAINTENANCE];
+
+    public function __construct(private readonly WalletService $wallet) {}
 
     /** @return list<string> */
     public function ownerIds(): array
@@ -58,7 +57,7 @@ class OwnerPayablesService
     public function owed(): array
     {
         $calendar = $this->calendar();
-        $closed = $calendar->justClosed();
+        $lastClosedDay = now()->subDay()->startOfDay();
         $lines = [];
 
         foreach ($this->fleetByOwner() as $trucks) {
@@ -74,8 +73,8 @@ class OwnerPayablesService
                 continue;
             }
 
-            foreach ($calendar->between($earliest, $closed->end) as $period) {
-                if ($period->end->gt($closed->end)) {
+            foreach ($this->periodsFor($owner, $calendar, $earliest, $lastClosedDay) as $period) {
+                if ($period->end->gt($lastClosedDay)) {
                     continue;
                 }
 
@@ -92,6 +91,28 @@ class OwnerPayablesService
         return $lines;
     }
 
+    /** @return array<string, int> Vehicle ID to its signed share of currently unpaid owner cutoffs. */
+    public function byTruck(PayPeriod $period): array
+    {
+        if ($period->end->gte(now()->startOfDay())) {
+            return [];
+        }
+
+        $calendar = $this->calendar();
+        $amounts = [];
+
+        foreach ($this->fleetByOwner() as $trucks) {
+            $owner = $trucks->first()?->ownerPartner;
+            if ($owner === null) {
+                continue;
+            }
+
+            $amounts += $this->cutoff($owner, $trucks, $period, $calendar, summarizeByTruck: true)['net_by_vehicle'];
+        }
+
+        return $amounts;
+    }
+
     /** @return array<string, mixed> */
     public function statement(Carbon $from, Carbon $to, ?string $truckerId = null): array
     {
@@ -100,14 +121,15 @@ class OwnerPayablesService
 
         $owners = $this->fleetByOwner()
             ->when($truckerId !== null, static fn (Collection $fleet) => $fleet->only([$truckerId]))
-            ->map(function (Collection $trucks) use ($periods, $calendar): ?array {
+            ->map(function (Collection $trucks) use ($from, $to, $calendar): ?array {
                 $owner = $trucks->first()?->ownerPartner;
 
                 if ($owner === null) {
                     return null;
                 }
 
-                $cutoffs = array_map(fn (PayPeriod $period): array => $this->cutoff($owner, $trucks, $period, $calendar), $periods);
+                $ownerPeriods = $this->periodsFor($owner, $calendar, $from, $to);
+                $cutoffs = array_map(fn (PayPeriod $period): array => $this->cutoff($owner, $trucks, $period, $calendar), $ownerPeriods);
                 $unpaid = array_filter($cutoffs, static fn (array $cutoff): bool => $cutoff['state'] === self::UNPAID);
                 $sum = static fn (string $key): int => (int) array_sum(array_column($cutoffs, $key));
 
@@ -115,6 +137,7 @@ class OwnerPayablesService
                     'id' => $owner->getKey(),
                     'name' => $owner->name,
                     'business_name' => $owner->business_name,
+                    'phone' => $owner->phone,
                     'plates' => $trucks->pluck('plate')->values()->all(),
                     'trucks' => $trucks->map(static fn (Vehicle $vehicle): array => [
                         'id' => $vehicle->getKey(),
@@ -132,6 +155,7 @@ class OwnerPayablesService
                         'share_cents' => $sum('share_cents'),
                         'fuel_cents' => $sum('fuel_cents'),
                         'allowance_cents' => $sum('allowance_cents'),
+                        'wages_cents' => $sum('wages_cents'),
                         'maintenance_cents' => $sum('maintenance_cents'),
                         'costs_cents' => $sum('costs_cents'),
                         'net_cents' => $sum('net_cents'),
@@ -147,7 +171,7 @@ class OwnerPayablesService
         return [
             'from' => $periods === [] ? $from->toDateString() : $periods[0]->start->toDateString(),
             'to' => $periods === [] ? $to->toDateString() : end($periods)->end->toDateString(),
-            'calendar' => $calendar->describe(),
+            'calendar' => 'Owner billing cutoffs run from the 26th to the 5th, the 6th to the 15th, and the 16th to the 25th. Billing is 25 calendar days after cutoff.',
             'owners' => $owners,
         ];
     }
@@ -213,7 +237,7 @@ class OwnerPayablesService
         $calendar = $this->calendar();
         $period = $calendar->matching($start, $end);
 
-        abort_if($period === null, 422, $calendar->explainFor($start));
+        abort_if($period === null, 422, 'Choose an owner billing cutoff from Payables.');
         abort_if($period->end->gte(now()->startOfDay()), 422, "The {$period->label()} cutoff has not closed yet.");
 
         $trucks = $this->fleetByOwner()->get($owner->getKey());
@@ -254,7 +278,7 @@ class OwnerPayablesService
      * @param  Collection<int, Vehicle>  $trucks
      * @return array<string, mixed>
      */
-    private function cutoff(Trucker $owner, Collection $trucks, PayPeriod $period, PayrollCalendar $calendar): array
+    private function cutoff(Trucker $owner, Collection $trucks, PayPeriod $period, PayrollCalendar $calendar, bool $summarizeByTruck = false): array
     {
         $start = $period->start->toDateString();
         $end = $period->end->toDateString();
@@ -269,6 +293,7 @@ class OwnerPayablesService
         $payout = $marker->first(static fn (WalletEntry $entry): bool => $entry->kind === WalletEntryKind::Payout);
         $deduction = $marker->first(static fn (WalletEntry $entry): bool => $entry->kind === WalletEntryKind::Adjustment);
         $markerIds = $marker->modelKeys();
+        $settledDays = $this->previouslyChargedDays($owner, $start, $end, $marker->min('id'));
 
         $runs = WalletEntry::query()
             ->where('trucker_id', $owner->getKey())
@@ -279,14 +304,16 @@ class OwnerPayablesService
             ->whereDate('occurred_on', '<=', $end)
             ->with([
                 'trip' => static fn ($trip) => $trip->withTrashed()
-                    ->select(['id', 'reference', 'origin', 'destination', 'vehicle_id', 'price_cents', 'customer_id'])
-                    ->with('customer:id,name,vat_treatment'),
+                    ->select(['id', 'reference', 'origin', 'destination', 'vehicle_id', 'price_cents', 'customer_id', 'driver_id', 'pricing_zone_id'])
+                    ->with($summarizeByTruck ? ['customer:id,name,vat_treatment'] : [
+                        'customer:id,name,vat_treatment', 'driver:id,name', 'helpers:drivers.id,drivers.name', 'pricingZone:id,code',
+                    ]),
                 'settlement:id,kind,status,reference,occurred_on',
             ])
             ->orderBy('occurred_on')
             ->orderBy('id')
             ->get()
-            ->map(static function (WalletEntry $entry) use ($plates, $markerIds): array {
+            ->map(static function (WalletEntry $entry) use ($plates, $markerIds, $summarizeByTruck): array {
                 $onThisCutoff = $entry->settled_by !== null && in_array($entry->settled_by, $markerIds, true);
                 $price = (int) ($entry->trip?->price_cents ?? 0);
                 $base = (int) $entry->gross_cents;
@@ -300,7 +327,13 @@ class OwnerPayablesService
                     'origin' => $entry->trip?->origin,
                     'destination' => $entry->trip?->destination,
                     'customer' => $entry->trip?->customer?->name,
+                    ...($summarizeByTruck ? ['vehicle_id' => $entry->trip?->vehicle_id] : []),
                     'plate' => $plates[$entry->trip?->vehicle_id] ?? null,
+                    ...($summarizeByTruck ? [] : [
+                        'zone' => $entry->trip?->pricingZone?->code,
+                        'driver' => $entry->trip?->driver?->name,
+                        'helpers' => $entry->trip?->helpers->pluck('name')->all() ?? [],
+                    ]),
                     'price_cents' => $price,
                     'vat_treatment_label' => $entry->trip?->customer?->vatTreatment()->label(),
                     'vat_in_price_cents' => max(0, $price - $base),
@@ -309,7 +342,7 @@ class OwnerPayablesService
                     'commission_cents' => $base - $share,
                     'share_cents' => $share,
                     'state' => $entry->paymentState() ?? self::UNPAID,
-                    'counted' => $entry->settled_by === null || $onThisCutoff,
+                    'counted' => ($markerIds === [] && $entry->settled_by === null) || $onThisCutoff,
                     'paid_elsewhere' => $entry->settled_by !== null && ! $onThisCutoff
                         ? $entry->settlement?->reference ?? $entry->settlement?->occurred_on?->toDateString()
                         : null,
@@ -317,9 +350,10 @@ class OwnerPayablesService
             })
             ->values();
 
-        $trucksByFinanceId = Truck::query()
+        $financeTrucks = Truck::query()
             ->whereIn('vehicle_id', $vehicleIds)
-            ->get(['id', 'vehicle_id'])
+            ->get(['id', 'vehicle_id', 'plate']);
+        $trucksByFinanceId = $financeTrucks
             ->mapWithKeys(static fn (Truck $truck): array => [$truck->getKey() => $plates[$truck->vehicle_id] ?? $truck->plate]);
 
         $ledger = $trucksByFinanceId->isEmpty()
@@ -331,23 +365,27 @@ class OwnerPayablesService
                 ->where(static fn ($query) => $query
                     ->where('fuel_cents', '>', 0)
                     ->orWhere('allowance_cents', '>', 0)
+                    ->orWhere('driver_salary_cents', '>', 0)
+                    ->orWhere('helper_salary_cents', '>', 0)
                     ->orWhere('maintenance_cents', '>', 0))
-                ->get(['id', 'truck_id', 'date', 'fuel_cents', 'allowance_cents', 'maintenance_cents']);
+                ->get(['id', 'truck_id', 'date', 'fuel_cents', 'allowance_cents', 'driver_salary_cents', 'helper_salary_cents', 'maintenance_cents'])
+                ->reject(static fn (LedgerEntry $row): bool => isset($settledDays[$row->date->toDateString()]));
 
         $onSheet = [
             self::FUEL => (int) $ledger->sum('fuel_cents'),
             self::ALLOWANCE => (int) $ledger->sum('allowance_cents'),
+            self::WAGES => (int) $ledger->sum(self::wages(...)),
             self::MAINTENANCE => (int) $ledger->sum('maintenance_cents'),
         ];
 
-        $costs = $trucksByFinanceId->isEmpty()
+        $costs = $summarizeByTruck || $trucksByFinanceId->isEmpty()
             ? collect()
-            : $this->costSources($trucks, $trucksByFinanceId, $ledger, $start, $end);
+            : $this->costSources($trucks, $trucksByFinanceId, $ledger, $start, $end, $settledDays);
 
         $counted = $runs->where('counted', true);
         $gross = (int) $counted->sum('gross_cents');
         $share = (int) $counted->sum('share_cents');
-        $paidElsewhere = (int) $runs->where('counted', false)->sum('share_cents');
+        $paidElsewhere = (int) $runs->whereNotNull('paid_elsewhere')->sum('share_cents');
         $costsCents = $deduction === null ? array_sum($onSheet) : abs((int) $deduction->amount_cents);
         $net = $share - $costsCents;
 
@@ -360,6 +398,16 @@ class OwnerPayablesService
         };
 
         $settlement = $payout ?? $deduction;
+        $netByVehicle = [];
+        if ($summarizeByTruck && $state === self::UNPAID && $net > 0) {
+            $vehicleByFinanceId = $financeTrucks->pluck('vehicle_id', 'id');
+            $netByVehicle = $counted->groupBy('vehicle_id')->map->sum('share_cents')->all();
+            foreach ($ledger as $entry) {
+                $vehicleId = $vehicleByFinanceId[$entry->truck_id];
+                $netByVehicle[$vehicleId] = ($netByVehicle[$vehicleId] ?? 0)
+                    - $entry->fuel_cents - $entry->allowance_cents - self::wages($entry) - $entry->maintenance_cents;
+            }
+        }
 
         return [
             'start' => $start,
@@ -377,9 +425,11 @@ class OwnerPayablesService
             'paid_elsewhere_cents' => $paidElsewhere,
             'fuel_cents' => $onSheet[self::FUEL],
             'allowance_cents' => $onSheet[self::ALLOWANCE],
+            'wages_cents' => $onSheet[self::WAGES],
             'maintenance_cents' => $onSheet[self::MAINTENANCE],
             'costs_cents' => $costsCents,
             'net_cents' => $net,
+            ...($summarizeByTruck ? ['net_by_vehicle' => $netByVehicle] : []),
             'settlement' => $settlement === null ? null : [
                 'id' => $settlement->getKey(),
                 'kind' => $settlement->kind->value,
@@ -398,7 +448,7 @@ class OwnerPayablesService
      * @param  Collection<int, LedgerEntry>  $ledger
      * @return Collection<int, array<string, mixed>>
      */
-    private function costSources(Collection $trucks, Collection $trucksByFinanceId, Collection $ledger, string $start, string $end): Collection
+    private function costSources(Collection $trucks, Collection $trucksByFinanceId, Collection $ledger, string $start, string $end, array $settledDays): Collection
     {
         $truckIds = $trucksByFinanceId->keys()->all();
         $plates = $trucks->pluck('plate', 'id');
@@ -428,7 +478,10 @@ class OwnerPayablesService
             ->where(static fn ($query) => $query
                 ->where('posted_fuel_cents', '>', 0)
                 ->orWhere('posted_driver_allowance_cents', '>', 0)
-                ->orWhere('posted_helper_allowance_cents', '>', 0))
+                ->orWhere('posted_helper_allowance_cents', '>', 0)
+                ->orWhere('posted_allowance_cents', '>', 0)
+                ->orWhere('posted_driver_salary_cents', '>', 0)
+                ->orWhere('posted_helper_salary_cents', '>', 0))
             ->whereDate('posted_on', '>=', $start)
             ->whereDate('posted_on', '<=', $end)
             ->with([
@@ -447,24 +500,30 @@ class OwnerPayablesService
                 'plate' => $trucksByFinanceId[$log->posted_truck_id] ?? null,
                 'label' => $log->trip?->reference === null ? 'Fuel on a run' : "Run {$log->trip->reference}",
                 'detail' => $log->trip === null ? null : "{$log->trip->origin} → {$log->trip->destination}",
+                'trip_id' => $log->trip_id,
                 'litres' => $log->fuel_litres === null ? null : (float) $log->fuel_litres,
                 'paid_with' => $log->paymentSource?->label(),
                 'cents' => (int) $log->posted_fuel_cents,
             ]);
 
-        $allowances = $logs
+        $runCosts = $logs
             ->flatMap(static function (DeliveryLog $log) use ($trucksByFinanceId): array {
                 $run = $log->trip?->reference === null ? 'a run' : "run {$log->trip->reference}";
                 $route = $log->trip === null ? null : "{$log->trip->origin} → {$log->trip->destination}";
                 $rows = [];
 
                 foreach ([
-                    ['Driver allowance', (int) $log->posted_driver_allowance_cents],
-                    ['Helper allowance', (int) $log->posted_helper_allowance_cents],
-                ] as [$who, $cents]) {
+                    [self::ALLOWANCE, 'Driver allowance', (int) $log->posted_driver_allowance_cents],
+                    [self::ALLOWANCE, 'Helper allowance', (int) $log->posted_helper_allowance_cents],
+                    [self::ALLOWANCE, 'Allowance', (int) $log->posted_allowance_cents],
+                    [self::WAGES, 'Driver salary', (int) $log->posted_driver_salary_cents],
+                    [self::WAGES, 'Helper salary', (int) $log->posted_helper_salary_cents],
+                ] as [$kind, $who, $cents]) {
                     if ($cents > 0) {
                         $rows[] = [
-                            'kind' => self::ALLOWANCE,
+                            'kind' => $kind,
+                            'trip_id' => $log->trip_id,
+                            'seat' => $kind === self::WAGES ? ($who === 'Driver salary' ? 'driver' : 'helper') : null,
                             'source' => 'run',
                             'on' => $log->posted_on?->toDateString(),
                             'plate' => $trucksByFinanceId[$log->posted_truck_id] ?? null,
@@ -500,11 +559,13 @@ class OwnerPayablesService
                 'cents' => (int) $job->posted_cents,
             ]);
 
-        $sources = $fills->concat($onRuns)->concat($allowances)->concat($jobs)->sortBy('on')->values();
+        $sources = $fills->concat($onRuns)->concat($runCosts)->concat($jobs)
+            ->reject(static fn (array $row): bool => isset($settledDays[$row['on']]))->sortBy('on')->values();
 
         $labels = [
             self::FUEL => ['Fuel entered on the truck sheet', 'Typed straight into the ledger, not from a fill or a run'],
             self::ALLOWANCE => ['Allowance entered on the truck sheet', 'Typed straight into the ledger, not from a run'],
+            self::WAGES => ['Wages entered on the truck sheet', 'Driver and helper wages without a linked run'],
             self::MAINTENANCE => ['Maintenance entered on the truck sheet', 'Typed straight into the ledger, not from a service job'],
         ];
 
@@ -518,7 +579,7 @@ class OwnerPayablesService
 
             $ledger
                 ->groupBy(static fn (LedgerEntry $row): string => (string) ($trucksByFinanceId[$row->truck_id] ?? ''))
-                ->map(static fn (Collection $rows): int => (int) $rows->sum("{$kind}_cents"))
+                ->map(static fn (Collection $rows): int => (int) $rows->sum($kind === self::WAGES ? self::wages(...) : "{$kind}_cents"))
                 ->map(static fn (int $total, string $plate): int => $total - (int) ($explained[$plate] ?? 0))
                 ->filter(static fn (int $left): bool => $left > 0)
                 ->each(static function (int $left, string $plate) use (&$remainders, $kind, $labels): void {
@@ -544,8 +605,9 @@ class OwnerPayablesService
     {
         $parts = [];
 
-        foreach ([self::FUEL => 'fuel', self::ALLOWANCE => 'allowances', self::MAINTENANCE => 'maintenance'] as $kind => $word) {
+        foreach (self::COST_KINDS as $kind) {
             if ($cutoff["{$kind}_cents"] > 0) {
+                $word = $kind === self::ALLOWANCE ? 'allowances' : $kind;
                 $parts[] = "{$word} {$this->peso($cutoff["{$kind}_cents"])}";
             }
         }
@@ -573,9 +635,9 @@ class OwnerPayablesService
             $this->peso($cutoff['share_cents']),
         );
 
-        foreach ([self::FUEL => 'fuel', self::ALLOWANCE => 'allowance', self::MAINTENANCE => 'maintenance'] as $kind => $word) {
+        foreach (self::COST_KINDS as $kind) {
             if ($cutoff["{$kind}_cents"] > 0) {
-                $detail .= " − {$word} {$this->peso($cutoff["{$kind}_cents"])}";
+                $detail .= " − {$kind} {$this->peso($cutoff["{$kind}_cents"])}";
             }
         }
 
@@ -638,9 +700,56 @@ class OwnerPayablesService
         return $dates === [] ? null : Carbon::parse((string) min($dates));
     }
 
-    private function calendar(): PayrollCalendar
+    /** @return list<PayPeriod> */
+    private function periodsFor(Trucker $owner, PayrollCalendar $calendar, Carbon $from, Carbon $to): array
     {
-        return PayrollCalendar::for($this->tenant->company());
+        $periods = collect($calendar->between($from, $to));
+        $settled = $this->overlappingSettlements($owner, $from->toDateString(), $to->toDateString())
+            ->whereIn('kind', [WalletEntryKind::Payout->value, WalletEntryKind::Adjustment->value])
+            ->get(['period_start', 'period_end']);
+
+        foreach ($settled as $entry) {
+            $periods->push(PayPeriod::between($entry->period_start, $entry->period_end, 0, 3));
+        }
+
+        return $periods->unique(fn (PayPeriod $period): string => $period->start->toDateString().'|'.$period->end->toDateString())
+            ->sortBy(fn (PayPeriod $period): string => $period->end->toDateString())->values()->all();
+    }
+
+    /** @return array<string, true> */
+    private function previouslyChargedDays(Trucker $owner, string $start, string $end, ?string $before): array
+    {
+        $charged = $this->overlappingSettlements($owner, $start, $end)
+            ->whereIn('kind', [WalletEntryKind::Payout->value, WalletEntryKind::Adjustment->value])
+            ->when($before !== null, fn (Builder $query) => $query->where('id', '<', $before))
+            ->get(['period_start', 'period_end']);
+        $days = [];
+
+        foreach ($charged as $entry) {
+            $first = max($start, $entry->period_start->toDateString());
+            $last = min($end, $entry->period_end->toDateString());
+            for ($day = Carbon::parse($first); $day->toDateString() <= $last; $day->addDay()) {
+                $days[$day->toDateString()] = true;
+            }
+        }
+
+        return $days;
+    }
+
+    private function overlappingSettlements(Trucker $owner, string $start, string $end): Builder
+    {
+        return WalletEntry::query()->where('trucker_id', $owner->getKey())
+            ->whereDate('period_start', '<=', $end)->whereDate('period_end', '>=', $start);
+    }
+
+    private static function wages(LedgerEntry $row): int
+    {
+        return $row->driver_salary_cents + $row->helper_salary_cents;
+    }
+
+    public function calendar(): PayrollCalendar
+    {
+        return PayrollCalendar::of([5, 15, 25], 25);
     }
 
     private function peso(int $cents): string
