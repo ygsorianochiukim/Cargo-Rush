@@ -25,6 +25,8 @@ class RestrictAssistantWrites
                 'assistant.receipts.decide',
                 'assistant.receipts.edit-link',
                 'assistant.payroll-alerts.delivered',
+                'assistant.billing-fuel.store',
+                'assistant.billing-fuel.channel',
             ), 403);
         }
 

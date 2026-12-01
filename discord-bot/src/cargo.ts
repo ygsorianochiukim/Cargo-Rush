@@ -98,6 +98,22 @@ export class CargoClient {
     return this.fetch("assistant/finance-activity", query);
   }
 
+  billingFuelContext(query: Query): Promise<unknown> {
+    return this.fetch("assistant/billing-fuel/context", query);
+  }
+
+  billingFuelOverview(query: Query): Promise<unknown> {
+    return this.fetch("assistant/billing-fuel/overview", query);
+  }
+
+  billingFuelReminder(channelId: string): Promise<unknown> {
+    return this.fetch("assistant/billing-fuel/reminder", { channel_id: channelId });
+  }
+
+  billingFuelWrite(path: "assistant/billing-fuel" | "assistant/billing-fuel/channel", input: object): Promise<unknown> {
+    return this.fetch(path, {}, { method: "POST", body: JSON.stringify(input), headers: { "Content-Type": "application/json" } });
+  }
+
   testAlert(): Promise<unknown> {
     return this.fetch("assistant/test-alert", {});
   }

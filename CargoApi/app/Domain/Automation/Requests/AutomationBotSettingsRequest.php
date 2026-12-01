@@ -12,7 +12,7 @@ class AutomationBotSettingsRequest extends AssistantSettingsRequest
     public function rules(): array
     {
         return array_intersect_key(parent::rules(), array_flip([
-            'enabled', ...AssistantSetting::CHANNEL_FIELDS, 'discord_payment_alert_pesos',
+            'enabled', ...AssistantSetting::CHANNEL_FIELDS, 'discord_payment_alert_pesos', 'discord_billing_guild_id',
         ]));
     }
 }

@@ -37,7 +37,7 @@ class AssistantService
             $settings = AssistantSetting::query()->lockForUpdate()->findOrFail($id);
             $settings->fill(array_intersect_key($input, array_flip([
                 'enabled', 'llm_provider', 'llm_model', 'llm_thinking', 'bot_role',
-                ...AssistantSetting::CHANNEL_FIELDS, 'discord_payment_alert_pesos',
+                ...AssistantSetting::CHANNEL_FIELDS, 'discord_payment_alert_pesos', 'discord_billing_guild_id',
             ])));
 
             $key = isset($input['api_key']) ? trim((string) $input['api_key']) : '';
@@ -180,6 +180,7 @@ class AssistantService
             'enabled' => $settings->enabled,
             ...$settings->only(AssistantSetting::CHANNEL_FIELDS),
             'discord_payment_alert_pesos' => $settings->discord_payment_alert_pesos,
+            'discord_billing_guild_id' => $settings->discord_billing_guild_id,
         ];
     }
 
@@ -241,8 +242,10 @@ class AssistantService
             'thinking' => $settings->llm_thinking,
             'discord_token' => $settings->discord_token,
             ...$settings->only(AssistantSetting::CHANNEL_FIELDS),
+            'discord_billing_guild_id' => $settings->discord_billing_guild_id,
             'finance_reports_enabled' => $settings->enabled && $settings->discord_finance_channel_id !== null,
             'hr_alerts_enabled' => $settings->enabled && $settings->discord_hr_channel_id !== null,
+            'billing_workflow_enabled' => $settings->enabled,
             'discord_ids' => AssistantDiscordUser::query()->pluck('discord_id')->values()->all(),
             'office_agents' => OfficeAgent::query()->orderBy('id')->get(['id', 'name', 'discord_guild_id', 'discord_channel_id'])->all(),
         ];

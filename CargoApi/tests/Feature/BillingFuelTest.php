@@ -1,0 +1,130 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Assistant\Services\AssistantService;
+use App\Domain\Billing\Models\BillingFuelReview;
+use App\Domain\Billing\Models\Invoice;
+use App\Domain\Customer\Models\Customer;
+use App\Domain\Identity\Models\User;
+use App\Domain\Pricing\Models\PricingBracket;
+use App\Domain\Shared\Enums\Role;
+use App\Domain\Tenancy\Services\CompanyProvisioner;
+use App\Domain\Trip\Models\Trip;
+use Illuminate\Support\Carbon;
+
+beforeEach(function (): void {
+    $this->travelTo(Carbon::parse('2026-11-25 16:00:00', 'Asia/Manila'));
+    app(CompanyProvisioner::class)->provision($this->company);
+    $zone = zoneCard(baseCents: 400_000, perKmCents: 0, perKgCents: 0);
+    $zone->update(['diesel_baseline_cents' => 4_300]);
+    PricingBracket::query()->where('zone_id', $zone->id)->update(['diesel_step_cents' => 1_400]);
+    $this->admin = User::factory()->create(['role' => Role::Administrator]);
+    $this->customer = Customer::create(['name' => 'Cutoff customer', 'contact' => '09170000000']);
+    $assistant = app(AssistantService::class);
+    $assistant->update(['enabled' => true, 'discord_billing_channel_id' => '111111111111111111']);
+    $assistant->addDiscordUser('222222222222222222', 'Billing');
+    $this->botToken = $assistant->issueToken();
+    $this->upload = [
+        'channel_id' => '111111111111111111', 'discord_user_id' => '222222222222222222',
+        'attachment_id' => '333333333333333333', 'filename' => 'diesel.png', 'cutoff' => '2026-11-16',
+        'rows' => [
+            ['date' => '2026-11-20', 'cdo_cents' => 8600, 'butuan_cents' => 8700],
+            ['date' => '2026-11-25', 'cdo_cents' => 8400, 'butuan_cents' => 8700],
+        ],
+    ];
+    $this->trip = fn (string $origin, string $date, array $extra = []) => $this->actingAs($this->admin)->postJson('/api/v1/trips', [
+        'origin' => $origin, 'destination' => 'Warehouse', 'customer_id' => $this->customer->id,
+        'cargo' => 'Supplies', 'weight_kg' => 100, 'distance_total_m' => 10_000,
+        'scheduled_at' => $date.'T07:00:00+08:00', 'status' => 'delivered', ...$extra,
+    ])->assertCreated()->json('data.id');
+});
+
+it('reviews and audits cutoff-specific pricing and uses the accepted prices when marking later invoices billed', function (): void {
+    $cdo = ($this->trip)('Cagayan de Oro City', '2026-11-20');
+    $butuan = ($this->trip)('Butuan Depot', '2026-11-25');
+    $manual = ($this->trip)('CDO', '2026-11-20', ['price_cents' => 500_000]);
+    $otherCutoff = ($this->trip)('Butuan', '2026-11-15');
+    $alreadyBilled = ($this->trip)('Butuan', '2026-11-20');
+    Invoice::query()->where('trip_id', $alreadyBilled)->update(['billed_at' => now()]);
+    $upload = fn (array $input) => $this->withToken($this->botToken)->postJson('/api/v1/assistant/billing-fuel', $input);
+    // An authenticated browser session cannot impersonate the Discord bridge.
+    $upload($this->upload)->assertForbidden();
+    auth()->forgetGuards();
+    $this->app['auth']->shouldUse('sanctum');
+    $upload([...$this->upload, 'channel_id' => '444444444444444444'])->assertForbidden();
+    $id = $upload($this->upload)->assertOk()->assertJsonPath('data.status', 'pending')->json('data.id');
+    $upload($this->upload)->assertOk()->assertJsonPath('data.id', $id);
+    $this->postJson("/api/v1/billing/fuel-reviews/{$id}", ['action' => 'approve'])->assertForbidden();
+
+    $this->actingAs($this->admin);
+    $invoice = fn (string $trip) => Invoice::query()->where('trip_id', $trip)->sole();
+    $bill = fn (string $trip) => $this->postJson('/api/v1/billing/trip-status', ['action' => 'billed', 'invoice_ids' => [$invoice($trip)->id]]);
+    $bill($cdo)->assertUnprocessable();
+    $this->postJson("/api/v1/billing/fuel-reviews/{$id}", ['action' => 'approve'])
+        ->assertOk()->assertJsonPath('data.changes_count', 2);
+    expect(Trip::findOrFail($cdo)->price_cents)->toBe(460_200)
+        ->and(Trip::findOrFail($butuan)->price_cents)->toBe(461_600)
+        ->and(Trip::findOrFail($manual)->price_cents)->toBe(500_000)
+        ->and(Trip::findOrFail($otherCutoff)->price_cents)->toBe(400_000)
+        ->and(Trip::findOrFail($alreadyBilled)->price_cents)->toBe(400_000);
+    $this->getJson("/api/v1/billing/fuel-reviews/{$id}/changes")->assertOk()
+        ->assertJsonCount(2, 'data')->assertJsonFragment(['market' => 'cdo', 'diesel_cents' => 8600, 'new_trip_price_cents' => 460_200]);
+    $late = ($this->trip)('CDO', '2026-11-25');
+    $this->postJson('/api/v1/billing/trip-status', ['action' => 'billed', 'invoice_ids' => [$invoice($late)->id], 'download_sheet' => true])
+        ->assertOk()->assertDownload('billing-sheet.pdf');
+    expect(Trip::findOrFail($late)->price_cents)->toBe(457_400)
+        ->and($invoice($late)->taxBaseCents())->toBe(457_400)
+        ->and($invoice($late)->billed_at)->not->toBeNull();
+    $bill($late)->assertNoContent();
+    $this->getJson('/api/v1/billing/fuel-reviews?cutoff=2026-11-16')->assertOk()->assertJsonPath('data.0.changes_count', 3);
+});
+
+it('registers the new private billing channel only for the server selected in settings', function (): void {
+    $assistant = app(AssistantService::class);
+    $assistant->update(['discord_billing_channel_id' => null, 'discord_billing_guild_id' => '555555555555555555']);
+    $this->withToken($this->botToken)->postJson('/api/v1/assistant/billing-fuel/channel', [
+        'channel_id' => '666666666666666666', 'guild_id' => '777777777777777777',
+    ])->assertForbidden();
+    $this->postJson('/api/v1/assistant/billing-fuel/channel', [
+        'channel_id' => '666666666666666666', 'guild_id' => '555555555555555555',
+    ])->assertOk()->assertJsonPath('data.channel_id', '666666666666666666');
+    $this->getJson('/api/v1/assistant/bot-config')
+        ->assertOk()->assertJsonPath('data.discord_billing_channel_id', '666666666666666666');
+});
+
+it('serves the three-day reminder and validates the upload date against the cutoff', function (): void {
+    $this->withToken($this->botToken)->getJson('/api/v1/assistant/billing-fuel/reminder?channel_id=111111111111111111')
+        ->assertOk()->assertJsonPath('data.reminder.start', '2026-11-16')->assertJsonPath('data.reminder.billing_to', '2026-11-28');
+    $this->travel(1)->days();
+    $this->getJson('/api/v1/assistant/billing-fuel/reminder?channel_id=111111111111111111')
+        ->assertOk()->assertJsonPath('data.reminder', null);
+    $this->postJson('/api/v1/assistant/billing-fuel', [...$this->upload, 'cutoff' => '2026-12-01'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['rows']);
+});
+
+it('shows separate approved and pending prices and retains earlier dates after a daily upload', function (): void {
+    $older = BillingFuelReview::create([...$this->upload, 'cutoff_start' => '2026-11-16', 'status' => 'approved', 'approved_at' => now()]);
+    BillingFuelReview::create([
+        ...$this->upload, 'cutoff_start' => '2026-11-16', 'attachment_id' => '444444444444444444',
+        'status' => 'approved', 'approved_at' => now(), 'rows' => [['date' => '2026-11-25', 'cdo_cents' => 8800, 'butuan_cents' => 9000]],
+    ]);
+    $pending = BillingFuelReview::create([
+        ...$this->upload, 'cutoff_start' => '2026-11-16', 'attachment_id' => '555555555555555555',
+        'rows' => [['date' => '2026-11-20', 'cdo_cents' => 9100, 'butuan_cents' => 9300]],
+    ]);
+    $overview = '/api/v1/assistant/billing-fuel/overview?channel_id=111111111111111111';
+    $this->withToken($this->botToken)->getJson($overview.'&discord_user_id=777777777777777777')->assertForbidden();
+    $this->getJson($overview.'&discord_user_id=222222222222222222&latest=1')->assertOk()
+        ->assertJsonPath('data.approved_prices.0.cdo_cents', 8800)
+        ->assertJsonPath('data.approved_prices.1.cdo_cents', 8600)
+        ->assertJsonPath('data.submitted_prices.0.cdo_cents', 9100)
+        ->assertJsonPath('data.pending_count', 1);
+
+    $this->actingAs($this->admin)->postJson("/api/v1/billing/fuel-reviews/{$pending->id}", ['action' => 'dismiss'])->assertOk();
+    $late = ($this->trip)('CDO', '2026-11-20');
+    $invoice = Invoice::query()->where('trip_id', $late)->sole();
+    $this->postJson('/api/v1/billing/trip-status', ['action' => 'billed', 'invoice_ids' => [$invoice->id]])->assertNoContent();
+    expect(Trip::findOrFail($late)->price_cents)->toBe(460_200)
+        ->and($older->changes()->count())->toBe(1);
+});

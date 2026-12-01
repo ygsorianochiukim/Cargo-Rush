@@ -32,6 +32,13 @@ class BillingCutoff
         return $date === null ? null : self::forDate($date);
     }
 
+    public static function tripDay(Trip $trip): ?string
+    {
+        $date = $trip->deliveryLog?->delivered_at ?? $trip->scheduled_at;
+
+        return $date?->copy()->setTimezone(self::TIMEZONE)->toDateString();
+    }
+
     /** @return array{start: string, end: string, billing_from: string, billing_to: string, payment_target: string} */
     public static function forDate(CarbonInterface $date): array
     {

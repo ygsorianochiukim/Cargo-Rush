@@ -184,6 +184,7 @@ class BillingService
                 abort_if($status === null, 422, "{$invoice->number} is not an active trip invoice.");
 
                 if ($action === 'billed' && $status === 'pending') {
+                    app(BillingFuel::class)->beforeBilling($invoice);
                     $invoice->update(['billed_at' => now()]);
                 } elseif ($action === 'paid' && $status !== 'paid') {
                     abort_unless($status === 'billed', 422, "Mark {$invoice->number} as billed before recording payment.");

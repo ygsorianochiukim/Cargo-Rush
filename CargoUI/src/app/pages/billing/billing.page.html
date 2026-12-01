@@ -34,6 +34,10 @@
   </p>
 
   <div class="flex flex-wrap items-center gap-2">
+    @if (fuelCutoff()) {
+      <button type="button" class="h-10 rounded-control border border-cr-line bg-cr-surface px-3 text-sm font-semibold text-cr-blue"
+        [attr.aria-expanded]="showFuel()" (click)="showFuel.set(!showFuel())">Fuel pricing history</button>
+    }
     <button
       type="button"
       class="flex h-10 items-center gap-1.5 rounded-control bg-cr-blue px-3 text-[14px] font-semibold whitespace-nowrap text-cr-surface transition-colors hover:bg-cr-blue-hover sm:px-4"
@@ -62,6 +66,10 @@
     </button>
   </div>
 </div>
+
+@if (showFuel() && fuelCutoff(); as cutoff) {
+  <app-billing-fuel class="mb-4 block" [cutoff]="cutoff" [canManage]="canManage()" (applied)="list.refresh()" />
+}
 
 <app-filter-bar
   [options]="filters()"

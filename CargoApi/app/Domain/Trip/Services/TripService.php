@@ -19,6 +19,7 @@ use App\Domain\Dispatch\Models\DispatchRecord;
 use App\Domain\Finance\Services\FinanceService;
 use App\Domain\Inspection\Services\InspectionService;
 use App\Domain\Notification\Services\NotificationService;
+use App\Domain\Pricing\DTO\QuoteBreakdown;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
@@ -417,6 +418,20 @@ class TripService
                 ownerShareCents: $ownerShare,
             );
         }
+    }
+
+    public function applyBillingFuelQuote(Trip $trip, QuoteBreakdown $quote): void
+    {
+        $posted = $trip->isBilled();
+        if ($posted) {
+            $this->takeOffTheBooks($trip);
+        }
+
+        $trip->forceFill(['price_cents' => $quote->cents, ...$quote->traceColumns()])->save();
+        if ($posted) {
+            $this->rebook($trip);
+        }
+        $this->costs->syncTrip($trip);
     }
 
     private function rebook(Trip $trip): void

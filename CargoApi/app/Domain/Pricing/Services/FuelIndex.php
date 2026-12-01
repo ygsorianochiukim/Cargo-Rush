@@ -13,10 +13,10 @@ class FuelIndex
     public function __construct(private readonly DieselPriceRepository $prices) {}
 
     /** @return array{cents: int, bp: int, stepped: bool, pesos_above: int, rule: string} */
-    public function surchargeFor(PricingBracket $bracket, int $cardCents, ?PricingZone $zone = null): array
+    public function surchargeFor(PricingBracket $bracket, int $cardCents, ?PricingZone $zone = null, ?int $dieselCents = null): array
     {
         $baseline = $this->baselineFor($zone);
-        $current = $this->currentPriceCents();
+        $current = $dieselCents ?? $this->currentPriceCents();
 
         if ($bracket->hasDieselStep()) {
             return [
@@ -28,7 +28,7 @@ class FuelIndex
             ];
         }
 
-        $bp = $this->adjustmentBp($zone);
+        $bp = $this->adjustmentBp($zone, $current);
 
         return [
             'cents' => $this->apply($cardCents, $bp) - $cardCents,
@@ -39,9 +39,9 @@ class FuelIndex
         ];
     }
 
-    public function adjustmentBp(?PricingZone $zone = null): int
+    public function adjustmentBp(?PricingZone $zone = null, ?int $dieselCents = null): int
     {
-        $current = $this->prices->current();
+        $current = $dieselCents ?? $this->currentPriceCents();
 
         if ($current === null) {
             return 0;
@@ -53,7 +53,7 @@ class FuelIndex
             return 0;
         }
 
-        $moveBp = (int) round((($current->price_per_litre_cents - $baseline) / $baseline) * 10_000);
+        $moveBp = (int) round((($current - $baseline) / $baseline) * 10_000);
         $sensitivity = (float) config('cargo.diesel.sensitivity');
         $cap = abs((int) config('cargo.diesel.cap_bp'));
 

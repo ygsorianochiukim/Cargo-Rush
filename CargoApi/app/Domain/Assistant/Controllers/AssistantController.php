@@ -36,7 +36,7 @@ class AssistantController extends ApiController
     public function update(AssistantSettingsRequest $request): JsonResponse
     {
         $input = $request->toInput();
-        $developerFields = [...AssistantSetting::CHANNEL_FIELDS, 'discord_payment_alert_pesos'];
+        $developerFields = [...AssistantSetting::CHANNEL_FIELDS, 'discord_payment_alert_pesos', 'discord_billing_guild_id'];
         abort_if(
             array_intersect_key($input, array_flip($developerFields)) !== []
                 && ! $request->user()->hasPermission(Permission::DEVELOPER_ACCESS),
@@ -128,6 +128,7 @@ class AssistantController extends ApiController
             'error' => ['nullable', 'string', 'max:300'],
             'finance_error' => ['nullable', 'string', 'max:300'],
             'hr_error' => ['nullable', 'string', 'max:300'],
+            'billing_error' => ['nullable', 'string', 'max:300'],
         ]);
 
         $this->assistant->reportStatus($status);
@@ -233,7 +234,7 @@ class AssistantController extends ApiController
     {
         $overview = $this->assistant->overview();
         if (! request()->user()->hasPermission(Permission::DEVELOPER_ACCESS)) {
-            foreach ([...AssistantSetting::CHANNEL_FIELDS, 'discord_payment_alert_pesos'] as $field) {
+            foreach ([...AssistantSetting::CHANNEL_FIELDS, 'discord_payment_alert_pesos', 'discord_billing_guild_id'] as $field) {
                 unset($overview[$field]);
             }
         }

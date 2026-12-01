@@ -30,7 +30,7 @@ class PricingService
         return $this->breakdown($trip)->cents;
     }
 
-    public function breakdown(Trip $trip): QuoteBreakdown
+    public function breakdown(Trip $trip, ?int $dieselCents = null): QuoteBreakdown
     {
         return $this->breakdownFor(
             distanceM: (int) $trip->distance_total_m,
@@ -39,6 +39,7 @@ class PricingService
             truckSizeId: $trip->truck_size_id,
             zoneId: $trip->pricing_zone_id,
             pinned: (bool) $trip->zone_pinned,
+            dieselCents: $dieselCents,
         );
     }
 
@@ -49,6 +50,7 @@ class PricingService
         ?string $truckSizeId = null,
         ?string $zoneId = null,
         bool $pinned = false,
+        ?int $dieselCents = null,
     ): QuoteBreakdown {
         $km = $this->kilometres($distanceM);
         $weightKg = max(0, $weightKg);
@@ -88,7 +90,8 @@ class PricingService
         }
 
         $card = $bracket->priceFor($cardKm, $weightKg);
-        $fuel = $this->fuel->surchargeFor($bracket, $card, $zone);
+        $dieselCents ??= $this->fuel->currentPriceCents();
+        $fuel = $this->fuel->surchargeFor($bracket, $card, $zone, $dieselCents);
         $step = (int) $bracket->diesel_step_cents;
         $cbm = $this->scaledCbm($truckSizeId);
         $cardCbm = $this->cardCbm();
@@ -115,7 +118,7 @@ class PricingService
             bracketId: $bracket->id,
             bracketLabel: $bracket->label,
             bracketRange: $bracket->range(),
-            dieselCents: $this->fuel->currentPriceCents(),
+            dieselCents: $dieselCents,
             dieselBaselineCents: $this->fuel->baselineFor($zone),
             dieselStepCents: $step,
             dieselPesosAbove: $fuel['pesos_above'],
