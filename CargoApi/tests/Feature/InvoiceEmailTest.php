@@ -39,7 +39,8 @@ it('sends one combined PDF per customer and cutoff in a billing selection', func
     Bus::fake([SendInvoiceEmail::class]);
     Http::fake([config('services.invoice_email.webhook_url') => Http::response(['status' => 'sent'])]);
     $this->travelTo(now()->setDate(2026, 12, 10));
-    $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', $this->sender)->assertOk();
+    $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', [...$this->sender, 'next_billing_number' => 37])
+        ->assertOk()->assertJsonPath('data.next_billing_number', 37);
     $address = 'customer@example.com';
     $first = ($this->invoice)($address, date: '2026-12-01T10:00:00+08:00');
     $second = ($this->invoice)($address, $first->customer, '2026-12-02T10:00:00+08:00');
@@ -53,16 +54,24 @@ it('sends one combined PDF per customer and cutoff in a billing selection', func
     $deliveries = InvoiceEmailDelivery::query()->get();
     $group = $deliveries->sole(fn (InvoiceEmailDelivery $delivery): bool => count($delivery->invoiceIds()) === 2);
     expect($group->invoiceIds())->toBe([$first->id, $second->id])
-        ->and($group->document['billing_sheet_html'])->toContain($first->number, $second->number, '2026-12-01', '2026-12-02')
-        ->not->toContain($otherCutoff->number, $otherCustomer->number);
+        ->and($group->billing_number)->toBe('037')
+        ->and($second->refresh()->billing_number)->toBe('037')
+        ->and($deliveries->pluck('billing_number')->sort()->values()->all())->toBe(['037', '038', '039'])
+        ->and($group->document['billing_sheet_html'])->toContain('<strong>Invoice number</strong> 037', '2026-12-01', '2026-12-02')
+        ->not->toContain($first->number, $second->number, '2026-12-06');
+    $this->getJson('/api/v1/automation/invoice-email')->assertOk()->assertJsonPath('data.next_billing_number', 40);
+    $this->putJson('/api/v1/automation/invoice-email', [...$this->sender, 'next_billing_number' => 37])
+        ->assertUnprocessable()->assertJsonValidationErrors('next_billing_number');
     $job = new SendInvoiceEmail($this->company->id, $group->id);
     app()->call([$job, 'handle']);
 
     Http::assertSentCount(1);
     Http::assertSent(fn (Request $request): bool => $request['invoice_numbers'] === [$first->number, $second->number]
         && $request['invoice_ids'] === [$first->id, $second->id]
-        && str_contains($request['message'], "invoices {$first->number}, {$second->number}")
-        && $request['attachment']['filename'] === 'billing-sheet-2026-11-26-2026-12-05.pdf'
+        && $request['invoice_number'] === '037'
+        && $request['subject'] === 'Billing sheet for invoice 037'
+        && str_contains($request['message'], 'invoice 037')
+        && $request['attachment']['filename'] === 'billing-sheet-037.pdf'
         && str_starts_with(base64_decode($request['attachment']['base64'], true), '%PDF'));
     $this->getJson('/api/v1/billing/email-history?search='.$second->number)->assertOk()
         ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.invoice_numbers', [$first->number, $second->number])
@@ -99,8 +108,8 @@ it('queues the downloaded billing sheet layout once and records the confirmed se
         && str_starts_with($request['message'], "Hello Customer for email,\n\n")
         && str_contains($request['message'], 'Billing cutoff: ')
         && str_contains($request['message'], Format::date($request['billing_cutoff']['end']))
-        && $request['subject'] === "Billing sheet for invoice {$invoice->number}"
-        && $request['attachment']['filename'] === 'billing-sheet-'.$invoice->number.'.pdf'
+        && $request['subject'] === 'Billing sheet for invoice 001'
+        && $request['attachment']['filename'] === 'billing-sheet-001.pdf'
         && str_starts_with(base64_decode($request['attachment']['base64'], true), '%PDF'));
 
     $this->getJson('/api/v1/billing/email-history?search=customer%40example.com')->assertOk()
@@ -163,7 +172,8 @@ it('retries a skipped group as one email', function (): void {
 
     $this->patchJson("/api/v1/customers/{$first->customer_id}", ['billing_email' => 'accounts@example.com'])->assertOk();
     $retry = "/api/v1/billing/email-history/{$previous->id}/retry";
-    $this->postJson($retry)->assertAccepted()->assertJsonPath('data.invoice_ids', [$first->id, $second->id]);
+    $this->postJson($retry)->assertAccepted()->assertJsonPath('data.invoice_ids', [$first->id, $second->id])
+        ->assertJsonPath('data.billing_number', $previous->billing_number);
     $this->postJson($retry)->assertConflict();
     Http::assertSentCount(1);
 });

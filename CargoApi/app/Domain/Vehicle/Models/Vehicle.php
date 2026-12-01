@@ -28,7 +28,7 @@ class Vehicle extends Model
         'plate', 'model', 'registration_no', 'capacity_kg', 'status',
         'driver_id', 'truck_category_id', 'truck_size_id', 'odometer_km', 'next_service_km',
         'arrangement', 'wheels', 'owner_name', 'owner_contact',
-        'rent_cents', 'share_bp', 'owner_trucker_id',
+        'rent_cents', 'rent_due_day', 'share_bp', 'owner_trucker_id',
     ];
 
     protected function casts(): array
@@ -39,6 +39,7 @@ class Vehicle extends Model
             'next_service_km' => 'integer',
             'wheels' => 'integer',
             'rent_cents' => 'integer',
+            'rent_due_day' => 'integer',
             'share_bp' => 'integer',
             'status' => StatusValue::class,
             'arrangement' => VehicleArrangement::class,

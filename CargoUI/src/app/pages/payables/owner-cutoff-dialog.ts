@@ -9,7 +9,7 @@ import {
   signal,
 } from '@angular/core';
 
-import { OwnerCutoff, OwnerTransaction, PayableLine } from '../../models/finance/payables.model';
+import { OwnerCutoff, PayableLine } from '../../models/finance/payables.model';
 import { FinanceService } from '../../services/finance/finance.service';
 import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
@@ -20,6 +20,8 @@ import { COST_KINDS, costWord, cutoffState, percent } from '../owner-pay-report/
 import { OwnerStatementDownload } from '../owner-pay-report/owner-statement-download';
 
 import { TableView } from '../../shared/table-view';
+
+export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'period_start' | 'period_end' | 'period_label'>;
 
 @Component({
   selector: 'app-owner-cutoff-dialog',
@@ -108,7 +110,12 @@ import { TableView } from '../../shared/table-view';
             >
               {{ money(c.net_cents < 0 ? -c.net_cents : c.net_cents) }}
             </p>
-            <p class="text-[11px] text-cr-ink-muted">Billing date {{ date(c.due_on) }}</p>
+            <p class="text-[11px] text-cr-ink-muted">Scheduled payment {{ date(c.due_on) }}</p>
+            @if (c.state === 'paid' && c.settlement; as settlement) {
+              <p class="text-[11px] text-cr-ink-muted">
+                {{ settlement.kind === 'payout' ? 'Paid' : 'Costs charged' }} {{ date(settlement.occurred_on) }}
+              </p>
+            }
           </div>
         </div>
 
@@ -267,7 +274,7 @@ import { TableView } from '../../shared/table-view';
 
         @if (c.state === 'unpaid') {
           <div class="mt-4 grid gap-3 sm:grid-cols-2">
-            <app-field label="DATE PAID">
+            <app-field [label]="c.net_cents > 0 ? 'Payment date' : 'Date charged'">
               <input
                 type="date"
                 [class]="inputClass"
@@ -376,7 +383,7 @@ import { TableView } from '../../shared/table-view';
 export class OwnerCutoffDialog {
   private readonly finance = inject(FinanceService);
 
-  readonly line = input.required<PayableLine>();
+  readonly line = input.required<OwnerCutoffSelection>();
 
   readonly settled = output<void>();
   readonly closed = output<void>();

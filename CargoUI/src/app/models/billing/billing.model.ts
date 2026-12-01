@@ -15,6 +15,7 @@ export interface BillingCutoff {
 export interface Invoice extends Timestamped {
   id: string;
   number: string;
+  billing_number?: string | null;
   customer: string;
   customer_id: string | null;
   payee: string | null;

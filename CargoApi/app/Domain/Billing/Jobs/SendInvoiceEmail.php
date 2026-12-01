@@ -75,6 +75,11 @@ class SendInvoiceEmail implements ShouldBeEncrypted, ShouldQueue
             $subject = $grouped ? "Billing sheet for {$customer} - {$period}" : "Billing sheet for invoice {$record->invoice_number}";
             $filename = $grouped ? 'billing-sheet-'.$cutoff['start'].'-'.$cutoff['end'].'.pdf' : 'billing-sheet-'.$record->invoice_number.'.pdf';
             $description = $grouped ? 'invoices '.implode(', ', $numbers) : "invoice {$record->invoice_number}";
+            if ($record->billing_number !== null) {
+                $description = "invoice {$record->billing_number}";
+                $subject = "Billing sheet for {$description}";
+                $filename = 'billing-sheet-'.$record->billing_number.'.pdf';
+            }
             $message = "Hello {$customer},\n\nPlease find the billing sheet for {$description} attached."
                 .($period ? "\n\nBilling cutoff: {$period}." : '')
                 ."\n\nThank you,\n{$record->sender_name}";
@@ -82,7 +87,8 @@ class SendInvoiceEmail implements ShouldBeEncrypted, ShouldQueue
             try {
                 $response = $request->post(config('services.invoice_email.webhook_url'), [
                     'event' => 'invoice.billed', 'delivery_id' => $record->id,
-                    'invoice_id' => $record->invoice_id, 'invoice_number' => $record->invoice_number,
+                    'invoice_id' => $record->invoice_id, 'invoice_number' => $record->billing_number ?? $record->invoice_number,
+                    'billing_number' => $record->billing_number,
                     'invoice_ids' => $ids, 'invoice_numbers' => $numbers,
                     'to' => $record->recipient_email, 'from' => $record->sender_email, 'from_name' => $record->sender_name,
                     'subject' => $subject,

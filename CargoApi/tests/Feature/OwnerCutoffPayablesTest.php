@@ -475,7 +475,14 @@ describe('settling a cutoff', function (): void {
     });
 
     it('pays the share less costs and takes the costs off the wallet', function (): void {
-        $payout = ($this->settle)(['method' => 'cash', 'cleared' => true, 'reference' => 'CV-1001'])
+        $date = $this->closed->end->copy()->addDay()->toDateString();
+        $reportUrl = '/api/v1/finance/payables/trucks?basis=owner&date='.$this->closed->end->toDateString();
+        $this->actingAs($this->admin)->getJson($reportUrl)->assertOk()
+            ->assertJsonPath('data.owner_payments.0.id', $this->owner->id)
+            ->assertJsonPath('data.owner_payments.0.state', 'unpaid')
+            ->assertJsonPath('data.owner_payments.0.settlement', null);
+
+        $payout = ($this->settle)(['method' => 'cash', 'cleared' => true, 'reference' => 'CV-1001', 'occurred_on' => $date])
             ->assertCreated()
             ->json('data');
 
@@ -513,6 +520,12 @@ describe('settling a cutoff', function (): void {
             ->and($cutoff['settlement']['kind'])->toBe('payout')
             ->and($cutoff['settlement']['amount_cents'])->toBe(920_000)
             ->and($cutoff['runs'][0]['state'])->toBe('paid');
+        $this->getJson($reportUrl)->assertOk()
+            ->assertJsonPath('data.owner_payments.0.state', 'paid')
+            ->assertJsonPath('data.owner_payments.0.due_on', $cutoff['due_on'])
+            ->assertJsonPath('data.owner_payments.0.settlement.occurred_on', $date)
+            ->assertJsonPath('data.owner_payments.0.settlement.reference', 'CV-1001')
+            ->assertJsonPath('data.owner_payments.0.net_cents', 920_000);
     });
 
     it('keeps the cutoff on the list while the transfer is on its way', function (): void {

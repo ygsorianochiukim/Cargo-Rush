@@ -16,12 +16,12 @@ class InvoiceEmailDelivery extends Model
     public const RETRYABLE = ['skipped', 'failed'];
 
     protected $fillable = [
-        'invoice_id', 'customer_id', 'invoice_number', 'billed_at', 'recipient_email', 'sender_email',
+        'invoice_id', 'customer_id', 'invoice_number', 'billing_number', 'billed_at', 'recipient_email', 'sender_email',
         'sender_name', 'status', 'detail', 'http_status', 'triggered_by', 'attempted_at', 'document', 'invoice_ids', 'invoice_numbers',
     ];
 
     protected $visible = [
-        'id', 'invoice_id', 'invoice_number', 'recipient_email', 'sender_email', 'sender_name',
+        'id', 'invoice_id', 'invoice_number', 'billing_number', 'recipient_email', 'sender_email', 'sender_name',
         'status', 'detail', 'http_status', 'triggered_by', 'billed_at', 'attempted_at', 'created_at', 'updated_at', 'invoice_ids', 'invoice_numbers',
     ];
 
@@ -51,6 +51,7 @@ class InvoiceEmailDelivery extends Model
     {
         return in_array($invoice->tripBillingStatus(), ['billed', 'paid'], true)
             && $invoice->billed_at?->eq($this->billed_at)
+            && $invoice->billing_number === $this->billing_number
             && $invoice->customer_id === $this->customer_id;
     }
 }

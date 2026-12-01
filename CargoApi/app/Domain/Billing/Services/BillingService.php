@@ -8,9 +8,11 @@ use App\Domain\Billing\DTO\InvoiceData;
 use App\Domain\Billing\DTO\TaxBreakdown;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Repositories\InvoiceRepository;
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\StatusValue;
+use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\RateBook;
 use App\Domain\Trip\Models\Trip;
 use Carbon\CarbonInterface;
@@ -25,6 +27,8 @@ use RuntimeException;
 
 class BillingService
 {
+    public const MAX_BILLING_NUMBER = 999_999_999;
+
     public function __construct(
         private readonly InvoiceRepository $invoices,
         private readonly TaxService $tax,
@@ -114,6 +118,7 @@ class BillingService
                 : StatusValue::Pending->value;
             if ($cancelling || $invoice->status === StatusValue::Cancelled) {
                 $attributes['billed_at'] = null;
+                $attributes['billing_number'] = null;
             }
 
             $invoice->update($attributes);
@@ -187,7 +192,6 @@ class BillingService
 
                 if ($action === 'billed' && $status === 'pending') {
                     app(BillingFuel::class)->beforeBilling($invoice);
-                    $invoice->update(['billed_at' => $billedAt]);
                     $newlyBilled->push($invoice);
                 } elseif ($action === 'paid' && $status !== 'paid') {
                     abort_unless($status === 'billed', 422, "Mark {$invoice->number} as billed before recording payment.");
@@ -200,6 +204,20 @@ class BillingService
             }
 
             if ($newlyBilled->isNotEmpty()) {
+                $newlyBilled->loadMissing(['trip.deliveryLog']);
+                $groups = $newlyBilled->groupBy(BillingCutoff::sheetGroupKey(...));
+                $company = Company::query()->lockForUpdate()->findOrFail($newlyBilled->first()->company_id);
+                $next = (int) $company->next_billing_number;
+                abort_if($next + $groups->count() - 1 > self::MAX_BILLING_NUMBER, 422, 'The billing invoice number sequence is full.');
+
+                foreach ($groups as $group) {
+                    $number = str_pad((string) $next++, 3, '0', STR_PAD_LEFT);
+                    foreach ($group as $invoice) {
+                        $invoice->forceFill(['billed_at' => $billedAt, 'billing_number' => $number])->save();
+                    }
+                }
+
+                $company->forceFill(['next_billing_number' => $next, 'last_billing_number' => $next - 1])->save();
                 app(InvoiceEmailService::class)->queueBilled($newlyBilled, $userId);
             }
 

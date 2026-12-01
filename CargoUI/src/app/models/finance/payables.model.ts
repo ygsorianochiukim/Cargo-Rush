@@ -24,6 +24,7 @@ export interface TruckPayablesCutoff {
   billing_on: string | null;
   open: boolean;
   total_cents: number;
+  owner_payments: OwnerPaymentRow[];
   trucks: {
     id: string;
     plate: string | null;
@@ -118,6 +119,16 @@ export interface OwnerSettlement {
   method: string | null;
   occurred_on: string | null;
   status: string;
+}
+
+export interface OwnerPaymentRow {
+  id: string;
+  name: string;
+  plates: string;
+  due_on: string;
+  state: OwnerCutoffState;
+  net_cents: number;
+  settlement: OwnerSettlement | null;
 }
 
 export interface OwnerCutoff {

@@ -27,7 +27,7 @@ class Expense extends Model
     protected $fillable = [
         'category_id', 'truck_id', 'trip_id', 'vehicle_id', 'driver_id', 'supplier_id', 'asset_id',
         'payment_source_id', 'pay_schedule', 'ledger_entry_id', 'date', 'amount_cents', 'currency', 'is_vatable',
-        'payee', 'reference', 'note', 'status', 'recorded_by', 'scheduled_expense_id', 'scheduled_due_on',
+        'payee', 'reference', 'note', 'status', 'recorded_by', 'scheduled_expense_id', 'scheduled_due_on', 'rent_period',
     ];
 
     protected function casts(): array

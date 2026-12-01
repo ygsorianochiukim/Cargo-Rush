@@ -33,7 +33,7 @@ class InvoiceEmailService
     public function queueBilled(Collection $invoices, ?int $userId): void
     {
         $invoices->loadMissing(['customer', 'trip.deliveryLog']);
-        foreach ($invoices->groupBy($this->groupKey(...)) as $group) {
+        foreach ($invoices->groupBy(BillingCutoff::sheetGroupKey(...)) as $group) {
             $this->queue($group, $userId);
         }
     }
@@ -46,20 +46,11 @@ class InvoiceEmailService
             $ids = $previous->invoiceIds();
             $invoices = Invoice::query()->with(['customer', 'trip.deliveryLog'])->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
             abort_unless($invoices->count() === count($ids) && $invoices->every($previous->matchesInvoice(...))
-                && $invoices->groupBy($this->groupKey(...))->count() === 1, 422, 'The billed invoices changed since this email attempt.');
+                && $invoices->groupBy(BillingCutoff::sheetGroupKey(...))->count() === 1, 422, 'The billed invoices changed since this email attempt.');
             abort_unless($previous->canRetry(), 409, 'This email attempt can no longer be retried. Refresh to see its latest status.');
 
             return $this->queue($invoices, $userId, requireAddresses: true, approvedRecipient: $approvedRecipient);
         }, 3);
-    }
-
-    private function groupKey(Invoice $invoice): string
-    {
-        $cutoff = BillingCutoff::forInvoice($invoice);
-
-        return $cutoff === null || $invoice->customer_id === null
-            ? $invoice->id
-            : implode('|', [$invoice->customer_id, $cutoff['start'], $invoice->currency]);
     }
 
     /** @param Collection<int, Invoice> $invoices */
@@ -82,6 +73,7 @@ class InvoiceEmailService
             'invoice_id' => $invoice->id,
             'customer_id' => $invoice->customer_id,
             'invoice_number' => $invoice->number,
+            'billing_number' => $invoice->billing_number,
             'invoice_ids' => $invoices->modelKeys(),
             'invoice_numbers' => $invoices->pluck('number')->values()->all(),
             'billed_at' => $invoice->billed_at,

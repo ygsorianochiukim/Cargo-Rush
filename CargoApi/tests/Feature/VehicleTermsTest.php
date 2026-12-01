@@ -126,10 +126,11 @@ describe('the terms', function (): void {
             ->assertJsonPath('data.shares_revenue', false);
     });
 
-    it('insists on the rent for a flat-rented truck', function (): void {
-        ($this->add)(['arrangement' => 'rented'])
-            ->assertStatus(422)
-            ->assertJsonPath('errors.rent_cents.0', 'Enter the monthly rent for this truck.');
+    it('saves a flat-rented truck with a payment day and no rent amount', function (): void {
+        ($this->add)(['arrangement' => 'rented', 'rent_due_day' => 0])->assertJsonValidationErrors('rent_due_day');
+        ($this->add)(['arrangement' => 'rented', 'rent_due_day' => 15])->assertCreated()
+            ->assertJsonPath('data.rent_cents', null)
+            ->assertJsonPath('data.rent_due_day', 15);
     });
 
     it('takes a flat-rented truck with its monthly figure', function (): void {

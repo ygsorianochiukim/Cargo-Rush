@@ -56,7 +56,7 @@ class TruckRentService
         return $raised;
     }
 
-    public function chargeDueFor(Vehicle $vehicle, CarbonInterface $today, ?ExpenseCategory $category = null): int
+    public function chargeDueFor(Vehicle $vehicle, CarbonInterface $today, ?ExpenseCategory $category = null, bool $updateDueDate = false): int
     {
         if (! $vehicle->chargesRent()) {
             return 0;
@@ -71,7 +71,7 @@ class TruckRentService
                 continue;
             }
 
-            if ($this->charge($vehicle, $month, $category) !== null) {
+            if ($this->charge($vehicle, $month, $category, $updateDueDate && $month->eq($current)) !== null) {
                 $raised++;
             }
         }
@@ -79,7 +79,7 @@ class TruckRentService
         return $raised;
     }
 
-    public function charge(Vehicle $vehicle, CarbonInterface $month, ?ExpenseCategory $category = null): ?Expense
+    public function charge(Vehicle $vehicle, CarbonInterface $month, ?ExpenseCategory $category = null, bool $updateDueDate = false): ?Expense
     {
         if (! $vehicle->chargesRent()) {
             return null;
@@ -87,30 +87,46 @@ class TruckRentService
 
         $period = $month->copy()->startOfMonth();
 
-        $existing = Expense::query()
-            ->where('vehicle_id', $vehicle->getKey())
-            ->whereHas('category', static fn ($query) => $query->where('key', self::CATEGORY_KEY))
-            ->whereDate('date', $period->copy()->endOfMonth()->toDateString())
-            ->exists();
+        return DB::transaction(function () use ($vehicle, $period, $category, $updateDueDate): ?Expense {
+            $vehicle = Vehicle::query()->lockForUpdate()->find($vehicle->getKey());
+            if ($vehicle === null || ! $vehicle->chargesRent()) {
+                return null;
+            }
 
-        if ($existing) {
-            return null;
-        }
+            $monthEnd = $period->copy()->endOfMonth()->toDateString();
+            $due = $vehicle->rent_due_day === null ? null : $period->copy()->day(min($vehicle->rent_due_day, $period->daysInMonth))->toDateString();
+            $existing = Expense::query()->where('vehicle_id', $vehicle->getKey())
+                ->whereHas('category', static fn ($query) => $query->where('key', self::CATEGORY_KEY))
+                ->where(function ($query) use ($period, $monthEnd): void {
+                    $query->whereDate('rent_period', $period->toDateString())
+                        ->orWhere(fn ($legacy) => $legacy->whereNull('rent_period')->where(fn ($match) => $match
+                            ->whereDate('date', $monthEnd)
+                            ->orWhereLike('reference', 'RENT % '.$period->format('Y-m'))));
+                })
+                ->lockForUpdate()->first();
+            if ($existing !== null) {
+                if ($updateDueDate && $existing->status === StatusValue::Pending) {
+                    $existing->update(['scheduled_due_on' => $due ?? $monthEnd, 'rent_period' => $period->toDateString()]);
+                }
 
-        $reference = sprintf('RENT %s %s', $vehicle->plate ?? 'UNPLATED', $period->format('Y-m'));
+                return null;
+            }
 
-        return DB::transaction(fn (): Expense => Expense::create([
-            'category_id' => ($category ?? $this->category())->getKey(),
-            'truck_id' => $this->ledgerTruckFor($vehicle),
-            'vehicle_id' => $vehicle->getKey(),
-            'date' => $period->copy()->endOfMonth()->toDateString(),
-            'amount_cents' => (int) $vehicle->rent_cents,
-            'currency' => 'PHP',
-            'payee' => $vehicle->ownerPartner?->name ?? $vehicle->owner_name,
-            'reference' => $reference,
-            'note' => sprintf('Monthly rent for %s', $period->format('F Y')),
-            'status' => StatusValue::Pending->value,
-        ]));
+            return Expense::create([
+                'category_id' => ($category ?? $this->category())->getKey(),
+                'truck_id' => $this->ledgerTruckFor($vehicle),
+                'vehicle_id' => $vehicle->getKey(),
+                'date' => $monthEnd,
+                'rent_period' => $period->toDateString(),
+                'scheduled_due_on' => $due,
+                'amount_cents' => (int) $vehicle->rent_cents,
+                'currency' => 'PHP',
+                'payee' => $vehicle->ownerPartner?->name ?? $vehicle->owner_name,
+                'reference' => sprintf('RENT %s %s', $vehicle->plate ?? 'UNPLATED', $period->format('Y-m')),
+                'note' => sprintf('Monthly rent for %s', $period->format('F Y')),
+                'status' => StatusValue::Pending->value,
+            ]);
+        }, 3);
     }
 
     private function ledgerTruckFor(Vehicle $vehicle): ?string

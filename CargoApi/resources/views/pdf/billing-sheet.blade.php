@@ -49,6 +49,8 @@
         $cutoff = $first['cutoff'];
         $billedDates = $rows->pluck('billed_date')->filter()->unique()->sort()->values();
         $invoiceNumbers = $rows->pluck('invoice.number')->unique()->sort(SORT_NATURAL)->values();
+        $invoiceNumber = $first['invoice']->billing_number ?? ($invoiceNumbers->first().($invoiceNumbers->count() > 1
+            ? ' to '.$invoiceNumbers->last().' ('.$invoiceNumbers->count().' selected)' : ''));
         $money = static fn ($cents) => number_format($cents / 100, 2);
     @endphp
     <section class="section">
@@ -66,7 +68,7 @@
             </td>
             <td class="right">
                 <p><strong>Date</strong> {{ $billedDates->isEmpty() ? '-' : $formatDate($billedDates->first()) }}{{ $billedDates->count() > 1 ? ' to '.$formatDate($billedDates->last()) : '' }}</p>
-                <p><strong>Invoice number</strong> {{ $invoiceNumbers->first() }}{{ $invoiceNumbers->count() > 1 ? ' to '.$invoiceNumbers->last().' ('.$invoiceNumbers->count().' selected)' : '' }}</p>
+                <p><strong>Invoice number</strong> {{ $invoiceNumber }}</p>
                 <p><strong>Covered dates</strong> {{ $formatDate($cutoff['start']) }} to {{ $formatDate($cutoff['end']) }}</p>
             </td>
         </tr></table>

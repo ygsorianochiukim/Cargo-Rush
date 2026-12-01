@@ -19,6 +19,11 @@ function sharesRevenue(values: Record<string, unknown>): boolean {
   return values['arrangement'] === 'rented_share' || values['arrangement'] === 'subcontracted';
 }
 
+const rentDays = Array.from({ length: 31 }, (_, index) => {
+  const day = String(index + 1);
+  return { value: day, label: `Day ${day}` };
+});
+
 export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehicle> {
   const vehicles = inject(VehicleService);
   const drivers = inject(DriverService);
@@ -119,12 +124,13 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
             { value: 'rented', label: 'Rented — flat monthly fee' },
             { value: 'rented_share', label: 'Rented — share of what it earns' },
             { value: 'subcontracted', label: 'Sub-contracted' },
-          ].filter(({ value }) => value === 'owned' || value === 'subcontracted' || value === initialValue),
+          ].filter(({ value }) => value !== 'rented_share' || value === initialValue),
       },
       {
         key: 'wheels',
         label: 'Wheels',
         kind: 'number',
+        blank: '',
         min: 4,
         max: 22,
         showWhen: (values) => isHired(values),
@@ -145,11 +151,20 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
       },
       {
         key: 'rent_cents',
-        label: 'Monthly rent (₱)',
-        kind: 'number',
+        label: 'Monthly rent (₱, optional)',
+        kind: 'money',
+        blank: '',
         min: 0,
         showWhen: (values) => values['arrangement'] === 'rented',
-        hint: 'Billed on the first of each month, whether it runs or not.',
+        hint: 'Leave blank to save the truck without creating a rent payable.',
+      },
+      {
+        key: 'rent_due_day',
+        label: 'Monthly payment day',
+        kind: 'select',
+        options: () => rentDays,
+        showWhen: (values) => values['arrangement'] === 'rented',
+        hint: 'Defaults to month end. In shorter months, rent is due on the last day.',
       },
       {
         key: 'share_bp',
@@ -194,6 +209,7 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
       owner_name: vehicle.owner_name ?? '',
       owner_contact: vehicle.owner_contact ?? '',
       rent_cents: vehicle.rent_cents === null ? '' : vehicle.rent_cents / 100,
+      rent_due_day: vehicle.rent_due_day == null ? '' : String(vehicle.rent_due_day),
       share_bp: vehicle.share_bp === null ? '' : vehicle.share_bp / 100,
       owner_trucker_id: vehicle.owner_trucker_id ?? '',
     }),
@@ -226,6 +242,7 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
         owner_contact: rents ? values['owner_contact'] || null : null,
 
         rent_cents: rents ? toCents(number('rent_cents')) : null,
+        rent_due_day: rents ? number('rent_due_day') : null,
         share_bp: shares ? toCents(number('share_bp')) : null,
         owner_trucker_id: values['owner_trucker_id'] || null,
       };

@@ -107,3 +107,29 @@ it('charges the month straight away when a rented truck is added', function (): 
 
     expect(Expense::query()->where('vehicle_id', $id)->sole()->amount_cents)->toBe(4_500_000);
 });
+
+it('applies the selected payment day to the pending bill and retains the period after the expense date is edited', function (): void {
+    $rent = app(TruckRentService::class);
+    expect($rent->chargeDue(now()))->toBe(1);
+    $bill = Expense::query()->where('vehicle_id', $this->rented->id)->sole();
+    $bill->update(['date' => '2026-09-15', 'reference' => 'Manual reference']);
+    $url = "/api/v1/vehicles/{$this->rented->id}";
+
+    $this->actingAs($this->admin)->patchJson($url, ['rent_due_day' => 18])->assertOk()
+        ->assertJsonPath('data.rent_due_day', 18);
+
+    expect($bill->refresh()->scheduled_due_on?->toDateString())->toBe('2026-09-18')
+        ->and(($this->rentLines)()['lines'][0]['due_on'])->toBe('2026-09-18')
+        ->and($rent->chargeDue(now()))->toBe(0);
+
+    $this->patchJson($url, ['rent_due_day' => null])->assertOk();
+    expect(($this->rentLines)()['lines'][0]['due_on'])->toBe('2026-09-30');
+
+    $bill->update(['status' => StatusValue::Paid]);
+    $this->patchJson($url, ['rent_due_day' => 31])->assertOk();
+    expect($bill->refresh()->scheduled_due_on?->toDateString())->toBe('2026-09-30');
+
+    expect($rent->chargeMonth(Carbon::parse('2027-02-01')))->toBe(1);
+    $february = Expense::query()->where('vehicle_id', $this->rented->id)->whereDate('rent_period', '2027-02-01')->sole();
+    expect($february->scheduled_due_on?->toDateString())->toBe('2027-02-28');
+});

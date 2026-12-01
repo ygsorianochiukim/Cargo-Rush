@@ -128,7 +128,7 @@ describe('the delivery invoice', function (): void {
             ->toContain('CargoRush Trucking Services', 'Billing Invoice - RDC - CDO', '<strong>TIN</strong> 008-123-456-000')
             ->toContain('<strong>Customer name</strong> Negros Fresh Mart', '<strong>TIN</strong> 004-987-654-000')
             ->toContain('<strong>Date</strong> '.Carbon::parse($section['rows']->sole()['billed_date'])->format('F j, Y'))
-            ->toContain('<strong>Invoice number</strong> '.$invoice->number, '<strong>Covered dates</strong>')
+            ->toContain('<strong>Invoice number</strong> '.$invoice->billing_number, '<strong>Covered dates</strong>')
             ->not->toContain('<td>0042</td>', '<strong>Currency</strong>');
         $normal = app(BillingSheet::class)->data(Invoice::query()->where('trip_id', $other)->get());
         expect($normal['sections']->sole()['rows']->sole()['stores'])->toBe(['0042', '0099']);

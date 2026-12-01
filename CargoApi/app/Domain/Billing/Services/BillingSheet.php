@@ -64,7 +64,7 @@ class BillingSheet
             };
 
             return [
-                'key' => implode('|', [$invoice->customer_id, $cutoff['start'], $invoice->currency]),
+                'key' => BillingCutoff::sheetGroupKey($invoice),
                 'cutoff' => $cutoff,
                 'invoice' => $invoice,
                 'date' => $date,

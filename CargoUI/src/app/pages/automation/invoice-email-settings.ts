@@ -9,6 +9,8 @@ import { Field } from '../../shared/field';
 interface SenderSettings {
   invoice_sender_email: string | null;
   invoice_sender_name: string | null;
+  next_billing_number: number;
+  minimum_billing_number: number;
 }
 
 @Component({
@@ -16,7 +18,7 @@ interface SenderSettings {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Card, Field, ReactiveFormsModule],
   template: `
-    <app-card heading="Invoice email sender" icon="inbox">
+    <app-card heading="Billing invoice settings" icon="inbox">
       @if (ready()) {
         <form [formGroup]="form" (ngSubmit)="save()" class="space-y-3">
           <div class="grid max-w-2xl gap-3 sm:grid-cols-2">
@@ -26,15 +28,18 @@ interface SenderSettings {
             <app-field label="Sender name" hint="Defaults to the company name.">
               <input formControlName="invoice_sender_name" maxlength="120" [readOnly]="saving()" [class]="inputClass" />
             </app-field>
+            <app-field label="Next customer invoice number" hint="Enter 1 for 001. Each customer billing sheet uses one number.">
+              <input formControlName="next_billing_number" type="number" [min]="minimum()" max="999999999" step="1" [readOnly]="saving()" [class]="inputClass" />
+            </app-field>
           </div>
           <button type="submit" [disabled]="saving() || form.invalid || form.pristine"
             class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50">
-            {{ saving() ? 'Saving…' : 'Save sender' }}
+            {{ saving() ? 'Saving…' : 'Save settings' }}
           </button>
-          @if (saved()) { <span class="ml-3 text-sm text-cr-success" role="status">Sender saved.</span> }
+          @if (saved()) { <span class="ml-3 text-sm text-cr-success" role="status">Settings saved.</span> }
         </form>
       } @else if (!error()) {
-        <p class="text-sm text-cr-ink-muted" role="status">Loading sender settings…</p>
+        <p class="text-sm text-cr-ink-muted" role="status">Loading billing invoice settings…</p>
       }
       @if (error(); as message) {
         <p class="mt-2 text-sm text-cr-red" role="alert">{{ message }}</p>
@@ -51,9 +56,11 @@ export class InvoiceEmailSettings {
   protected readonly form = inject(FormBuilder).nonNullable.group({
     invoice_sender_email: ['', [Validators.email, Validators.maxLength(254)]],
     invoice_sender_name: ['', Validators.maxLength(120)],
+    next_billing_number: [1, [Validators.required, Validators.pattern(/^\d+$/), Validators.max(999999999)]],
   });
   protected readonly inputClass = 'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm';
   protected readonly ready = signal(false);
+  protected readonly minimum = signal(1);
   protected readonly saving = signal(false);
   protected readonly saved = signal(false);
   protected readonly error = signal('');
@@ -69,19 +76,20 @@ export class InvoiceEmailSettings {
         this.populate(settings);
         this.ready.set(true);
       },
-      error: () => this.error.set('Could not load the invoice sender.'),
+      error: () => this.error.set('Could not load billing invoice settings.'),
     });
   }
 
   protected save(): void {
     if (!this.ready() || this.saving() || this.form.invalid || this.form.pristine) return;
-    const { invoice_sender_email, invoice_sender_name } = this.form.getRawValue();
+    const { invoice_sender_email, invoice_sender_name, next_billing_number } = this.form.getRawValue();
     this.saving.set(true);
     this.saved.set(false);
     this.error.set('');
     this.api.put<SenderSettings>('automation/invoice-email', {
       invoice_sender_email: invoice_sender_email.trim() || null,
       invoice_sender_name: invoice_sender_name.trim() || null,
+      ...(this.form.controls.next_billing_number.dirty ? { next_billing_number } : {}),
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: (settings) => {
         this.populate(settings);
@@ -90,15 +98,17 @@ export class InvoiceEmailSettings {
       },
       error: (error) => {
         this.saving.set(false);
-        this.error.set(error.error?.message ?? 'Could not save the invoice sender.');
+        this.error.set(error.error?.message ?? 'Could not save billing invoice settings.');
       },
     });
   }
 
   private populate(settings: SenderSettings): void {
+    this.minimum.set(settings.minimum_billing_number);
     this.form.reset({
       invoice_sender_email: settings.invoice_sender_email ?? '',
       invoice_sender_name: settings.invoice_sender_name ?? '',
+      next_billing_number: settings.next_billing_number,
     });
   }
 }

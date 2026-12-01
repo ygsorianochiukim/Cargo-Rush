@@ -91,15 +91,16 @@ class OwnerPayablesService
         return $lines;
     }
 
-    /** @return array<string, int> Vehicle ID to its signed share of currently unpaid owner cutoffs. */
-    public function byTruck(PayPeriod $period): array
+    /** @return array{by_truck: array<string, int>, payments: list<array<string, mixed>>} */
+    public function paymentSummary(PayPeriod $period, bool $includePayments): array
     {
-        if ($period->end->gte(now()->startOfDay())) {
-            return [];
+        if (! $includePayments && $period->end->gte(now()->startOfDay())) {
+            return ['by_truck' => [], 'payments' => []];
         }
 
         $calendar = $this->calendar();
         $amounts = [];
+        $payments = [];
 
         foreach ($this->fleetByOwner() as $trucks) {
             $owner = $trucks->first()?->ownerPartner;
@@ -107,10 +108,22 @@ class OwnerPayablesService
                 continue;
             }
 
-            $amounts += $this->cutoff($owner, $trucks, $period, $calendar, summarizeByTruck: true)['net_by_vehicle'];
+            $cutoff = $this->cutoff($owner, $trucks, $period, $calendar, summarizeByTruck: true);
+            $amounts += $cutoff['net_by_vehicle'];
+            if ($includePayments && ($cutoff['runs_count'] > 0 || $cutoff['costs_cents'] > 0 || $cutoff['settlement'] !== null)) {
+                $payments[] = [
+                    'id' => $owner->getKey(),
+                    'name' => $owner->name,
+                    'plates' => $trucks->pluck('plate')->implode(', '),
+                    'due_on' => $cutoff['due_on'],
+                    'state' => $cutoff['state'],
+                    'net_cents' => $cutoff['net_cents'],
+                    'settlement' => $cutoff['settlement'],
+                ];
+            }
         }
 
-        return $amounts;
+        return ['by_truck' => $amounts, 'payments' => collect($payments)->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all()];
     }
 
     /** @return array<string, mixed> */

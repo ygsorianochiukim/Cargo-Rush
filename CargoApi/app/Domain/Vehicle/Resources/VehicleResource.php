@@ -36,6 +36,7 @@ class VehicleResource extends ApiResource
             'owner_name' => $this->owner_name,
             'owner_contact' => $this->owner_contact,
             'rent_cents' => $this->rent_cents,
+            'rent_due_day' => $this->rent_due_day,
 
             'share_bp' => $this->terms()->sharesRevenue() ? $this->shareRateBp() : null,
             'shares_revenue' => $this->sharesRevenue(),

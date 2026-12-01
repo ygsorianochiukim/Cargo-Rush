@@ -34,10 +34,12 @@ export function cutoffFormula(cutoff: OwnerCutoff): string {
   ].join(' ');
 }
 
-export function cutoffState(cutoff: OwnerCutoff): { label: string; tone: string } {
+export function cutoffState(cutoff: Pick<OwnerCutoff, 'state' | 'net_cents' | 'settlement'>): { label: string; tone: string } {
   switch (cutoff.state) {
     case 'paid':
-      return { label: 'Paid', tone: 'bg-cr-success-bg text-cr-success' };
+      return cutoff.settlement?.kind === 'adjustment'
+        ? { label: 'Costs charged', tone: 'bg-cr-tint text-cr-ink-muted' }
+        : { label: 'Paid', tone: 'bg-cr-success-bg text-cr-success' };
     case 'processing':
       return { label: 'Sent · waiting to clear', tone: 'bg-cr-blue/10 text-cr-blue' };
     case 'open':

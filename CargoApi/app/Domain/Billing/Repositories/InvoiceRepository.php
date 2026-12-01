@@ -31,7 +31,7 @@ class InvoiceRepository extends Repository
 
     protected function searchable(): array
     {
-        return ['number', 'payee'];
+        return ['number', 'billing_number', 'payee'];
     }
 
     protected function applyFilters(Builder $query, array $filters): Builder

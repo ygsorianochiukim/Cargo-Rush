@@ -143,8 +143,12 @@
                 Nobody is set to be paid for this truck.
               </p>
             }
-            @if (v.arrangement === 'rented' && !v.rent_cents) {
-              <p class="mt-1 text-[12px] font-semibold text-cr-red">No monthly rent recorded.</p>
+            @if (v.arrangement === 'rented') {
+              <p class="mt-1 text-[12px] text-cr-ink-muted">
+                @if (v.rent_due_day) { Due on day {{ v.rent_due_day }} each month }
+                @else if (v.rent_cents) { Due at month end }
+                @else { No monthly rent set }
+              </p>
             }
           </div>
         }
