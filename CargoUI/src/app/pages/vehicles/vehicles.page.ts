@@ -1,24 +1,37 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { map } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { map, of } from 'rxjs';
 
 import { Vehicle } from '../../models/vehicle/vehicle.model';
+import { IdentityService } from '../../services/identity/identity.service';
+import { allPages } from '../../services/shared/all-pages';
+import { truckOwnerSpec } from '../../services/trucker/truck-owner.form';
 import { vehicleSpec } from '../../services/vehicle/vehicle.form';
 import { VehicleService } from '../../services/vehicle/vehicle.service';
+import { Card } from '../../shared/card';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { recordList } from '../../shared/record-list';
 import { EmptyState, ErrorState, SkeletonRows } from '../../shared/states';
 import { StatusPill } from '../../shared/status-pill';
+import { TableView } from '../../shared/table-view';
 
 @Component({
   selector: 'app-vehicles',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, StatusPill, SkeletonRows, EmptyState, ErrorState],
+  imports: [Card, Icon, StatusPill, SkeletonRows, EmptyState, ErrorState, TableView],
   templateUrl: './vehicles.page.html',
 })
 export class VehiclesPage {
   private readonly vehiclesApi = inject(VehicleService);
-  private readonly spec = vehicleSpec();
+  private readonly identity = inject(IdentityService);
+  protected readonly canEditVehicles = computed(() => this.identity.can('vehicles.manage'));
+  protected readonly canViewOwners = computed(() => this.canEditVehicles() || this.identity.can('truckers.view'));
+  protected readonly canAddOwner = computed(() => this.identity.can('truckers.manage'));
+  protected readonly tab = signal<'vehicles' | 'owners'>('vehicles');
+  protected readonly owners = recordList(truckOwnerSpec(), () =>
+    this.canViewOwners() ? allPages((query) => this.vehiclesApi.owners(query)) : of([]),
+  );
+  private readonly spec = vehicleSpec(this.owners.rows);
 
   protected readonly list = recordList<Vehicle>(this.spec, () =>
     this.vehiclesApi.list().pipe(map((res) => res.data)),

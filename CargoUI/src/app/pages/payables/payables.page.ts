@@ -4,7 +4,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { RouterLink } from '@angular/router';
 import { Observable, Subject, catchError, map, of, startWith, switchMap } from 'rxjs';
 
-import { Payables, PayableLine, TruckPayablesCutoff } from '../../models/finance/payables.model';
+import { OwnerPaymentRow, Payables, PayableLine, TruckPayablesCutoff } from '../../models/finance/payables.model';
 import { BillingService } from '../../services/billing/billing.service';
 import { expenseSpec } from '../../services/expense/expense.form';
 import { ExpenseService } from '../../services/expense/expense.service';
@@ -18,7 +18,8 @@ import { RecordDialog } from '../../shared/record-dialog';
 import { EmptyState, ErrorState, SkeletonRows } from '../../shared/states';
 import { TableView } from '../../shared/table-view';
 import { WalletPanel } from '../../shared/wallet-panel';
-import { OwnerCutoffDialog } from './owner-cutoff-dialog';
+import { cutoffState } from '../owner-pay-report/owner-pay';
+import { OwnerCutoffDialog, OwnerCutoffSelection } from './owner-cutoff-dialog';
 import { PayrollSettleDialog } from './payroll-settle-dialog';
 import { SubcontractorRatesDialog } from './subcontractor-rates-dialog';
 
@@ -97,7 +98,18 @@ export class PayablesPage {
 
   protected readonly payrollFor = signal<PayableLine | null>(null);
 
-  protected readonly ownerFor = signal<PayableLine | null>(null);
+  protected readonly ownerFor = signal<OwnerCutoffSelection | null>(null);
+  protected readonly ownerState = cutoffState;
+
+  protected openOwnerPayment(owner: OwnerPaymentRow, report: TruckPayablesCutoff): void {
+    this.ownerFor.set({
+      name: owner.name,
+      trucker_id: owner.id,
+      period_start: report.start,
+      period_end: report.end,
+      period_label: report.label,
+    });
+  }
 
   protected settle(line: PayableLine): void {
     this.failure.set(null);

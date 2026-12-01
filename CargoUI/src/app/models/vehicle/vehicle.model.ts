@@ -24,6 +24,7 @@ export interface Vehicle extends Timestamped {
   owner_name: string | null;
   owner_contact: string | null;
   rent_cents: number | null;
+  rent_due_day?: number | null;
 
   share_bp: number | null;
   shares_revenue: boolean;
@@ -50,6 +51,7 @@ export interface VehiclePayload {
   owner_name?: string | null;
   owner_contact?: string | null;
   rent_cents?: number | null;
+  rent_due_day?: number | null;
   share_bp?: number | null;
   owner_trucker_id?: string | null;
 }

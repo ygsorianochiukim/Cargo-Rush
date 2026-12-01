@@ -18,6 +18,7 @@ const statusLabels = {
 interface EmailDelivery {
   id: string;
   invoice_number: string;
+  billing_number: string | null;
   invoice_numbers: string[] | null;
   recipient_email: string | null;
   sender_email: string | null;
@@ -68,6 +69,7 @@ interface EmailDelivery {
                 @for (delivery of result.data; track delivery.id) {
                   <tr>
                     <td class="px-4 py-3 font-semibold">
+                      @if (delivery.billing_number) { <div>{{ delivery.billing_number }}</div> }
                       @if (delivery.invoice_numbers; as numbers) {
                         @if (numbers.length > 1) {
                           <details>
@@ -76,8 +78,8 @@ interface EmailDelivery {
                               @for (number of numbers; track number) { <li>{{ number }}</li> }
                             </ul>
                           </details>
-                        } @else { {{ delivery.invoice_number }} }
-                      } @else { {{ delivery.invoice_number }} }
+                        } @else if (!delivery.billing_number) { {{ delivery.invoice_number }} }
+                      } @else if (!delivery.billing_number) { {{ delivery.invoice_number }} }
                     </td>
                     <td class="break-all px-4 py-3">{{ delivery.recipient_email ?? '—' }}</td>
                     <td class="px-4 py-3">
@@ -172,7 +174,7 @@ export class InvoiceEmailHistory {
         next: () => {
           this.retrying.set(null);
           const count = delivery.invoice_numbers?.length ?? 1;
-          this.retryResult.set({ ok: true, message: `Email queued for ${count > 1 ? `${count} invoices` : delivery.invoice_number}.` });
+          this.retryResult.set({ ok: true, message: `Email queued for ${delivery.billing_number ?? (count > 1 ? `${count} invoices` : delivery.invoice_number)}.` });
           this.refresh();
         },
         error: (error) => {

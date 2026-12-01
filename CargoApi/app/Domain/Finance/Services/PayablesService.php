@@ -69,7 +69,8 @@ class PayablesService
         $end = $period->end->toDateString();
         $today = now();
 
-        $balances = collect($this->owners->byTruck($period))
+        $ownerSummary = $this->owners->paymentSummary($period, $ownerBilling);
+        $balances = collect($ownerSummary['by_truck'])
             ->map(fn (int $amount, string $id): array => ['vehicle_id' => $id, 'truck_id' => null, 'kind' => 'owner', 'cents' => $amount])
             ->values();
         $expenses = Expense::query()->where('status', StatusValue::Pending->value)
@@ -139,6 +140,7 @@ class PayablesService
             'next' => $period->end->copy()->addDay()->toDateString(),
             'open' => $period->end->gte($today->copy()->startOfDay()),
             'trucks' => $rows->all(),
+            'owner_payments' => $ownerSummary['payments'],
             'total_cents' => (int) $rows->sum('total_cents'),
         ];
     }
@@ -333,7 +335,7 @@ class PayablesService
             ->with('vehicle:id,plate,owner_name')
             ->whereHas('category', static fn ($query) => $query->where('key', TruckRentService::CATEGORY_KEY))
             ->where('status', StatusValue::Pending->value)
-            ->orderBy('date')
+            ->orderByRaw('coalesce(scheduled_due_on, date)')
             ->get()
             ->map(static fn (Expense $expense): array => [
                 'id' => $expense->getKey(),
@@ -341,7 +343,7 @@ class PayablesService
                 'detail' => trim(($expense->payee ?? 'Owner not recorded').' · '.($expense->note ?? '')),
                 'amount_cents' => (int) $expense->amount_cents,
                 'in_flight_cents' => 0,
-                'due_on' => $expense->date?->toDateString(),
+                'due_on' => ($expense->scheduled_due_on ?? $expense->date)?->toDateString(),
                 'settle_at' => '/expenses',
             ])
             ->values()

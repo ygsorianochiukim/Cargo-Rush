@@ -318,7 +318,7 @@ export class BillingPage {
   ];
 
   protected readonly columns = computed<Column<Invoice>[]>(() => [
-    { label: 'Number', kind: 'strong', value: (i) => i.number },
+    { label: 'Number', kind: 'strong', value: (i) => i.billing_number ?? i.number, sub: (i) => i.billing_number ? i.number : null },
     {
       label: 'Party',
       value: (i) => i.customer,

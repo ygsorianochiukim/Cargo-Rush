@@ -1,9 +1,66 @@
+@if (canViewOwners()) {
+  <div class="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Vehicle management view">
+    <button type="button" class="h-9 rounded-control border border-cr-line px-4 text-[13px] font-semibold"
+      [class]="tab() === 'vehicles' ? 'bg-cr-blue text-cr-surface' : 'bg-cr-surface text-cr-ink hover:bg-cr-tint'"
+      [attr.aria-pressed]="tab() === 'vehicles'" (click)="tab.set('vehicles')">Vehicles</button>
+    <button type="button" class="h-9 rounded-control border border-cr-line px-4 text-[13px] font-semibold"
+      [class]="tab() === 'owners' ? 'bg-cr-blue text-cr-surface' : 'bg-cr-surface text-cr-ink hover:bg-cr-tint'"
+      [attr.aria-pressed]="tab() === 'owners'" (click)="tab.set('owners')">Owners</button>
+  </div>
+}
+
+@if (tab() === 'owners' && canViewOwners()) {
+  <app-card heading="Truck owners" icon="fleet" [padded]="false">
+    @if (canAddOwner()) {
+      <div class="flex justify-end border-b border-cr-line px-4 py-3">
+        <button type="button" class="inline-flex h-9 items-center gap-1.5 rounded-control bg-cr-blue px-3 text-[13px] font-semibold text-cr-surface hover:bg-cr-blue-hover"
+          (click)="owners.create()">
+          <app-icon name="plus" [size]="16" />
+          Add owner
+        </button>
+      </div>
+    }
+    @if (owners.rows(); as rows) {
+      @if (rows.length) {
+        <app-table-view #ownerTable [rows]="rows" [fields]="['name', 'business_name', 'phone']" label="Search truck owners">
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[450px] border-collapse text-left text-[13px]" aria-label="Truck owners">
+              <thead class="bg-cr-tint/55">
+                <tr class="border-b border-cr-line">
+                  <th scope="col" class="cr-th px-4 py-3">Owner name</th>
+                  <th scope="col" class="cr-th px-4 py-3">Business name</th>
+                  <th scope="col" class="cr-th px-4 py-3">Contact number</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-cr-line">
+                @for (owner of ownerTable.page(); track owner.id) {
+                  <tr>
+                    <td class="px-4 py-3 font-semibold">{{ owner.name }}</td>
+                    <td class="px-4 py-3">{{ owner.business_name || '—' }}</td>
+                    <td class="px-4 py-3">{{ owner.phone || '—' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </app-table-view>
+      } @else {
+        <app-empty-state icon="fleet" title="No truck owners yet" />
+      }
+    } @else if (owners.error(); as message) {
+      <app-error-state [message]="message" (retry)="owners.refresh()" />
+    } @else {
+      <app-skeleton-rows [count]="3" />
+    }
+  </app-card>
+} @else {
 <div class="mb-4 flex items-center justify-between gap-3">
   <p class="text-[13px] text-cr-ink-muted">
     @if (list.rows(); as rows) {
       {{ rows.length }} {{ rows.length === 1 ? 'vehicle' : 'vehicles' }} on the books
     }
   </p>
+  @if (canEditVehicles()) {
   <button
     type="button"
     class="flex h-10 flex-none items-center gap-1.5 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover"
@@ -11,6 +68,7 @@
     <app-icon name="plus" [size]="16" />
     New vehicle
   </button>
+  }
 </div>
 @if (list.rows(); as rows) {
   <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -51,6 +109,12 @@
             <dt class="cr-meta">Odometer</dt>
             <dd class="cr-num mt-0.5 text-[13px]">{{ km(v.odometer_km) }}</dd>
           </div>
+          @if (!v.hired && v.owner_trucker_name) {
+            <div class="col-span-2 min-w-0">
+              <dt class="cr-meta">Truck owner</dt>
+              <dd class="mt-0.5 truncate text-[13px]">{{ v.owner_trucker_name }}</dd>
+            </div>
+          }
         </dl>
 
         @if (v.hired) {
@@ -79,8 +143,12 @@
                 Nobody is set to be paid for this truck.
               </p>
             }
-            @if (v.arrangement === 'rented' && !v.rent_cents) {
-              <p class="mt-1 text-[12px] font-semibold text-cr-red">No monthly rent recorded.</p>
+            @if (v.arrangement === 'rented') {
+              <p class="mt-1 text-[12px] text-cr-ink-muted">
+                @if (v.rent_due_day) { Due on day {{ v.rent_due_day }} each month }
+                @else if (v.rent_cents) { Due at month end }
+                @else { No monthly rent set }
+              </p>
             }
           </div>
         }
@@ -109,6 +177,7 @@
             </p>
           }
         </div>
+        @if (canEditVehicles()) {
         <div class="mt-4 flex items-center gap-1 border-t border-cr-line pt-3">
           <button
             type="button"
@@ -124,6 +193,7 @@
             <app-icon name="close" [size]="16" />
           </button>
         </div>
+        }
       </article>
     }
   </div>
@@ -133,12 +203,14 @@
       icon="fleet"
       title="No vehicles yet"
       body="Add the units you run. A trip needs a vehicle before it can be booked.">
+      @if (canEditVehicles()) {
       <button
         type="button"
         class="mt-2 h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover"
         (click)="list.create()">
         Add the first vehicle
       </button>
+      }
     </app-empty-state>
   }
 } @else if (list.error(); as message) {
@@ -151,4 +223,5 @@
       </div>
     }
   </div>
+}
 }

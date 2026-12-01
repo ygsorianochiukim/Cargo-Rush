@@ -119,6 +119,60 @@
     }
   </app-card>
 
+  @if (cutoffBasis() === 'owner' && truckPayables().report; as report) {
+    <app-card heading="Owner payments" icon="wallet" class="mt-4 block" [padded]="false">
+      @if (report.owner_payments.length) {
+        <app-table-view #ownerRows [rows]="report.owner_payments" label="Search owner payments"
+          [fields]="['name', 'plates', 'due_on', 'settlement.occurred_on', 'settlement.reference']">
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[740px] text-left text-sm" aria-label="Owner payments for the selected cutoff">
+              <thead class="border-y border-cr-line bg-cr-tint text-cr-ink-muted">
+                <tr>
+                  <th scope="col" class="px-4 py-2 font-semibold">Owner</th>
+                  <th scope="col" class="px-4 py-2 font-semibold">Scheduled payment</th>
+                  <th scope="col" class="px-4 py-2 font-semibold">Payment date</th>
+                  <th scope="col" class="px-4 py-2 text-right font-semibold">Net amount</th>
+                  <th scope="col" class="px-4 py-2 font-semibold">Status</th>
+                  <th scope="col" class="px-4 py-2 text-right font-semibold">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-cr-line">
+                @for (owner of ownerRows.page(); track owner.id) {
+                  <tr>
+                    <th scope="row" class="px-4 py-3 font-semibold">
+                      {{ owner.name }}
+                      @if (owner.plates) { <span class="block text-xs font-normal text-cr-ink-muted">{{ owner.plates }}</span> }
+                    </th>
+                    <td class="cr-num px-4 py-3 whitespace-nowrap">{{ date(owner.due_on) }}</td>
+                    <td class="cr-num px-4 py-3 whitespace-nowrap">
+                      {{ date(owner.settlement?.kind === 'payout' ? owner.settlement?.occurred_on : null) }}
+                      @if (owner.settlement?.kind === 'payout' && owner.settlement?.reference; as reference) {
+                        <span class="block text-xs text-cr-ink-muted">{{ reference }}</span>
+                      }
+                    </td>
+                    <td class="cr-num px-4 py-3 text-right font-semibold">{{ money(owner.net_cents) }}</td>
+                    <td class="px-4 py-3">
+                      <span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold" [class]="ownerState(owner).tone">{{ ownerState(owner).label }}</span>
+                      @if (owner.settlement?.kind === 'adjustment') {
+                        <span class="block text-xs text-cr-ink-muted">{{ date(owner.settlement?.occurred_on) }}</span>
+                      }
+                    </td>
+                    <td class="px-4 py-3 text-right">
+                      <button type="button" class="rounded-control border border-cr-line px-3 py-1.5 text-xs font-semibold text-cr-blue hover:bg-cr-tint"
+                        [attr.aria-label]="'View payment details for ' + owner.name" (click)="openOwnerPayment(owner, report)">View</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </app-table-view>
+      } @else {
+        <p class="px-4 py-4 text-sm text-cr-ink-muted">No owner payments for {{ report.label }}.</p>
+      }
+    </app-card>
+  }
+
   @if (p.payroll_drafts?.length) {
     <app-card heading="Payroll awaiting approval" icon="badge" class="mt-4 block" [padded]="false">
       <app-table-view
@@ -199,7 +253,7 @@
                   @if (line.due_on) {
                     ·
                     <span [class.font-semibold]="line.overdue" [class.text-cr-red]="line.overdue">
-                      {{ group.key === 'truck_owners' ? 'billing date' : line.overdue ? 'was due' : 'due' }} {{ date(line.due_on) }}
+                      {{ group.key === 'truck_owners' ? 'scheduled payment' : line.overdue ? 'was due' : 'due' }} {{ date(line.due_on) }}
                     </span>
                   }
                 </span>

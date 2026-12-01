@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Domain\Billing\Controllers;
 
 use App\Domain\Billing\Models\InvoiceEmailDelivery;
+use App\Domain\Billing\Services\BillingService;
 use App\Domain\Billing\Services\InvoiceEmailService;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class InvoiceEmailController extends ApiController
 {
@@ -22,6 +25,7 @@ class InvoiceEmailController extends ApiController
         if ($search !== '') {
             $query->where(function ($rows) use ($search): void {
                 $rows->whereLike('invoice_number', "%{$search}%")
+                    ->orWhereLike('billing_number', "%{$search}%")
                     ->orWhereLike('invoice_numbers', "%{$search}%")
                     ->orWhereLike('recipient_email', "%{$search}%")
                     ->orWhereLike('sender_email', "%{$search}%")
@@ -48,7 +52,7 @@ class InvoiceEmailController extends ApiController
 
     public function settings(Tenant $tenant): JsonResponse
     {
-        return $this->sender($this->company($tenant));
+        return $this->sender($this->company($tenant)->refresh());
     }
 
     public function updateSettings(Request $request, Tenant $tenant): JsonResponse
@@ -56,11 +60,19 @@ class InvoiceEmailController extends ApiController
         $fields = $request->validate([
             'invoice_sender_email' => ['present', 'nullable', 'email:rfc', 'max:254'],
             'invoice_sender_name' => ['present', 'nullable', 'string', 'max:120', 'not_regex:/[\r\n]/'],
+            'next_billing_number' => ['sometimes', 'required', 'integer', 'min:1', 'max:'.BillingService::MAX_BILLING_NUMBER],
         ]);
-        $company = $this->company($tenant);
-        $company->forceFill($fields)->save();
+        $current = $this->company($tenant);
+        $id = $current->getKey();
+        DB::transaction(function () use ($id, $fields): void {
+            $company = Company::query()->lockForUpdate()->findOrFail($id);
+            if (isset($fields['next_billing_number']) && (int) $fields['next_billing_number'] <= (int) $company->last_billing_number) {
+                throw ValidationException::withMessages(['next_billing_number' => 'Enter a number higher than the last issued billing invoice.']);
+            }
+            $company->forceFill($fields)->save();
+        }, 3);
 
-        return $this->sender($company);
+        return $this->sender($current->refresh());
     }
 
     private function company(Tenant $tenant): Company
@@ -73,6 +85,10 @@ class InvoiceEmailController extends ApiController
 
     private function sender(Company $company): JsonResponse
     {
-        return $this->payload($company->only(['invoice_sender_email', 'invoice_sender_name']));
+        return $this->payload([
+            ...$company->only(['invoice_sender_email', 'invoice_sender_name']),
+            'next_billing_number' => (int) $company->next_billing_number,
+            'minimum_billing_number' => (int) $company->last_billing_number + 1,
+        ]);
     }
 }

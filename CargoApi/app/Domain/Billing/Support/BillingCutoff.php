@@ -14,6 +14,15 @@ class BillingCutoff
 {
     public const TIMEZONE = 'Asia/Manila';
 
+    public static function sheetGroupKey(Invoice $invoice): string
+    {
+        $cutoff = self::forInvoice($invoice);
+
+        return $cutoff === null || $invoice->customer_id === null
+            ? $invoice->id
+            : implode('|', [$invoice->customer_id, $cutoff['start'], $invoice->currency, $invoice->billing_number]);
+    }
+
     /** @return array{start: string, end: string, billing_from: string, billing_to: string, payment_target: string}|null */
     public static function forInvoice(Invoice $invoice): ?array
     {

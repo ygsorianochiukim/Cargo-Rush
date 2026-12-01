@@ -1,11 +1,14 @@
 import { DriverEmployer } from '../driver/driver.model';
 import { StatusValue } from '../shared/status.model';
 
-export interface Trucker {
+export interface TruckOwner {
   id: string;
   name: string;
   business_name: string | null;
   phone: string;
+}
+
+export interface Trucker extends TruckOwner {
   licence_no: string | null;
   licence_expiry: string | null;
 

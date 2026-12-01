@@ -52,6 +52,7 @@ class VehicleRequest extends ApiFormRequest
             'owner_contact' => ['nullable', 'string', 'max:40'],
 
             'rent_cents' => ['nullable', 'integer', 'min:0'],
+            'rent_due_day' => ['nullable', 'integer', 'between:1,31'],
 
             'share_bp' => ['nullable', 'integer', 'min:0', 'max:5000'],
 
@@ -65,23 +66,22 @@ class VehicleRequest extends ApiFormRequest
     public function withValidator($validator): void
     {
         $validator->after(function ($validator): void {
-            $arrangement = $this->input('arrangement');
+            $vehicle = $this->route('vehicle');
 
-            if ($arrangement === null) {
+            if ($validator->errors()->has('arrangement')) {
                 return;
             }
 
-            $terms = VehicleArrangement::from((string) $arrangement);
+            $terms = $this->has('arrangement')
+                ? VehicleArrangement::from($this->input('arrangement'))
+                : ($vehicle?->terms() ?? VehicleArrangement::Owned);
+            $owner = $this->has('owner_trucker_id') ? $this->input('owner_trucker_id') : $vehicle?->owner_trucker_id;
 
-            if ($terms->sharesRevenue() && ! $this->filled('owner_trucker_id')) {
+            if ($terms->sharesRevenue() && $this->hasAny(['arrangement', 'owner_trucker_id']) && blank($owner)) {
                 $validator->errors()->add(
                     'owner_trucker_id',
-                    'Say who gets the share. Add them as a trucker first if they are not on the roster.',
+                    'Select the truck owner who receives the share. Add them under Owners if needed.',
                 );
-            }
-
-            if ($terms->chargesRent() && ! $this->filled('rent_cents')) {
-                $validator->errors()->add('rent_cents', 'Enter the monthly rent for this truck.');
             }
         });
     }

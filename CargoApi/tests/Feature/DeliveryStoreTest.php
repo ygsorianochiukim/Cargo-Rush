@@ -6,6 +6,7 @@ use App\Domain\Customer\Models\Customer;
 use App\Domain\Identity\Models\User;
 use App\Domain\Printing\Printables\TripTicketPrintable;
 use App\Domain\Shared\Enums\Role;
+use App\Domain\Tenancy\Models\Company;
 use App\Domain\Trip\Models\DeliveryStore;
 use Database\Seeders\NavigationSeeder;
 
@@ -24,13 +25,46 @@ beforeEach(function (): void {
     ]);
 });
 
+it('imports the Cargo Rush store directory by number and preserves existing store details', function (): void {
+    $cargoRush = Company::query()->where('code', 'cargorush')->first() ?? $this->makeCompany('CargoRush', 'cargorush');
+    $defaultCompany = Company::query()->where('code', 'cargo-rush')->first() ?? $this->makeCompany('Cargo Rush', 'cargo-rush');
+    $defaultStore = $this->asCompany($defaultCompany, function (): DeliveryStore {
+        $store = DeliveryStore::query()->firstOrCreate(['store_number' => '4804']);
+        $store->update(['name' => 'Default company store']);
+
+        return $store;
+    });
+    $other = $this->makeCompany('Other Store Operator');
+    $foreign = $this->asCompany($other, fn () => DeliveryStore::create(['store_number' => '4804', 'name' => 'Other store']));
+
+    $this->asCompany($cargoRush, function () use ($foreign, $other): void {
+        $store = DeliveryStore::query()->firstOrCreate(['store_number' => '4804']);
+        $store->update(['name' => 'Existing name', 'address' => 'Existing address', 'contact' => 'Existing contact', 'status' => 'inactive']);
+        DeliveryStore::query()->where('store_number', '9972')->delete();
+
+        $migration = require database_path('migrations/2026_12_01_001200_import_stores_into_operating_cargo_rush_company.php');
+        $migration->up();
+        $migration->up();
+
+        expect(DeliveryStore::query()->count())->toBe(116)
+            ->and($store->refresh()->only(['name', 'address', 'contact', 'status']))->toBe([
+                'name' => 'IMPASUG,ONG', 'address' => 'Existing address', 'contact' => 'Existing contact', 'status' => 'inactive',
+            ]);
+        $new = DeliveryStore::query()->where('store_number', '9972')->sole();
+        expect($new->name)->toBe('CDO KITCHEN')->and($new->address)->toBeNull();
+        expect($this->asCompany($other, fn () => $foreign->refresh()->name))->toBe('Other store');
+    });
+    expect($this->asCompany($defaultCompany, fn () => $defaultStore->refresh()->name))->toBe('Default company store');
+});
+
 it('books and reorders store stops for normal trips', function (): void {
+    $activeStores = DeliveryStore::query()->where('status', 'active')->count();
     $north = $this->postJson('/api/v1/delivery-stores', ['name' => 'North', 'address' => 'North Road', 'store_number' => '0042'])
         ->assertCreated()->assertJsonPath('data.status', 'active')->assertJsonPath('data.store_number', '0042')->json('data.id');
     $south = $this->postJson('/api/v1/delivery-stores', ['address' => 'South Road', 'store_number' => '0007'])
         ->assertCreated()->assertJsonPath('data.name', null)->assertJsonPath('data.store_number', '0007')->json('data.id');
 
-    $this->getJson('/api/v1/delivery-stores?status=active')->assertOk()->assertJsonCount(2, 'data');
+    $this->getJson('/api/v1/delivery-stores?status=active')->assertOk()->assertJsonPath('meta.total', $activeStores + 2);
 
     $trip = ($this->book)(['store_ids' => [$north, $south], 'status' => 'scheduled'])
         ->assertCreated()
@@ -45,7 +79,7 @@ it('books and reorders store stops for normal trips', function (): void {
 
     $this->patchJson("/api/v1/delivery-stores/{$north}", ['status' => 'inactive', 'address' => 'New North Road', 'store_number' => '0043'])
         ->assertOk()->assertJsonPath('data.status', 'inactive')->assertJsonPath('data.store_number', '0043');
-    $this->getJson('/api/v1/delivery-stores?status=active')->assertOk()->assertJsonCount(1, 'data');
+    $this->getJson('/api/v1/delivery-stores?status=active')->assertOk()->assertJsonPath('meta.total', $activeStores + 1);
 
     $this->patchJson("/api/v1/trips/{$trip}", ['store_ids' => [$south, $north]])
         ->assertOk()
@@ -118,6 +152,7 @@ it('keeps store stops off stock transfers and special trips', function (string $
 })->with(['stock_transfer', 'special']);
 
 it('keeps manual destinations and rejects invalid trip types and inaccessible stores', function (): void {
+    $existingStores = DeliveryStore::query()->count();
     $other = $this->makeCompany('Other Haulage');
     $foreign = $this->asCompany($other, fn () => DeliveryStore::create(['name' => 'Hidden', 'address' => 'Side Road']));
     $local = DeliveryStore::create(['name' => 'Local', 'address' => 'Main Road']);
@@ -132,7 +167,7 @@ it('keeps manual destinations and rejects invalid trip types and inaccessible st
         ->assertUnprocessable()->assertJsonValidationErrors(['store_ids.0']);
 
     $this->patchJson("/api/v1/delivery-stores/{$foreign->id}", ['status' => 'inactive'])->assertNotFound();
-    $this->getJson('/api/v1/delivery-stores')->assertOk()->assertJsonCount(1, 'data');
+    $this->getJson('/api/v1/delivery-stores')->assertOk()->assertJsonPath('meta.total', $existingStores + 1);
 });
 
 it('adds stores to a historical delivery without changing its route or invoice', function (): void {

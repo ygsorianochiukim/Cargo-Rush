@@ -386,8 +386,8 @@ describe('the fleet screen', function (): void {
             ->assertJsonValidationErrors('owner_trucker_id');
     });
 
-    it('refuses a rented truck with no rent', function (): void {
-        $this->actingAs($this->admin)
+    it('saves a rented truck without creating an expense when rent is blank', function (): void {
+        $id = $this->actingAs($this->admin)
             ->postJson('/api/v1/vehicles', [
                 'plate' => 'NEW-0002',
                 'model' => 'Hino 500',
@@ -395,7 +395,8 @@ describe('the fleet screen', function (): void {
                 'capacity_kg' => 15_000,
                 'arrangement' => VehicleArrangement::Rented->value,
             ])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors('rent_cents');
+            ->assertCreated()->assertJsonPath('data.rent_cents', null)->json('data.id');
+
+        expect(Expense::query()->where('vehicle_id', $id)->exists())->toBeFalse();
     });
 });

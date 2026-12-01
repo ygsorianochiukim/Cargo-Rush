@@ -17,6 +17,7 @@ class InvoiceResource extends ApiResource
         return [
             'id' => $this->id,
             'number' => $this->number,
+            'billing_number' => $this->billing_number,
             'customer' => $this->counterparty(),
             'customer_id' => $this->customer_id,
             'payee' => $this->payee,

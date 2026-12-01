@@ -46,12 +46,13 @@ class VehicleService extends CrudService
 
     public function update(Model $model, Data $data): Model
     {
+        $previousRentDay = $model instanceof Vehicle ? $model->rent_due_day : null;
         $vehicle = parent::update($model, $data);
 
         if ($vehicle instanceof Vehicle) {
             $this->sizeFromWheels($vehicle);
             $this->assignments->sync($vehicle);
-            $this->rent->chargeDueFor($vehicle, now());
+            $this->rent->chargeDueFor($vehicle, now(), updateDueDate: $previousRentDay !== $vehicle->rent_due_day);
         }
 
         return $vehicle;

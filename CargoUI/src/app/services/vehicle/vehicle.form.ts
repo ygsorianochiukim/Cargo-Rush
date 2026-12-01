@@ -1,11 +1,10 @@
-import { inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { computed, inject } from '@angular/core';
 
+import { TruckOwner } from '../../models/trucker/trucker.model';
 import { Vehicle } from '../../models/vehicle/vehicle.model';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
 import { DriverService } from '../driver/driver.service';
 import { RateCardService } from '../pricing/pricing.service';
-import { allPages } from '../shared/all-pages';
 import { VehicleService } from './vehicle.service';
 
 function isHired(values: Record<string, unknown>): boolean {
@@ -20,8 +19,12 @@ function sharesRevenue(values: Record<string, unknown>): boolean {
   return values['arrangement'] === 'rented_share' || values['arrangement'] === 'subcontracted';
 }
 
-export function vehicleSpec(
-): RecordSpec<Vehicle> {
+const rentDays = Array.from({ length: 31 }, (_, index) => {
+  const day = String(index + 1);
+  return { value: day, label: `Day ${day}` };
+});
+
+export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehicle> {
   const vehicles = inject(VehicleService);
   const drivers = inject(DriverService);
   const rateCard = inject(RateCardService);
@@ -32,14 +35,10 @@ export function vehicleSpec(
     roster.push(...res.data.map((d) => ({ value: d.id, label: d.name })));
   });
 
-  const partners = signal<{ value: string; label: string }[]>([]);
-  allPages((query) => vehicles.owners(query)).pipe(takeUntilDestroyed()).subscribe({
-    next: (rows) => partners.set(rows.map((trucker) => ({
-      value: trucker.id,
-      label: [trucker.name, trucker.business_name, trucker.phone].filter(Boolean).join(' · '),
-    }))),
-    error: () => partners.set([]),
-  });
+  const partners = computed(() => (owners() ?? []).map((owner) => ({
+    value: owner.id,
+    label: [owner.name, owner.business_name, owner.phone].filter(Boolean).join(' · '),
+  })));
 
   const types: { value: string; label: string }[] = [];
   rateCard.truckCategories(true).subscribe({
@@ -125,12 +124,13 @@ export function vehicleSpec(
             { value: 'rented', label: 'Rented — flat monthly fee' },
             { value: 'rented_share', label: 'Rented — share of what it earns' },
             { value: 'subcontracted', label: 'Sub-contracted' },
-          ].filter(({ value }) => value === 'owned' || value === 'subcontracted' || value === initialValue),
+          ].filter(({ value }) => value !== 'rented_share' || value === initialValue),
       },
       {
         key: 'wheels',
         label: 'Wheels',
         kind: 'number',
+        blank: '',
         min: 4,
         max: 22,
         showWhen: (values) => isHired(values),
@@ -151,11 +151,20 @@ export function vehicleSpec(
       },
       {
         key: 'rent_cents',
-        label: 'Monthly rent (₱)',
-        kind: 'number',
+        label: 'Monthly rent (₱, optional)',
+        kind: 'money',
+        blank: '',
         min: 0,
         showWhen: (values) => values['arrangement'] === 'rented',
-        hint: 'Billed on the first of each month, whether it runs or not.',
+        hint: 'Leave blank to save the truck without creating a rent payable.',
+      },
+      {
+        key: 'rent_due_day',
+        label: 'Monthly payment day',
+        kind: 'select',
+        options: () => rentDays,
+        showWhen: (values) => values['arrangement'] === 'rented',
+        hint: 'Defaults to month end. In shorter months, rent is due on the last day.',
       },
       {
         key: 'share_bp',
@@ -168,11 +177,17 @@ export function vehicleSpec(
       },
       {
         key: 'owner_trucker_id',
-        label: 'Owner',
+        label: 'Truck owner',
         kind: 'select',
-        options: partners,
-        showWhen: (values) => sharesRevenue(values),
-        hint: 'The share is credited to their wallet. They need a trucker record first.',
+        options: (initial) => {
+          const options = partners();
+          return typeof initial === 'string' && initial !== '' && !options.some((option) => option.value === initial)
+            ? [{ value: initial, label: 'Current owner' }, ...options]
+            : options;
+        },
+        hint: (values) => sharesRevenue(values)
+          ? 'Required for revenue sharing. Add missing records under Owners.'
+          : 'Optional. Add missing records under Owners.',
       },
     ],
 
@@ -194,6 +209,7 @@ export function vehicleSpec(
       owner_name: vehicle.owner_name ?? '',
       owner_contact: vehicle.owner_contact ?? '',
       rent_cents: vehicle.rent_cents === null ? '' : vehicle.rent_cents / 100,
+      rent_due_day: vehicle.rent_due_day == null ? '' : String(vehicle.rent_due_day),
       share_bp: vehicle.share_bp === null ? '' : vehicle.share_bp / 100,
       owner_trucker_id: vehicle.owner_trucker_id ?? '',
     }),
@@ -226,8 +242,9 @@ export function vehicleSpec(
         owner_contact: rents ? values['owner_contact'] || null : null,
 
         rent_cents: rents ? toCents(number('rent_cents')) : null,
+        rent_due_day: rents ? number('rent_due_day') : null,
         share_bp: shares ? toCents(number('share_bp')) : null,
-        owner_trucker_id: shares ? values['owner_trucker_id'] || null : null,
+        owner_trucker_id: values['owner_trucker_id'] || null,
       };
     },
 
