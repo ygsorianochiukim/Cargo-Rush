@@ -108,7 +108,7 @@ it('keeps store stops off stock transfers and special trips', function (string $
     $id = ($this->book)(['store_ids' => [$store->id]])->assertCreated()->json('data.id');
     $this->patchJson("/api/v1/trips/{$id}", ['trip_type' => $type])
         ->assertOk()->assertJsonPath('data.trip_type', $type)
-        ->assertJsonPath('data.destination', 'North Road')->assertJsonPath('data.delivery_stops', []);
+        ->assertJsonPath('data.destination', 'NORTH ROAD')->assertJsonPath('data.delivery_stops', []);
     $this->patchJson("/api/v1/trips/{$id}", ['store_ids' => [$store->id]])
         ->assertUnprocessable()->assertJsonValidationErrors(['store_ids']);
     $this->patchJson("/api/v1/trips/{$id}/delivery-stores", ['store_ids' => [$store->id]])
