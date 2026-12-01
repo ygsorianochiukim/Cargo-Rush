@@ -23,6 +23,14 @@ export function customerSpec(): RecordSpec<Customer> {
         hint: 'Email or phone — whichever the office actually uses.',
       },
       {
+        key: 'billing_email',
+        label: 'Billing email',
+        kind: 'text',
+        wide: true,
+        placeholder: 'billing@southline.ph',
+        hint: 'Receives invoices. When blank, Cargo Rush uses Contact if it contains an email address.',
+      },
+      {
         key: 'address',
         label: 'Where their loads leave from',
         kind: 'text',
@@ -81,6 +89,7 @@ export function customerSpec(): RecordSpec<Customer> {
     toForm: (customer) => ({
       name: customer.name,
       contact: customer.contact,
+      billing_email: customer.billing_email ?? '',
       address: customer.address ?? '',
       email: customer.login_email ?? '',
       rating: customer.rating,
@@ -93,6 +102,7 @@ export function customerSpec(): RecordSpec<Customer> {
     toPayload: (values) => ({
       name: values['name'],
       contact: values['contact'],
+      billing_email: String(values['billing_email'] ?? '').trim() || null,
       address: String(values['address'] ?? '').trim() || null,
       email: String(values['email'] ?? '').trim() || undefined,
       rating: Number(values['rating'] ?? 0),

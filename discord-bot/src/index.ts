@@ -3,6 +3,7 @@ import { ChannelType, Client, Events, GatewayIntentBits, type Message, Partials,
 import { join } from "node:path";
 
 import { Assistant, llmFactory } from "./assistant.js";
+import { BillingFuelWorkflow } from "./billing-fuel.js";
 import { CargoApiError, CargoClient } from "./cargo.js";
 import { privateTextChannel } from "./channels.js";
 import { loadConfig } from "./config.js";
@@ -24,6 +25,7 @@ const cargo = new CargoClient(config.CARGO_API_URL, config.CARGO_BOT_TOKEN || cr
 const settings = new RemoteSettings(cargo);
 const llm = llmFactory();
 const receipts = new ReceiptWorkflow(cargo, settings, llm);
+const billingFuel = new BillingFuelWorkflow(cargo, settings, llm, join(config.DATA_DIR, "billing-fuel-reminders.json"));
 const assistant = new Assistant(llm, cargo, { name: config.ASSISTANT_NAME, timezone: config.TIMEZONE });
 const finance = new Assistant(llm, cargo, { name: "Finance Bot", timezone: config.TIMEZONE, financeOnly: true });
 const reports = new FinanceReports(cargo, join(config.DATA_DIR, "finance-deliveries.json"), config.TIMEZONE);
@@ -155,6 +157,10 @@ async function handle(message: Message): Promise<void> {
   });
 
   if (current === null) return;
+  if (message.channelId === current.discord_billing_channel_id) {
+    await billingFuel.receive(message, current);
+    return;
+  }
   const officeAgent = current.office_agents?.find((agent) => agent.discord_channel_id === message.channelId);
   if (officeAgent) {
     await handleOfficeAgent(message, current, officeAgent);
@@ -372,6 +378,11 @@ async function syncReports(current: BotSettings): Promise<void> {
   await deliverTestAlert(discord, cargo).catch(() => {
     console.error(stamp() + " Could not check Discord test alerts.");
   });
+  let billingError: string | null = null;
+  await billingFuel.tick(discord, current).catch(() => {
+    billingError = "Could not sync the private Billing channel. Check the bot's channel and message permissions.";
+    console.error(stamp() + " Could not sync the private Billing channel.");
+  });
   const errors = await reports.tick(discord, current);
   let payrollError: string | null = null;
   try {
@@ -380,7 +391,7 @@ async function syncReports(current: BotSettings): Promise<void> {
     payrollError = "Payroll alerts could not be delivered. Check the private HR channel and bot permissions.";
     console.error(stamp() + " " + payrollError);
   }
-  discordStatus = { ...discordStatus, finance_error: errors.join(" ").slice(0, 300) || null, hr_error: payrollError };
+  discordStatus = { ...discordStatus, finance_error: errors.join(" ").slice(0, 300) || null, hr_error: payrollError, billing_error: billingError };
   for (const error of errors) console.error(stamp() + " " + error);
 }
 

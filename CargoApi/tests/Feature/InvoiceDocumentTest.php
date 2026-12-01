@@ -77,13 +77,25 @@ beforeEach(function (): void {
 });
 
 describe('the delivery invoice', function (): void {
-    it('downloads a billing sheet with the trip type in store description', function (string $type, string $description): void {
+    it('downloads a billing sheet with the destination and store description for each trip type', function (string $type, string $description): void {
         $store = DeliveryStore::create(['name' => 'North Store', 'address' => 'North Road', 'store_number' => '0042']);
-        $selected = ($this->haul)(['trip_type' => $type]);
+        $secondStore = DeliveryStore::create(['name' => 'South Store', 'address' => 'South Road', 'store_number' => '0099']);
+        $selected = ($this->haul)(['trip_type' => $type, 'destination' => 'Iloilo']);
+        $tripUrl = "/api/v1/trips/{$selected}";
+        $this->actingAs($this->admin)->patchJson($tripUrl, ['store_description' => str_repeat('a', 256)])->assertJsonValidationErrors('store_description');
+        if ($type === 'stock_transfer') {
+            $this->patchJson($tripUrl, ['store_description' => 'Old route description'])->assertOk()
+                ->assertJsonPath('data.store_description', 'OLD ROUTE DESCRIPTION')->assertJsonPath('data.destination', 'ILOILO');
+            $this->patchJson($tripUrl, ['warehouse_name' => 'North Warehouse'])->assertJsonValidationErrors('warehouse_name');
+        } else {
+            $this->patchJson($tripUrl, ['store_description' => 'Custom text'])->assertJsonValidationErrors('store_description');
+            $this->patchJson($tripUrl, ['warehouse_name' => 'North Warehouse'])->assertOk()
+                ->assertJsonPath('data.warehouse_name', 'NORTH WAREHOUSE')->assertJsonPath('data.destination', 'ILOILO');
+        }
         Trip::findOrFail($selected)->update(['delivery_stops' => [[
             'store_id' => $store->id, 'name' => $store->name, 'address' => $store->address,
         ]]]);
-        $other = ($this->haul)(['store_ids' => [$store->id]]);
+        $other = ($this->haul)(['store_ids' => [$store->id, $secondStore->id]]);
         $invoices = Invoice::query()->whereIn('trip_id', [$selected, $other])->get();
         $invoice = $invoices->firstWhere('trip_id', $selected);
         $invoice->updateQuietly([
@@ -93,27 +105,56 @@ describe('the delivery invoice', function (): void {
         $payload = ['invoice_ids' => [$invoice->id], 'action' => 'billed', 'download_sheet' => true];
 
         $this->actingAs($this->marco)->postJson('/api/v1/billing/trip-status', $payload)->assertForbidden();
+        if ($type === 'stock_transfer') {
+            Trip::findOrFail($selected)->update(['pricing_zone_id' => Trip::findOrFail($other)->pricing_zone_id]);
+        }
         $response = $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', $payload)
             ->assertOk()->assertDownload('billing-sheet.pdf')->assertHeader('Content-Type', 'application/pdf');
 
         $sheet = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get());
         $section = $sheet['sections']->sole();
+        $destination = $type === 'stock_transfer' ? 'STOCK TRANSFER' : 'ILOILO - NORTH WAREHOUSE';
         expect($response->getContent())->toStartWith('%PDF-')
             ->and($invoice->refresh()->tripBillingStatus())->toBe('billed')
             ->and($invoices->firstWhere('trip_id', $other)->refresh()->tripBillingStatus())->toBe('pending')
             ->and($section['rows']->sole()['stores'])->toBe([])
-            ->and($section['rows']->sole()['type'])->toBe($description)
+            ->and($section['rows']->sole()['store_description'])->toBe($description)
+            ->and($section['rows']->sole()['destination'])->toBe($destination)
             ->and($section['deduction_cents'])->toBe(6_000)
             ->and($section['due_cents'])->toBe(330_000)
             ->and($invoice->withholding_cents)->toBe(0);
         expect(view('pdf.billing-sheet', $sheet)->render())
-            ->toContain('<td class="store-type">'.strtoupper($description).'</td>')
-            ->not->toContain('<td>0042</td>');
+            ->toContain('<td>'.$destination.'</td>', '<td class="store-type">'.$description.'</td>')
+            ->toContain('CargoRush Trucking Services', 'Billing Invoice - RDC - CDO', '<strong>TIN</strong> 008-123-456-000')
+            ->toContain('<strong>Customer name</strong> Negros Fresh Mart', '<strong>TIN</strong> 004-987-654-000')
+            ->toContain('<strong>Date</strong> '.Carbon::parse($section['rows']->sole()['billed_date'])->format('F j, Y'))
+            ->toContain('<strong>Invoice number</strong> '.$invoice->number, '<strong>Covered dates</strong>')
+            ->not->toContain('<td>0042</td>', '<strong>Currency</strong>');
         $normal = app(BillingSheet::class)->data(Invoice::query()->where('trip_id', $other)->get());
-        expect($normal['sections']->sole()['rows']->sole()['stores'])->toBe(['0042']);
+        expect($normal['sections']->sole()['rows']->sole()['stores'])->toBe(['0042', '0099']);
+        if ($type === 'stock_transfer') {
+            expect($section['rows']->sole()['zone'])->toBeNull();
+            $this->patchJson($tripUrl, ['origin' => null])->assertOk();
+            $destinationOnly = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get());
+            expect($destinationOnly['sections']->sole()['rows']->sole()['store_description'])->toBe('ILOILO');
+
+            $this->patchJson($tripUrl, ['origin' => 'Pagadian', 'destination' => 'Opol'])->assertOk();
+            $updated = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get());
+            expect(view('pdf.billing-sheet', $updated)->render())->toContain('<td class="store-type">PAGADIAN TO OPOL</td>');
+        } else {
+            $this->patchJson($tripUrl, ['destination' => null])->assertOk();
+            $warehouseOnly = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get());
+            expect($warehouseOnly['sections']->sole()['rows']->sole()['destination'])->toBe('NORTH WAREHOUSE');
+
+            $this->patchJson($tripUrl, ['destination' => 'Iloilo'])->assertOk();
+            $this->patchJson($tripUrl, ['warehouse_name' => null])->assertOk()->assertJsonPath('data.warehouse_name', null);
+            $cleared = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get());
+            expect(view('pdf.billing-sheet', $cleared)->render())->toContain('<td>ILOILO</td>', '<td class="store-type">SPECIAL TRIP</td>')
+                ->not->toContain('NORTH WAREHOUSE');
+        }
     })->with([
-        ['stock_transfer', 'Stock transfer'],
-        ['special', 'Special trip'],
+        ['stock_transfer', 'BACOLOD TO ILOILO'],
+        ['special', 'SPECIAL TRIP'],
     ]);
 
     it('marks selected trip invoices billed and settles them in full only after billing', function (?int $dateOffset): void {

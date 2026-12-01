@@ -20,6 +20,7 @@ const CHANNELS = [
   { key: 'discord_assistant_channel_id', label: 'Assistant channel', hint: 'General Cargo Rush questions' },
   { key: 'discord_finance_channel_id', label: 'Finance channel', hint: 'Finance questions and daily reports' },
   { key: 'discord_finance_alerts_channel_id', label: 'Finance alerts channel', hint: 'Optional. Defaults to the Finance channel.' },
+  { key: 'discord_billing_channel_id', label: 'Billing channel', hint: 'Private channel for billing reminders and fuel price images' },
   { key: 'discord_hr_channel_id', label: 'HR assistant channel', hint: 'Private payroll alerts with employee names and net pay' },
 ] as const;
 
@@ -28,6 +29,8 @@ const CONFIGURATION_KEYS = [
   'discord_assistant_channel_id',
   'discord_finance_channel_id',
   'discord_finance_alerts_channel_id',
+  'discord_billing_channel_id',
+  'discord_billing_guild_id',
   'discord_hr_channel_id',
   'discord_payment_alert_pesos',
 ] as const satisfies readonly (keyof DiscordBotConfiguration)[];
@@ -127,6 +130,10 @@ export class DiscordBotSettings {
       ...draft,
       discord_payment_alert_pesos: Number.isNaN(value) ? null : value,
     });
+  }
+
+  protected setBillingGuild(id: string): void {
+    this.draft.update((draft) => draft && { ...draft, discord_billing_guild_id: id.trim() || null });
   }
 
   protected sendTest(target: DiscordTestAlert['target']): void {

@@ -6,6 +6,7 @@ import {
   inject,
   linkedSignal,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -26,6 +27,8 @@ import { recordList } from '../../shared/record-list';
 import { ErrorState } from '../../shared/states';
 import { statusLabel } from '../../shared/status';
 import { saveFile } from '../../shared/save-file';
+import { BillingFuel } from './billing-fuel';
+import { InvoiceEmailHistory } from './invoice-email-history';
 
 type Direction = 'all' | 'receivable' | 'payable';
 
@@ -34,7 +37,7 @@ import { allPages } from '../../services/shared/all-pages';
 @Component({
   selector: 'app-billing',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DataTable, FilterBar, FormsModule, Icon, ErrorState],
+  imports: [BillingFuel, Card, DataTable, FilterBar, FormsModule, Icon, ErrorState, InvoiceEmailHistory],
   templateUrl: './billing.page.html',
 })
 export class BillingPage {
@@ -46,6 +49,12 @@ export class BillingPage {
   private readonly spec = invoiceSpec();
 
   private settleId: string | null = this.route.snapshot.queryParamMap.get('settle');
+  protected readonly historyCutoff = signal(this.route.snapshot.queryParamMap.get('fuel'));
+  protected readonly billingView = signal<'invoices' | 'history' | 'email'>(this.historyCutoff() ? 'history' : 'invoices');
+  protected readonly billingViews = [
+    { key: 'invoices', label: 'Invoices' }, { key: 'history', label: 'Changes history' }, { key: 'email', label: 'Email history' },
+  ] as const;
+  protected readonly fuelHistory = viewChild(BillingFuel);
 
   protected readonly list = recordList<Invoice>(this.spec, () =>
     allPages((page) => this.billingApi.list(page)),

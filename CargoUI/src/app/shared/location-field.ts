@@ -24,6 +24,7 @@ import { Modal } from './modal';
         <input
           type="text"
           [value]="value().place"
+          [class.uppercase]="uppercase()"
           (input)="onName($any($event.target).value)"
           (blur)="touched.emit()"
           [placeholder]="placeholder()"
@@ -79,6 +80,7 @@ export class LocationField {
   readonly label = input.required<string>();
   readonly value = input.required<TripLocation>();
   readonly required = input(false, { transform: booleanAttribute });
+  readonly uppercase = input(false, { transform: booleanAttribute });
   readonly error = input<string | null>(null);
   readonly hint = input('');
   readonly placeholder = input('');

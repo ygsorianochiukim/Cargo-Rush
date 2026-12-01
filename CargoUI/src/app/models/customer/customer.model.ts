@@ -6,6 +6,7 @@ export interface Customer extends Timestamped {
   id: string;
   name: string;
   contact: string;
+  billing_email?: string | null;
   address: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -27,6 +28,7 @@ export interface Customer extends Timestamped {
 export interface CustomerPayload {
   name: string;
   contact: string;
+  billing_email?: string | null;
   address?: string | null;
   rating?: number;
   status?: StatusValue;

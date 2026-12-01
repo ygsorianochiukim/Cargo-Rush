@@ -43,6 +43,16 @@ Set a dedicated private **HR assistant channel** in the Automation Dashboard. Gi
 
 Under **Benefits → Payroll cutoff**, set any planned pay date overrides and enable **Prepare Office and Crew payroll drafts automatically**. Laravel checks daily at noon Manila time and creates drafts on their planned pay date after the cutoff has closed. Review, approval, and payment continue through the existing payroll screens.
 
+## Billing fuel reviews
+
+Open **Development → Automation Dashboard → Manage Discord bots**. Choose a server under **Create private Billing channel in** and save the settings. The bot needs **Manage Channels** to create **#billing**. You can also enter an existing private channel ID. Grant the billing team access to the channel and allow the uploaders in Assistant Settings.
+
+The bot sends a reminder three days before the billing window ends in Manila time. Upload one JPEG, PNG, or WebP table up to 2 MB with dates, CDO, and Butuan diesel prices. The upload belongs to the cutoff covering the image dates. Send separate images for different cutoffs. To specify a cutoff explicitly, add `cutoff YYYY-MM-DD` to the message with a date in that cutoff.
+
+Ask directly in **#billing**, for example `What are the latest diesel prices?`, `What was the CDO price on 2026-11-20?`, `What about Butuan?`, `Any reviews pending?`, or `When do we bill?`. The bot identifies prices awaiting review and the prices already approved. Type `reset` to start a new conversation.
+
+Open **Billing → Changes history** to verify or adjust the extracted prices and approve the review. Cargo Rush applies the existing rate card by delivery date and trip origin. The change history shows the prices before and after. Marking invoices billed also applies the approved prices to matching trips added after approval.
+
 ## Setup
 
 1. **Bot settings file.** `cp .env.example .env` and set `CARGO_API_URL`. That is the only setting it needs, and it never changes.

@@ -101,7 +101,8 @@ class WalletService
             return null;
         }
 
-        $share = $gross - $this->commissionOn($gross, $rateBp);
+        $commission = TaxService::roundDiv($gross * $rateBp, 10_000);
+        $share = $gross - $commission;
 
         $entry = $this->post(
             trucker: $owner,
@@ -116,7 +117,7 @@ class WalletService
 
         $trip->forceFill([
             'commission_bp' => $rateBp,
-            'commission_cents' => $gross - $share,
+            'commission_cents' => $commission,
         ])->save();
 
         $this->tellThePartner($owner, $entry);

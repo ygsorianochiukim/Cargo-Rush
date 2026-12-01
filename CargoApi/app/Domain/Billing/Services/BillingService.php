@@ -179,12 +179,16 @@ class BillingService
             $invoices = Invoice::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
             abort_unless($invoices->count() === count($ids), 422, 'One or more selected invoices are unavailable.');
 
+            $newlyBilled = new EloquentCollection;
+            $billedAt = now();
             foreach ($invoices as $invoice) {
                 $status = $invoice->tripBillingStatus();
                 abort_if($status === null, 422, "{$invoice->number} is not an active trip invoice.");
 
                 if ($action === 'billed' && $status === 'pending') {
-                    $invoice->update(['billed_at' => now()]);
+                    app(BillingFuel::class)->beforeBilling($invoice);
+                    $invoice->update(['billed_at' => $billedAt]);
+                    $newlyBilled->push($invoice);
                 } elseif ($action === 'paid' && $status !== 'paid') {
                     abort_unless($status === 'billed', 422, "Mark {$invoice->number} as billed before recording payment.");
                     if ($invoice->balanceCents() > 0) {
@@ -193,6 +197,10 @@ class BillingService
                         $this->payments->refreshInvoice($invoice);
                     }
                 }
+            }
+
+            if ($newlyBilled->isNotEmpty()) {
+                app(InvoiceEmailService::class)->queueBilled($newlyBilled, $userId);
             }
 
             return $invoices;

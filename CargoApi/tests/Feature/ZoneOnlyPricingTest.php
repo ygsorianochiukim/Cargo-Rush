@@ -74,6 +74,45 @@ beforeEach(function (): void {
 });
 
 describe('what prices a run', function (): void {
+    it('previews and saves the stock transfer rate from the truck capacity without a zone card', function (?int $cbm, int $cents): void {
+        $size = $cbm === null ? null : TruckSize::create(['key' => "test-{$cbm}", 'name' => "{$cbm} cbm", 'cbm' => $cbm]);
+        $this->vehicle->update(['truck_size_id' => $size?->id]);
+
+        ($this->quote)(['trip_type' => 'stock_transfer', 'truck_size_id' => $size?->id])->assertOk()
+            ->assertJsonPath('data.cents', $cents)
+            ->assertJsonPath('data.source', 'stock_transfer')
+            ->assertJsonPath('data.fuel_adjustment_cents', 0);
+
+        ($this->book)(0, ['trip_type' => 'stock_transfer', 'vehicle_id' => $this->vehicle->id])->assertCreated()
+            ->assertJsonPath('data.price_cents', $cents)
+            ->assertJsonPath('data.pricing_source', 'stock_transfer')
+            ->assertJsonPath('data.manually_priced', false);
+    })->with([[28, 300_000], [54, 500_000], [null, 300_000]]);
+
+    it('switches between the zone and stock transfer price and accepts a manual override', function (): void {
+        $zone = ($this->card)();
+        $id = ($this->book)(120, ['pricing_zone_id' => $zone->id])->assertCreated()
+            ->assertJsonPath('data.price_cents', 1_000_000)->assertJsonPath('data.zone_pinned', true)->json('data.id');
+        $url = "/api/v1/trips/{$id}";
+
+        $this->patchJson($url, ['trip_type' => 'stock_transfer'])->assertOk()->assertJsonPath('data.price_cents', 300_000)
+            ->assertJsonPath('data.pricing_zone_id', null)->assertJsonPath('data.zone_pinned', false);
+        $this->patchJson($url, ['price_cents' => 325_000, 'pricing_zone_id' => $zone->id])->assertOk()
+            ->assertJsonPath('data.price_cents', 325_000)->assertJsonPath('data.pricing_zone_id', null);
+        expect(Trip::findOrFail($id)->pricing_zone_id)->toBeNull();
+        $this->patchJson($url, ['price_cents' => null])->assertOk()->assertJsonPath('data.price_cents', 300_000);
+        $this->patchJson($url, ['trip_type' => 'normal'])->assertOk()->assertJsonPath('data.price_cents', 1_000_000);
+    });
+
+    it('ignores a supplied stock transfer zone even when the truck has no fixed rate', function (): void {
+        $zone = ($this->card)();
+        $small = TruckSize::create(['key' => 'test-17', 'name' => '17 cbm', 'cbm' => 17]);
+
+        ($this->quote)(['trip_type' => 'stock_transfer', 'truck_size_id' => $small->id, 'pricing_zone_id' => $zone->id])->assertOk()
+            ->assertJsonPath('data.cents', null)->assertJsonPath('data.zone', null)
+            ->assertJsonPath('data.zone_pinned', false)->assertJsonPath('data.needs_zone', false);
+    });
+
     it('prices it off the line of the zone that covers it', function (): void {
         ($this->card)();
 

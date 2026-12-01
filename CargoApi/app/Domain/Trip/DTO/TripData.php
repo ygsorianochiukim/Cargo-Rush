@@ -45,6 +45,8 @@ final class TripData extends Data
         public readonly ?int $driver_salary_cents = null,
         public readonly ?int $helper_salary_cents = null,
         public readonly ?int $allowance_cents = null,
+        public readonly ?string $store_description = null,
+        public readonly ?string $warehouse_name = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -84,6 +86,8 @@ final class TripData extends Data
             requested_by: isset($attributes['requested_by']) ? (int) $attributes['requested_by'] : null,
             trip_type: $attributes['trip_type'] ?? null,
             delivery_stops: $attributes['delivery_stops'] ?? null,
+            store_description: $attributes['store_description'] ?? null,
+            warehouse_name: $attributes['warehouse_name'] ?? null,
         );
     }
 
@@ -123,6 +127,8 @@ final class TripData extends Data
             'requested_by' => $this->requested_by,
             'trip_type' => $this->trip_type,
             'delivery_stops' => $this->delivery_stops,
+            'store_description' => $this->store_description,
+            'warehouse_name' => $this->warehouse_name,
         ];
     }
 }

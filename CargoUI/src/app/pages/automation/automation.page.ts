@@ -23,6 +23,7 @@ import { DiscordBotSettings } from '../../shared/discord-bot-settings';
 import { OfficeAgentForm } from '../../shared/office-agent-form';
 import { TableSearch } from '../../shared/table-search';
 import { builtInOfficeAgents } from '../virtual-operations/office-agents';
+import { InvoiceEmailSettings } from './invoice-email-settings';
 
 interface AutomationRun {
   id: string;
@@ -59,7 +60,7 @@ interface RunDetail {
 @Component({
   selector: 'app-automation-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, DecimalPipe, DiscordBotSettings, NgTemplateOutlet, OfficeAgentForm, RouterLink, TableSearch, TitleCasePipe],
+  imports: [Card, DatePipe, DecimalPipe, DiscordBotSettings, InvoiceEmailSettings, NgTemplateOutlet, OfficeAgentForm, RouterLink, TableSearch, TitleCasePipe],
   templateUrl: './automation.page.html',
 })
 export class AutomationPage {

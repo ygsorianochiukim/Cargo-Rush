@@ -47,6 +47,8 @@ class TripRequest extends ApiFormRequest
         }
 
         $required = $this->requiredOnCreate();
+        $type = $this->input('trip_type') ?? $this->route('trip')?->trip_type;
+        $optionalRoute = $this->usesOptionalRoute($type);
 
         return [
             'customer_id' => ['nullable', 'string', 'exists:customers,id'],
@@ -54,15 +56,17 @@ class TripRequest extends ApiFormRequest
             'new_customer.name' => ['required_with:new_customer', 'string', 'max:160'],
             'new_customer.contact' => ['required_with:new_customer', 'string', 'max:160'],
             'new_customer.address' => ['nullable', 'string', 'max:255'],
-            'origin' => [$required, 'string', 'max:160'],
+            'origin' => $optionalRoute ? ['sometimes', 'nullable', 'string', 'max:160'] : [$required, 'string', 'max:160'],
             'origin_lat' => ['nullable', 'numeric', 'between:-90,90', 'required_with:origin_lng'],
             'origin_lng' => ['nullable', 'numeric', 'between:-180,180', 'required_with:origin_lat'],
-            'destination' => $this->creating()
+            'destination' => $optionalRoute ? ['sometimes', 'nullable', 'string', 'max:160'] : ($this->creating()
                 ? ['required_without:store_ids', 'string', 'max:160']
-                : ['sometimes', 'required', 'string', 'max:160'],
+                : ['sometimes', 'required', 'string', 'max:160']),
             'destination_lat' => ['nullable', 'numeric', 'between:-90,90', 'required_with:destination_lng'],
             'destination_lng' => ['nullable', 'numeric', 'between:-180,180', 'required_with:destination_lat'],
             'trip_type' => ['sometimes', Rule::in(['normal', 'stock_transfer', 'special'])],
+            'store_description' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'warehouse_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             ...$storeRules,
             'cargo' => [$required, 'string', 'max:255'],
             'weight_kg' => [$required, 'integer', 'min:0', 'max:60000'],
@@ -213,6 +217,25 @@ class TripRequest extends ApiFormRequest
             $payload['helper_allowance_cents'] = null;
         }
 
+        $trip = $this->route('trip');
+        $type = $payload['trip_type'] ?? $trip?->trip_type;
+        foreach ([
+            'store_description' => ['stock_transfer', 'Store descriptions are only available for stock transfers.'],
+            'warehouse_name' => ['special', 'Warehouse names are only available for special trips.'],
+        ] as $field => [$allowedType, $message]) {
+            if ($type === $allowedType) {
+                continue;
+            }
+
+            if (isset($payload[$field])) {
+                throw ValidationException::withMessages([$field => $message]);
+            }
+
+            if (isset($payload['trip_type'])) {
+                $payload[$field] = null;
+            }
+        }
+
         if ($this->validated('store_ids') !== null) {
             $stops = $payload['delivery_stops'] = $this->deliveryStops($this->route('trip'));
             if ($stops !== [] && ! isset($payload['destination'])) {
@@ -228,13 +251,38 @@ class TripRequest extends ApiFormRequest
             $payload['delivery_stops'] = [];
         }
 
-        if ($this->creating() && ! isset($payload['destination'])) {
-            throw ValidationException::withMessages(['destination' => 'Enter a trip destination.']);
+        if ($this->usesOptionalRoute($type)) {
+            if ($this->creating()) {
+                $payload['origin'] ??= '';
+                $payload['destination'] ??= '';
+            }
+
+            $changedType = $trip !== null && $type !== $trip->trip_type;
+            foreach (['origin', 'destination', 'cargo', 'handling', 'pickup_place', 'dropoff_place', 'store_description', 'warehouse_name'] as $field) {
+                if (! array_key_exists($field, $payload) && ! $changedType) {
+                    continue;
+                }
+
+                $value = array_key_exists($field, $payload) ? $payload[$field] : $trip->{$field};
+                $payload[$field] = is_string($value) ? mb_strtoupper($value) : (in_array($field, ['origin', 'destination'], true) ? '' : null);
+            }
+        } else {
+            foreach (['origin', 'destination'] as $field) {
+                $value = array_key_exists($field, $payload) ? $payload[$field] : $trip?->{$field};
+                if (blank($value)) {
+                    throw ValidationException::withMessages([$field => "Enter a trip {$field}."]);
+                }
+            }
         }
 
         return $this->createdCustomer === null
             ? $payload
             : [...$payload, 'customer_id' => $this->createdCustomer];
+    }
+
+    private function usesOptionalRoute(mixed $type): bool
+    {
+        return in_array($type, ['stock_transfer', 'special'], true);
     }
 
     public function deliveryStops(?Trip $trip): array

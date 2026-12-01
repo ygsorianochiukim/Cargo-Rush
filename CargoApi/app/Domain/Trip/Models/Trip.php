@@ -42,7 +42,7 @@ class Trip extends Model
     use BelongsToCompany, HasFactory, HasUlids, SoftDeletes;
 
     protected $fillable = [
-        'reference', 'customer_id', 'origin', 'destination', 'cargo', 'trip_type', 'delivery_stops',
+        'reference', 'customer_id', 'origin', 'destination', 'cargo', 'trip_type', 'delivery_stops', 'store_description', 'warehouse_name',
         'origin_lat', 'origin_lng', 'destination_lat', 'destination_lng',
         'weight_kg', 'pieces', 'handling', 'driver_id',
         'vehicle_id', 'truck_category_id', 'truck_size_id', 'status', 'pickup_place', 'dropoff_place',

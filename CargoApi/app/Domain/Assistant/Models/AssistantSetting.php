@@ -23,13 +23,13 @@ class AssistantSetting extends Model
 
     public const CHANNEL_FIELDS = [
         'discord_assistant_channel_id', 'discord_finance_channel_id', 'discord_finance_alerts_channel_id',
-        'discord_hr_channel_id',
+        'discord_hr_channel_id', 'discord_billing_channel_id',
     ];
 
     protected $fillable = [
         'enabled', 'llm_provider', 'llm_model', 'llm_api_key', 'llm_key_hint', 'llm_thinking',
         'discord_token', 'discord_token_hint', 'bot_role', 'bot_user_id',
-        ...self::CHANNEL_FIELDS, 'discord_payment_alert_pesos',
+        ...self::CHANNEL_FIELDS, 'discord_payment_alert_pesos', 'discord_billing_guild_id',
     ];
 
     protected $hidden = ['llm_api_key', 'discord_token'];
@@ -39,6 +39,8 @@ class AssistantSetting extends Model
         'llm_provider' => 'deepseek',
         'llm_thinking' => false,
         'bot_role' => 'accountant',
+        'discord_billing_channel_id' => null,
+        'discord_billing_guild_id' => null,
     ];
 
     protected function casts(): array

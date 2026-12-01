@@ -19,6 +19,7 @@ use App\Domain\Dispatch\Models\DispatchRecord;
 use App\Domain\Finance\Services\FinanceService;
 use App\Domain\Inspection\Services\InspectionService;
 use App\Domain\Notification\Services\NotificationService;
+use App\Domain\Pricing\DTO\QuoteBreakdown;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
@@ -130,6 +131,23 @@ class TripService
         });
     }
 
+    /** @param array{driver_salary_cents?: int|null, helper_salary_cents?: int|null} $salaries */
+    public function updateCrewSalaries(Trip $trip, array $salaries): Trip
+    {
+        return DB::transaction(function () use ($trip, $salaries): Trip {
+            $locked = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
+            abort_unless($locked->status === StatusValue::Delivered, 422, 'Only delivered trips can be updated here.');
+            $locked->fill($salaries);
+
+            if ($locked->isDirty()) {
+                $locked->save();
+                $this->costs->syncCrewSalaries($locked);
+            }
+
+            return $this->find($locked->getKey());
+        });
+    }
+
     private bool $repricing = false;
 
     private function frozen(Trip $trip): bool
@@ -144,6 +162,7 @@ class TripService
         $pinned = $trip->zone_pinned ? $trip->pricing_zone_id : null;
 
         return ($data->wasGiven('price_cents') && $data->price_cents !== $trip->price_cents)
+            || ($data->wasGiven('trip_type') && ($data->trip_type === 'stock_transfer') !== ($trip->trip_type === 'stock_transfer'))
             || $differs('weight_kg', $trip->weight_kg)
             || $differs('distance_total_m', $trip->distance_total_m)
             || $differs('vehicle_id', $trip->vehicle_id)
@@ -153,7 +172,8 @@ class TripService
             || $differs('origin_lng', $trip->origin_lng)
             || $differs('destination_lat', $trip->destination_lat)
             || $differs('destination_lng', $trip->destination_lng)
-            || ($data->wasGiven('pricing_zone_id') && ($data->pricing_zone_id ?: null) !== $pinned);
+            || (($data->trip_type ?? $trip->trip_type) !== 'stock_transfer'
+                && $data->wasGiven('pricing_zone_id') && ($data->pricing_zone_id ?: null) !== $pinned);
     }
 
     private function booksMoved(Trip $before, Trip $after): bool
@@ -286,6 +306,14 @@ class TripService
 
     private function fillZonePin(Trip $trip, TripData $data): void
     {
+        if ($trip->trip_type === 'stock_transfer') {
+            if ($trip->pricing_zone_id !== null || $trip->zone_pinned) {
+                $trip->forceFill(['pricing_zone_id' => null, 'zone_pinned' => false])->save();
+            }
+
+            return;
+        }
+
         if (! $data->wasGiven('pricing_zone_id') || $this->frozen($trip)) {
             return;
         }
@@ -417,6 +445,20 @@ class TripService
                 ownerShareCents: $ownerShare,
             );
         }
+    }
+
+    public function applyBillingFuelQuote(Trip $trip, QuoteBreakdown $quote): void
+    {
+        $posted = $trip->isBilled();
+        if ($posted) {
+            $this->takeOffTheBooks($trip);
+        }
+
+        $trip->forceFill(['price_cents' => $quote->cents, ...$quote->traceColumns()])->save();
+        if ($posted) {
+            $this->rebook($trip);
+        }
+        $this->costs->syncTrip($trip);
     }
 
     private function rebook(Trip $trip): void
@@ -567,7 +609,9 @@ class TripService
 
             $log->fill([
                 'delivered_at' => $log->delivered_at ?? $now,
-                'receiver_name' => $proof->receiver_name,
+                'receiver_name' => $proof->receiver_name !== null && in_array($trip->trip_type, ['stock_transfer', 'special'], true)
+                    ? mb_strtoupper($proof->receiver_name)
+                    : $proof->receiver_name,
                 'status' => StatusValue::Delivered->value,
             ]);
 

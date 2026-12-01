@@ -28,7 +28,6 @@ class OwnerBillingStatement
         $rows = collect($cutoff['runs'])->where('counted', true)->map(static function (array $run) use ($costsByTrip): array {
             $costs = $costsByTrip->get($run['trip_id'], collect());
             $wages = $costs->where('kind', OwnerPayablesService::WAGES);
-            $crewAndRoad = (int) $costs->sum('cents');
 
             return [
                 ...$run,
@@ -36,14 +35,16 @@ class OwnerBillingStatement
                 'helper_salary_cents' => (int) $wages->where('seat', 'helper')->sum('cents'),
                 'fuel_cents' => (int) $costs->where('kind', OwnerPayablesService::FUEL)->sum('cents'),
                 'allowance_cents' => (int) $costs->where('kind', OwnerPayablesService::ALLOWANCE)->sum('cents'),
-                'run_costs_cents' => $crewAndRoad,
-                'run_net_cents' => $run['share_cents'] - $crewAndRoad,
+                'total_wages_cents' => (int) $wages->sum('cents'),
+                'run_net_cents' => $run['share_cents'] - (int) $costs->sum('cents'),
             ];
         })->sortBy([['plate', 'asc'], ['on', 'asc'], ['reference', 'asc']])->values();
 
         return [
             'company' => $company,
-            'logo' => $this->logos->dataUri($company?->logo_path),
+            'logo' => in_array($company?->code, ['cargo-rush', 'cargorush'], true)
+                ? 'data:image/png;base64,'.base64_encode(file_get_contents(resource_path('images/cargorush-trucking-services.png')))
+                : $this->logos->dataUri($company?->logo_path),
             'owner' => $owner,
             'cutoff' => $cutoff,
             'rows' => $rows,

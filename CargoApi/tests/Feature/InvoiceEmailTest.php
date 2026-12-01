@@ -1,0 +1,208 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Domain\Billing\Jobs\SendInvoiceEmail;
+use App\Domain\Billing\Models\Invoice;
+use App\Domain\Billing\Models\InvoiceEmailDelivery;
+use App\Domain\Billing\Services\InvoiceEmailService;
+use App\Domain\Customer\Models\Customer;
+use App\Domain\Identity\Models\User;
+use App\Domain\Printing\Support\Format;
+use App\Domain\Shared\Enums\Role;
+use App\Domain\Tenancy\Services\CompanyProvisioner;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Http;
+
+beforeEach(function (): void {
+    Http::preventStrayRequests();
+    app(CompanyProvisioner::class)->provision($this->company);
+    $this->admin = User::factory()->create(['role' => Role::Administrator, 'developer_access' => true]);
+    $this->sender = ['invoice_sender_email' => 'billing@example.com', 'invoice_sender_name' => 'Billing Desk'];
+    $this->invoice = function (string $contact, ?Customer $customer = null, ?string $date = null): Invoice {
+        $customer ??= Customer::create(['name' => 'Customer for email', 'contact' => $contact]);
+        $trip = $this->actingAs($this->admin)->postJson('/api/v1/trips', [
+            'origin' => 'CDO', 'destination' => 'Warehouse', 'cargo' => 'Supplies',
+            'customer_id' => $customer->id, 'weight_kg' => 100, 'price_cents' => 125_000,
+            'scheduled_at' => $date ?? now()->subDay()->toIso8601String(), 'delivered_at' => $date, 'status' => 'delivered',
+        ])->assertCreated()->json('data.id');
+
+        return Invoice::query()->where('trip_id', $trip)->sole();
+    };
+    $this->bill = fn (Invoice $invoice, array $extra = []) => $this->postJson('/api/v1/billing/trip-status', [
+        'action' => 'billed', 'invoice_ids' => [$invoice->id], ...$extra,
+    ]);
+});
+
+it('sends one combined PDF per customer and cutoff in a billing selection', function (): void {
+    Bus::fake([SendInvoiceEmail::class]);
+    Http::fake([config('services.invoice_email.webhook_url') => Http::response(['status' => 'sent'])]);
+    $this->travelTo(now()->setDate(2026, 12, 10));
+    $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', $this->sender)->assertOk();
+    $address = 'customer@example.com';
+    $first = ($this->invoice)($address, date: '2026-12-01T10:00:00+08:00');
+    $second = ($this->invoice)($address, $first->customer, '2026-12-02T10:00:00+08:00');
+    $otherCutoff = ($this->invoice)($address, $first->customer, '2026-12-06T10:00:00+08:00');
+    $otherCustomer = ($this->invoice)($address, date: '2026-12-01T10:00:00+08:00');
+    $payload = ['invoice_ids' => [$first->id, $second->id, $otherCutoff->id, $otherCustomer->id]];
+    ($this->bill)($first, $payload)->assertNoContent();
+    ($this->bill)($first, $payload)->assertNoContent();
+    Bus::assertDispatchedTimes(SendInvoiceEmail::class, 3);
+
+    $deliveries = InvoiceEmailDelivery::query()->get();
+    $group = $deliveries->sole(fn (InvoiceEmailDelivery $delivery): bool => count($delivery->invoiceIds()) === 2);
+    expect($group->invoiceIds())->toBe([$first->id, $second->id])
+        ->and($group->document['billing_sheet_html'])->toContain($first->number, $second->number, '2026-12-01', '2026-12-02')
+        ->not->toContain($otherCutoff->number, $otherCustomer->number);
+    $job = new SendInvoiceEmail($this->company->id, $group->id);
+    app()->call([$job, 'handle']);
+
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $request): bool => $request['invoice_numbers'] === [$first->number, $second->number]
+        && $request['invoice_ids'] === [$first->id, $second->id]
+        && str_contains($request['message'], "invoices {$first->number}, {$second->number}")
+        && $request['attachment']['filename'] === 'billing-sheet-2026-11-26-2026-12-05.pdf'
+        && str_starts_with(base64_decode($request['attachment']['base64'], true), '%PDF'));
+    $this->getJson('/api/v1/billing/email-history?search='.$second->number)->assertOk()
+        ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.invoice_numbers', [$first->number, $second->number])
+        ->assertJsonPath('data.0.status', 'sent');
+});
+
+it('queues the downloaded billing sheet layout once and records the confirmed send', function (): void {
+    Bus::fake([SendInvoiceEmail::class]);
+    $url = config('services.invoice_email.webhook_url');
+    config(['services.invoice_email.webhook_token' => 'test-token']);
+    Http::fake([$url => Http::response(['status' => 'sent'])]);
+    $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', $this->sender)
+        ->assertOk()->assertJsonPath('data.invoice_sender_email', 'billing@example.com');
+    $invoice = ($this->invoice)('customer@example.com');
+    ($this->bill)($invoice, ['download_sheet' => true])->assertOk()->assertDownload('billing-sheet.pdf');
+    ($this->bill)($invoice)->assertNoContent();
+    Bus::assertDispatchedTimes(SendInvoiceEmail::class, 1);
+
+    $delivery = InvoiceEmailDelivery::query()->sole();
+    expect($delivery->document['billing_sheet_html'])->toContain('TRIP BILLING', 'Store description', 'Less 2% of subtotal before VAT');
+    $job = new SendInvoiceEmail($this->company->id, $delivery->id);
+    app()->call([$job, 'handle']);
+    app()->call([$job, 'handle']);
+
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $request): bool => $request->url() === $url
+        && $request->method() === 'POST'
+        && $request->hasHeader('Authorization', 'Bearer test-token')
+        && $request->hasHeader('Idempotency-Key', $delivery->id)
+        && $request['event'] === 'invoice.billed'
+        && $request['to'] === 'customer@example.com'
+        && $request['from'] === 'billing@example.com'
+        && $request['from_name'] === 'Billing Desk'
+        && str_starts_with($request['message'], "Hello Customer for email,\n\n")
+        && str_contains($request['message'], 'Billing cutoff: ')
+        && str_contains($request['message'], Format::date($request['billing_cutoff']['end']))
+        && $request['subject'] === "Billing sheet for invoice {$invoice->number}"
+        && $request['attachment']['filename'] === 'billing-sheet-'.$invoice->number.'.pdf'
+        && str_starts_with(base64_decode($request['attachment']['base64'], true), '%PDF'));
+
+    $this->getJson('/api/v1/billing/email-history?search=customer%40example.com')->assertOk()
+        ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.status', 'sent')
+        ->assertJsonPath('data.0.triggered_by', $this->admin->id)->assertJsonMissingPath('data.0.document');
+    expect($delivery->refresh()->document)->toBeNull();
+
+    $other = $this->makeCompany('Other Company');
+    $otherAdmin = $this->asCompany($other, fn () => User::factory()->create(['role' => Role::Administrator, 'developer_access' => true]));
+    $this->actingAs($otherAdmin)->getJson('/api/v1/billing/email-history')->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson('/api/v1/automation/invoice-email')->assertOk()->assertJsonPath('data.invoice_sender_email', null);
+});
+
+it('records missing email configuration without contacting the webhook', function (): void {
+    Bus::fake([SendInvoiceEmail::class]);
+    $noSender = ($this->invoice)('customer@example.com');
+    ($this->bill)($noSender)->assertNoContent();
+    $this->putJson('/api/v1/automation/invoice-email', $this->sender)->assertOk();
+    $noRecipient = ($this->invoice)('09170000000');
+    ($this->bill)($noRecipient)->assertNoContent();
+
+    Bus::assertNotDispatched(SendInvoiceEmail::class);
+    $this->getJson('/api/v1/billing/email-history')->assertOk()
+        ->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.status', 'skipped')
+        ->assertJsonPath('data.0.detail', 'Add a billing email in Customer Management.')
+        ->assertJsonPath('data.1.detail', 'Invoice sender is not configured in Development.');
+});
+
+it('retries a skipped invoice once the customer billing address is saved', function (): void {
+    Http::fake([config('services.invoice_email.webhook_url') => Http::response(['status' => 'sent'])]);
+    $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', $this->sender)->assertOk();
+    $invoice = ($this->invoice)('09170000000');
+    ($this->bill)($invoice)->assertNoContent();
+    $original = InvoiceEmailDelivery::query()->sole();
+    $retry = "/api/v1/billing/email-history/{$original->id}/retry";
+
+    $this->getJson('/api/v1/billing/email-history')->assertOk()->assertJsonPath('data.0.can_retry', true);
+    $this->postJson($retry)->assertUnprocessable()->assertJsonPath('message', 'Add a billing email in Customer Management.');
+    Http::assertNothingSent();
+    $this->patchJson("/api/v1/customers/{$invoice->customer_id}", ['billing_email' => 'accounts@example.com'])
+        ->assertOk()->assertJsonPath('data.billing_email', 'accounts@example.com')->assertJsonPath('data.contact', '09170000000');
+    $this->postJson($retry)->assertAccepted()->assertJsonPath('data.recipient_email', 'accounts@example.com');
+    $this->postJson($retry)->assertConflict();
+
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $request): bool => $request['to'] === 'accounts@example.com');
+    $this->getJson('/api/v1/billing/email-history')->assertOk()
+        ->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.status', 'sent')
+        ->assertJsonPath('data.1.status', 'skipped')->assertJsonPath('data.1.can_retry', false);
+});
+
+it('retries a skipped group as one email', function (): void {
+    Http::fake([config('services.invoice_email.webhook_url') => Http::response(['status' => 'sent'])]);
+    $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', $this->sender)->assertOk();
+    $first = ($this->invoice)('09170000000');
+    $second = ($this->invoice)('09170000000', $first->customer);
+    ($this->bill)($first, ['invoice_ids' => [$first->id, $second->id]])->assertNoContent();
+    $previous = InvoiceEmailDelivery::query()->sole();
+    expect($previous->invoiceIds())->toBe([$first->id, $second->id]);
+
+    $this->patchJson("/api/v1/customers/{$first->customer_id}", ['billing_email' => 'accounts@example.com'])->assertOk();
+    $retry = "/api/v1/billing/email-history/{$previous->id}/retry";
+    $this->postJson($retry)->assertAccepted()->assertJsonPath('data.invoice_ids', [$first->id, $second->id]);
+    $this->postJson($retry)->assertConflict();
+    Http::assertSentCount(1);
+});
+
+it('distinguishes webhook acceptance from a confirmed send and records failures', function (int $code, string $status): void {
+    Http::fake([config('services.invoice_email.webhook_url') => Http::response(['message' => 'Workflow was started'], $code)]);
+    $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', $this->sender)->assertOk();
+    ($this->bill)(($this->invoice)('customer@example.com'))->assertNoContent();
+
+    $this->getJson('/api/v1/billing/email-history')->assertOk()
+        ->assertJsonPath('data.0.status', $status)->assertJsonPath('data.0.http_status', $code);
+    Http::assertSentCount(1);
+})->with([[200, 'forwarded'], [401, 'failed'], [404, 'failed'], [500, 'unconfirmed']]);
+
+it('sends a retry to a recipient approved for that invoice only', function (): void {
+    Http::fake([config('services.invoice_email.webhook_url') => Http::response(['status' => 'sent'])]);
+    $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', $this->sender)->assertOk();
+    $invoice = ($this->invoice)('09170000000');
+    ($this->bill)($invoice)->assertNoContent();
+
+    $this->asCompany($this->company->refresh(), function (): void {
+        app(InvoiceEmailService::class)->retry(InvoiceEmailDelivery::query()->sole(), null, 'approved@example.com');
+        expect(InvoiceEmailDelivery::query()->latest('id')->firstOrFail()->status)->toBe('sent');
+    });
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $request): bool => $request['to'] === 'approved@example.com');
+    expect($invoice->customer->refresh()->billing_email)->toBeNull();
+});
+
+it('rolls back the email transaction with the billed invoices when a batch fails', function (): void {
+    Bus::fake([SendInvoiceEmail::class]);
+    $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', $this->sender)->assertOk();
+    $invoice = ($this->invoice)('customer@example.com');
+    $invalid = Invoice::create([
+        'direction' => 'payable', 'status' => 'pending', 'amount_cents' => 100,
+        'issued_at' => now()->toDateString(), 'due_at' => now()->toDateString(),
+    ]);
+
+    ($this->bill)($invoice, ['invoice_ids' => [$invoice->id, $invalid->id]])->assertUnprocessable();
+    expect($invoice->refresh()->billed_at)->toBeNull()->and(InvoiceEmailDelivery::query()->count())->toBe(0);
+    Bus::assertNotDispatched(SendInvoiceEmail::class);
+});
