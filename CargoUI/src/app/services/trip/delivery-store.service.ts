@@ -5,9 +5,9 @@ import { ApiService } from '../shared/api.service';
 
 export interface DeliveryStore {
   id: string;
-  name: string;
+  name: string | null;
   store_number: string | null;
-  address: string;
+  address: string | null;
   contact: string | null;
   status: 'active' | 'inactive';
 }

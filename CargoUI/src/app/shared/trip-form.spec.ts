@@ -146,6 +146,24 @@ describe('trip draft vehicle changes', () => {
     expect(trip['destination']().place).toBe('South Road');
   });
 
+  it.each(['stock_transfer', 'special'] as const)('omits previously selected stores when saving a %s trip', async (type) => {
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const fixture = mount(undefined, { create });
+    await fixture.whenStable();
+    const trip = fixture.componentInstance;
+    trip['origin'].set({ place: 'Warehouse', lat: null, lng: null });
+    trip['addStop']('north');
+    trip['form'].patchValue({
+      cargo: 'Dry goods', weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one', trip_type: type,
+    });
+    fixture.detectChanges();
+
+    trip['submit']();
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ trip_type: type, destination: 'North Road' }));
+    expect(create.mock.lastCall?.[0]).not.toHaveProperty('store_ids');
+  });
+
   it('saves stores without requiring a fleet driver or vehicle on an existing trip', async () => {
     const oldTrip = {
       id: 'previous', status: 'delivered', destination: 'Recorded destination',

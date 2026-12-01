@@ -42,11 +42,11 @@ class DeliveryStoreController extends ApiController
         $presence = $request->isMethod('POST') ? ['required'] : ['sometimes', 'required'];
 
         return $request->validate([
-            'name' => [...$presence, 'string', 'max:120'],
-            'store_number' => ['nullable', 'string', 'max:40'],
-            'address' => [...$presence, 'string', 'max:160'],
+            'name' => ['nullable', 'string', 'max:120'],
+            'store_number' => [...$presence, 'string', 'max:40', 'regex:/\A[0-9]+\z/'],
+            'address' => ['nullable', 'string', 'max:160'],
             'contact' => ['nullable', 'string', 'max:120'],
             'status' => ['sometimes', Rule::in(['active', 'inactive'])],
-        ]);
+        ], ['store_number.regex' => 'Use digits 0–9 only.']);
     }
 }

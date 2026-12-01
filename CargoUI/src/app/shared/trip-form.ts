@@ -152,12 +152,21 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           (touched)="form.get('destination')?.markAsTouched()"
         />
 
+        <app-field label="Trip type" class="sm:col-span-2">
+          <select formControlName="trip_type" [class]="inputClass">
+            @for (type of tripTypes; track type) {
+              <option [value]="type">{{ tripTypeLabels[type] }}</option>
+            }
+          </select>
+        </app-field>
+
+        @if (tripType() === 'normal') {
         <section class="rounded-control border border-cr-line p-3 sm:col-span-2">
           <app-field
             label="Delivery stores (optional)"
             [hint]="editing()
               ? 'Add or reorder stops in delivery order. Saving delivery stores keeps the trip’s existing destination.'
-              : 'You can add stores later. If you select stores now, the final stop fills in the destination.'"
+              : 'You can add stores later. The final stop fills in the destination if it has an address.'"
           >
             <select
               #storePicker
@@ -167,7 +176,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             >
               <option value="">{{ storePickerLabel() }}</option>
               @for (store of availableStores(); track store.id) {
-                <option [value]="store.id">{{ store.store_number ? store.store_number + ' · ' : '' }}{{ store.name }} · {{ store.address }}</option>
+                <option [value]="store.id">{{ storeLabel(store) }}{{ store.address ? ' · ' + store.address : '' }}</option>
               }
             </select>
           </app-field>
@@ -177,23 +186,25 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
               @for (stop of stops(); track stop.store_id; let index = $index; let last = $last) {
                 <li class="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
                   <div class="min-w-0 break-words">
-                    <div class="font-semibold">{{ index + 1 }}. {{ stop.name }}{{ stop.store_number ? ' · ' + stop.store_number : '' }}</div>
-                    <div class="text-cr-ink-muted">{{ stop.address }}</div>
+                    <div class="font-semibold">{{ index + 1 }}. {{ storeLabel(stop) }}</div>
+                    @if (stop.address) {
+                      <div class="text-cr-ink-muted">{{ stop.address }}</div>
+                    }
                   </div>
                   <div class="flex flex-wrap gap-1">
                     <button type="button" [class]="stopActionClass" [disabled]="saving() || index === 0"
-                      [attr.aria-label]="'Move ' + stop.name + ' up'" (click)="moveStop(index, -1)">↑</button>
+                      [attr.aria-label]="'Move ' + storeLabel(stop) + ' up'" (click)="moveStop(index, -1)">↑</button>
                     <button type="button" [class]="stopActionClass" [disabled]="saving() || last"
-                      [attr.aria-label]="'Move ' + stop.name + ' down'" (click)="moveStop(index, 1)">↓</button>
+                      [attr.aria-label]="'Move ' + storeLabel(stop) + ' down'" (click)="moveStop(index, 1)">↓</button>
                     <button type="button" [class]="stopActionClass" [disabled]="saving()"
-                      [attr.aria-label]="'Remove ' + stop.name" (click)="removeStop(index)">Remove</button>
+                      [attr.aria-label]="'Remove ' + storeLabel(stop)" (click)="removeStop(index)">Remove</button>
                   </div>
                 </li>
               }
             </ol>
           }
 
-          @if (editing()) {
+          @if (editing() && (trip()?.trip_type ?? 'normal') === 'normal') {
             <div class="mt-3 flex flex-wrap items-center gap-3 text-[13px]">
               <button type="button" [class]="stopActionClass"
                 [disabled]="saving() || !stopsChanged()" (click)="saveDeliveryStores()">
@@ -205,6 +216,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             </div>
           }
         </section>
+        }
 
         <app-field
           label="Cargo"
@@ -308,14 +320,6 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           <input type="datetime-local" formControlName="scheduled_at" [class]="inputClass" />
         </app-field>
 
-        <app-field label="Trip type">
-          <select formControlName="trip_type" [class]="inputClass">
-            @for (type of tripTypes; track type) {
-              <option [value]="type">{{ tripTypeLabels[type] }}</option>
-            }
-          </select>
-        </app-field>
-
         <app-field label="Status" [hint]="statusHint()">
           <select formControlName="status" [class]="inputClass">
             @for (s of statuses; track s) {
@@ -382,7 +386,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
               label="Kilometers (optional)"
               [error]="errorFor('km')"
               [hint]="
-                stops().length > 1
+                tripType() === 'normal' && stops().length > 1
                   ? 'If entered, include the full route through all stops.'
                   : 'Leave blank when the distance is unknown.'
               "
@@ -745,6 +749,9 @@ export class TripForm {
   protected readonly paymentStatus = toSignal(this.form.controls.payment_status.valueChanges, {
     initialValue: this.form.controls.payment_status.value,
   });
+  protected readonly tripType = toSignal(this.form.controls.trip_type.valueChanges, {
+    initialValue: this.form.controls.trip_type.value,
+  });
 
   protected readonly NEW_CUSTOMER = NEW_CUSTOMER;
   protected readonly customers = signal<Customer[]>([]);
@@ -1059,14 +1066,19 @@ export class TripForm {
     return s === 'in_transit' ? 'Traveling (started)' : statusLabel(s);
   }
 
+  protected storeLabel(store: { name: string | null; store_number?: string | null; address: string | null }): string {
+    const { name, store_number: number } = store;
+    return number && name && number !== name ? `${number} · ${name}` : number || name || store.address || 'Store';
+  }
+
   protected addStop(id: string): void {
     const store = this.availableStores().find((item) => item.id === id);
     if (!store || this.stops().length >= 50) return;
     this.setStops([...this.stops(), {
       store_id: store.id,
-      name: store.name,
+      name: store.name || store.store_number || store.address || 'Store',
       store_number: store.store_number,
-      address: store.address,
+      address: store.address ?? '',
     }]);
   }
 
@@ -1088,14 +1100,14 @@ export class TripForm {
     this.stops.set(stops);
     this.storeFeedback.set(null);
 
-    if (!this.editing() && last && previous?.store_id !== last.store_id && this.destination().place !== last.address) {
+    if (!this.editing() && last?.address && previous?.store_id !== last.store_id && this.destination().place !== last.address) {
       this.destination.set({ place: last.address, lat: null, lng: null });
     }
   }
 
   protected saveDeliveryStores(): void {
     const trip = this.trip();
-    if (!trip || this.saving() || !this.stopsChanged()) return;
+    if (!trip || this.tripType() !== 'normal' || (trip.trip_type ?? 'normal') !== 'normal' || this.saving() || !this.stopsChanged()) return;
 
     const storeIds = this.stops().map((stop) => stop.store_id);
     this.saving.set(true);
@@ -1214,7 +1226,7 @@ export class TripForm {
       vehicle_id: raw.vehicle_id || null,
       status: raw.status,
       trip_type: raw.trip_type,
-      ...(this.stopsChanged() ? { store_ids: this.stops().map((stop) => stop.store_id) } : {}),
+      ...(raw.trip_type === 'normal' && this.stopsChanged() ? { store_ids: this.stops().map((stop) => stop.store_id) } : {}),
       scheduled_at: new Date(raw.scheduled_at).toISOString(),
       ...(raw.status === 'delivered' && existing?.status !== 'delivered'
         ? {

@@ -96,6 +96,11 @@ class TripController extends ApiController
     public function update(TripRequest $request, Trip $trip): JsonResponse
     {
         $updated = DB::transaction(function () use ($request, $trip): Trip {
+            if ($request->hasAny(['trip_type', 'store_ids'])) {
+                $trip = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
+                $request->route()->setParameter('trip', $trip);
+            }
+
             $this->registerNewCustomer($request);
 
             if (! $this->isPastDelivery($request) || $trip->status === StatusValue::Delivered) {

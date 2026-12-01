@@ -14,6 +14,7 @@ export interface FieldSpec {
     | 'checkbox'
     | 'file';
   required?: boolean;
+  digitsOnly?: boolean;
   hint?: string | ((values: Record<string, unknown>, editing: boolean) => string);
   placeholder?: string;
   blank?: unknown;

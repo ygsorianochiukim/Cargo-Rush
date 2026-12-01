@@ -159,6 +159,7 @@ export class RecordForm {
     const control = this.form().get(key);
     if (!control || control.valid || !(control.touched || control.dirty)) return null;
     if (control.hasError('required')) return 'This field is required.';
+    if (control.hasError('pattern')) return 'Use digits 0–9 only.';
     if (control.hasError('min')) return 'This value is too small.';
     if (control.hasError('max')) return 'This value is too large.';
 
@@ -256,6 +257,7 @@ export class RecordForm {
     const validators = [];
 
     if (field.required) validators.push(Validators.required);
+    if (field.digitsOnly) validators.push(Validators.pattern(/^[0-9]+$/));
     if (field.min !== undefined) validators.push(Validators.min(field.min));
     if (field.max !== undefined) validators.push(Validators.max(field.max));
 

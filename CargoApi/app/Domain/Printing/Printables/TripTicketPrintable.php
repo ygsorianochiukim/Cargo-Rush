@@ -151,7 +151,9 @@ class TripTicketPrintable implements Printable
                 $index === array_key_last($stops) => 'Last Drop-off',
                 default => 'Stop '.($index + 1),
             };
-            $dropoffs[] = [$label, $stop['name'].' · '.$stop['address'], ''];
+            $address = ($stop['address'] ?? '') ?: ($index === array_key_last($stops) ? ($trip['destination'] ?? '') : '');
+            $place = $address === '' ? $stop['name'] : $stop['name'].' · '.$address;
+            $dropoffs[] = [$label, $place, ''];
         }
         if ($dropoffs === []) {
             $dropoffs[] = ['First Drop-off', (string) ($trip['destination'] ?? ''), ''];

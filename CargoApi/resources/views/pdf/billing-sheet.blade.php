@@ -25,8 +25,8 @@
         .store-grid { table-layout: fixed; }
         .store-grid td { border-width: 0 0.5pt 0 0; text-align: center; padding: 2pt 1pt; }
         .store-grid td:last-child { border-right: 0; }
-        .stock-transfer, .store-grid .special { background: #fff37a; }
-        .store-grid .special { font-weight: bold; }
+        .stock-transfer, .trips .store-type { background: #fff37a; }
+        .trips .store-type { font-weight: bold; text-align: center; }
         .center { text-align: center; }
         .number { text-align: right; white-space: nowrap; }
         .rate-total { background: #60385d; color: #fff; font-weight: bold; }
@@ -88,18 +88,16 @@
                             <td class="center">{{ $firstTripOfDay && $loop->first ? $date : '' }}</td>
                             <td class="center">{{ $loop->first ? $row['plate'] : '' }}</td>
                             <td class="center">{{ $loop->first ? (count($row['stores']) ?: '-') : '' }}</td>
-                            <td>
-                                @if ($loop->first && $row['type'] === 'Stock transfer')<strong>STOCK TRANSFER</strong><br>@endif
-                                {{ $loop->first ? $row['destination'] : 'Stores continued' }}
-                            </td>
-                            <td class="stores">
-                                <table class="store-grid">
-                                    <tr>@foreach (array_pad($stores, 20, '') as $store)<td>{{ $store }}</td>@endforeach</tr>
-                                    @if ($loop->first && $row['type'] === 'Special trip')
-                                        <tr><td class="special" colspan="20">SPECIAL TRIP</td></tr>
-                                    @endif
-                                </table>
-                            </td>
+                            <td>{{ $loop->first ? $row['destination'] : 'Stores continued' }}</td>
+                            @if ($row['type'] !== null)
+                                <td class="store-type">{{ strtoupper($row['type']) }}</td>
+                            @else
+                                <td class="stores">
+                                    <table class="store-grid">
+                                        <tr>@foreach (array_pad($stores, 20, '') as $store)<td>{{ $store }}</td>@endforeach</tr>
+                                    </table>
+                                </td>
+                            @endif
                             <td class="center">{{ $loop->first ? $row['zone'] : '' }}</td>
                             <td class="number">{{ $loop->first ? $money($row['rate_cents']) : '' }}</td>
                             <td>{{ $loop->first ? $row['size'] : '' }}</td>

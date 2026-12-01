@@ -49,15 +49,15 @@ export class StoresPage {
   private readonly identity = inject(IdentityService);
 
   protected readonly canManage = () => this.identity.can('trips.manage');
+  protected readonly label = (store: DeliveryStore) => store.name || store.store_number || store.address || 'Store';
 
   private readonly spec: RecordSpec<DeliveryStore> = {
     noun: 'store',
     icon: 'map-pin',
-    title: (store) => store.name,
+    title: this.label,
     fields: [
-      { key: 'name', label: 'Store name', kind: 'text', required: true },
-      { key: 'store_number', label: 'Store number', kind: 'text' },
-      { key: 'address', label: 'Delivery address', kind: 'text', required: true, wide: true },
+      { key: 'store_number', label: 'Store number', kind: 'text', required: true, digitsOnly: true },
+      { key: 'name', label: 'Store name', kind: 'text' },
       { key: 'contact', label: 'Contact', kind: 'text' },
       {
         key: 'status',
@@ -69,17 +69,15 @@ export class StoresPage {
         hint: 'Only active stores can be added to new stops.',
       },
     ],
-    toForm: ({ name, store_number, address, contact, status }) => ({ name, store_number, address, contact, status }),
+    toForm: ({ name, store_number, contact, status }) => ({ name, store_number, contact, status }),
     toPayload: (values) => values,
     save: (values, id) => this.stores.save(values, id),
   };
 
   protected readonly list = recordList(this.spec, () => allPages((query) => this.stores.list(query)));
-  protected readonly label = (store: DeliveryStore) => store.name;
   protected readonly columns: Column<DeliveryStore>[] = [
-    { label: 'Store', kind: 'strong', value: (store) => store.name },
-    { label: 'Store number', value: (store) => store.store_number },
-    { label: 'Delivery address', value: (store) => store.address },
+    { label: 'Store number', kind: 'strong', value: (store) => store.store_number },
+    { label: 'Store name', value: (store) => store.name },
     { label: 'Contact', value: (store) => store.contact },
     { label: 'Status', kind: 'status', status: (store) => store.status },
   ];

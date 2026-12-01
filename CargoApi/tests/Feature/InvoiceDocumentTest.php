@@ -77,13 +77,13 @@ beforeEach(function (): void {
 });
 
 describe('the delivery invoice', function (): void {
-    it('downloads the selected trip billing sheet when marking an invoice billed', function (): void {
+    it('downloads a billing sheet with the trip type in store description', function (string $type, string $description): void {
         $store = DeliveryStore::create(['name' => 'North Store', 'address' => 'North Road', 'store_number' => '0042']);
-        $selected = ($this->haul)(['store_ids' => [$store->id], 'trip_type' => 'special']);
+        $selected = ($this->haul)(['trip_type' => $type]);
         Trip::findOrFail($selected)->update(['delivery_stops' => [[
             'store_id' => $store->id, 'name' => $store->name, 'address' => $store->address,
         ]]]);
-        $other = ($this->haul)();
+        $other = ($this->haul)(['store_ids' => [$store->id]]);
         $invoices = Invoice::query()->whereIn('trip_id', [$selected, $other])->get();
         $invoice = $invoices->firstWhere('trip_id', $selected);
         $invoice->updateQuietly([
@@ -96,16 +96,25 @@ describe('the delivery invoice', function (): void {
         $response = $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', $payload)
             ->assertOk()->assertDownload('billing-sheet.pdf')->assertHeader('Content-Type', 'application/pdf');
 
-        $section = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get())['sections']->sole();
+        $sheet = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get());
+        $section = $sheet['sections']->sole();
         expect($response->getContent())->toStartWith('%PDF-')
             ->and($invoice->refresh()->tripBillingStatus())->toBe('billed')
             ->and($invoices->firstWhere('trip_id', $other)->refresh()->tripBillingStatus())->toBe('pending')
-            ->and($section['rows']->sole()['stores'])->toBe(['0042'])
-            ->and($section['rows']->sole()['type'])->toBe('Special trip')
+            ->and($section['rows']->sole()['stores'])->toBe([])
+            ->and($section['rows']->sole()['type'])->toBe($description)
             ->and($section['deduction_cents'])->toBe(6_000)
             ->and($section['due_cents'])->toBe(330_000)
             ->and($invoice->withholding_cents)->toBe(0);
-    });
+        expect(view('pdf.billing-sheet', $sheet)->render())
+            ->toContain('<td class="store-type">'.strtoupper($description).'</td>')
+            ->not->toContain('<td>0042</td>');
+        $normal = app(BillingSheet::class)->data(Invoice::query()->where('trip_id', $other)->get());
+        expect($normal['sections']->sole()['rows']->sole()['stores'])->toBe(['0042']);
+    })->with([
+        ['stock_transfer', 'Stock transfer'],
+        ['special', 'Special trip'],
+    ]);
 
     it('marks selected trip invoices billed and settles them in full only after billing', function (?int $dateOffset): void {
         $first = ($this->haul)();

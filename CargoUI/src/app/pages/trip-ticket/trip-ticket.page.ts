@@ -53,7 +53,9 @@ export class TripTicketPage {
     return [
       { label: 'Origin / Departure', place: t?.origin ?? '', at: t?.start_off_at ?? null },
       ...(stops.length ? stops.map((stop, index) => ({
-        label: `Stop ${index + 1} · ${stop.name}`, place: stop.address, at: null,
+        label: `Stop ${index + 1} · ${stop.name}`,
+        place: stop.address || (index === stops.length - 1 ? t?.destination ?? '' : ''),
+        at: null,
       })) : [
         { label: 'First Drop-off', place: t?.destination ?? '', at: null },
         { label: 'Last Drop-off', place: '', at: null },

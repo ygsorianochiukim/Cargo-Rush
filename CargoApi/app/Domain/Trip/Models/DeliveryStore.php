@@ -16,5 +16,5 @@ class DeliveryStore extends Model
 
     protected $hidden = ['company_id'];
 
-    protected $attributes = ['status' => 'active', 'store_number' => null];
+    protected $attributes = ['status' => 'active', 'name' => null, 'store_number' => null, 'address' => null];
 }

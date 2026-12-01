@@ -218,12 +218,18 @@ class TripRequest extends ApiFormRequest
             if ($stops !== [] && ! isset($payload['destination'])) {
                 $last = $stops[array_key_last($stops)];
                 $previous = $this->route('trip')?->delivery_stops ?? [];
-                if (($previous[array_key_last($previous)]['store_id'] ?? null) !== $last['store_id']) {
+                if (($last['address'] ?? '') !== '' && ($previous[array_key_last($previous)]['store_id'] ?? null) !== $last['store_id']) {
                     $payload['destination'] = $last['address'];
                     $payload['destination_lat'] ??= null;
                     $payload['destination_lng'] ??= null;
                 }
             }
+        } elseif (isset($payload['trip_type']) && $payload['trip_type'] !== 'normal') {
+            $payload['delivery_stops'] = [];
+        }
+
+        if ($this->creating() && ! isset($payload['destination'])) {
+            throw ValidationException::withMessages(['destination' => 'Enter a trip destination.']);
         }
 
         return $this->createdCustomer === null
@@ -234,6 +240,14 @@ class TripRequest extends ApiFormRequest
     public function deliveryStops(?Trip $trip): array
     {
         $ids = $this->validated('store_ids');
+        if ($ids === []) {
+            return [];
+        }
+
+        if (($this->validated('trip_type') ?? $trip?->trip_type ?? 'normal') !== 'normal') {
+            throw ValidationException::withMessages(['store_ids' => 'Delivery stores are only available for normal trips.']);
+        }
+
         $saved = array_column($trip?->delivery_stops ?? [], null, 'store_id');
         $stores = DeliveryStore::query()->where('status', 'active')
             ->whereKey(array_diff($ids, array_keys($saved)))->get()->keyBy('id');
@@ -253,9 +267,9 @@ class TripRequest extends ApiFormRequest
 
             $stops[] = [
                 'store_id' => $store->id,
-                'name' => $store->name,
+                'name' => $store->name ?: ($store->store_number ?: ($store->address ?: 'Store')),
                 'store_number' => $store->store_number,
-                'address' => $store->address,
+                'address' => $store->address ?? '',
             ];
         }
 

@@ -33,7 +33,8 @@ class BillingSheet
             'trip.truckSize:id,name',
         ]);
 
-        $unlabelledStores = $invoices->flatMap(fn (Invoice $invoice) => $invoice->trip?->delivery_stops ?? [])
+        $unlabelledStores = $invoices->filter(fn (Invoice $invoice): bool => ($invoice->trip?->trip_type ?? 'normal') === 'normal')
+            ->flatMap(fn (Invoice $invoice) => $invoice->trip?->delivery_stops ?? [])
             ->filter(fn (array $stop): bool => ($stop['store_number'] ?? '') === '')
             ->pluck('store_id')->filter()->unique()->values();
         $storeNumbers = $unlabelledStores->isEmpty() ? collect() : DeliveryStore::query()
@@ -46,6 +47,11 @@ class BillingSheet
 
             $date = $trip->deliveryLog?->delivered_at ?? $trip->scheduled_at;
             $date = $date->copy()->setTimezone(BillingCutoff::TIMEZONE)->toDateString();
+            $type = match ($trip->trip_type) {
+                'stock_transfer' => 'Stock transfer',
+                'special' => 'Special trip',
+                default => null,
+            };
 
             return [
                 'key' => implode('|', [$invoice->customer_id, $cutoff['start'], $invoice->currency]),
@@ -57,16 +63,12 @@ class BillingSheet
                 'destination' => $trip->destination,
                 'stores' => array_map(static fn (array $stop): string => ($stop['store_number'] ?? '') !== ''
                     ? $stop['store_number']
-                    : ($storeNumbers->get($stop['store_id'] ?? '') ?? $stop['name']), $trip->delivery_stops ?? []),
+                    : ($storeNumbers->get($stop['store_id'] ?? '') ?? $stop['name']), $type === null ? ($trip->delivery_stops ?? []) : []),
                 'rate_cents' => $invoice->net_amount_cents ?? ($invoice->amount_cents - $invoice->vat_cents),
                 'zone' => $trip->pricingZone?->code,
                 'size' => $trip->truckSize?->name,
                 'reference' => $trip->reference,
-                'type' => match ($trip->trip_type) {
-                    'stock_transfer' => 'Stock transfer',
-                    'special' => 'Special trip',
-                    default => null,
-                },
+                'type' => $type,
             ];
         })->sortBy([['date', 'asc'], ['reference', 'asc']])->groupBy('key')->values()
             ->map(static function ($rows): array {
