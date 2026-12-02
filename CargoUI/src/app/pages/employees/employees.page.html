@@ -39,10 +39,10 @@
         <ul class="flex flex-wrap gap-2">
           @for (row of o.by_position; track row.position) {
             <li
-              class="inline-flex items-center gap-2 rounded-full border border-cr-line px-3 py-1.5 text-[13px]"
+              class="inline-flex max-w-full items-center gap-2 rounded-control border border-cr-line bg-cr-tint px-3 py-2 text-[13px]"
             >
-              {{ row.position }}
-              <span class="cr-num font-semibold">{{ row.count }}</span>
+              <span class="min-w-0 break-words font-medium">{{ row.position }}</span>
+              <span class="cr-num shrink-0 rounded-full bg-cr-surface px-2 py-0.5 font-semibold text-cr-blue">{{ row.count }}</span>
             </li>
           }
         </ul>
