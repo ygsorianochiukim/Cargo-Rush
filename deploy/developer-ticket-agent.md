@@ -39,6 +39,12 @@ Omit `--watch` for a single pass. Each pass refreshes PR statuses and claims at 
 
 Create an incoming webhook in the private **#developer-pr-alerts** channel. Store its URL as `DEVELOPER_TICKETS_DISCORD_WEBHOOK` in `/etc/cargo-developer-agent/discord.env` with mode `0600` and restart the runner. The runner posts the PR description, diff size, and GitHub link for new draft PRs. It keeps unsent alerts in its state directory and retries them without rerunning the ticket. GitHub preserves the full diff and the approval workflow.
 
+## Ticket conversations
+
+When the agent needs a decision, it asks a question and the ticket moves to **Awaiting reply**. The reporter and company developers can reply in the ticket. Their reply queues the same ticket, and the runner receives the most recent conversation messages alongside the original report. A ticket with a pull request keeps its conversation for reference while review continues in GitHub.
+
+Deploy the CargoApi migration before updating the standalone runner on the VPS. Restart the runner after installing the matching script so it can ask structured clarification questions.
+
 ## Review and deploy
 
 Require a human approving review and passing CI checks on `staging` and `main`. Assign the repository’s review requirement to the authorized reviewer where supported. The script pushes only the ticket’s feature branch and has no merge or deployment command. GitHub branch rules enforce the same boundary for the runner account. [GitHub rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
