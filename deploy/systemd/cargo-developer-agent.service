@@ -17,6 +17,7 @@ Environment=PATH=/opt/cargo-developer-agent/runtime/node_modules/.bin:/usr/local
 Environment=GH_APP_PRIVATE_KEY_FILE=%d/github-app.pem
 EnvironmentFile=/etc/cargo-developer-agent/runner.env
 EnvironmentFile=/etc/cargo-developer-agent/credentials.env
+EnvironmentFile=-/etc/cargo-developer-agent/discord.env
 LoadCredential=github-app.pem:/etc/cargo-developer-agent/github-app.pem
 ExecStartPre=/usr/bin/node /opt/cargo-developer-agent/developer-ticket-agent.mjs --check
 ExecStart=/usr/bin/node /opt/cargo-developer-agent/developer-ticket-agent.mjs --watch
