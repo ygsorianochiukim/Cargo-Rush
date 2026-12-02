@@ -10,6 +10,7 @@ export interface FieldSpec {
     | 'date'
     | 'datetime'
     | 'select'
+    | 'multi-select'
     | 'textarea'
     | 'checkbox'
     | 'file';

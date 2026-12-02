@@ -35,6 +35,13 @@
                 }
               </select>
             }
+            @case ('multi-select') {
+              <select multiple [formControlName]="field.key" [class]="inputClass">
+                @for (option of optionsFor(field); track option.value) {
+                  <option [ngValue]="option.value">{{ option.label }}</option>
+                }
+              </select>
+            }
             @case ('textarea') {
               <textarea
                 [formControlName]="field.key"

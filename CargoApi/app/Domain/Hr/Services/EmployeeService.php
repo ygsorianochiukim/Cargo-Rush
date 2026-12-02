@@ -42,7 +42,7 @@ class EmployeeService extends CrudService
         }
 
         $attributes['photo_path'] = $this->photos->store($photo, 'employees');
-        $attributes = $this->withPositionLabel($attributes);
+        $attributes = $this->withPositionLabel($this->withoutRepeatedPosition($attributes));
 
         $employee = Employee::create($attributes)->refresh();
 
@@ -67,6 +67,20 @@ class EmployeeService extends CrudService
 
         if ($position !== null) {
             $attributes['position'] = $position->name;
+        }
+
+        return $attributes;
+    }
+
+    private function withoutRepeatedPosition(array $attributes, ?Employee $employee = null): array
+    {
+        if (array_key_exists('additional_position_ids', $attributes) || array_key_exists('position_id', $attributes)) {
+            $primary = array_key_exists('position_id', $attributes) ? $attributes['position_id'] : $employee?->position_id;
+            $additional = $attributes['additional_position_ids'] ?? $employee?->additional_position_ids ?? [];
+            $attributes['additional_position_ids'] = array_values(array_filter(
+                $additional,
+                static fn (string $id): bool => $id !== $primary,
+            ));
         }
 
         return $attributes;
@@ -129,7 +143,7 @@ class EmployeeService extends CrudService
         $positionChanged = array_key_exists('position_id', $attributes)
             && $attributes['position_id'] !== $employee->position_id;
 
-        $attributes = $this->withPositionLabel($attributes);
+        $attributes = $this->withPositionLabel($this->withoutRepeatedPosition($attributes, $employee));
 
         $employee->update($attributes);
 
