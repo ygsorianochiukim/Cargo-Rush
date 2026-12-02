@@ -55,9 +55,8 @@
 }
 
 <app-card
-  [heading]="profileId ? 'Employee profile' : 'Roster'"
+  [heading]="profileId ? 'Employee profile' : 'Employee roster'"
   icon="badge"
-  hint="Photograph, position, and whether they can sign in"
   class="mt-4 block"
 >
   @if (list.error(); as message) {
@@ -72,9 +71,9 @@
         </p>
       </div>
     } @else {
-      <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <ul class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
         @for (employee of staff; track employee.id) {
-          <li class="rounded-card border border-cr-line p-3">
+          <li class="flex min-w-0 flex-col rounded-card border border-cr-line p-4">
             <div class="flex items-start gap-3">
               @if (employee.photo_url) {
                 <img
@@ -91,8 +90,8 @@
               }
 
               <div class="min-w-0 flex-1">
-                <p class="truncate text-[14px] font-semibold">{{ employee.full_name }}</p>
-                <p class="truncate text-[12px] text-cr-ink-muted">
+                <p class="break-words text-[16px] font-semibold leading-tight">{{ employee.full_name }}</p>
+                <p class="mt-1 break-words text-[13px] text-cr-ink-muted">
                   {{ employee.position }}
                   @if (employee.department) {
                     · {{ employee.department }}
@@ -106,51 +105,51 @@
               <app-status-pill [status]="employee.status" />
             </div>
 
-            <dl class="mt-3 space-y-1 text-[12px]">
+            <dl class="my-4 flex-1 space-y-2 rounded-control bg-cr-tint/40 p-3 text-[13px] [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-right">
               <div class="flex justify-between gap-2">
-                <dt class="text-cr-ink-muted">Hired</dt>
+                <dt class="text-cr-ink-muted">Hire date</dt>
                 <dd class="cr-num">{{ fmt.date(employee.hired_on) }}</dd>
               </div>
               <div class="flex justify-between gap-2">
                 <dt class="text-cr-ink-muted">Contact</dt>
-                <dd class="truncate">{{ employee.contact }}</dd>
+                <dd class="break-words">{{ employee.contact || 'Not provided' }}</dd>
               </div>
               <div class="flex justify-between gap-2">
-                <dt class="text-cr-ink-muted">Account</dt>
-                <dd class="truncate" [class.text-cr-ink-muted]="!employee.has_account">
-                  {{ employee.has_account ? employee.role_label : 'No login' }}
+                <dt class="text-cr-ink-muted">Sign-in access</dt>
+                <dd class="break-words" [class.text-cr-ink-muted]="!employee.has_account">
+                  {{ employee.has_account ? employee.role_label : 'No account' }}
                 </dd>
               </div>
               @if (employee.licence_no) {
                 <div class="flex justify-between gap-2">
                   <dt class="text-cr-ink-muted">Licence</dt>
-                  <dd class="cr-num truncate">{{ employee.licence_no }}</dd>
+                  <dd class="cr-num break-words">{{ employee.licence_no }}</dd>
                 </div>
               }
               @if (employee.has_statutory_exemption) {
                 <div class="flex justify-between gap-2">
                   <dt class="text-cr-ink-muted">Benefits</dt>
-                  <dd class="truncate font-semibold text-cr-warning">
+                  <dd class="break-words font-semibold text-cr-warning">
                     No {{ missingContributions(employee) }}
                   </dd>
                 </div>
               }
             </dl>
 
-            <div class="mt-3 flex items-center gap-2 border-t border-cr-line pt-3">
+            <div class="flex items-center gap-2 border-t border-cr-line pt-3">
               <button
                 type="button"
                 class="h-9 flex-1 rounded-control border border-cr-line text-[13px] font-semibold transition-colors hover:bg-cr-tint"
                 (click)="list.edit(employee)"
               >
-                Edit
+                Edit profile
               </button>
               <button
                 type="button"
                 class="h-9 flex-1 rounded-control border border-cr-blue text-[13px] font-semibold text-cr-blue transition-colors hover:bg-cr-tint"
                 (click)="openAccess(employee)"
               >
-                {{ employee.has_account ? 'Access' : 'Give login' }}
+                {{ employee.has_account ? 'Manage access' : 'Create login' }}
               </button>
               <button
                 type="button"
