@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { sign } from 'node:crypto';
 import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,9 +12,16 @@ const prFields = 'number,headRefName,baseRefName,state,isDraft,reviewDecision,is
 const apiRoot = process.env.DEVELOPER_TICKETS_API_URL;
 const token = process.env.DEVELOPER_TICKETS_RUNNER_TOKEN;
 const watch = process.argv.includes('--watch');
+const appId = process.env.GH_APP_ID;
+const installationId = process.env.GH_APP_INSTALLATION_ID;
+const privateKeyFile = process.env.GH_APP_PRIVATE_KEY_FILE;
+const configuredRepository = process.env.DEVELOPER_TICKETS_REPOSITORY;
+let installationToken;
 
-if (!apiRoot || !token || !process.env.GH_TOKEN || !process.env.OPENAI_API_KEY) {
-  throw new Error('Set DEVELOPER_TICKETS_API_URL, DEVELOPER_TICKETS_RUNNER_TOKEN, GH_TOKEN and OPENAI_API_KEY.');
+if (!apiRoot || !token || !process.env.OPENAI_API_KEY || (!process.env.GH_TOKEN && !(
+  /^\d+$/.test(appId ?? '') && /^\d+$/.test(installationId ?? '') && privateKeyFile && configuredRepository
+))) {
+  throw new Error('Set the ticket API credentials, OPENAI_API_KEY, and either GH_TOKEN or the GitHub App credentials.');
 }
 const apiUrl = new URL(apiRoot);
 if (apiUrl.protocol !== 'https:' && !(apiUrl.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(apiUrl.hostname))) {
@@ -52,8 +60,40 @@ function repositoryName(repository) {
   return repository;
 }
 
+async function githubToken() {
+  if (process.env.GH_TOKEN) return process.env.GH_TOKEN;
+  if (installationToken?.expires > Date.now() + 5 * 60_000) return installationToken.token;
+
+  const now = Math.floor(Date.now() / 1000);
+  const repository = repositoryName(configuredRepository);
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const claims = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iss: appId, iat: now - 60, exp: now + 540 })}`;
+  const signature = sign('RSA-SHA256', Buffer.from(claims), await readFile(privateKeyFile)).toString('base64url');
+  const response = await fetch(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${claims}.${signature}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      repositories: [repository.split('/')[1]],
+      permissions: { contents: 'write', pull_requests: 'write' },
+    }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`GitHub App token request failed with HTTP ${response.status}.`);
+  const data = await response.json();
+  installationToken = { token: data.token, expires: Date.parse(data.expires_at) };
+  return installationToken.token;
+}
+
 async function command(bin, args, cwd) {
-  return (await exec(bin, args, { cwd, timeout: 90_000, maxBuffer: 2_000_000 })).stdout;
+  const env = { ...process.env, GH_TOKEN: await githubToken(), GIT_TERMINAL_PROMPT: '0' };
+  delete env.OPENAI_API_KEY;
+  delete env.DEVELOPER_TICKETS_RUNNER_TOKEN;
+  return (await exec(bin, args, { cwd, env, timeout: 90_000, maxBuffer: 2_000_000 })).stdout;
 }
 
 function git(cwd, ...args) {
@@ -66,7 +106,7 @@ async function gh(repository, ...args) {
 }
 
 function ticketBranch(id) {
-  if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(id)) throw new Error('Invalid ticket ID.');
+  if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(id)) throw new Error('Invalid ticket ID.');
   return `feature/ticket-${id.toLowerCase()}`;
 }
 
@@ -181,6 +221,7 @@ async function commitPatch(checkout, base, id, summary) {
 
 async function work(ticket) {
   const repository = repositoryName(ticket.repository);
+  if (configuredRepository && repository !== configuredRepository) throw new Error('The ticket repository does not match the runner configuration.');
   const branch = ticketBranch(ticket.id);
   const complete = (summary, pr_number) => request(`${ticket.id}/complete`, {
     method: 'POST', attempt: ticket.attempt, body: { summary, pr_number },
@@ -223,6 +264,7 @@ async function work(ticket) {
 }
 
 async function run() {
+  await githubToken();
   await refreshPRs();
   const ticket = await data('claim', { method: 'POST' });
   if (!ticket) return;
@@ -240,7 +282,11 @@ async function run() {
   }
 }
 
-do {
+if (process.argv.includes('--check')) {
+  await githubToken();
+  await data('pull-requests');
+  console.log('Ticket API and GitHub authentication verified.');
+} else do {
   try {
     await run();
   } catch {

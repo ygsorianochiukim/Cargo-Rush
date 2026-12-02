@@ -1,0 +1,33 @@
+[Unit]
+Description=Cargo Rush developer ticket agent
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/cargo-developer-agent/credentials.env
+ConditionPathExists=/etc/cargo-developer-agent/github-app.pem
+
+[Service]
+Type=simple
+User=cargo-ticket-agent
+Group=cargo-ticket-agent
+StateDirectory=cargo-developer-agent
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/cargo-developer-agent
+Environment=HOME=/var/lib/cargo-developer-agent
+Environment=PATH=/opt/cargo-developer-agent/runtime/node_modules/.bin:/usr/local/bin:/usr/bin:/bin
+Environment=GH_APP_PRIVATE_KEY_FILE=%d/github-app.pem
+EnvironmentFile=/etc/cargo-developer-agent/runner.env
+EnvironmentFile=/etc/cargo-developer-agent/credentials.env
+LoadCredential=github-app.pem:/etc/cargo-developer-agent/github-app.pem
+ExecStartPre=/usr/bin/node /opt/cargo-developer-agent/developer-ticket-agent.mjs --check
+ExecStart=/usr/bin/node /opt/cargo-developer-agent/developer-ticket-agent.mjs --watch
+Restart=on-failure
+RestartSec=30s
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=/var/www/cargo-rush
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
