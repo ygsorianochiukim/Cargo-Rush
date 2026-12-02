@@ -3,7 +3,7 @@ import { finalize } from 'rxjs';
 
 import { OwnerCutoff } from '../../models/finance/payables.model';
 import { FinanceService } from '../../services/finance/finance.service';
-import { saveFile } from '../../shared/save-file';
+import { saveDownload } from '../../shared/save-file';
 
 @Component({
   selector: 'app-owner-statement-download',
@@ -34,7 +34,7 @@ export class OwnerStatementDownload {
     this.finance.ownerStatementPdf(this.ownerId(), start, end)
       .pipe(finalize(() => this.downloading.set(false)))
       .subscribe({
-        next: (pdf) => saveFile(pdf, `owner-statement-${start}-${end}.pdf`),
+        next: (pdf) => saveDownload(pdf, `statement-of-account-${start}-to-${end}.pdf`),
         error: () => this.failed.set(true),
       });
   }

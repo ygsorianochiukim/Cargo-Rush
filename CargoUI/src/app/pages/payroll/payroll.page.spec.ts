@@ -2,7 +2,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
 import { CrewCutoffSalary, PayPeriodOption, PayRun } from '../../models/hr/payroll.model';
@@ -15,6 +15,71 @@ import { PayrollPage } from './payroll.page';
 
 @Component({ template: '' })
 class CrewHistoryRoute {}
+
+it('shows every office payroll cutoff in the selected month and opens draft setup for that cutoff', async () => {
+  const periods = vi.fn((month = '2026-12') => of({
+    meta: { month },
+    data: [
+      { index: 0, start: `${month}-01`, end: `${month}-05`, release: `${month}-10`, label: 'First cutoff', fixed_pay_date: true },
+      { index: 1, start: `${month}-16`, end: `${month}-30`, release: `${month}-30`, label: 'Second cutoff' },
+    ],
+  }));
+  const find = vi.fn();
+  const create = vi.fn(() => throwError(() => ({
+    error: { errors: { pay_date: ['Check the scheduled pay date.'] } },
+  })));
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([{ path: 'payroll', component: PayrollPage, data: { scope: 'office' } }]),
+      { provide: PayrollService, useValue: { periods, find, create, list: () => of({ data: [] }) } },
+      { provide: PayComponentService, useValue: { list: () => of({ data: [] }) } },
+      { provide: CompanyService, useValue: {} },
+      { provide: IdentityService, useValue: { has: (permission: string) => permission === 'payroll.manage' } },
+      { provide: Confirm, useValue: {} },
+    ],
+  });
+
+  const harness = await RouterTestingHarness.create();
+  await harness.navigateByUrl('/payroll', PayrollPage);
+  const view = harness.routeNativeElement!;
+  const table = () => view.querySelector('[aria-label="Office payroll cutoffs"]');
+  expect(table()?.querySelectorAll('tbody tr')).toHaveLength(2);
+  expect(table()?.textContent).toContain('No run yet');
+  expect(find).not.toHaveBeenCalled();
+
+  view.querySelector<HTMLButtonElement>('[aria-label="Previous payroll month"]')!.click();
+  harness.detectChanges();
+  expect(periods).toHaveBeenLastCalledWith('2026-11', 'office');
+
+  view.querySelector<HTMLButtonElement>('[aria-label="Set up payroll for First cutoff"]')!.click();
+  harness.detectChanges();
+  const scheduledDate = view.querySelector<HTMLInputElement>('[role="dialog"] [type="date"]')!;
+  expect(scheduledDate.value).toBe('2026-11-10');
+  expect(scheduledDate.readOnly).toBe(true);
+  view.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close dialog"]')!.click();
+  harness.detectChanges();
+
+  view.querySelector<HTMLButtonElement>('[aria-label="Set up payroll for Second cutoff"]')!.click();
+  harness.detectChanges();
+  expect(table()?.querySelectorAll('tbody tr')).toHaveLength(2);
+  const dialog = view.querySelector('[role="dialog"]')!;
+  const payDate = dialog.querySelector<HTMLInputElement>('[type="date"]')!;
+  expect(payDate.value).toBe('2026-11-30');
+  payDate.value = '2026-12-02';
+  payDate.dispatchEvent(new Event('input', { bubbles: true }));
+  dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  harness.detectChanges();
+  expect(create).toHaveBeenCalledWith({
+    scope: 'office', period_start: '2026-11-16', period_end: '2026-11-30', pay_date: '2026-12-02',
+  });
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('Check the scheduled pay date.');
+
+  [...dialog.querySelectorAll('button')].find((button) => button.textContent?.includes('Cancel'))!.click();
+  harness.detectChanges();
+  expect(view.querySelector('[role="dialog"]')).toBeNull();
+  expect(table()?.querySelectorAll('tbody tr')).toHaveLength(2);
+  expect(view.querySelector<HTMLInputElement>('[type="month"]')?.value).toBe('2026-11');
+});
 
 it('filters the salary table by crew role and browses across payroll months', async () => {
   const cutoff = (index: number, start: string, end: string): PayPeriodOption => ({

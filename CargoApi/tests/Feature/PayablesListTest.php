@@ -242,6 +242,7 @@ describe('rented trucks', function (): void {
         expect($owners['count'])->toBe(1)
             ->and($owners['total_cents'])->toBe(1_360_000)
             ->and($owners['lines'][0]['name'])->toBe('Delfin Uy')
+            ->and($owners['lines'][0]['truck_scope'])->toBe('rented_share')
             ->and($owners['lines'][0]['detail'])->toBe("TEN-1 · {$this->closed->label()} · 2 runs ₱13,600.00")
             ->and($owners['lines'][0]['settle_at'])->toBe('/payables/owners')
             ->and($owners['lines'][0]['trucker_id'])->toBe($this->shareOwner->getKey());
@@ -272,6 +273,30 @@ describe('rented trucks', function (): void {
             ->and($owners['count'])->toBe(1)
             ->and($owners['total_cents'])->toBe(850_000)
             ->and($body['total_cents'])->toBe(5_850_000);
+    });
+
+    it('identifies a combined owner balance without splitting its settlement', function (): void {
+        $subcontracted = $this->shareTruck->replicate()->fill([
+            'plate' => 'SUB-2', 'registration_no' => 'SUB-2',
+            'arrangement' => VehicleArrangement::SubContracted->value, 'share_bp' => 1200,
+        ]);
+        $subcontracted->save();
+
+        ($this->haul)($this->shareTruck, 1_000_000);
+        ($this->haul)($subcontracted, 1_000_000);
+
+        $body = ($this->payables)()->assertOk()->json('data');
+        $owners = ($this->group)($body, 'truck_owners');
+
+        expect($owners['count'])->toBe(1)
+            ->and($owners['lines'][0]['truck_scope'])->toBe('mixed')
+            ->and($body['total_cents'])->toBe(1_730_000);
+
+        $end = $this->closed->end->toDateString();
+        $this->getJson("/api/v1/finance/payables/trucks?basis=owner&date={$end}")->assertOk()
+            ->assertJsonPath('data.owner_payments.0.truck_scope', 'mixed')
+            ->assertJsonPath('data.trucks.0.arrangement', 'subcontracted')
+            ->assertJsonPath('data.trucks.1.arrangement', 'rented_share');
     });
 
     it('drops the share line once the cutoff is settled', function (): void {

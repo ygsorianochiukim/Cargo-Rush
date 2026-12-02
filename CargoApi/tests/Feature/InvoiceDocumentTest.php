@@ -125,7 +125,7 @@ describe('the delivery invoice', function (): void {
             Trip::findOrFail($selected)->update(['pricing_zone_id' => Trip::findOrFail($other)->pricing_zone_id]);
         }
         $response = $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', $payload)
-            ->assertOk()->assertDownload('billing-sheet.pdf')->assertHeader('Content-Type', 'application/pdf');
+            ->assertOk()->assertDownload('billing-invoice-000.pdf')->assertHeader('Content-Type', 'application/pdf');
 
         $sheet = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get());
         $section = $sheet['sections']->sole();

@@ -4,24 +4,34 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { RouterLink } from '@angular/router';
 import { Observable, Subject, catchError, map, of, startWith, switchMap } from 'rxjs';
 
-import { OwnerPaymentRow, Payables, PayableLine, TruckPayablesCutoff } from '../../models/finance/payables.model';
+import { OwnerPaymentRow, PayableGroup, Payables, PayableLine, TruckPayablesCutoff } from '../../models/finance/payables.model';
 import { BillingService } from '../../services/billing/billing.service';
 import { expenseSpec } from '../../services/expense/expense.form';
 import { ExpenseService } from '../../services/expense/expense.service';
 import { FinanceService } from '../../services/finance/finance.service';
+import { IdentityService } from '../../services/identity/identity.service';
 import { Card } from '../../shared/card';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { Modal } from '../../shared/modal';
 import { PaymentDialog } from '../../shared/payment-dialog';
 import { RecordDialog } from '../../shared/record-dialog';
-import { EmptyState, ErrorState, SkeletonRows } from '../../shared/states';
+import { ErrorState, SkeletonRows } from '../../shared/states';
 import { TableView } from '../../shared/table-view';
 import { WalletPanel } from '../../shared/wallet-panel';
+import { ScheduledExpenses } from '../expenses/scheduled-expenses';
 import { cutoffState } from '../owner-pay-report/owner-pay';
 import { OwnerCutoffDialog, OwnerCutoffSelection } from './owner-cutoff-dialog';
 import { PayrollSettleDialog } from './payroll-settle-dialog';
 import { SubcontractorRatesDialog } from './subcontractor-rates-dialog';
+
+const PAYABLE_TABS = [
+  { key: 'rented', label: 'Rented trucks' },
+  { key: 'subcontracted', label: 'Subcontracted trucks' },
+  { key: 'expenses', label: 'Other expenses' },
+  { key: 'scheduled', label: 'Scheduled payables' },
+  { key: 'payroll', label: 'Payroll' },
+] as const;
 
 @Component({
   selector: 'app-payables',
@@ -30,13 +40,13 @@ import { SubcontractorRatesDialog } from './subcontractor-rates-dialog';
     Card,
     Icon,
     Modal,
-    EmptyState,
     ErrorState,
     SkeletonRows,
     OwnerCutoffDialog,
     PayrollSettleDialog,
     SubcontractorRatesDialog,
     RouterLink,
+    ScheduledExpenses,
     TableView,
     WalletPanel,
   ],
@@ -48,6 +58,7 @@ export class PayablesPage {
   private readonly expenses = inject(ExpenseService);
   private readonly payments = inject(PaymentDialog);
   private readonly records = inject(RecordDialog);
+  private readonly identity = inject(IdentityService);
 
   private readonly expenseForm = expenseSpec();
 
@@ -60,6 +71,24 @@ export class PayablesPage {
   protected readonly opening = signal<string | null>(null);
 
   protected readonly failure = signal<string | null>(null);
+  protected readonly tabs = PAYABLE_TABS;
+  protected readonly tab = signal<(typeof PAYABLE_TABS)[number]['key']>('rented');
+  protected readonly canViewSchedules = computed(() => this.identity.can('expenses.view'));
+  private readonly retryCategories = new Subject<void>();
+  protected readonly scheduleCategories = toSignal(
+    toObservable(computed(() => this.tab() === 'scheduled' && this.canViewSchedules())).pipe(
+      switchMap((visible) => visible
+        ? this.retryCategories.pipe(
+          startWith(undefined),
+          switchMap(() => this.expenses.categories().pipe(
+            catchError(() => of(false as const)),
+            startWith(null),
+          )),
+        )
+        : of(null)),
+    ),
+    { initialValue: null },
+  );
   protected readonly cutoffDate = signal('');
   protected readonly cutoffBasis = signal<'owner' | 'payroll'>('owner');
   protected readonly ratesOpen = signal(false);
@@ -78,6 +107,10 @@ export class PayablesPage {
     { initialValue: { report: null as TruckPayablesCutoff | null, failed: false } },
   );
 
+  protected retryScheduleCategories(): void {
+    this.retryCategories.next();
+  }
+
   constructor() {
     this.reload();
 
@@ -88,13 +121,58 @@ export class PayablesPage {
       .subscribe(() => this.reload());
   }
 
-  protected readonly groups = computed(() =>
-    (this.payables()?.groups ?? []).filter((group) => group.count > 0),
+  protected readonly groups = computed(() => {
+    const tab = this.tab();
+
+    return (this.payables()?.groups ?? []).flatMap((group) => {
+      const lines = this.tabLines(group, tab);
+      return lines.length ? [{
+        ...group,
+        label: group.key === 'truck_owners' ? 'Owner cutoff balances'
+          : group.key === 'other' ? (tab === 'scheduled' ? 'Bills due' : 'Other expenses') : group.label,
+        lines,
+        total_cents: lines.reduce((total, line) => total + line.amount_cents, 0),
+        overdue_count: lines.filter((line) => line.overdue).length,
+      }] : [];
+    });
+  });
+
+  protected readonly cutoffTrucks = computed(() =>
+    (this.truckPayables().report?.trucks ?? []).filter(({ arrangement }) => {
+      if (this.tab() === 'rented') return arrangement === 'rented' || arrangement === 'rented_share';
+      if (this.tab() === 'subcontracted') return arrangement === 'subcontracted';
+      return arrangement === 'owned' || !arrangement;
+    }),
+  );
+  protected readonly cutoffTotal = computed(() =>
+    this.cutoffTrucks().reduce((total, truck) => total + truck.total_cents, 0),
+  );
+  protected readonly ownerPayments = computed(() =>
+    (this.truckPayables().report?.owner_payments ?? []).filter((owner) =>
+      this.tab() === 'rented' ? owner.truck_scope === 'rented_share' : owner.truck_scope !== 'rented_share',
+    ),
   );
 
-  protected readonly owesNothing = computed(
-    () => this.payables() !== null && this.groups().length === 0,
-  );
+  private tabLines(group: PayableGroup, tab: (typeof PAYABLE_TABS)[number]['key']): PayableLine[] {
+    switch (group.key) {
+      case 'truck_owners':
+        if (tab === 'rented') return group.lines.filter((line) => line.truck_scope === 'rented_share');
+        if (tab === 'subcontracted') return group.lines.filter((line) => line.truck_scope !== 'rented_share');
+        return [];
+      case 'rented_trucks':
+        return tab === 'rented' ? group.lines : [];
+      case 'truckers':
+        return tab === 'subcontracted' ? group.lines : [];
+      case 'supplier_bills':
+        return tab === 'expenses' ? group.lines : [];
+      case 'payroll':
+        return tab === 'payroll' ? group.lines : [];
+      case 'other':
+        if (tab === 'scheduled') return group.lines.filter((line) => line.scheduled);
+        if (tab === 'expenses') return group.lines.filter((line) => !line.scheduled);
+        return [];
+    }
+  }
 
   protected readonly payrollFor = signal<PayableLine | null>(null);
 

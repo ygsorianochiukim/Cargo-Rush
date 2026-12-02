@@ -28,7 +28,9 @@ interface SenderSettings {
             <app-field label="Sender name" hint="Defaults to the company name.">
               <input formControlName="invoice_sender_name" maxlength="120" [readOnly]="saving()" [class]="inputClass" />
             </app-field>
-            <app-field label="Next customer invoice number" hint="Enter 1 for 001. Each customer billing sheet uses one number.">
+            <app-field label="Next customer invoice number" [hint]="minimum() === 0
+              ? 'Leave blank to start at 000, or enter a starting number.'
+              : 'Leave blank to use the number after the last issued invoice.'">
               <input formControlName="next_billing_number" type="number" [min]="minimum()" max="999999999" step="1" [readOnly]="saving()" [class]="inputClass" />
             </app-field>
           </div>
@@ -53,14 +55,17 @@ interface SenderSettings {
 export class InvoiceEmailSettings {
   private readonly api = inject(ApiService);
   private readonly destroy = inject(DestroyRef);
-  protected readonly form = inject(FormBuilder).nonNullable.group({
+  private readonly fb = inject(FormBuilder).nonNullable;
+  protected readonly form = this.fb.group({
     invoice_sender_email: ['', [Validators.email, Validators.maxLength(254)]],
     invoice_sender_name: ['', Validators.maxLength(120)],
-    next_billing_number: [1, [Validators.required, Validators.pattern(/^\d+$/), Validators.max(999999999)]],
+    next_billing_number: this.fb.control<number | null>(0, [
+      Validators.pattern(/^\d+$/), Validators.max(999999999),
+    ]),
   });
   protected readonly inputClass = 'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm';
   protected readonly ready = signal(false);
-  protected readonly minimum = signal(1);
+  protected readonly minimum = signal(0);
   protected readonly saving = signal(false);
   protected readonly saved = signal(false);
   protected readonly error = signal('');

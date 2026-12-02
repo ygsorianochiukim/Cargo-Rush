@@ -216,6 +216,32 @@ describe('trip draft vehicle changes', () => {
     expect(trip['destination']().place).toBe('South Road');
   });
 
+  it('finds available delivery stores by number, name, and address and adds the only match on Enter', async () => {
+    const fixture = mount();
+    await fixture.whenStable();
+    const trip = fixture.componentInstance;
+    const search = trip['storeSearch'];
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
+
+    search.set('store');
+    expect(trip['matchingStores']().map((store) => store.id)).toEqual(['north', 'south']);
+    trip['selectMatchingStore'](enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(trip['stops']()).toEqual([]);
+
+    search.set('4180 buGo');
+    expect(trip['matchingStores']().map((store) => store.id)).toEqual(['bugo']);
+    trip['selectMatchingStore'](enter);
+    expect(trip['stops']().map((stop) => stop.store_id)).toEqual(['bugo']);
+    expect(trip['destination']().place).toBe('BUGO HIGHWAY');
+    expect(search()).toBe('');
+
+    search.set('4180');
+    expect(trip['matchingStores']()).toEqual([]);
+    search.set('South Road');
+    expect(trip['matchingStores']().map((store) => store.id)).toEqual(['south']);
+  });
+
   it.each(['stock_transfer', 'special'] as const)('omits previously selected stores when saving a %s trip', async (type) => {
     const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
     const fixture = mount(undefined, { create });

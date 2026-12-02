@@ -36,11 +36,9 @@ export class PayrollService {
     return this.api.envelope<PayRun[]>('payroll', query);
   }
 
-  periods(month?: string): Observable<Envelope<PayPeriodOption[]>> {
-    return this.api.envelope<PayPeriodOption[]>(
-      'payroll/periods',
-      month === undefined || month === '' ? undefined : { month },
-    );
+  periods(month?: string, scope?: PayrollScope): Observable<Envelope<PayPeriodOption[]>> {
+    const query: PayrollQuery = { month, scope };
+    return this.api.envelope<PayPeriodOption[]>('payroll/periods', query);
   }
 
   find(id: string): Observable<PayRun> {

@@ -10,6 +10,7 @@ use App\Domain\Finance\Models\Truck;
 use App\Domain\Fuel\Models\FuelRecord;
 use App\Domain\Payroll\Support\PayPeriod;
 use App\Domain\Payroll\Support\PayrollCalendar;
+use App\Domain\Shared\Enums\VehicleArrangement;
 use App\Domain\Shared\Enums\WalletEntryKind;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Models\WalletEntry;
@@ -115,6 +116,7 @@ class OwnerPayablesService
                     'id' => $owner->getKey(),
                     'name' => $owner->name,
                     'plates' => $trucks->pluck('plate')->implode(', '),
+                    'truck_scope' => $this->truckScope($trucks),
                     'due_on' => $cutoff['due_on'],
                     'state' => $cutoff['state'],
                     'net_cents' => $cutoff['net_cents'],
@@ -667,11 +669,20 @@ class OwnerPayablesService
             'period_label' => $cutoff['label'],
             'name' => $owner->name,
             'detail' => $detail,
+            'truck_scope' => $this->truckScope($trucks),
             'amount_cents' => $processing ? $sent : max(0, (int) $cutoff['net_cents']),
             'in_flight_cents' => $sent,
             'due_on' => $cutoff['due_on'],
             'settle_at' => self::SETTLE_AT,
         ];
+    }
+
+    /** @param Collection<int, Vehicle> $trucks */
+    private function truckScope(Collection $trucks): string
+    {
+        $types = $trucks->map(fn (Vehicle $vehicle): VehicleArrangement => $vehicle->terms())->uniqueStrict();
+
+        return $types->count() > 1 ? 'mixed' : $types->first()->value;
     }
 
     /** @return Collection<string, Collection<int, Vehicle>> */

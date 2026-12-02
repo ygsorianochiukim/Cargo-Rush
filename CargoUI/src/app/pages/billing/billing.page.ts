@@ -28,7 +28,7 @@ import { invoiceSpec } from '../../services/billing/billing.form';
 import { recordList } from '../../shared/record-list';
 import { ErrorState } from '../../shared/states';
 import { statusLabel } from '../../shared/status';
-import { saveFile } from '../../shared/save-file';
+import { saveDownload } from '../../shared/save-file';
 import { BillingFuel } from './billing-fuel';
 import { billingInvoiceTotals, listedAmount, listedBalance } from './billing-list-amounts';
 import { InvoiceEmailHistory } from './invoice-email-history';
@@ -324,7 +324,7 @@ export class BillingPage {
     this.actionError.set(null);
     this.billingApi.markBilledAndDownload(ids).subscribe({
       next: (sheet) => {
-        saveFile(sheet, 'billing-sheet.pdf');
+        saveDownload(sheet, 'billing-invoice.pdf');
         const changed = new Set(ids);
         this.selectedIds.update(
           (selected) => new Set([...selected].filter((id) => !changed.has(id))),

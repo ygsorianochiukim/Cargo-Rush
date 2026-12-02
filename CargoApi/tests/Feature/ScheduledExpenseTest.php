@@ -50,7 +50,7 @@ it('records one payable and one reminder per recipient three Manila calendar day
         ->assertJsonPath('data.0.scheduled_due_on', '2027-01-31');
     $this->getJson('/api/v1/finance/payables')->assertOk()
         ->assertJsonPath('data.total_cents', 450_000)
-        ->assertJsonFragment(['id' => $expense->id, 'due_on' => '2027-01-31']);
+        ->assertJsonFragment(['id' => $expense->id, 'due_on' => '2027-01-31', 'scheduled' => true]);
     $this->getJson('/api/v1/expenses/scheduled')->assertOk()
         ->assertJsonPath('data.0.next_due_on', '2027-02-28');
 

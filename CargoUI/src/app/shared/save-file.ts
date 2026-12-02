@@ -1,3 +1,5 @@
+import { HttpResponse } from '@angular/common/http';
+
 export type FileDelivery = 'save' | 'print';
 
 export function saveFile(blob: Blob, filename: string): void {
@@ -9,6 +11,14 @@ export function saveFile(blob: Blob, filename: string): void {
   link.click();
 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function saveDownload(response: HttpResponse<Blob>, fallback: string): void {
+  if (!response.body) return;
+
+  const disposition = response.headers.get('Content-Disposition');
+  const filename = disposition?.match(/(?:^|;)\s*filename="?([\w.-]+)"?\s*(?:;|$)/i)?.[1];
+  saveFile(response.body, filename ?? fallback);
 }
 
 export function printFile(blob: Blob): void {
