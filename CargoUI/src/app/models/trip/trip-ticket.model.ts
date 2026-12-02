@@ -5,6 +5,7 @@ export interface TripTicket {
     name: string | null;
     address: string | null;
     contact_phone: string | null;
+    tin: string;
     contact_email: string | null;
     logo_url: string | null;
   };
