@@ -172,6 +172,8 @@ async function proposePatch(ticket, checkout, screenshot, result) {
   const args = [
     '--ask-for-approval', 'never', 'exec', '--ignore-user-config', '--sandbox', 'workspace-write',
     '--config', 'sandbox_workspace_write.network_access=false',
+    '--config', 'model_provider="cargo_openai"',
+    '--config', 'model_providers.cargo_openai={name="OpenAI",base_url="https://api.openai.com/v1",env_key="OPENAI_API_KEY",wire_api="responses"}',
     '--config', 'shell_environment_policy.exclude=["OPENAI_API_KEY"]',
     '--ephemeral', '--output-last-message', result,
     ...(screenshot ? ['--image', screenshot] : []), '-',
