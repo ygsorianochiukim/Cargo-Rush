@@ -16,7 +16,6 @@
 
     /* A payslip whose take-home pay is on the second sheet is not a payslip. */
     .cr-totals,
-    .cr-remittances,
     .cr-person {
       break-inside: avoid;
     }
@@ -511,8 +510,10 @@
                 <dt>Pag-IBIG</dt>
                 <dd class="cr-num text-right">{{ fmt.pesos(slip.pagibig_cents) }}</dd>
 
-                <dt>Withholding tax</dt>
-                <dd class="cr-num text-right">{{ fmt.pesos(slip.withholding_tax_cents) }}</dd>
+                @if (slip.withholding_tax_enabled || slip.withholding_tax_cents > 0) {
+                  <dt>Withholding tax</dt>
+                  <dd class="cr-num text-right">{{ fmt.pesos(slip.withholding_tax_cents) }}</dd>
+                }
 
                 @for (component of slip.components; track component.id) {
                   @if (component.kind === 'deduction') {
@@ -996,6 +997,13 @@
 
                           <div>
                             <h3 class="cr-meta">What was held back, and who gets it</h3>
+                            @if (current.can_edit) {
+                              <label class="mt-2 flex w-fit items-center gap-2 text-[13px]">
+                                <input type="checkbox" class="size-4 accent-cr-blue" [checked]="line.withholding_tax_enabled"
+                                  [disabled]="busy()" (change)="toggleWithholding(current, line, $event)" />
+                                Enable withholding tax
+                              </label>
+                            }
                             <div class="mt-2 flex flex-col gap-2.5">
                               @for (part of deductions(current, line); track part.label) {
                                 <div class="flex items-start gap-3">
@@ -1340,21 +1348,20 @@
                               />
                             </td>
                             <td class="py-2 text-right">
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                [class]="cellClass"
-                                [value]="pesos(line.withholding_tax_cents)"
-                                (change)="
-                                  edit(
-                                    current,
-                                    line,
-                                    'withholding_tax_cents',
-                                    $any($event.target).value
-                                  )
-                                "
-                              />
+                              <div class="flex flex-wrap items-center justify-end gap-1">
+                                <input type="checkbox" class="size-4 accent-cr-blue"
+                                  [attr.aria-label]="'Enable withholding tax for ' + line.name"
+                                  [checked]="line.withholding_tax_enabled" [disabled]="busy()"
+                                  (change)="toggleWithholding(current, line, $event)" />
+                                @if (line.withholding_tax_enabled) {
+                                  <input type="number" step="0.01" min="0" [class]="cellClass"
+                                    [attr.aria-label]="'Withholding tax amount for ' + line.name"
+                                    [value]="pesos(line.withholding_tax_cents)"
+                                    (change)="edit(current, line, 'withholding_tax_cents', $any($event.target).value)" />
+                                } @else {
+                                  <span class="text-xs text-cr-ink-muted">Off</span>
+                                }
+                              </div>
                             </td>
                             <td class="py-2 text-right">
                               <input
@@ -1449,69 +1456,6 @@
             }
           </article>
 
-          @if (!isCrew()) {
-          <app-card
-            class="cr-remittances"
-            heading="Held back from the payslips — and who it goes to"
-            icon="badge"
-            [hint]="fmt.pesos(current.deductions_cents, current.currency)"
-          >
-            <dl class="grid grid-cols-2 gap-y-3 text-[13px] sm:grid-cols-5 sm:gap-x-4">
-              @for (item of remittances(); track item.label) {
-                <div>
-                  <dt class="cr-meta">{{ item.label }}</dt>
-                  <dd class="cr-num mt-0.5 text-[15px] font-semibold">
-                    {{ fmt.pesos(item.cents, current.currency) }}
-                  </dd>
-                  <dd class="text-[11px] text-cr-ink-muted">to {{ item.goesTo }}</dd>
-                </div>
-              }
-            </dl>
-            <p class="mt-3 text-[12px] text-cr-ink-muted">
-              This is the employees' own share, held back from the pay above rather than an extra
-              cost to the company. Recording the run as paid puts each part into what the company
-              owes that agency; actually sending the money is a separate payment out of that
-              balance.
-            </p>
-
-            @if (!current.carries_contributions) {
-              <p
-                class="mt-2 flex items-start gap-2 rounded-control bg-cr-tint px-3 py-2 text-[12px]"
-              >
-                <app-icon name="bell" [size]="14" class="mt-0.5 flex-none text-cr-blue" />
-                <span class="min-w-0 flex-1">
-                  No SSS, PhilHealth or Pag-IBIG on this run, and that is correct.
-                  {{ current.deduct_on_detail }} The month is still remitted in full — it comes off
-                  the other payslip.
-                </span>
-              </p>
-            }
-          </app-card>
-
-          <app-card
-            class="cr-remittances"
-            heading="Employer contributions — paid by the company on top"
-            icon="badge"
-            [hint]="fmt.pesos(current.employer_contributions.total, current.currency)"
-          >
-            <dl class="grid grid-cols-2 gap-y-3 text-[13px] sm:grid-cols-4 sm:gap-x-4">
-              @for (item of employerShares(); track item.label) {
-                <div>
-                  <dt class="cr-meta">{{ item.label }}</dt>
-                  <dd class="cr-num mt-0.5 text-[15px] font-semibold">
-                    {{ fmt.pesos(item.cents, current.currency) }}
-                  </dd>
-                  <dd class="text-[11px] text-cr-ink-muted">to {{ item.goesTo }}</dd>
-                </div>
-              }
-            </dl>
-            <p class="mt-3 text-[12px] text-cr-ink-muted">
-              Not deducted from pay. This is the company's own share, remitted with what was held
-              back above, and it is part of what the payroll cost — recording the run as paid books
-              it as an expense and adds it to what the company owes each agency.
-            </p>
-          </app-card>
-          }
         </div>
       }
     }

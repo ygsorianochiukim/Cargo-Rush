@@ -939,6 +939,7 @@ Route::prefix('v1')->group(function (): void {
         Route::prefix('expenses')->group(function (): void {
             Route::middleware('permission:expenses.view')->group(function (): void {
                 Route::get('report', [ExpenseController::class, 'report']);
+                Route::get('overview', [ExpenseController::class, 'overview'])->middleware('permission:finance.view');
                 Route::get('categories', [ExpenseController::class, 'categories']);
                 Route::get('scheduled', [ScheduledExpenseController::class, 'index']);
             });

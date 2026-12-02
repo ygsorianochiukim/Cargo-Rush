@@ -173,8 +173,8 @@ export const routes: Routes = [
       },
       {
         path: 'expenses',
-        title: 'Other Expenses · Cargo Rush',
-        data: { title: 'Other Expenses' },
+        title: 'Expenses · Cargo Rush',
+        data: { title: 'Expenses' },
         loadComponent: () => import('./pages/expenses/expenses.page').then((m) => m.ExpensesPage),
       },
       {

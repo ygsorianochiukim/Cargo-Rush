@@ -48,6 +48,7 @@ class EmployeeResource extends ApiResource
             'has_contract' => $contract !== null,
 
             'sss_enrolled' => (bool) $this->sss_enrolled,
+            'withholding_tax_enabled' => (bool) $this->withholding_tax_enabled,
             'philhealth_enrolled' => (bool) $this->philhealth_enrolled,
             'pagibig_enrolled' => (bool) $this->pagibig_enrolled,
             'has_statutory_exemption' => $this->hasStatutoryExemption(),

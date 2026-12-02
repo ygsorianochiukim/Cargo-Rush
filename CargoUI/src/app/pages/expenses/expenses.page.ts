@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { catchError, map, of, startWith, Subject, switchMap } from 'rxjs';
 
 import {
   Expense,
@@ -9,8 +11,10 @@ import {
   PAY_SCHEDULES,
   PaySchedule,
 } from '../../models/expense/expense.model';
+import { ExpenseLine, ExpenseOverview } from '../../models/finance/finance.model';
 import { expenseSpec } from '../../services/expense/expense.form';
 import { ExpenseService } from '../../services/expense/expense.service';
+import { IdentityService } from '../../services/identity/identity.service';
 import { BarRow, BarRows } from '../../shared/bar-rows';
 import { Card } from '../../shared/card';
 import { Confirm } from '../../shared/confirm';
@@ -19,19 +23,28 @@ import { Field } from '../../shared/field';
 import { FilterBar, FilterOption } from '../../shared/filter-bar';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
-import { ListToolbar } from '../../shared/list-toolbar';
 import { recordList } from '../../shared/record-list';
+import { RecordDialog } from '../../shared/record-dialog';
 import { ErrorState } from '../../shared/states';
 
 import { TableView } from '../../shared/table-view';
 
 import { allPages } from '../../services/shared/all-pages';
+import { expenseCategoryName, expenseCategoryTotals } from './expense-categories';
 import { ScheduledExpenses } from './scheduled-expenses';
+
+const VIEWS = [
+  { key: 'overview', label: 'Overview', finance: true },
+  { key: 'entries', label: 'Recorded expenses', finance: false },
+  { key: 'payments', label: 'Truck payments', finance: true },
+  { key: 'scheduled', label: 'Scheduled bills', finance: false },
+  { key: 'categories', label: 'Categories', finance: false },
+] as const;
 
 @Component({
   selector: 'app-expenses',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, BarRows, Card, DataTable, Field, FilterBar, Icon, ListToolbar, ErrorState, ReactiveFormsModule, RouterLink, ScheduledExpenses],
+  imports: [TableView, BarRows, Card, DataTable, Field, FilterBar, Icon, ErrorState, ReactiveFormsModule, RouterLink, ScheduledExpenses],
   templateUrl: './expenses.page.html',
 })
 export class ExpensesPage {
@@ -40,6 +53,8 @@ export class ExpensesPage {
   private readonly fb = inject(FormBuilder);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly identity = inject(IdentityService);
+  private readonly records = inject(RecordDialog);
 
   private settleId: string | null = this.route.snapshot.queryParamMap.get('settle');
 
@@ -72,15 +87,60 @@ export class ExpensesPage {
   protected readonly rows = computed(() => {
     const rows = this.list.rows();
     const schedule = this.schedule();
+    const category = this.recordedCategory();
 
     if (rows === null) return null;
 
-    return schedule === 'all' ? rows : rows.filter((r) => r.pay_schedule === schedule);
+    return rows.filter((row) => (schedule === 'all' || row.pay_schedule === schedule)
+      && (!category || row.category_id === category));
   });
 
   protected readonly report = signal<ExpenseReport | null>(null);
 
   private readonly range = signal<{ from: string; to: string } | null>(null);
+  private readonly refreshOverview = new Subject<void>();
+  private readonly selectedView = signal<(typeof VIEWS)[number]['key'] | null>(this.settleId ? 'entries' : null);
+  protected readonly views = computed(() => VIEWS.filter((view) => !view.finance || this.identity.can('finance.view')));
+  protected readonly view = computed(() => this.selectedView() ?? this.views()[0].key);
+  protected readonly canManage = computed(() => this.identity.can('expenses.manage'));
+  private readonly showOverview = computed(() => this.view() === 'overview' || this.view() === 'payments');
+  protected readonly overview = toSignal(
+    toObservable(computed(() => ({ visible: this.showOverview(), range: this.range() }))).pipe(
+      switchMap(({ visible, range }) => visible ? this.refreshOverview.pipe(
+        startWith(undefined),
+        switchMap(() => this.expensesApi.overview(range ?? undefined).pipe(
+          map((report) => ({ report, failed: false })),
+          catchError(() => of({ report: null, failed: true })),
+          startWith({ report: null, failed: false }),
+        )),
+      ) : of({ report: null, failed: false })),
+    ),
+    { initialValue: { report: null as ExpenseOverview | null, failed: false } },
+  );
+  protected readonly dates = computed(() =>
+    this.range() ?? this.overview().report?.range ?? this.report()?.range ?? null,
+  );
+  protected readonly expenseCategory = signal('');
+  protected readonly recordedCategory = signal('');
+  protected readonly overviewCategories = computed(() => expenseCategoryTotals(this.overview().report?.lines ?? []));
+  protected readonly overviewRows = computed(() => {
+    const lines = this.overview().report?.lines;
+    const category = this.expenseCategory();
+    return lines?.filter((line) => !category || expenseCategoryName(line) === category) ?? null;
+  });
+  protected readonly overviewColumns: Column<ExpenseLine>[] = [
+    { label: 'Date', value: (line) => fmt.date(line.date) },
+    { label: 'Category', kind: 'strong', value: expenseCategoryName, sub: (line) => expenseCategoryName(line) !== line.kind ? line.kind : null },
+    { label: 'Details', value: (line) => line.description, sub: (line) => line.paid_with },
+    { label: 'Truck', value: (line) => line.truck },
+    { label: 'Amount', kind: 'num', value: (line) => fmt.pesos(line.amount_cents) },
+  ];
+  protected readonly truckPaymentColumns: Column<ExpenseOverview['truck_payments'][number]>[] = [
+    { label: 'Payment date', value: (payment) => fmt.date(payment.date) },
+    { label: 'Paid to', kind: 'strong', value: (payment) => payment.payee, sub: (payment) => payment.reference },
+    { label: 'Status', pill: (payment) => ({ label: payment.status === 'paid' ? 'Paid' : 'Pending', on: payment.status === 'paid' }) },
+    { label: 'Amount', kind: 'num', value: (payment) => fmt.pesos(payment.amount_cents) },
+  ];
   protected readonly isThisMonth = computed(() => this.range() === null);
   protected readonly categories = signal<ExpenseCategory[] | null>(null);
   protected readonly categoryNotice = signal<string | null>(null);
@@ -94,6 +154,8 @@ export class ExpensesPage {
   constructor() {
     this.refreshReport();
     this.refreshCategories();
+    this.records.savedFor(this.spec).pipe(takeUntilDestroyed()).subscribe(() => this.refreshReport());
+    this.records.deletedFor(this.spec).pipe(takeUntilDestroyed()).subscribe(() => this.refreshReport());
 
     effect(() => {
       const rows = this.list.rows();
@@ -110,24 +172,61 @@ export class ExpensesPage {
   }
 
   protected setRange(end: 'from' | 'to', value: string): void {
-    const current = this.report()?.range;
+    const current = this.dates();
 
     if (!value || !current) return;
 
     this.range.set({ ...current, [end]: value });
+    this.expenseCategory.set('');
     this.refreshReport();
   }
 
   protected resetRange(): void {
     this.range.set(null);
+    this.expenseCategory.set('');
     this.refreshReport();
   }
 
   protected refreshReport(): void {
+    this.refreshOverview.next();
     this.expensesApi.report(this.range() ?? undefined).subscribe({
       next: (report) => this.report.set(report),
       error: () => this.report.set(null),
     });
+  }
+
+  protected selectView(view: (typeof VIEWS)[number]['key']): void {
+    this.selectedView.set(view);
+  }
+
+  protected openOverviewLine(line: ExpenseLine): void {
+    switch (line.source) {
+      case 'expense': {
+        this.selectView('entries');
+        const expense = this.list.rows()?.find((row) => row.id === line.record_id);
+        if (expense) this.list.edit(expense);
+        else if (line.record_id) this.expensesApi.find(line.record_id).subscribe({
+          next: (record) => this.list.edit(record),
+          error: () => this.refreshReport(),
+        });
+        break;
+      }
+      case 'payroll':
+        void this.router.navigate([line.route ?? '/payroll'], { queryParams: { run: line.record_id } });
+        break;
+      case 'sheet':
+        void this.router.navigate(['/monitoring']);
+        break;
+      case 'trip':
+        void this.router.navigate(['/delivery-logs']);
+        break;
+      case 'fuel_log':
+        void this.router.navigate(['/fuel']);
+        break;
+      case 'supplier_bill':
+        void this.router.navigate(['/billing', line.record_id]);
+        break;
+    }
   }
 
   private refreshCategories(): void {

@@ -60,8 +60,8 @@ it('rejects a switch that is not yes or no', function (): void {
         ->assertUnprocessable();
 });
 
-it('takes no contribution from anybody with benefits off, but still withholds tax', function (): void {
-    $employee = ($this->hire)();
+it('takes no contributions with benefits off and still withholds tax when enabled for the employee', function (): void {
+    $employee = ($this->hire)(['withholding_tax_enabled' => true]);
     ($this->benefits)(false)->assertOk();
 
     $line = ($this->open)()->assertCreated()->json('data.lines.0');

@@ -27,6 +27,7 @@ class PayRunLine extends Model
         'employer_sss_cents', 'employer_ec_cents', 'employer_philhealth_cents', 'employer_pagibig_cents',
         'sss_enrolled', 'philhealth_enrolled', 'pagibig_enrolled',
         'withholding_tax_cents', 'other_deductions_cents', 'deduction_note',
+        'withholding_tax_enabled', 'calculated_withholding_tax_cents',
         'store_deduction_cents',
         'gross_cents', 'deductions_cents', 'net_cents',
     ];
@@ -49,6 +50,8 @@ class PayRunLine extends Model
             'philhealth_cents' => 'integer',
             'pagibig_cents' => 'integer',
             'withholding_tax_cents' => 'integer',
+            'withholding_tax_enabled' => 'boolean',
+            'calculated_withholding_tax_cents' => 'integer',
             'employer_sss_cents' => 'integer',
             'employer_ec_cents' => 'integer',
             'employer_philhealth_cents' => 'integer',

@@ -160,6 +160,7 @@ export function employeeSpec(): RecordSpec<Employee> {
         options: statusOptions(['active', 'inactive']),
         showWhen: (_values, editing) => editing,
       },
+      { key: 'withholding_tax_enabled', label: 'Enable payroll withholding tax', kind: 'checkbox' },
       { key: 'notes', label: 'Notes', kind: 'textarea', wide: true },
     ],
 
@@ -185,6 +186,7 @@ export function employeeSpec(): RecordSpec<Employee> {
       licence_no: record.licence_no ?? '',
       licence_expiry: record.licence_expiry ?? '',
       status: record.status,
+      withholding_tax_enabled: record.withholding_tax_enabled ?? false,
       notes: record.notes ?? '',
       photo: null,
     }),

@@ -52,10 +52,10 @@ import { TableView } from '../../shared/table-view';
         <p class="cr-meta mt-2">
           @if (enabled()) {
             Each person below pays only the contributions ticked for them, and the company adds its
-            share on those. Withholding tax still comes off.
+            share on those.
           } @else {
             Benefits are off: no SSS, PhilHealth or Pag-IBIG comes off anybody's pay and the company
-            adds no share. Withholding tax still comes off. The ticks below are kept for when
+            adds no share. The ticks below are kept for when
             benefits are turned back on.
           }
         </p>
