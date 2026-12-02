@@ -37,7 +37,9 @@ Omit `--watch` for a single pass. Each pass refreshes PR statuses and claims at 
 
 ## Discord PR alerts
 
-Create an incoming webhook in the private **#developer-pr-alerts** channel. Store its URL as `DEVELOPER_TICKETS_DISCORD_WEBHOOK` in `/etc/cargo-developer-agent/discord.env` with mode `0600` and restart the runner. The runner posts the PR description, diff size, and GitHub link for new draft PRs. It keeps unsent alerts in its state directory and retries them without rerunning the ticket. GitHub preserves the full diff and the approval workflow.
+Create an incoming webhook in the private **#developer-pr-alerts** channel. Store its URL as `DEVELOPER_TICKETS_DISCORD_WEBHOOK` in `/etc/cargo-developer-agent/discord.env` with mode `0600` and restart the runner. Optionally set `DEVELOPER_TICKETS_WEB_URL` to the full **Reported Issues** URL to link back to Cargo Rush.
+
+The runner posts the PR description, diff size, and GitHub link for new draft PRs. It also alerts when a run ends in **Needs attention** or **Awaiting reply**, with the ticket title and reference. The conversation and screenshot stay on the ticket. Unsent alerts are retried without rerunning the ticket.
 
 ## Ticket conversations
 

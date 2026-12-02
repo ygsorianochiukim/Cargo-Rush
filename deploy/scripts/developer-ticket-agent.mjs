@@ -18,6 +18,7 @@ const installationId = process.env.GH_APP_INSTALLATION_ID;
 const privateKeyFile = process.env.GH_APP_PRIVATE_KEY_FILE;
 const configuredRepository = process.env.DEVELOPER_TICKETS_REPOSITORY;
 const discordWebhook = process.env.DEVELOPER_TICKETS_DISCORD_WEBHOOK;
+const ticketsUrl = process.env.DEVELOPER_TICKETS_WEB_URL;
 let alerts;
 if (discordWebhook) {
   try {
@@ -148,7 +149,20 @@ async function sendAlerts() {
   try {
     await alerts?.flush();
   } catch {
-    console.error('Could not send a developer PR alert to Discord. The delivery will be retried.');
+    console.error('Could not send a developer ticket alert to Discord. The delivery will be retried.');
+  }
+}
+
+async function completeTicket(ticket, summary, prNumber, question) {
+  await request(`${ticket.id}/complete`, {
+    method: 'POST', attempt: ticket.attempt, body: { summary, pr_number: prNumber, question },
+  });
+  if (prNumber) return;
+
+  try {
+    await alerts?.queueAttention(ticket, question ? 'awaiting_reply' : 'needs_attention', ticketsUrl);
+  } catch {
+    console.error(`Could not queue the Discord attention alert for ticket ${ticket.id}.`);
   }
 }
 
@@ -271,9 +285,7 @@ async function work(ticket) {
   const repository = repositoryName(ticket.repository);
   if (configuredRepository && repository !== configuredRepository) throw new Error('The ticket repository does not match the runner configuration.');
   const branch = ticketBranch(ticket.id);
-  const complete = (summary, pr_number, question) => request(`${ticket.id}/complete`, {
-    method: 'POST', attempt: ticket.attempt, body: { summary, pr_number, question },
-  });
+  const complete = (summary, prNumber, question) => completeTicket(ticket, summary, prNumber, question);
   const existing = await findPR(repository, branch);
   if (existing) {
     await alertFor(repository, existing);
@@ -330,11 +342,8 @@ async function run() {
     console.log(`Processed ${ticket.id}.`);
   } catch {
     console.error(`Could not complete ${ticket.id}. Check runner setup and retry from Reported Issues.`);
-    await request(`${ticket.id}/complete`, {
-      method: 'POST',
-      attempt: ticket.attempt,
-      body: { summary: 'The agent could not prepare a draft PR. A developer can check the runner and retry this ticket.' },
-    });
+    await completeTicket(ticket, 'The agent could not prepare a draft PR. A developer can check the runner and retry this ticket.');
+    await sendAlerts();
     if (!watch) process.exitCode = 1;
   }
 }
