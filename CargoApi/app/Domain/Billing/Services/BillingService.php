@@ -97,7 +97,7 @@ class BillingService
                     'amount_cents' => $attributes['amount_cents'] ?? $invoice->taxBaseCents(),
                     'customer_id' => $attributes['customer_id'] ?? $invoice->customer_id,
                     'direction' => $attributes['direction'] ?? $invoice->direction->value,
-                ]);
+                ], deferVat: $invoice->trip_id !== null && $invoice->billed_at === null && $paid === 0);
 
                 if ($tax->dueCents() < $paid) {
                     throw ValidationException::withMessages([
@@ -130,7 +130,7 @@ class BillingService
     }
 
     /** @param array<string, mixed> $attributes */
-    private function taxFor(array $attributes): TaxBreakdown
+    private function taxFor(array $attributes, bool $deferVat = false): TaxBreakdown
     {
         $direction = $attributes['direction'] ?? InvoiceDirection::Receivable->value;
 
@@ -138,6 +138,7 @@ class BillingService
             (int) ($attributes['amount_cents'] ?? 0),
             isset($attributes['customer_id']) ? Customer::find($attributes['customer_id']) : null,
             $direction instanceof InvoiceDirection ? $direction : InvoiceDirection::from((string) $direction),
+            deferVat: $deferVat,
         );
     }
 
@@ -212,6 +213,7 @@ class BillingService
 
                 foreach ($groups as $group) {
                     $number = str_pad((string) $next++, 3, '0', STR_PAD_LEFT);
+                    $this->applyInvoiceVat($group);
                     foreach ($group as $invoice) {
                         $invoice->forceFill(['billed_at' => $billedAt, 'billing_number' => $number])->save();
                     }
@@ -223,6 +225,31 @@ class BillingService
 
             return $invoices;
         }, 3);
+    }
+
+    /** @param EloquentCollection<int, Invoice> $group */
+    private function applyInvoiceVat(EloquentCollection $group): void
+    {
+        if ($this->rates->pricesIncludeVat()) {
+            return;
+        }
+
+        foreach ($group->groupBy('vat_rate_bp') as $rate => $items) {
+            $subtotal = 0;
+            $vat = 0;
+
+            // Allocate the rounded invoice VAT across the trip balances for payment and accounting.
+            foreach ($items as $invoice) {
+                $subtotal += (int) $invoice->net_amount_cents;
+                $invoiceVat = TaxService::roundDiv($subtotal * (int) $rate, 10_000);
+                $tripVat = $invoiceVat - $vat;
+                $invoice->forceFill([
+                    'vat_cents' => $tripVat,
+                    'amount_cents' => (int) $invoice->net_amount_cents + $tripVat,
+                ]);
+                $vat = $invoiceVat;
+            }
+        }
     }
 
     /** @return array<string, mixed> */
@@ -315,7 +342,7 @@ class BillingService
 
         $issued = $at !== null ? Carbon::instance($at) : now();
 
-        $tax = $this->tax->on($trip->price_cents, $trip->customer, InvoiceDirection::Receivable);
+        $tax = $this->tax->on($trip->price_cents, $trip->customer, InvoiceDirection::Receivable, deferVat: true);
 
         try {
             return DB::transaction(fn (): Invoice => Invoice::create([

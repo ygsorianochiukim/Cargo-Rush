@@ -108,12 +108,22 @@ class PricingService
             $rateSizeId,
         );
 
+        $ambiguousSize = false;
+        if ($bracket === null && $truckCategoryId === null && $truckSizeId !== null) {
+            $sizeRates = $candidates->filter(fn ($line): bool => $line->truck_size_id === $truckSizeId
+                && $line->appliesTo($cardKm, $line->truck_category_id, $truckSizeId));
+            if ($sizeRates->count() === 1) {
+                $bracket = $sizeRates->first();
+            }
+            $ambiguousSize = $sizeRates->count() > 1;
+        }
+
         if ($bracket === null) {
             return QuoteBreakdown::unzoned(
                 km: $km,
                 weightKg: $weightKg,
                 currency: $this->currency(),
-                reason: $this->noLineReason($zone, $truckCategoryId),
+                reason: $this->noLineReason($zone, $truckCategoryId, $truckSizeId, $ambiguousSize),
                 zoneId: $zone->id,
                 zoneName: $zone->name,
                 zoneCode: $zone->code,
@@ -161,6 +171,9 @@ class PricingService
             cbm: $cbm,
             cardCbm: $cbm === null ? null : $cardCbm,
             zonePinned: $pinned,
+            driverSalaryCents: $bracket->driver_salary_cents,
+            helperSalaryCents: $bracket->helper_salary_cents,
+            allowanceCents: $bracket->allowance_cents,
         );
     }
 
@@ -199,13 +212,20 @@ class PricingService
         return "No zone covers {$km} km".$this->forClass($truckCategoryId).'.';
     }
 
-    private function noLineReason(PricingZone $zone, ?string $truckCategoryId): string
+    private function noLineReason(PricingZone $zone, ?string $truckCategoryId, ?string $truckSizeId, bool $ambiguousSize): string
     {
         $line = $truckCategoryId === null
             ? ' has no rate line'
             : ' has no line'.$this->forClass($truckCategoryId);
 
-        return "Zone {$zone->code} ({$zone->band()}){$line}.";
+        $cbm = $truckSizeId === null ? null : TruckSize::query()->whereKey($truckSizeId)->value('cbm');
+        $size = $cbm === null ? '' : " at {$cbm} CBM";
+
+        if ($ambiguousSize) {
+            return "Zone {$zone->code} ({$zone->band()}) has multiple rates{$size}. Set the truck class in Vehicle Management.";
+        }
+
+        return "Zone {$zone->code} ({$zone->band()}){$line}{$size}.";
     }
 
     private function forClass(?string $truckCategoryId): string

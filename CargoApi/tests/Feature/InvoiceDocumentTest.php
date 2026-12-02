@@ -173,6 +173,31 @@ describe('the delivery invoice', function (): void {
         ['special', 'SPECIAL TRIP'],
     ]);
 
+    it('charges VAT on the grouped invoice subtotal and keeps pending trip charges at the quoted rate', function (): void {
+        $first = ($this->haul)(['price_cents' => 1004]);
+        $second = ($this->haul)(['price_cents' => 1004]);
+        $invoices = Invoice::query()->whereIn('trip_id', [$first, $second])->orderBy('id')->get();
+        expect($invoices->sum('amount_cents'))->toBe(2008)
+            ->and($invoices->sum('vat_cents'))->toBe(0);
+
+        $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', [
+            'invoice_ids' => $invoices->modelKeys(), 'action' => 'billed',
+        ])->assertNoContent();
+
+        $billed = $invoices->fresh();
+        expect($billed->pluck('billing_number')->unique())->toHaveCount(1)
+            ->and($billed->sum('vat_cents'))->toBe(241)
+            ->and($billed->sum('amount_cents'))->toBe(2249);
+
+        $sheet = app(BillingSheet::class)->data($billed)['sections']->sole();
+        expect($sheet['subtotal_cents'])->toBe(2008)
+            ->and($sheet['vat_cents'])->toBe(241)
+            ->and($sheet['total_cents'])->toBe(2249);
+
+        $this->artisan('cargo:invoices-requote')->assertSuccessful();
+        expect($billed->fresh()->sum('vat_cents'))->toBe(241);
+    });
+
     it('marks selected trip invoices billed and settles them in full only after billing', function (?int $dateOffset): void {
         $first = ($this->haul)();
         $second = ($this->haul)();
@@ -212,7 +237,7 @@ describe('the delivery invoice', function (): void {
         $this->postJson($endpoint, $payment)->assertNoContent();
         expect(Payment::query()->count())->toBe(2);
 
-        foreach ($invoices as $invoice) {
+        foreach ($invoices->fresh() as $invoice) {
             $this->getJson("/api/v1/billing/{$invoice->id}")
                 ->assertOk()
                 ->assertJsonPath('data.billing_status', 'paid')

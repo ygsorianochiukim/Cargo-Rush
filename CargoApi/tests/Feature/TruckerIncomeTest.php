@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Billing\Models\Invoice;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\Role;
@@ -61,7 +62,12 @@ beforeEach(function (): void {
 });
 
 it('counts the fleet\'s ₱600 as income on a ₱5,000 run it billed, and the VAT beside it', function (): void {
-    ($this->deliver)(false);
+    $trip = ($this->deliver)(false);
+    $invoice = Invoice::query()->where('trip_id', $trip->id)->sole();
+    expect(($this->quarter)()['vat_collected_cents'])->toBe(0);
+    $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', [
+        'invoice_ids' => [$invoice->id], 'action' => 'billed',
+    ])->assertNoContent();
 
     $totals = ($this->quarter)();
 

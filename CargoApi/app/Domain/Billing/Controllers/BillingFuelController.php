@@ -9,11 +9,14 @@ use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Billing\Models\BillingFuelReview;
 use App\Domain\Billing\Services\BillingFuel;
+use App\Domain\Billing\Services\FuelPriceImage;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
 
 class BillingFuelController extends ApiController
@@ -51,6 +54,40 @@ class BillingFuelController extends ApiController
         }
 
         return $this->payload($this->fuel->resolve($review, $input['action'], $request->user()->getAuthIdentifier(), $input['rows'] ?? null)->toArray());
+    }
+
+    public function reapply(Request $request): JsonResponse
+    {
+        $input = $request->validate(['cutoff' => ['required', 'date_format:Y-m-d']]);
+
+        return $this->payload(['changes_count' => $this->fuel->reapply($input['cutoff'])]);
+    }
+
+    public function uploadFromBilling(Request $request, FuelPriceImage $reader): JsonResponse
+    {
+        $input = $request->validate([
+            'cutoff' => ['required', 'date_format:Y-m-d'],
+            'image' => ['required_without:rows', 'prohibits:rows', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            ...$this->rowRules('sometimes'),
+        ]);
+        $cutoff = $this->fuel->cutoff($input['cutoff']);
+        $image = $input['image'] ?? null;
+        $rows = $input['rows'] ?? Validator::make(
+            ['rows' => $reader->read($image, $cutoff)],
+            $this->rowRules('required'),
+        )->validate()['rows'];
+        $this->fuel->checkRows($rows, $cutoff);
+
+        $review = BillingFuelReview::query()->create([
+            'cutoff_start' => $cutoff['start'],
+            'attachment_id' => 'web-'.Str::random(16),
+            'discord_user_id' => '',
+            'uploaded_by' => $request->user()->getAuthIdentifier(),
+            'filename' => $image === null ? 'Manual fuel prices' : Str::limit($image->getClientOriginalName(), 255, ''),
+            'rows' => $rows,
+        ]);
+
+        return $this->payload($review->toArray())->setStatusCode(201);
     }
 
     public function channel(Request $request): JsonResponse

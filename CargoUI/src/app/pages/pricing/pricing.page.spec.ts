@@ -28,6 +28,9 @@ const zone = (id: string, code: string, base: number, step: number): PricingZone
         truck_category_id: null,
         base_cents: base * 100,
         diesel_step_cents: step * 100,
+        driver_salary_cents: id === 'a1' ? 82_050 : null,
+        helper_salary_cents: id === 'a1' ? 140_000 : null,
+        allowance_cents: id === 'a1' ? 0 : null,
         per_km_cents: 0,
         per_kg_cents: 0,
         minimum_cents: 0,
@@ -130,7 +133,7 @@ describe('the rate card editor', () => {
   it('shows the rates of the first band', () => {
     const { rateInputs } = mount();
 
-    expect(rateInputs()).toEqual(['Current fleet', '4165', '14']);
+    expect(rateInputs()).toEqual(['Current fleet', '4165', '14', '820.5', '1400', '0']);
   });
 
   it('fills the rates in again when another band is opened', () => {
@@ -138,7 +141,7 @@ describe('the rate card editor', () => {
 
     open('G');
 
-    expect(rateInputs()).toEqual(['Current fleet', '17766', '98']);
+    expect(rateInputs()).toEqual(['Current fleet', '17766', '98', '', '', '']);
   });
 
   it('prints the diesel grid the way the subsidy table does', () => {

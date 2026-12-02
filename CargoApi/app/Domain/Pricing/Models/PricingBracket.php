@@ -17,6 +17,7 @@ class PricingBracket extends Model
         'zone_id', 'truck_category_id', 'truck_size_id', 'label', 'min_km', 'max_km',
         'base_cents', 'per_km_cents', 'per_kg_cents', 'minimum_cents',
         'diesel_step_cents', 'position',
+        'driver_salary_cents', 'helper_salary_cents', 'allowance_cents',
     ];
 
     protected function casts(): array
@@ -29,6 +30,9 @@ class PricingBracket extends Model
             'per_kg_cents' => 'integer',
             'minimum_cents' => 'integer',
             'diesel_step_cents' => 'integer',
+            'driver_salary_cents' => 'integer',
+            'helper_salary_cents' => 'integer',
+            'allowance_cents' => 'integer',
             'position' => 'integer',
         ];
     }

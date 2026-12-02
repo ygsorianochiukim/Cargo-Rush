@@ -133,17 +133,25 @@ describe('quoting from a band', function (): void {
         $rows = [['label' => 'Fallback', 'truck_category_id' => $class->id, 'base_cents' => 280_000]];
         foreach ($base as $cbm => $cents) {
             $rows[] = ['label' => "{$cbm} CBM", 'truck_category_id' => $class->id, 'truck_size_id' => $sizes[$cbm]->id,
-                'base_cents' => $cents, 'diesel_step_cents' => 2_000];
+                'base_cents' => $cents, 'diesel_step_cents' => 2_000,
+                'driver_salary_cents' => $cbm * 1_000, 'helper_salary_cents' => 50_000, 'allowance_cents' => 0];
         }
 
         ($this->createBand)(['brackets' => [...$rows, $rows[3]]])->assertUnprocessable()->assertJsonValidationErrors('brackets.4.base_cents');
-        ($this->createBand)(['brackets' => $rows])->assertCreated()->assertJsonPath('data.brackets.3.truck_size_id', $sizes[54]->id);
+        ($this->createBand)(['brackets' => $rows])->assertCreated()
+            ->assertJsonPath('data.brackets.3.truck_size_id', $sizes[54]->id)
+            ->assertJsonPath('data.brackets.3.driver_salary_cents', 54_000)
+            ->assertJsonPath('data.brackets.3.helper_salary_cents', 50_000)
+            ->assertJsonPath('data.brackets.3.allowance_cents', 0);
         ($this->diesel)(4_400)->assertCreated();
 
         $quote = ['distance_km' => 20, 'truck_category_id' => $class->id];
         foreach ($base as $cbm => $cents) {
             ($this->quote)([...$quote, 'truck_size_id' => $sizes[$cbm]->id])->assertOk()
-                ->assertJsonPath('data.cents', $cents + 2_000)->assertJsonPath('data.volume', null);
+                ->assertJsonPath('data.cents', $cents + 2_000)->assertJsonPath('data.volume', null)
+                ->assertJsonPath('data.crew_defaults.driver_salary_cents', $cbm * 1_000)
+                ->assertJsonPath('data.crew_defaults.helper_salary_cents', 50_000)
+                ->assertJsonPath('data.crew_defaults.allowance_cents', 0);
         }
         ($this->quote)($quote)->assertOk()->assertJsonPath('data.cents', 452_000);
         ($this->quote)([...$quote, 'truck_size_id' => $other->id])->assertOk()->assertJsonPath('data.card_cents', 400_000);

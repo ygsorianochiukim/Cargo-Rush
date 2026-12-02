@@ -13,7 +13,7 @@ class BillingFuelReview extends Model
 {
     use BelongsToCompany, HasUlids;
 
-    protected $fillable = ['cutoff_start', 'attachment_id', 'discord_user_id', 'filename', 'rows', 'status', 'approved_by', 'approved_at'];
+    protected $fillable = ['cutoff_start', 'attachment_id', 'discord_user_id', 'filename', 'rows', 'status', 'uploaded_by', 'approved_by', 'approved_at'];
 
     protected $hidden = ['company_id', 'attachment_id', 'discord_user_id'];
 

@@ -47,6 +47,9 @@ class PricingZoneRequest extends ApiFormRequest
             'brackets.*.base_cents' => ['required', 'integer', 'min:0'],
 
             'brackets.*.diesel_step_cents' => ['sometimes', 'integer', 'min:0'],
+            'brackets.*.driver_salary_cents' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'brackets.*.helper_salary_cents' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'brackets.*.allowance_cents' => ['nullable', 'integer', 'min:0', 'max:200000000'],
 
             'brackets.*.per_km_cents' => ['sometimes', 'integer', 'min:0'],
             'brackets.*.per_kg_cents' => ['sometimes', 'integer', 'min:0'],

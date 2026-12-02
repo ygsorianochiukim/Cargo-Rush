@@ -236,6 +236,12 @@ class PricingZoneService extends CrudService
                 ? $bracket['truck_size_id']
                 : $existing?->truck_size_id;
 
+            foreach (['driver_salary_cents', 'helper_salary_cents', 'allowance_cents'] as $field) {
+                if (array_key_exists($field, $bracket)) {
+                    $attributes[$field] = $bracket[$field];
+                }
+            }
+
             $row = $existing !== null
                 ? tap($existing)->update($attributes)
                 : $zone->brackets()->create($attributes);

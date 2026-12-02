@@ -6,6 +6,7 @@ namespace App\Domain\Vehicle\Models;
 
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Fuel\Models\FuelRecord;
+use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\VehicleArrangement;
@@ -60,6 +61,11 @@ class Vehicle extends Model
     public function size(): BelongsTo
     {
         return $this->belongsTo(TruckSize::class, 'truck_size_id');
+    }
+
+    public function truckCategory(): BelongsTo
+    {
+        return $this->belongsTo(TruckCategory::class, 'truck_category_id');
     }
 
     public function terms(): VehicleArrangement

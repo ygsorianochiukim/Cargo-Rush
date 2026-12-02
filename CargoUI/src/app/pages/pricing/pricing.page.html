@@ -380,22 +380,25 @@
         <app-table-view
           #records0
           [rows]="brackets.controls.slice()"
-          [fields]="['value.label', 'value.base', 'value.diesel_step']"
+          [fields]="['value.label', 'value.base', 'value.diesel_step', 'value.driver_salary', 'value.helper_salary', 'value.allowance']"
           label="Search editable rates"
         >
           <div class="overflow-x-auto">
             <table
-              class="w-full border-collapse text-left whitespace-nowrap"
-              style="min-width: 560px"
+              class="w-full table-fixed border-collapse text-left whitespace-nowrap"
+              style="min-width: 1080px"
             >
               <thead>
                 <tr class="border-b border-cr-line">
-                  <th class="cr-th px-2 py-2.5">Rate</th>
-                  <th class="cr-th px-2 py-2.5">Class of truck</th>
-                  <th class="cr-th px-2 py-2.5">Truck size</th>
+                  <th class="cr-th w-[14%] px-2 py-2.5">Rate</th>
+                  <th class="cr-th w-[15%] px-2 py-2.5">Class of truck</th>
+                  <th class="cr-th w-[17%] px-2 py-2.5">Truck size</th>
                   <th class="cr-th px-2 py-2.5 text-right">Base (₱)</th>
                   <th class="cr-th px-2 py-2.5 text-right">+ per ₱1/L diesel (₱)</th>
-                  <th class="cr-th px-2 py-2.5"><span class="sr-only">Remove</span></th>
+                  <th class="cr-th px-2 py-2.5 text-right">Driver rate (₱)</th>
+                  <th class="cr-th px-2 py-2.5 text-right whitespace-normal">Total helper rate (₱)</th>
+                  <th class="cr-th px-2 py-2.5 text-right">Allowance (₱)</th>
+                  <th class="cr-th w-12 px-2 py-2.5"><span class="sr-only">Remove</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -441,6 +444,18 @@
                           formControlName="diesel_step"
                           [class]="inputClass + ' cr-num text-right'"
                         />
+                      </td>
+                      <td class="px-2 py-2">
+                        <input type="number" min="0" max="1000000" step="0.01" aria-label="Driver rate in pesos"
+                          formControlName="driver_salary" [class]="inputClass + ' cr-num text-right'" />
+                      </td>
+                      <td class="px-2 py-2">
+                        <input type="number" min="0" max="1000000" step="0.01" aria-label="Total helper rate in pesos"
+                          formControlName="helper_salary" [class]="inputClass + ' cr-num text-right'" />
+                      </td>
+                      <td class="px-2 py-2">
+                        <input type="number" min="0" max="2000000" step="0.01" aria-label="Allowance in pesos"
+                          formControlName="allowance" [class]="inputClass + ' cr-num text-right'" />
                       </td>
                       <td class="px-2 py-2 text-right">
                         <button

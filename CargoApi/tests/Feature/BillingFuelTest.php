@@ -11,7 +11,9 @@ use App\Domain\Pricing\Models\PricingBracket;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
 use App\Domain\Trip\Models\Trip;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
 
 beforeEach(function (): void {
     $this->travelTo(Carbon::parse('2026-11-25 16:00:00', 'Asia/Manila'));
@@ -40,6 +42,74 @@ beforeEach(function (): void {
     ])->assertCreated()->json('data.id');
 });
 
+it('uploads an image from Billing and holds the extracted prices for approval', function (): void {
+    app(AssistantService::class)->update(['llm_provider' => 'openai', 'api_key' => 'test-image-key']);
+    Http::preventStrayRequests();
+    Http::fake(['https://api.openai.com/v1/chat/completions' => Http::response([
+        'choices' => [['message' => ['content' => json_encode(['rows' => $this->upload['rows'], 'unreadable' => false])]]],
+    ])]);
+
+    $trip = ($this->trip)('CDO', '2026-11-20');
+    $image = fn () => UploadedFile::fake()->image('diesel.png');
+    $this->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-12-01', 'image' => $image()])
+        ->assertUnprocessable()->assertJsonValidationErrors('rows');
+    expect(BillingFuelReview::query()->count())->toBe(0);
+
+    $review = $this->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-11-20', 'image' => $image()])
+        ->assertCreated()
+        ->assertJsonPath('data.status', 'pending')
+        ->assertJsonPath('data.cutoff_start', '2026-11-16')
+        ->assertJsonPath('data.uploaded_by', $this->admin->id)
+        ->assertJsonPath('data.rows.0.cdo_cents', 8600)
+        ->json('data.id');
+    Http::assertSent(fn ($request) => str_contains($request['messages'][1]['content'][0]['text'], 'JSON')
+        && str_starts_with($request['messages'][1]['content'][1]['image_url']['url'], 'data:image/png;base64,'));
+    expect(Trip::findOrFail($trip)->price_cents)->toBe(400_000);
+
+    $this->getJson('/api/v1/billing/fuel-reviews?cutoff=2026-11-16')->assertOk()->assertJsonPath('data.0.id', $review);
+    $this->postJson("/api/v1/billing/fuel-reviews/{$review}", ['action' => 'approve'])
+        ->assertOk()->assertJsonPath('data.changes_count', 1);
+    expect(Trip::findOrFail($trip)->price_cents)->toBe(460_200);
+});
+
+it('accepts manual fuel prices for review without calling image reading', function (): void {
+    Http::fake();
+    $this->actingAs($this->admin)
+        ->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-10-16', 'rows' => $this->upload['rows']])
+        ->assertUnprocessable()->assertJsonPath('errors.rows.0',
+            'The fuel date 2026-11-20 falls outside the selected cutoff. Select 2026-11-16 to 2026-11-25 or submit one cutoff at a time.');
+
+    $this->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-11-16', 'rows' => $this->upload['rows']])
+        ->assertCreated()
+        ->assertJsonPath('data.status', 'pending')
+        ->assertJsonPath('data.filename', 'Manual fuel prices')
+        ->assertJsonPath('data.rows', $this->upload['rows']);
+    Http::assertNothingSent();
+});
+
+it('reapplies the latest approved CDO diesel price to :dataset and records the change once', function (string $origin): void {
+    $trip = ($this->trip)($origin, '2026-11-20');
+    $invoice = Invoice::query()->where('trip_id', $trip)->sole();
+    $data = [
+        'cutoff_start' => '2026-11-16',
+        'discord_user_id' => '',
+        'filename' => 'diesel.png',
+        'status' => 'approved',
+    ];
+    $old = BillingFuelReview::create([...$data, 'attachment_id' => 'earlier', 'approved_at' => now()->subDay(),
+        'rows' => [['date' => '2026-11-20', 'cdo_cents' => 8400, 'butuan_cents' => 8700]]]);
+    $latest = BillingFuelReview::create([...$data, 'attachment_id' => 'latest', 'approved_at' => now(),
+        'rows' => $this->upload['rows']]);
+    $path = '/api/v1/billing/fuel-reviews/reapply';
+
+    $this->postJson($path, ['cutoff' => '2026-11-16'])->assertOk()->assertJsonPath('data.changes_count', 1);
+    $this->postJson($path, ['cutoff' => '2026-11-16'])->assertOk()->assertJsonPath('data.changes_count', 0);
+    expect($invoice->refresh()->taxBaseCents())->toBe(460_200)
+        ->and($invoice->tripBillingStatus())->toBe('pending')
+        ->and($old->changes()->count())->toBe(0)
+        ->and($latest->changes()->sole()->market)->toBe('cdo');
+})->with(['Patag', 'Iso', 'Butuan Depot', 'Unlisted origin']);
+
 it('reviews and audits cutoff-specific pricing and uses the accepted prices when marking later invoices billed', function (): void {
     $cdo = ($this->trip)('Cagayan de Oro City', '2026-11-20');
     $butuan = ($this->trip)('Butuan Depot', '2026-11-25');
@@ -64,13 +134,15 @@ it('reviews and audits cutoff-specific pricing and uses the accepted prices when
     $this->postJson("/api/v1/billing/fuel-reviews/{$id}", ['action' => 'approve'])
         ->assertOk()->assertJsonPath('data.changes_count', 2);
     expect(Trip::findOrFail($cdo)->price_cents)->toBe(460_200)
-        ->and(Trip::findOrFail($butuan)->price_cents)->toBe(461_600)
+        ->and(Trip::findOrFail($butuan)->price_cents)->toBe(457_400)
         ->and(Trip::findOrFail($manual)->price_cents)->toBe(500_000)
         ->and(Trip::findOrFail($otherCutoff)->price_cents)->toBe(400_000)
         ->and(Trip::findOrFail($alreadyBilled)->price_cents)->toBe(400_000);
     $this->getJson("/api/v1/billing/fuel-reviews/{$id}/changes")->assertOk()
-        ->assertJsonCount(2, 'data')->assertJsonFragment(['market' => 'cdo', 'diesel_cents' => 8600, 'new_trip_price_cents' => 460_200]);
-    $late = ($this->trip)('CDO', '2026-11-25');
+        ->assertJsonCount(2, 'data')
+        ->assertJsonFragment(['market' => 'cdo', 'diesel_cents' => 8600, 'new_trip_price_cents' => 460_200])
+        ->assertJsonFragment(['market' => 'cdo', 'diesel_cents' => 8400, 'new_trip_price_cents' => 457_400]);
+    $late = ($this->trip)('Butuan Depot', '2026-11-25');
     $this->postJson('/api/v1/billing/trip-status', ['action' => 'billed', 'invoice_ids' => [$invoice($late)->id], 'download_sheet' => true])
         ->assertOk()->assertDownload('billing-sheet.pdf');
     expect(Trip::findOrFail($late)->price_cents)->toBe(457_400)

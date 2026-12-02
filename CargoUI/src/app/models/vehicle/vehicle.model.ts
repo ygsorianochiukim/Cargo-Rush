@@ -19,7 +19,9 @@ export interface Vehicle extends Timestamped {
   hired: boolean;
   wheels: number | null;
   truck_category_id: string | null;
+  truck_category_name?: string | null;
   truck_size_id: string | null;
+  truck_size_cbm?: number | null;
 
   owner_name: string | null;
   owner_contact: string | null;

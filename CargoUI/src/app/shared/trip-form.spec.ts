@@ -27,8 +27,8 @@ describe('trip draft vehicle changes', () => {
             list: () =>
               of({
                 data: [
-                  { id: 'one', driver_id: 'driver-one', driver_name: 'Driver One' },
-                  { id: 'two', driver_id: 'driver-two', driver_name: 'Driver Two' },
+                  { id: 'one', driver_id: 'driver-one', driver_name: 'Driver One', truck_category_id: 'dry', truck_category_name: 'Dry Goods', truck_size_id: 'small', truck_size_cbm: 17 },
+                  { id: 'two', driver_id: 'driver-two', driver_name: 'Driver Two', truck_category_id: 'dry', truck_category_name: 'Dry Goods', truck_size_id: 'standard', truck_size_cbm: 28 },
                 ],
               }),
           },
@@ -106,6 +106,52 @@ describe('trip draft vehicle changes', () => {
 
     expect(form.controls.driver_id.value).toBe('manual-driver');
     expect(component['swapping']()).toBe(true);
+  });
+
+  it('shows the selected size and previews the matching rate when the truck changes', async () => {
+    const quote = vi.fn((request: { truck_size_id?: string | null }) => of({
+      cents: request.truck_size_id === 'small' ? 523_000 : 620_100,
+    } as QuoteBreakdown));
+    const fixture = mount(undefined, {}, { list: () => of({ data: [] }), quote });
+    const component = fixture.componentInstance;
+    const form = component['form'];
+    form.patchValue({ zone_id: 'zone-b', vehicle_id: 'one' });
+    fixture.detectChanges();
+
+    expect(component['vehiclePricingHint']()).toBe('17 CBM · Dry Goods');
+    await vi.waitFor(() => expect(component['currentPreview']()?.cents).toBe(523_000));
+    expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
+      pricing_zone_id: 'zone-b', truck_category_id: 'dry', truck_size_id: 'small',
+    }));
+
+    form.controls.vehicle_id.setValue('two');
+    fixture.detectChanges();
+    expect(component['vehiclePricingHint']()).toBe('28 CBM · Dry Goods');
+    expect(component['currentPreview']()).toBeNull();
+    await vi.waitFor(() => expect(component['currentPreview']()?.cents).toBe(620_100));
+    expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
+      pricing_zone_id: 'zone-b', truck_category_id: 'dry', truck_size_id: 'standard',
+    }));
+  });
+
+  it('skips the driver rate for the designated driver and keeps helper and allowance defaults', async () => {
+    const quote = vi.fn(() => of({
+      cents: 523_000,
+      crew_defaults: { driver_salary_cents: 80_000, helper_salary_cents: 140_000, allowance_cents: 50_000 },
+    } as QuoteBreakdown));
+    const fixture = mount(undefined, {}, { list: () => of({ data: [] }), quote });
+    const component = fixture.componentInstance;
+    const form = component['form'];
+    form.controls.vehicle_id.setValue('one');
+    component['helpers'].set(['helper']);
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(component['crewDefaults']()).toEqual({
+      driver_salary_cents: null, helper_salary_cents: 140_000, allowance_cents: 50_000,
+    }));
+
+    form.controls.driver_id.setValue('driver-two');
+    expect(component['crewDefaults']()?.driver_salary_cents).toBe(80_000);
   });
 
   it('previews and saves a selected zone with kilometers left blank', async () => {

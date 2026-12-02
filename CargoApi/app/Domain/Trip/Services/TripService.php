@@ -73,7 +73,9 @@ class TripService
             $this->fillDistance($trip, $data);
             $this->fillTruckSize($trip, $data);
             $this->fillZonePin($trip, $data);
-            $this->fillPrice($trip, $data);
+            $quote = $this->pricing->breakdown($trip);
+            $this->fillCrewDefaults($trip, $quote);
+            $this->fillPrice($trip, $data, $quote);
             $this->mustBePricedToGoOut($trip);
 
             DeliveryLog::create([
@@ -348,7 +350,30 @@ class TripService
         }
     }
 
-    private function fillPrice(Trip $trip, TripData $data): void
+    private function fillCrewDefaults(Trip $trip, QuoteBreakdown $quote): void
+    {
+        if ($trip->driver_id !== null && $trip->driver_salary_cents === null && $quote->driverSalaryCents !== null) {
+            $designatedDriverId = $trip->vehicle()->value('driver_id');
+
+            if ($trip->driver_id !== $designatedDriverId) {
+                $trip->driver_salary_cents = $quote->driverSalaryCents;
+            }
+        }
+
+        if ($quote->helperSalaryCents !== null && $trip->helper_salary_cents === null && $trip->helperIds() !== []) {
+            $trip->helper_salary_cents = $quote->helperSalaryCents;
+        }
+
+        if ($trip->totalAllowanceCents() === null) {
+            $trip->allowance_cents = $quote->allowanceCents;
+        }
+
+        if ($trip->isDirty()) {
+            $trip->save();
+        }
+    }
+
+    private function fillPrice(Trip $trip, TripData $data, ?QuoteBreakdown $quote = null): void
     {
         $given = $data->wasGiven('price_cents');
 
@@ -374,7 +399,7 @@ class TripService
             return;
         }
 
-        $quote = $this->pricing->breakdown($trip);
+        $quote ??= $this->pricing->breakdown($trip);
 
         $trip->forceFill([
             'price_cents' => $quote->cents,
@@ -533,8 +558,18 @@ class TripService
             return null;
         }
 
-        $amount = (int) ($payment['amount_cents'] ?? $balance);
         $delivered = DeliveryLog::query()->where('trip_id', $trip->id)->value('delivered_at');
+        $details = [
+            'paid_on' => $payment['paid_on'] ?? ($delivered === null ? now() : Carbon::parse($delivered))->toDateString(),
+            'method' => $payment['method'] ?? 'bank_transfer',
+            'reference' => $payment['reference'] ?? null,
+        ];
+
+        if (! isset($payment['amount_cents'])) {
+            return $this->payments->settle($invoice, $details, $userId);
+        }
+
+        $amount = (int) $payment['amount_cents'];
 
         return $this->payments->record(
             [
@@ -542,9 +577,7 @@ class TripService
                 'direction' => $invoice->direction->value,
                 'amount_cents' => $amount,
                 'currency' => $invoice->currency,
-                'paid_on' => $payment['paid_on'] ?? ($delivered === null ? now() : Carbon::parse($delivered))->toDateString(),
-                'method' => $payment['method'] ?? 'bank_transfer',
-                'reference' => $payment['reference'] ?? null,
+                ...$details,
             ],
             [['invoice_id' => $invoice->id, 'amount_cents' => $amount]],
             $userId,

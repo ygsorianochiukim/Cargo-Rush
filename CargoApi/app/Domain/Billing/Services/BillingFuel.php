@@ -57,13 +57,19 @@ class BillingFuel
                 'rows' => $rows ?? $review->rows,
             ]);
 
-            $this->invoices($this->cutoff($review->cutoff_start))->lockForUpdate()->chunkById(100, function ($invoices) use ($review): void {
-                foreach ($invoices as $invoice) {
-                    $this->apply($invoice, [$review]);
-                }
-            });
+            $this->applyToCutoff($this->cutoff($review->cutoff_start), [$review]);
 
             return $review->loadCount('changes');
+        }, 3);
+    }
+
+    public function reapply(string $cutoffStart): int
+    {
+        return DB::transaction(function () use ($cutoffStart): int {
+            $cutoff = $this->cutoff($cutoffStart);
+            $approved = $this->approved($cutoff['start'])->lockForUpdate()->get();
+
+            return $approved->isEmpty() ? 0 : $this->applyToCutoff($cutoff, $approved);
         }, 3);
     }
 
@@ -76,49 +82,65 @@ class BillingFuel
 
         $reviews = BillingFuelReview::query()->where('cutoff_start', $cutoff['start']);
         abort_if((clone $reviews)->where('status', 'pending')->exists(), 422, 'Review or dismiss the uploaded fuel prices for this cutoff before marking it billed.');
-        $approved = $reviews->where('status', 'approved')->latest('approved_at')->latest('id')->get();
+        $approved = $this->approved($cutoff['start'])->get();
         if ($approved->isNotEmpty()) {
             $this->apply($invoice, $approved);
         }
     }
 
+    private function approved(string $cutoffStart): Builder
+    {
+        return BillingFuelReview::query()->where('cutoff_start', $cutoffStart)->where('status', 'approved')
+            ->latest('approved_at')->latest('id');
+    }
+
     /** @param iterable<BillingFuelReview> $reviews */
-    private function apply(Invoice $invoice, iterable $reviews): void
+    private function applyToCutoff(array $cutoff, iterable $reviews): int
+    {
+        $changed = 0;
+        $this->invoices($cutoff)->lockForUpdate()->chunkById(100, function ($invoices) use ($reviews, &$changed): void {
+            foreach ($invoices as $invoice) {
+                $changed += (int) $this->apply($invoice, $reviews);
+            }
+        });
+
+        return $changed;
+    }
+
+    /** @param iterable<BillingFuelReview> $reviews */
+    private function apply(Invoice $invoice, iterable $reviews): bool
     {
         if ($invoice->tripBillingStatus() !== 'pending' || $invoice->paidCents() > 0) {
-            return;
+            return false;
         }
 
         $trip = Trip::query()->lockForUpdate()->find($invoice->trip_id);
         if ($trip === null || ! $trip->isBilled() || $trip->isManuallyPriced() || $trip->price_cents === null
             || $trip->pricing_source === PricingService::STOCK_TRANSFER_SOURCE
             || $invoice->customer_id !== $trip->customer_id || $invoice->taxBaseCents() !== $trip->price_cents) {
-            return;
+            return false;
         }
 
-        $cdo = preg_match('/\b(?:cdo|cagayan\s+de\s+oro)\b/i', $trip->origin) === 1;
-        $butuan = preg_match('/\bbutuan\b/i', $trip->origin) === 1;
-        $market = $cdo === $butuan ? null : ($cdo ? 'cdo' : 'butuan');
         $day = BillingCutoff::tripDay($trip);
-        if ($market === null || $day === null) {
-            return;
+        if ($day === null) {
+            return false;
         }
 
         foreach ($reviews as $review) {
             $row = collect($review->rows)->firstWhere('date', $day);
             if ($row !== null) {
-                $this->applyRate($invoice, $trip, $review, $day, $market, (int) $row[$market.'_cents']);
-
-                return;
+                return $this->applyRate($invoice, $trip, $review, $day, (int) $row['cdo_cents']);
             }
         }
+
+        return false;
     }
 
-    private function applyRate(Invoice $invoice, Trip $trip, BillingFuelReview $review, string $day, string $market, int $diesel): void
+    private function applyRate(Invoice $invoice, Trip $trip, BillingFuelReview $review, string $day, int $diesel): bool
     {
         $quote = $this->pricing->breakdown($trip, $diesel);
         if ($quote->source === PricingService::STOCK_TRANSFER_SOURCE || $quote->cents === null || $quote->cents <= 0 || $quote->cents === $trip->price_cents) {
-            return;
+            return false;
         }
 
         $previous = $trip->price_cents;
@@ -127,17 +149,22 @@ class BillingFuel
         $invoice->refresh();
         $review->changes()->create([
             'invoice_id' => $invoice->id, 'invoice_number' => $invoice->number, 'trip_reference' => $trip->reference,
-            'trip_date' => $day, 'market' => $market, 'diesel_cents' => $diesel,
+            'trip_date' => $day, 'market' => 'cdo', 'diesel_cents' => $diesel,
             'previous_trip_price_cents' => $previous, 'new_trip_price_cents' => $quote->cents,
             'previous_invoice_cents' => $previousInvoice, 'new_invoice_cents' => $invoice->amount_cents,
         ]);
+
+        return true;
     }
 
     public function checkRows(array $rows, array $cutoff): void
     {
         foreach ($rows as $row) {
             if ($row['date'] < $cutoff['start'] || $row['date'] > $cutoff['end']) {
-                throw ValidationException::withMessages(['rows' => "The fuel date {$row['date']} falls outside this billing cutoff."]);
+                $actual = $this->cutoff($row['date']);
+                throw ValidationException::withMessages([
+                    'rows' => "The fuel date {$row['date']} falls outside the selected cutoff. Select {$actual['start']} to {$actual['end']} or submit one cutoff at a time.",
+                ]);
             }
         }
     }
