@@ -14,7 +14,7 @@ export function truckOwnerSpec(): RecordSpec<TruckOwner> {
     fields: [
       { key: 'name', label: 'Owner name', kind: 'text', required: true, wide: true },
       { key: 'business_name', label: 'Business name', kind: 'text' },
-      { key: 'phone', label: 'Contact number', kind: 'text', required: true },
+      { key: 'phone', label: 'Contact number', kind: 'text' },
     ],
     toPayload: (values) => values,
     save: (values) => truckers.createOwner(values),

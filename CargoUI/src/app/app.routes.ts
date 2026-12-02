@@ -443,6 +443,19 @@ export const routes: Routes = [
           import('./pages/incidents/incidents.page').then((m) => m.IncidentsPage),
       },
       {
+        path: 'tickets',
+        title: 'My Tickets · Cargo Rush',
+        data: { title: 'My Tickets' },
+        loadComponent: () => import('./pages/developer-tickets/tickets.page').then((m) => m.TicketsPage),
+      },
+      {
+        path: 'developer-tickets',
+        canActivate: [developerGuard],
+        title: 'Reported Issues · Cargo Rush',
+        data: { title: 'Reported Issues', review: true },
+        loadComponent: () => import('./pages/developer-tickets/tickets.page').then((m) => m.TicketsPage),
+      },
+      {
         path: 'notifications',
         title: 'Notifications · Cargo Rush',
         data: { title: 'Notification Management' },

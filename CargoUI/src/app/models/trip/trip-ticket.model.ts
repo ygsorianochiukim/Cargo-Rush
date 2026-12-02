@@ -32,7 +32,7 @@ export interface TripTicket {
     more_helpers: string[];
     partner: string | null;
   };
-  vehicle: { plate: string | null; model: string | null; type: string | null };
+  vehicle: { plate: string | null; model: string | null; size: string | null; type: string | null };
   customer: { name: string | null; contact: string | null };
   allowance_cents: number | null;
   toll_cents: number | null;

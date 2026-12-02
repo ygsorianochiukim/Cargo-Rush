@@ -58,6 +58,16 @@
 
         <button
           type="button"
+          aria-label="Snip and report an issue"
+          title="Snip and report an issue"
+          class="flex h-10 items-center gap-1.5 rounded-control bg-cr-surface px-2.5 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+          (click)="reportIssue()"
+        >
+          <app-icon name="camera" [size]="16" />
+          @if (!compact()) { <span>Report issue</span> }
+        </button>
+        <button
+          type="button"
           class="relative flex h-10 w-10 items-center justify-center rounded-control bg-cr-surface text-cr-ink transition-colors hover:text-cr-blue"
           [attr.aria-label]="unread() ? 'Notifications, ' + unread() + ' unread' : 'Notifications'"
           routerLink="/notifications"
@@ -94,3 +104,6 @@
 <app-record-form />
 <app-payment-form />
 <app-confirm-host />
+@defer (when reportOpen()) {
+  <app-report-issue [(open)]="reportOpen" [page]="reportPage()" />
+}

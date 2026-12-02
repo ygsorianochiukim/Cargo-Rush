@@ -33,7 +33,7 @@ class TripTicketChecklistPrintable implements Printable
 
     public function description(): string
     {
-        return 'Page 2 of the trip ticket: allowance disbursement and the safety, LTO and warehouse checklist.';
+        return 'Standalone allowance disbursement and safety, LTO and warehouse checklist.';
     }
 
     public function orientation(): string
@@ -48,12 +48,15 @@ class TripTicketChecklistPrintable implements Printable
 
     public function tables(): array
     {
+        return ['particulars' => self::particularColumns()];
+    }
+
+    public static function particularColumns(): array
+    {
         return [
-            'particulars' => [
-                ['key' => 'item', 'label' => 'Itemized Particulars'],
-                ['key' => 'purpose', 'label' => 'Purpose', 'align' => 'center'],
-                ['key' => 'amount', 'label' => 'Amount', 'align' => 'right'],
-            ],
+            ['key' => 'item', 'label' => 'Itemized Particulars'],
+            ['key' => 'purpose', 'label' => 'Purpose', 'align' => 'center'],
+            ['key' => 'amount', 'label' => 'Amount', 'align' => 'right'],
         ];
     }
 
@@ -174,15 +177,20 @@ class TripTicketChecklistPrintable implements Printable
             'pages' => [[
                 'values' => $values,
                 'tables' => [
-                    'particulars' => [
-                        'rows' => [
-                            ['item' => 'Allowance', 'purpose' => mb_strtoupper((string) ($ticket['trip']['destination'] ?? '')), 'amount' => $values['allowance.amount']],
-                            ['item' => 'Toll', 'purpose' => mb_strtoupper($values['toll.purpose']), 'amount' => $values['toll.amount']],
-                        ],
-                        'foot' => [['item' => '', 'purpose' => 'TOTAL', 'amount' => $values['particulars.total']]],
-                    ],
+                    'particulars' => self::particulars($values),
                 ],
             ]],
+        ];
+    }
+
+    public static function particulars(array $values): array
+    {
+        return [
+            'rows' => [
+                ['item' => 'Allowance', 'purpose' => mb_strtoupper($values['trip.destination']), 'amount' => $values['allowance.amount']],
+                ['item' => 'Toll', 'purpose' => mb_strtoupper($values['toll.purpose']), 'amount' => $values['toll.amount']],
+            ],
+            'foot' => [['item' => '', 'purpose' => 'TOTAL', 'amount' => $values['particulars.total']]],
         ];
     }
 

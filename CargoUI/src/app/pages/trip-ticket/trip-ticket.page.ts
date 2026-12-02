@@ -27,12 +27,6 @@ export class TripTicketPage {
   protected readonly logo = computed(() => this.ticket()?.issuer.logo_url ?? 'brand/logo-mark.png');
   protected readonly tripType = computed(() => TRIP_TYPE_LABELS[this.ticket()?.trip.trip_type ?? 'normal']);
 
-  protected readonly route = computed(() => {
-    const t = this.ticket()?.trip;
-
-    return t ? [t.origin, t.destination].filter(Boolean).join(' → ') : '';
-  });
-
   protected readonly weight = computed(() => {
     const t = this.ticket()?.trip;
 
@@ -67,17 +61,6 @@ export class TripTicketPage {
     if (!value) return '';
 
     return new Date(`${value}T00:00:00`).toLocaleDateString('en-US', {
-      month: 'long',
-      day: 'numeric',
-      year: 'numeric',
-    });
-  }
-
-  protected longDate(value: string | null): string {
-    if (!value) return '';
-
-    return new Date(`${value}T00:00:00`).toLocaleDateString('en-US', {
-      weekday: 'long',
       month: 'long',
       day: 'numeric',
       year: 'numeric',
