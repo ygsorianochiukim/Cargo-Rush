@@ -30,7 +30,8 @@ export const identityService = {
    * straight to the client so nothing else has to know it exists.
    */
   async login(credentials: Credentials): Promise<Me> {
-    const response = await api.postEnvelope<Me>('login', credentials);
+    const path = 'contact' in credentials ? 'driver-login' : 'login';
+    const response = await api.postEnvelope<Me>(path, credentials);
 
     api.setToken(String(response.meta?.['token'] ?? ''));
 

@@ -68,7 +68,12 @@ class TripRequest extends ApiFormRequest
             'store_description' => ['sometimes', 'nullable', 'string', 'max:255'],
             'warehouse_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             ...$storeRules,
-            'cargo' => [$required, 'string', 'max:255'],
+            'trip_categories' => ['sometimes', 'array', 'list', 'max:5'],
+            'trip_categories.*' => ['required', 'string', 'max:48', 'distinct:ignore_case', 'not_regex:/^stock\s+transfer$/i'],
+            'cargo' => [
+                ...($this->creating() ? [] : ['sometimes']),
+                'required_without:trip_categories', 'nullable', 'string', 'max:255',
+            ],
             'weight_kg' => [$required, 'integer', 'min:0', 'max:60000'],
             'pieces' => ['sometimes', 'integer', 'min:1', 'max:9999'],
             'handling' => ['nullable', 'string', 'max:255'],
@@ -219,6 +224,10 @@ class TripRequest extends ApiFormRequest
 
         $trip = $this->route('trip');
         $type = $payload['trip_type'] ?? $trip?->trip_type;
+        if (blank($payload['cargo'] ?? null) && ($this->creating() || array_key_exists('cargo', $payload))
+            && filled($payload['trip_categories'] ?? [])) {
+            $payload['cargo'] = implode(', ', $payload['trip_categories']);
+        }
         foreach ([
             'store_description' => ['stock_transfer', 'Store descriptions are only available for stock transfers.'],
             'warehouse_name' => ['special', 'Warehouse names are only available for special trips.'],

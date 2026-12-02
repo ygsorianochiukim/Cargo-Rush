@@ -52,6 +52,7 @@ export interface Trip extends Timestamped {
   destination_lng: number | null;
   mapped: boolean;
   cargo: string;
+  trip_categories?: string[];
   weight_kg: number;
   truck_category_id?: string | null;
   truck_size_id?: string | null;
@@ -148,6 +149,7 @@ export interface TripPayload {
   destination_lat?: number | null;
   destination_lng?: number | null;
   cargo: string;
+  trip_categories?: string[];
   weight_kg: number;
   pieces?: number;
   handling?: string | null;

@@ -13,7 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { BillingService } from '../../services/billing/billing.service';
+import { BillingService, InvoiceReprintFormat, invoiceReprintFormat } from '../../services/billing/billing.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { BillingCutoff, Invoice } from '../../models/billing/billing.model';
 import { cutoffDate, cutoffRange } from '../../shared/billing-cutoff';
@@ -28,7 +28,7 @@ import { invoiceSpec } from '../../services/billing/billing.form';
 import { recordList } from '../../shared/record-list';
 import { ErrorState } from '../../shared/states';
 import { statusLabel } from '../../shared/status';
-import { saveDownload } from '../../shared/save-file';
+import { FileDelivery, printFile, saveDownload } from '../../shared/save-file';
 import { BillingFuel } from './billing-fuel';
 import { billingInvoiceTotals, listedAmount, listedBalance } from './billing-list-amounts';
 import { InvoiceEmailHistory } from './invoice-email-history';
@@ -285,6 +285,7 @@ export class BillingPage {
 
   protected readonly canManage = computed(() => this.identity.can('billing.manage'));
   protected readonly updating = signal(false);
+  protected readonly reprinting = signal(false);
   protected readonly actionError = signal<string | null>(null);
   private readonly selectedIds = linkedSignal(() => {
     this.direction();
@@ -301,10 +302,42 @@ export class BillingPage {
   protected readonly billedSelection = computed(() =>
     this.selectedRows().filter((invoice) => invoice.billing_status === 'billed'),
   );
-  protected readonly rowSelection = (invoice: Invoice): boolean | null =>
-    invoice.billing_status === 'pending' || invoice.billing_status === 'billed'
-      ? this.selectedIds().has(invoice.id)
-      : null;
+  protected readonly rowSelection = (invoice: Invoice): boolean => this.selectedIds().has(invoice.id);
+  protected readonly reprintGroups = computed(() => {
+    const selected = this.selectedRows();
+    const target = this.selectedCutoff();
+    const invoices = selected.length ? selected : (target && target !== 'all' ? this.rows() ?? [] : []);
+    const groups = new Map<InvoiceReprintFormat, string[]>();
+    for (const invoice of invoices) {
+      const format = invoiceReprintFormat(invoice);
+      const ids = groups.get(format);
+      if (ids) ids.push(invoice.id);
+      else groups.set(format, [invoice.id]);
+    }
+
+    return [...groups].map(([format, ids]) => ({
+      format, ids,
+      label: groups.size > 1 ? (format === 'billing-sheet' ? 'billing sheets' : 'invoice PDFs')
+        : selected.length ? 'selected' : target === 'none' ? 'listed invoices' : 'cutoff',
+    }));
+  });
+
+  protected reprint(ids: string[], format: InvoiceReprintFormat, mode: FileDelivery): void {
+    if (!ids.length || this.reprinting() || this.updating()) return;
+    this.reprinting.set(true);
+    this.actionError.set(null);
+    this.billingApi.reprint(ids, format).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: (response) => {
+        if (mode === 'print' && response.body) printFile(response.body);
+        else saveDownload(response, format === 'billing-sheet' ? 'billing-invoices.pdf' : 'invoices.pdf');
+        this.reprinting.set(false);
+      },
+      error: () => {
+        this.reprinting.set(false);
+        this.actionError.set('Could not prepare the selected invoices. Refresh billing and try again.');
+      },
+    });
+  }
 
   protected selectRows(invoices: Invoice[], checked: boolean): void {
     const ids = new Set(this.selectedIds());
@@ -318,7 +351,7 @@ export class BillingPage {
 
   protected markBilled(): void {
     const ids = this.pendingSelection().map((invoice) => invoice.id);
-    if (ids.length === 0 || this.updating()) return;
+    if (ids.length === 0 || this.updating() || !this.canManage()) return;
 
     this.updating.set(true);
     this.actionError.set(null);
@@ -352,7 +385,7 @@ export class BillingPage {
 
   protected markPaid(): void {
     const ids = this.billedSelection().map((invoice) => invoice.id);
-    if (ids.length > 0 && !this.updating()) this.payments.forSettlement(ids);
+    if (ids.length > 0 && !this.updating() && this.canManage()) this.payments.forSettlement(ids);
   }
 
   private sumBalance(pred: (i: Invoice) => boolean): number {

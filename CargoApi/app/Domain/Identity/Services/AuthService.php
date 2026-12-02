@@ -37,9 +37,14 @@ class AuthService
             ]);
         }
 
+        return ['user' => $user, 'token' => $this->startSession($user, $credentials->device_name, $request)];
+    }
+
+    public function startSession(User $user, ?string $deviceName, Request $request): ?string
+    {
         $this->enterCompany($user);
 
-        return ['user' => $user, 'token' => $this->establish($user, $credentials->device_name, $request)];
+        return $this->establish($user, $deviceName, $request);
     }
 
     /** @throws ValidationException */

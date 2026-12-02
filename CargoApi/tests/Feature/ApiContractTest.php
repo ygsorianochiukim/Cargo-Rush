@@ -47,6 +47,36 @@ describe('authentication', function (): void {
 
         expect($wrongPassword->json('errors.email'))->toBe($noSuchUser->json('errors.email'));
     });
+
+    it('matches a driver by contact number and name when internal sign-in is enabled', function (): void {
+        config(['cargo.internal_driver_sign_in' => true]);
+        $this->driver->driver()->update(['contact' => '(0917) 123-4567']);
+
+        $credentials = [
+            'contact' => '+63 917 123 4567',
+            'name' => 'marco  reyes',
+            'device_name' => 'pixel-8',
+        ];
+
+        $this->postJson('/api/v1/driver-login', [...$credentials, 'name' => 'Wrong Name'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('contact');
+
+        $this->postJson('/api/v1/driver-login', $credentials)
+            ->assertCreated()
+            ->assertJsonPath('data.id', $this->driver->id)
+            ->assertJsonPath('meta.token_type', 'Bearer')
+            ->assertJsonStructure(['meta' => ['token']]);
+    });
+
+    it('blocks driver sign-in when the internal mode is disabled', function (): void {
+        config(['cargo.internal_driver_sign_in' => false]);
+        $this->postJson('/api/v1/driver-login', [
+            'contact' => '09171234567',
+            'name' => 'Marco Reyes',
+            'device_name' => 'pixel-8',
+        ])->assertForbidden();
+    });
 });
 
 describe('the identity endpoint', function (): void {

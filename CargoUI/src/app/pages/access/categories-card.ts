@@ -6,6 +6,7 @@ import { AssetService } from '../../services/asset/asset.service';
 import { ExpenseService } from '../../services/expense/expense.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { SupplierService } from '../../services/supplier/supplier.service';
+import { TripService } from '../../services/trip/trip.service';
 import { Card } from '../../shared/card';
 import { Icon } from '../../shared/icon';
 
@@ -17,14 +18,15 @@ interface CategoryRow {
 }
 
 interface CategoryList {
-  key: 'supplier' | 'expense' | 'asset';
+  key: 'supplier' | 'expense' | 'asset' | 'trip';
   label: string;
   noun: string;
   placeholder: string;
   load: () => Observable<CategoryRow[]>;
   create: (name: string) => Observable<unknown>;
-  update: (id: string, changes: { name?: string; status?: string }) => Observable<unknown>;
-  remove: (id: string) => Observable<unknown>;
+  maxLength?: number;
+  update?: (id: string, changes: { name?: string; status?: string }) => Observable<unknown>;
+  remove?: (id: string) => Observable<unknown>;
 }
 
 @Component({
@@ -36,7 +38,7 @@ interface CategoryList {
       @if (lists.length === 0) {
         <p class="cr-meta">You do not have permission to change any category list.</p>
       } @else {
-        <div class="inline-flex rounded-control border border-cr-line p-0.5" role="tablist">
+        <div class="inline-flex flex-wrap rounded-control border border-cr-line p-0.5" role="tablist" aria-label="Categories">
           @for (list of lists; track list.key) {
             <button
               type="button"
@@ -48,6 +50,7 @@ interface CategoryList {
                   : 'text-cr-ink-muted hover:bg-cr-tint'
               "
               [attr.aria-selected]="list.key === current().key"
+              [disabled]="busy()"
               (click)="choose(list)"
             >
               {{ list.label }}
@@ -61,7 +64,7 @@ interface CategoryList {
             <input
               #name
               type="text"
-              maxlength="60"
+              [maxLength]="current().maxLength ?? 60"
               [placeholder]="current().placeholder"
               class="h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none"
               [value]="draft()"
@@ -71,7 +74,7 @@ interface CategoryList {
           <button
             type="submit"
             class="inline-flex h-10 items-center gap-1 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
-            [disabled]="busy() || draft().trim() === ''"
+            [disabled]="busy() || loading() || loadFailed() || draft().trim() === ''"
           >
             <app-icon name="plus" [size]="16" />
             Add category
@@ -84,8 +87,21 @@ interface CategoryList {
           </p>
         }
 
+        @if (current().key === 'trip') {
+          <button type="button" class="mt-3 rounded-control border border-cr-line px-3 py-1.5 text-xs font-semibold text-cr-blue hover:bg-cr-tint"
+            [attr.aria-pressed]="showArchived()" (click)="showArchived.set(!showArchived())">
+            {{ showArchived() ? 'Show active categories' : 'Show archived categories' }}
+          </button>
+        }
+
+        @if (loadFailed()) {
+          <div role="alert" class="mt-4 flex flex-wrap items-center gap-3 rounded-control border border-cr-line px-4 py-3 text-sm">
+            <p class="text-cr-red">Could not load {{ current().label.toLowerCase() }}.</p>
+            <button type="button" class="font-semibold text-cr-blue hover:underline" (click)="reload()">Retry</button>
+          </div>
+        } @else {
         <ul class="mt-4 divide-y divide-cr-line rounded-control border border-cr-line">
-          @for (row of rows(); track row.id) {
+          @for (row of displayedRows(); track row.id) {
             <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
               @if (editing() === row.id) {
                 <input
@@ -119,13 +135,18 @@ interface CategoryList {
                   </span>
                   <span class="cr-meta ml-2">
                     @if (!row.active) {
-                      Off ·
+                      {{ current().key === 'trip' ? 'Archived' : 'Off' }}
                     }
                     @if (row.used !== null) {
                       {{ row.used }} {{ current().noun }}{{ row.used === 1 ? '' : 's' }}
                     }
                   </span>
                 </div>
+                @if (current().key === 'trip') {
+                  <button type="button" class="text-xs font-semibold text-cr-blue hover:underline disabled:opacity-60"
+                    [disabled]="busy()" [attr.aria-label]="(row.active ? 'Archive ' : 'Restore ') + row.name"
+                    (click)="toggle(row)">{{ row.active ? 'Archive' : 'Restore' }}</button>
+                } @else if (current().update && current().remove) {
                 <div class="flex items-center gap-3">
                   <button
                     type="button"
@@ -153,19 +174,23 @@ interface CategoryList {
                     Delete
                   </button>
                 </div>
+                }
               }
             </li>
           } @empty {
             <li class="cr-meta px-4 py-3">
-              {{ loading() ? 'Loading…' : 'No categories yet. Add the first one above.' }}
+              {{ loading() ? 'Loading…' : showArchived() ? 'No archived categories.' : 'No categories yet. Add the first one above.' }}
             </li>
           }
         </ul>
+        }
 
-        <p class="cr-meta mt-2">
-          Switched-off categories stop appearing in the dropdowns; records already filed under them
-          keep their label. Deleting one that is in use switches it off instead.
-        </p>
+        @if (current().update && current().remove) {
+          <p class="cr-meta mt-2">
+            Switched-off categories stop appearing in the dropdowns; records already filed under them
+            keep their label. Deleting one that is in use switches it off instead.
+          </p>
+        }
       }
     </app-card>
   `,
@@ -174,6 +199,7 @@ export class CategoriesCard {
   private readonly suppliers = inject(SupplierService);
   private readonly expenses = inject(ExpenseService);
   private readonly assets = inject(AssetService);
+  private readonly trips = inject(TripService);
   private readonly identity = inject(IdentityService);
 
   protected readonly lists: CategoryList[] = [
@@ -252,11 +278,30 @@ export class CategoriesCard {
           },
         ]
       : []),
+    ...(this.identity.has('company.manage')
+      ? [{
+          key: 'trip' as const,
+          label: 'Trip categories',
+          noun: 'trip',
+          placeholder: 'e.g. Returns',
+          maxLength: 48,
+          load: () => this.trips.categoryCatalog().pipe(
+            map((rows) => rows.map(({ name, archived }) => ({ id: name, name, active: !archived, used: null }))),
+          ),
+          create: (name: string) => this.trips.addCategory(name),
+          update: (name: string, changes: { status?: string }) => this.trips.setCategoryArchived(name, changes.status === 'inactive'),
+        }]
+      : []),
   ];
 
   protected readonly current = signal<CategoryList>(this.lists[0]);
   protected readonly rows = signal<CategoryRow[]>([]);
+  protected readonly showArchived = signal(false);
+  protected readonly displayedRows = computed(() => this.current()?.key === 'trip'
+    ? this.rows().filter((row) => row.active !== this.showArchived())
+    : this.rows());
   protected readonly loading = signal(true);
+  protected readonly loadFailed = signal(false);
   protected readonly busy = signal(false);
   protected readonly draft = signal('');
   protected readonly editing = signal<string | null>(null);
@@ -275,6 +320,7 @@ export class CategoriesCard {
     if (list.key === this.current().key) return;
 
     this.current.set(list);
+    this.showArchived.set(false);
     this.editing.set(null);
     this.draft.set('');
     this.say(null);
@@ -286,9 +332,12 @@ export class CategoriesCard {
 
     const name = this.draft().trim();
 
-    if (name === '') return;
+    if (name === '' || this.busy() || this.loading() || this.loadFailed()) return;
 
-    this.run(this.current().create(name), `Added ${name}.`, () => this.draft.set(''));
+    this.run(this.current().create(name), `Added ${name}.`, () => {
+      this.draft.set('');
+      this.showArchived.set(false);
+    });
   }
 
   protected saveName(row: CategoryRow, value: string): void {
@@ -300,20 +349,27 @@ export class CategoriesCard {
       return;
     }
 
-    this.run(this.current().update(row.id, { name }), `Renamed to ${name}.`, () =>
+    const update = this.current().update;
+    if (!update) return;
+    this.run(update(row.id, { name }), `Renamed to ${name}.`, () =>
       this.editing.set(null),
     );
   }
 
   protected toggle(row: CategoryRow): void {
+    const update = this.current().update;
+    if (!update) return;
     this.run(
-      this.current().update(row.id, { status: row.active ? 'inactive' : 'active' }),
-      row.active ? `${row.name} is switched off.` : `${row.name} is back on.`,
+      update(row.id, { status: row.active ? 'inactive' : 'active' }),
+      this.current().key === 'trip'
+        ? `${row.active ? 'Archived' : 'Restored'} ${row.name}.`
+        : row.active ? `${row.name} is switched off.` : `${row.name} is back on.`,
     );
   }
 
   protected remove(row: CategoryRow): void {
     const list = this.current();
+    if (!list.remove) return;
 
     this.busy.set(true);
     this.say(null);
@@ -348,10 +404,12 @@ export class CategoriesCard {
     });
   }
 
-  private reload(then?: (rows: CategoryRow[]) => void): void {
+  protected reload(then?: (rows: CategoryRow[]) => void): void {
     const list = this.current();
 
     this.loading.set(true);
+    this.loadFailed.set(false);
+    this.rows.set([]);
 
     list.load().subscribe({
       next: (rows) => {
@@ -362,8 +420,9 @@ export class CategoriesCard {
         then?.(rows);
       },
       error: () => {
+        if (list.key !== this.current().key) return;
         this.loading.set(false);
-        this.say('Could not load the categories.', true);
+        this.loadFailed.set(true);
       },
     });
   }

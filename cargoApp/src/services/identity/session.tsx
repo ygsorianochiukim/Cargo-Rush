@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { Platform } from 'react-native';
 
-import { Credentials, Me, ShipperRegistration } from '@/models/identity/identity.model';
+import { LoginDetails, Me, ShipperRegistration } from '@/models/identity/identity.model';
 import { TruckerRegistration } from '@/models/trucker/trucker.model';
 
 import { api, ApiRequestError } from '../shared/api.service';
@@ -26,7 +26,7 @@ export type SessionState = {
    * launches — which is what a driver wants and what the box is ticked to by
    * default; false ends it with the app, for a shared or borrowed handset.
    */
-  signIn: (credentials: Omit<Credentials, 'device_name'>, remember?: boolean) => Promise<void>;
+  signIn: (credentials: LoginDetails, remember?: boolean) => Promise<void>;
   /**
    * Sign a new firm up and open the app on them.
    *
@@ -145,7 +145,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signIn = useCallback(
-    async (credentials: Omit<Credentials, 'device_name'>, remember = true) => {
+    async (credentials: LoginDetails, remember = true) => {
       const user = await identityService.login({
         ...credentials,
         // Names this handset on the token, so signing in here does not sign the

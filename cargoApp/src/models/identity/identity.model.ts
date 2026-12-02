@@ -210,9 +210,9 @@ export interface NavItem {
   badge?: number | null;
 }
 
-export interface Credentials {
-  email: string;
-  password: string;
+export type LoginDetails = { email: string; password: string } | { contact: string; name: string };
+
+export type Credentials = LoginDetails & {
   /** Always sent from here: the handset wants a bearer token, not a cookie. */
   device_name: string;
-}
+};

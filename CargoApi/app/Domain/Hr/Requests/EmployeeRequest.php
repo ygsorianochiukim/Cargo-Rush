@@ -66,7 +66,7 @@ class EmployeeRequest extends ApiFormRequest
             'status' => ['sometimes', Rule::in([StatusValue::Active->value, StatusValue::Inactive->value])],
             'hired_on' => [$required, 'date'],
             'birth_date' => ['nullable', 'date', 'before:today'],
-            'contact' => [$required, 'string', 'max:40'],
+            'contact' => [$this->isDriverPosition() ? 'nullable' : $required, 'string', 'max:40'],
             'blood_type' => ['nullable', Rule::in(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])],
             'religion' => ['nullable', Rule::in(self::RELIGIONS)],
             'email' => ['nullable', 'email', 'max:120'],
@@ -136,9 +136,12 @@ class EmployeeRequest extends ApiFormRequest
 
     public function toData(): EmployeeData
     {
-        return EmployeeData::fromArray(
-            collect($this->validated())->except(['photo', 'licence_no', 'licence_expiry'])->all()
-        );
+        $data = collect($this->validated())->except(['photo', 'licence_no', 'licence_expiry'])->all();
+        if (array_key_exists('contact', $data) || $this->creating()) {
+            $data['contact'] ??= '';
+        }
+
+        return EmployeeData::fromArray($data);
     }
 
     public function toLicence(): ?LicenceData
@@ -157,9 +160,14 @@ class EmployeeRequest extends ApiFormRequest
 
     private function licenceRequired(): bool
     {
-        return $this->jobPosition()?->drives === true
-            && $this->jobPosition()?->key !== CrewRole::Helper->value
-            && $this->employee()?->driver_id === null;
+        return $this->isDriverPosition() && $this->employee()?->driver_id === null;
+    }
+
+    private function isDriverPosition(): bool
+    {
+        $position = $this->jobPosition();
+
+        return $position?->drives === true && $position->key !== CrewRole::Helper->value;
     }
 
     private function jobPosition(): ?Position

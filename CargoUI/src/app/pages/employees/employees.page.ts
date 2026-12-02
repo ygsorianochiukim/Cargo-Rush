@@ -211,6 +211,30 @@ export class EmployeesPage {
     });
   }
 
+  protected enableDriverLogin(): void {
+    const employee = this.subject();
+    if (!employee?.can_enable_driver_login || this.busy()) return;
+
+    this.busy.set(true);
+    this.accessError.set(null);
+
+    this.employeesApi.enableDriverLogin(employee.id).subscribe({
+      next: (updated) => {
+        this.busy.set(false);
+        this.subject.set(updated);
+        this.accountForm.controls.role.setValue(updated.role ?? 'driver');
+        this.accessNotice.set('Driver sign-in enabled with the contact number and full name on file.');
+        this.list.refresh();
+        this.refreshOverview();
+        this.loadModules(updated);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.busy.set(false);
+        this.accessError.set(this.messageFor(error));
+      },
+    });
+  }
+
   protected toggleModule(key: string): void {
     const next = new Set(this.picked());
     next.has(key) ? next.delete(key) : next.add(key);

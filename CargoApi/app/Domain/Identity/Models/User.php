@@ -6,6 +6,7 @@ namespace App\Domain\Identity\Models;
 
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Driver\Models\Driver;
+use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\Role as RoleRecord;
 use App\Domain\Identity\Notifications\ResetPasswordLink;
 use App\Domain\Shared\Enums\Role;
@@ -23,6 +24,8 @@ use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
+    public const INTERNAL_DRIVER_EMAIL_SUFFIX = '@drivers.invalid';
+
     /** @use HasFactory<UserFactory> */
     use BelongsToCompany, HasApiTokens, HasFactory, Notifiable;
 
@@ -74,6 +77,16 @@ class User extends Authenticatable
     public function driver(): HasOne
     {
         return $this->hasOne(Driver::class);
+    }
+
+    public function employee(): HasOne
+    {
+        return $this->hasOne(Employee::class);
+    }
+
+    public function usesInternalDriverLogin(): bool
+    {
+        return str_ends_with($this->email, self::INTERNAL_DRIVER_EMAIL_SUFFIX);
     }
 
     public function trucker(): HasOne

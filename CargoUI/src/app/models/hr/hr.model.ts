@@ -51,6 +51,8 @@ export interface Employee extends Timestamped {
   driver_name: string | null;
   user_id: number | null;
   account_email: string | null;
+  internal_driver_login?: boolean;
+  can_enable_driver_login?: boolean;
   has_account: boolean;
   role: string | null;
   role_label: string | null;

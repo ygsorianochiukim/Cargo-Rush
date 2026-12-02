@@ -31,6 +31,9 @@ declare(strict_types=1);
  */
 return [
 
+    // Contact and name sign-in is for APIs restricted to the internal app network.
+    'internal_driver_sign_in' => env('CARGO_INTERNAL_DRIVER_SIGN_IN', false),
+
     /*
     |----------------------------------------------------------------------
     | Currency — what every quote is in

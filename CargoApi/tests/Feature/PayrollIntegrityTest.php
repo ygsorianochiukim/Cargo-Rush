@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
+use App\Domain\Payroll\Models\CrewCutoffDeduction;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\PayRunLineTrip;
 use App\Domain\Payroll\Models\StoreCredit;
@@ -290,6 +291,50 @@ describe('the store tab', function (): void {
         expect($first['store_deduction_cents'])->toBe(0)
             ->and((int) StoreCredit::where('kind', 'payment')->sum('amount_cents'))->toBe(50_000);
     });
+});
+
+it('gives a driver only their own approved cutoff pay, trips, loan records, and store activity', function (): void {
+    $employee = ($this->hireDriver)();
+    $driver = User::where('email', 'marco@cargorush.ph')->firstOrFail();
+    $employee->update(['user_id' => $driver->id]);
+    $trip = ($this->haul)('2026-09-05', $employee->driver_id);
+    ($this->haul)('2026-09-06', Driver::whereKeyNot($employee->driver_id)->firstOrFail()->id);
+    $other = ($this->hire)();
+
+    foreach ([$employee->id => 50025, $other['id'] => 75000] as $employeeId => $amount) {
+        StoreCredit::create([
+            'employee_id' => $employeeId,
+            'kind' => 'charge',
+            'amount_cents' => $amount,
+            'charged_on' => '2026-09-05',
+        ]);
+        CrewCutoffDeduction::create([
+            'employee_id' => $employeeId,
+            'kind' => 'loan',
+            'amount_cents' => $amount,
+            'period_start' => '2026-09-01',
+            'period_end' => '2026-09-15',
+        ]);
+    }
+
+    $run = ($this->open)(['scope' => 'crew'])->assertCreated()->json('data');
+    $url = '/api/v1/me/driver-pay?month=2026-09&employee_id='.$other['id'];
+    $this->actingAs($this->admin)->getJson($url)->assertForbidden();
+    $this->actingAs($driver)->getJson($url)->assertOk()->assertJsonCount(0, 'data.payslips');
+    $approved = ($this->approve)($run['id'])->assertOk()->json('data.lines.0');
+
+    $response = $this->actingAs($driver)->getJson($url)->assertOk()
+        ->assertJsonCount(1, 'data.payslips')
+        ->assertJsonPath('data.payslips.0.net_cents', $approved['net_cents'])
+        ->assertJsonFragment(['label' => 'Store credit', 'amount_cents' => 50025])
+        ->assertJsonCount(1, 'data.loans')
+        ->assertJsonPath('data.loans.0.amount_cents', 50025)
+        ->assertJsonPath('data.store.balance_cents', 0)
+        ->assertJsonCount(2, 'data.store.entries')
+        ->assertJsonPath('data.store.entries.0.from_payroll', true)
+        ->assertJsonPath('data.store.entries.0.signed_cents', -50025);
+
+    expect(collect($response->json('data.cutoffs'))->pluck('trips')->flatten(1)->pluck('id')->all())->toBe([$trip->id]);
 });
 
 describe('a payslip never pays less than nothing', function (): void {

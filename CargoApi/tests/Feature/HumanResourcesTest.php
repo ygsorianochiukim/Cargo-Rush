@@ -161,11 +161,19 @@ describe('registering an employee', function (): void {
         });
 
         it('opens a driver record for a new hire who drives', function (): void {
-            $response = ($this->register)([
+            $payload = [
+                ...$this->form,
                 'position_id' => $this->drivingJob->id,
                 'licence_no' => 'N01-23-456789',
                 'licence_expiry' => '2029-01-01',
-            ])->assertCreated();
+            ];
+            unset($payload['contact']);
+
+            ($this->register)(['position_id' => $this->officeJob->id, 'contact' => null])
+                ->assertUnprocessable()->assertJsonValidationErrors('contact');
+
+            $response = $this->actingAs($this->admin)->postJson('/api/v1/employees', $payload)
+                ->assertCreated()->assertJsonPath('data.contact', '');
 
             expect($response->json('data.position_drives'))->toBeTrue()
                 ->and($response->json('data.driver_id'))->not->toBeNull()
@@ -319,6 +327,32 @@ describe('giving an employee a login', function (): void {
             'password' => 'cargorush123',
             'device_name' => 'pixel-8',
         ])->assertCreated();
+    });
+
+    it('lets the office enable contact sign-in for an active HR driver without a fleet record', function (): void {
+        config(['cargo.internal_driver_sign_in' => true]);
+        $employee = $this->employee;
+        $credentials = [
+            'contact' => '+63 917 555 0101',
+            'name' => 'Marco Reyes',
+            'device_name' => 'pixel-8',
+        ];
+        $this->postJson('/api/v1/driver-login', $credentials)->assertUnprocessable();
+
+        $grant = $this->actingAs($this->admin)->postJson("/api/v1/employees/{$employee->id}/driver-login");
+        $grant->assertCreated()
+            ->assertJsonPath('data.has_account', true)
+            ->assertJsonPath('data.internal_driver_login', true)
+            ->assertJsonPath('data.account_email', null)
+            ->assertJsonMissingPath('meta.credentials');
+
+        $this->postJson('/api/v1/driver-login', $credentials)
+            ->assertCreated()
+            ->assertJsonPath('data.role', 'driver')
+            ->assertJsonPath('data.id', $grant->json('data.user_id'));
+
+        $this->actingAs($this->admin)->postJson("/api/v1/employees/{$employee->id}/driver-login")
+            ->assertUnprocessable();
     });
 
     it('refuses an address that already belongs to somebody', function (): void {

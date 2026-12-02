@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
@@ -105,6 +106,10 @@ export class RecordForm {
     return hint ?? '';
   }
 
+  protected requiredFor(field: FieldSpec): boolean {
+    return typeof field.required === 'function' ? field.required(this.values()) : (field.required ?? false);
+  }
+
   constructor() {
     effect((onCleanup) => {
       if (!this.open()) return;
@@ -124,7 +129,7 @@ export class RecordForm {
 
       this.form.set(group);
       this.values.set(group.getRawValue());
-      this.applyValidators(spec, group);
+      untracked(() => this.applyValidators(spec, group));
 
       const changes = group.valueChanges.subscribe(() => {
         this.values.set(group.getRawValue());
@@ -177,6 +182,7 @@ export class RecordForm {
 
     if (spec === null) return;
 
+    this.applyValidators(spec, form);
     if (form.invalid) {
       form.markAllAsTouched();
 
@@ -256,7 +262,7 @@ export class RecordForm {
   private validatorsFor(field: FieldSpec) {
     const validators = [];
 
-    if (field.required) validators.push(Validators.required);
+    if (this.requiredFor(field)) validators.push(Validators.required);
     if (field.digitsOnly) validators.push(Validators.pattern(/^[0-9]+$/));
     if (field.min !== undefined) validators.push(Validators.min(field.min));
     if (field.max !== undefined) validators.push(Validators.max(field.max));

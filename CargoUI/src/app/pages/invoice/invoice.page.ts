@@ -5,13 +5,13 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Invoice } from '../../models/billing/billing.model';
 import { InvoiceDocument } from '../../models/billing/invoice-document.model';
 import { invoiceSpec } from '../../services/billing/billing.form';
-import { BillingService } from '../../services/billing/billing.service';
+import { BillingService, invoiceReprintFormat } from '../../services/billing/billing.service';
 import { cutoffDate, cutoffRange } from '../../shared/billing-cutoff';
 import { Icon } from '../../shared/icon';
 import { InvoiceSheet } from '../../shared/invoice-sheet';
 import { PaymentDialog } from '../../shared/payment-dialog';
 import { RecordDialog } from '../../shared/record-dialog';
-import { FileDelivery, deliverFile } from '../../shared/save-file';
+import { FileDelivery, printFile, saveDownload } from '../../shared/save-file';
 import { ErrorState } from '../../shared/states';
 import { StatusPill } from '../../shared/status-pill';
 
@@ -91,12 +91,15 @@ export class InvoicePage {
   }
 
   protected savePdf(mode: FileDelivery = 'save'): void {
+    const document = this.document();
+    if (!document || this.saving()) return;
     this.saving.set(true);
     this.pdfError.set(null);
 
-    this.billing.documentPdf(this.invoiceId).subscribe({
-      next: (blob) => {
-        deliverFile(mode, blob, `${this.document()?.document.number ?? 'invoice'}.pdf`);
+    this.billing.reprint([this.invoiceId], invoiceReprintFormat(document)).subscribe({
+      next: (response) => {
+        if (mode === 'print' && response.body) printFile(response.body);
+        else saveDownload(response, `${document.document.number}.pdf`);
         this.saving.set(false);
       },
       error: () => {

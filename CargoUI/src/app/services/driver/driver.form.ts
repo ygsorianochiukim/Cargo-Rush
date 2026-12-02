@@ -18,7 +18,13 @@ export function driverSpec(): RecordSpec<Driver> {
 
     fields: [
       { key: 'name', label: 'Full name', kind: 'text', required: true, wide: true, placeholder: 'Juan Dela Cruz' },
-      { key: 'contact', label: 'Contact number', kind: 'text', placeholder: '0917 555 0101' },
+      {
+        key: 'contact',
+        label: 'Contact number',
+        kind: 'text',
+        placeholder: '0917 555 0101',
+        hint: 'Optional. Add a number before enabling driver app sign-in.',
+      },
       { key: 'licence_no', label: 'Licence number', kind: 'text', required: true, placeholder: 'N02-14-882301' },
       { key: 'licence_expiry', label: 'Licence expiry', kind: 'date', required: true },
       {

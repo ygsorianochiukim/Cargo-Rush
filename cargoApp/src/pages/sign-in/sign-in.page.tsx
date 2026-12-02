@@ -15,8 +15,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/ui/icon';
 import { Wordmark } from '@/components/ui/wordmark';
 import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
-import { SignUpPage } from '@/pages/sign-up/sign-up.page';
-import { TruckerSignUpPage } from '@/pages/sign-up/trucker-sign-up.page';
 import { apiBaseUrl, ApiRequestError } from '@/services/shared/api.service';
 import { useSession } from '@/services/identity/session';
 
@@ -26,38 +24,15 @@ import { useSession } from '@/services/identity/session';
  * Shown instead of the tabs when there is no session, rather than as a screen
  * inside them: a driver who is not signed in has no dashboard to go back to,
  * and a tab bar over a locked app is a set of dead ends.
- *
- * It holds the sign-up screen rather than routing to it, for the same reason.
- * `expo-router` is not mounted until there is a session — the tabs *are* the
- * router — so the two unauthenticated screens swap here, on one piece of local
- * state. Which also gets the back button right for free: there is nowhere else
- * to go back to.
  */
 export function SignInPage() {
   const insets = useSafeAreaInsets();
   const { signIn } = useSession();
 
-  /**
-   * Signing in, or signing up.
-   *
-   * Drivers and office staff only ever see the first: their accounts are made
-   * for them. The second signs up a **customer** — somebody who has arrived at
-   * the app with a load and no haulier, which is the one account this platform
-   * lets a person create for themselves. Registering a *company* is the web's
-   * job, and is nothing like the same form.
-   */
-  /**
-   * Which sign-up form is open, if either.
-   *
-   * Two now rather than one, and they are genuinely different forms: a customer
-   * gives four fields and picks a carrier per load; a trucker gives a licence,
-   * a truck and the fleet they are joining, because a partner's relationship is
-   * a standing one. A single form with half its fields hidden would be worse
-   * than both.
-   */
-  const [signingUp, setSigningUp] = useState<'customer' | 'trucker' | null>(null);
-
+  const [useContact, setUseContact] = useState(false);
   const [email, setEmail] = useState('');
+  const [contact, setContact] = useState('');
+  const [name, setName] = useState('');
   const [secret, setSecret] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -73,10 +48,9 @@ export function SignInPage() {
    */
   const [remember, setRemember] = useState(true);
 
-  const ready = email.trim().length > 0 && secret.length > 0;
-
-  if (signingUp === 'customer') return <SignUpPage onBack={() => setSigningUp(null)} />;
-  if (signingUp === 'trucker') return <TruckerSignUpPage onBack={() => setSigningUp(null)} />;
+  const ready = useContact
+    ? contact.trim().length > 0 && name.trim().length > 0
+    : email.trim().length > 0 && secret.length > 0;
 
   const submit = async () => {
     if (!ready || busy) return;
@@ -85,7 +59,10 @@ export function SignInPage() {
     setFailure(null);
 
     try {
-      await signIn({ email: email.trim(), password: secret }, remember);
+      const credentials = useContact
+        ? { contact: contact.trim(), name: name.trim() }
+        : { email: email.trim(), password: secret };
+      await signIn(credentials, remember);
     } catch (error) {
       setFailure(messageFor(error));
       setBusy(false);
@@ -110,7 +87,24 @@ export function SignInPage() {
 
         <View style={styles.card}>
           <Text style={styles.heading}>Sign in</Text>
-          <Text style={styles.sub}>Use the account the office set up for you.</Text>
+          <Text style={styles.sub}>
+            {useContact
+              ? 'Use the contact number and full name on your driver record.'
+              : 'Use the account the office set up for you.'}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => {
+              setUseContact((current) => !current);
+              setSecret('');
+              setFailure(null);
+            }}
+            style={styles.method}>
+            <Text style={styles.methodText}>
+              {useContact ? 'Sign in with email' : 'Driver sign-in with contact number'}
+            </Text>
+          </Pressable>
 
           {failure ? (
             <Text style={styles.failure} accessibilityLiveRegion="polite" accessibilityRole="alert">
@@ -118,33 +112,62 @@ export function SignInPage() {
             </Text>
           ) : null}
 
-          <Text style={styles.label}>EMAIL</Text>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            textContentType="username"
-            placeholder="you@cargorush.ph"
-            placeholderTextColor={Brand.inkMuted}
-            accessibilityLabel="Email address"
-            style={styles.input}
-          />
-
-          <Text style={[styles.label, { marginTop: Spacing.three }]}>PASSWORD</Text>
-          <TextInput
-            value={secret}
-            onChangeText={setSecret}
-            secureTextEntry
-            textContentType="password"
-            placeholder="••••••••"
-            placeholderTextColor={Brand.inkMuted}
-            accessibilityLabel="Password"
-            returnKeyType="go"
-            onSubmitEditing={submit}
-            style={styles.input}
-          />
+          {useContact ? (
+            <>
+              <Text style={styles.label}>CONTACT NUMBER</Text>
+              <TextInput
+                value={contact}
+                onChangeText={setContact}
+                keyboardType="phone-pad"
+                autoComplete="tel"
+                maxLength={40}
+                accessibilityLabel="Contact number"
+                style={styles.input}
+              />
+              <Text style={[styles.label, { marginTop: Spacing.three }]}>FULL NAME</Text>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                autoCapitalize="words"
+                autoComplete="name"
+                autoCorrect={false}
+                maxLength={160}
+                accessibilityLabel="Full name"
+                returnKeyType="go"
+                onSubmitEditing={submit}
+                style={styles.input}
+              />
+            </>
+          ) : (
+            <>
+              <Text style={styles.label}>EMAIL</Text>
+              <TextInput
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                textContentType="username"
+                placeholder="you@cargorush.ph"
+                placeholderTextColor={Brand.inkMuted}
+                accessibilityLabel="Email address"
+                style={styles.input}
+              />
+              <Text style={[styles.label, { marginTop: Spacing.three }]}>PASSWORD</Text>
+              <TextInput
+                value={secret}
+                onChangeText={setSecret}
+                secureTextEntry
+                textContentType="password"
+                placeholder="••••••••"
+                placeholderTextColor={Brand.inkMuted}
+                accessibilityLabel="Password"
+                returnKeyType="go"
+                onSubmitEditing={submit}
+                style={styles.input}
+              />
+            </>
+          )}
 
           <Pressable
             accessibilityRole="checkbox"
@@ -183,41 +206,6 @@ export function SignInPage() {
             )}
           </Pressable>
         </View>
-
-        {/* The other ways in, and the only accounts anybody creates for
-            themselves. A driver's and an office account are made for them, so
-            these speak only to the two people they are for: somebody with a
-            load and nobody carrying it, and somebody with a truck and nothing
-            on it. Both are offered rather than hidden behind a chooser — two
-            sentences is a smaller ask than a screen that makes somebody pick a
-            noun before it will explain either. */}
-        <View style={styles.signUp}>
-          <Text style={styles.signUpText}>
-            Need a delivery? Sign up as a customer and choose a carrier near you.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Create a customer account"
-            onPress={() => setSigningUp('customer')}
-            style={styles.signUpBtn}>
-            <Text style={styles.signUpBtnText}>Create a customer account</Text>
-          </Pressable>
-
-          <Text style={styles.signUpText}>
-            Own a truck? Register it and take jobs from a fleet near you.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Register as a trucker"
-            onPress={() => setSigningUp('trucker')}
-            style={styles.signUpBtn}>
-            <Text style={styles.signUpBtnText}>Register as a trucker</Text>
-          </Pressable>
-        </View>
-
-        <Text style={styles.footnote}>
-          Forgotten your password? The office can reset it for you.
-        </Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -238,6 +226,8 @@ function messageFor(error: unknown): string {
     if (error.status === 422) {
       return (
         error.fieldErrors['email']?.[0] ??
+        error.fieldErrors['contact']?.[0] ??
+        error.fieldErrors['name']?.[0] ??
         error.body.message ??
         'These credentials do not match our records.'
       );
@@ -271,6 +261,8 @@ const styles = StyleSheet.create({
 
   heading: { fontSize: 16, fontWeight: '600', color: Brand.ink },
   sub: { marginTop: 4, fontSize: 14, color: Brand.inkMuted },
+  method: { minHeight: Hit.min, alignSelf: 'flex-start', justifyContent: 'center' },
+  methodText: { color: Brand.blue, fontSize: 14, fontWeight: '600' },
 
   failure: {
     marginTop: Spacing.three,
@@ -335,24 +327,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   submitText: { color: Brand.surface, fontSize: 15, fontWeight: '600' },
-
-  signUp: { marginTop: Spacing.four, alignItems: 'center', gap: Spacing.two },
-  signUpText: { fontSize: 13, color: Brand.inkMuted, textAlign: 'center' },
-  signUpBtn: {
-    minHeight: Hit.min,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
-    borderRadius: Radius.control,
-    borderWidth: 1,
-    borderColor: Brand.blue,
-    backgroundColor: Brand.surface,
-  },
-  signUpBtnText: { fontSize: 14, fontWeight: '600', color: Brand.blue },
-
-  footnote: {
-    marginTop: Spacing.four,
-    textAlign: 'center',
-    fontSize: 12,
-    color: Brand.inkMuted,
-  },
 });

@@ -1,6 +1,7 @@
-import { inject } from '@angular/core';
+import { inject, signal } from '@angular/core';
 
 import { Employee } from '../../models/hr/hr.model';
+import { Position } from '../../models/identity/access.model';
 import { RecordSpec, statusOptions, toFormData } from '../../shared/record-form-spec';
 import { AccessService } from '../identity/access.service';
 import { EmployeeService } from './employee.service';
@@ -10,6 +11,7 @@ const CLEARABLE = [
   'birth_date',
   'blood_type',
   'religion',
+  'contact',
   'email',
   'address',
   'emergency_contact',
@@ -21,23 +23,17 @@ export function employeeSpec(): RecordSpec<Employee> {
   const employees = inject(EmployeeService);
   const access = inject(AccessService);
 
-  const jobs: { value: string; label: string }[] = [];
+  const jobs = signal<Position[]>([]);
+  access.positions(true).subscribe((res) => jobs.set(res.data));
 
-  const driving = new Set<string>();
-
-  access.positions(true).subscribe((res) => {
-    jobs.length = 0;
-    jobs.push(...res.data.map((p) => ({ value: p.id, label: p.name })));
-
-    driving.clear();
-
-    for (const position of res.data) {
-      if (position.drives) driving.add(position.id);
-    }
-  });
-
+  const selectedJob = (values: Record<string, unknown>) =>
+    jobs().find((job) => job.id === values['position_id']);
   const jobDrives = (values: Record<string, unknown>): boolean =>
-    driving.has(String(values['position_id'] ?? ''));
+    selectedJob(values)?.drives === true;
+  const isDriver = (values: Record<string, unknown>): boolean => {
+    const job = selectedJob(values);
+    return job?.drives === true && job.key !== 'helper';
+  };
 
   return {
     noun: 'employee',
@@ -51,7 +47,7 @@ export function employeeSpec(): RecordSpec<Employee> {
         key: 'position_id',
         label: 'Position',
         kind: 'select',
-        options: () => jobs,
+        options: () => jobs().map((job) => ({ value: job.id, label: job.name })),
         hint: 'Manage the list on the Roles page.',
       },
       {
@@ -106,7 +102,13 @@ export function employeeSpec(): RecordSpec<Employee> {
             'Prefer not to say',
           ].map((religion) => ({ value: religion, label: religion })),
       },
-      { key: 'contact', label: 'Contact number', kind: 'text', required: true },
+      {
+        key: 'contact',
+        label: 'Contact number',
+        kind: 'text',
+        required: (values) => !isDriver(values),
+        hint: (values) => isDriver(values) ? 'Optional. Add a number before enabling driver app sign-in.' : '',
+      },
       {
         key: 'email',
         label: 'Email',

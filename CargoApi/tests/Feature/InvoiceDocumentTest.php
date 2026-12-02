@@ -434,6 +434,27 @@ describe('the delivery invoice', function (): void {
 });
 
 describe('saving the invoice as a PDF', function (): void {
+    it('reprints a selection of receivable and payable documents in one PDF', function (): void {
+        $this->actingAs($this->admin);
+        $ids = [];
+        foreach (['receivable', 'payable'] as $direction) {
+            $ids[] = $this->postJson('/api/v1/billing', [
+                'direction' => $direction,
+                'customer_id' => $this->customer->id,
+                'payee' => 'Vendor',
+                'amount_cents' => 500000,
+                'issued_at' => now()->toDateString(),
+                'due_at' => now()->addDays(30)->toDateString(),
+            ])->assertCreated()->json('data.id');
+        }
+
+        $payload = ['invoice_ids' => $ids, 'format' => 'invoice'];
+        $response = $this->postJson('/api/v1/billing/reprint.pdf', $payload)
+            ->assertOk()->assertDownload('invoices.pdf');
+        expect($response->getContent())->toStartWith('%PDF-');
+        $this->actingAs($this->marco)->postJson('/api/v1/billing/reprint.pdf', $payload)->assertForbidden();
+    });
+
     it('downloads the invoice as a PDF named after its number', function (): void {
         ($this->haul)();
 

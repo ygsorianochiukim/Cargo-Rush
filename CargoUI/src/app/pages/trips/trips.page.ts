@@ -299,7 +299,7 @@ export class TripsPage {
   protected readonly columns: Column<Trip>[] = [
     {
       label: 'Reference', kind: 'strong', value: (t) => t.reference,
-      sub: (t) => TRIP_TYPE_LABELS[t.trip_type ?? 'normal'],
+      sub: (t) => [TRIP_TYPE_LABELS[t.trip_type ?? 'normal'], ...(t.trip_categories ?? [])].join(' · '),
     },
     {
       label: 'Route', value: (t) => `${t.origin} → ${t.destination}`,

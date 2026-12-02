@@ -1,0 +1,100 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Payroll\Services;
+
+use App\Domain\Hr\Models\Employee;
+use App\Domain\Payroll\Models\CrewCutoffDeduction;
+use App\Domain\Payroll\Models\PayRun;
+use App\Domain\Payroll\Models\PayRunLine;
+use App\Domain\Payroll\Models\StoreCredit;
+use App\Domain\Payroll\Support\PayPeriod;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
+
+class DriverPayService
+{
+    public function __construct(
+        private readonly CrewPayReportService $crew,
+        private readonly StoreCreditService $store,
+    ) {}
+
+    /** @return array<string, mixed> */
+    public function forMonth(Employee $employee, Carbon $month): array
+    {
+        $start = $month->copy()->startOfMonth();
+        $end = $month->copy()->endOfMonth();
+        $dates = [$start->toDateString(), $end->toDateString()];
+        $employeeId = $employee->getKey();
+
+        $payslips = PayRunLine::query()
+            ->where('employee_id', $employeeId)
+            ->whereHas('payRun', fn ($run) => $run->whereIn('status', [PayRun::APPROVED, PayRun::PAID])
+                ->whereBetween('period_end', $dates))
+            ->with(['payRun', 'components'])
+            ->get()
+            ->sortByDesc(fn (PayRunLine $line) => $line->payRun->period_end)
+            ->values()
+            ->map(fn (PayRunLine $line): array => [
+                'id' => $line->id,
+                'reference' => $line->payRun->reference,
+                'cutoff' => $line->payRun->periodLabel(),
+                'status' => $line->payRun->status,
+                'pay_date' => $line->payRun->pay_date?->toDateString(),
+                'gross_cents' => $line->gross_cents,
+                'deductions_cents' => $line->deductions_cents,
+                'net_cents' => $line->net_cents,
+                'deductions' => $this->crew->deductionsFor($line),
+            ])->all();
+
+        $report = $this->crew->forEmployee($employee, $start, $end);
+        $cutoffs = collect($report['cutoffs'])
+            ->filter(fn (array $cutoff): bool => $cutoff['end'] >= $dates[0] && $cutoff['end'] <= $dates[1])
+            ->map(fn (array $cutoff): array => [
+                'label' => $cutoff['label'],
+                'end' => $cutoff['end'],
+                'trips' => array_map(static fn (array $trip): array => Arr::only($trip, [
+                    'id', 'reference', 'on', 'origin', 'destination', 'plate',
+                    'counted', 'pay_cents', 'paid_on_run', 'paid_on_run_status',
+                ]), $cutoff['trips']),
+            ])->values()->all();
+
+        $loans = CrewCutoffDeduction::query()
+            ->where('employee_id', $employeeId)
+            ->whereIn('kind', ['loan', 'cash_advance'])
+            ->whereBetween('period_end', $dates)
+            ->orderByDesc('period_end')->latest('id')
+            ->get()
+            ->map(static fn (CrewCutoffDeduction $deduction): array => [
+                'id' => $deduction->id,
+                'kind' => $deduction->kind,
+                'amount_cents' => $deduction->amount_cents,
+                'note' => $deduction->note,
+                'cutoff' => PayPeriod::formatRange(Carbon::parse($deduction->period_start), Carbon::parse($deduction->period_end)),
+            ])->all();
+
+        $charges = StoreCredit::query()->forEmployee($employeeId)
+            ->whereBetween('charged_on', $dates)->inLedgerOrder()->get()
+            ->map(static fn (StoreCredit $row): array => [
+                'id' => $row->id,
+                'kind_label' => $row->kind->label(),
+                'signed_cents' => $row->signedCents(),
+                'description' => $row->description,
+                'outlet' => $row->outlet,
+                'on' => $row->charged_on?->toDateString(),
+                'from_payroll' => $row->isFromPayroll(),
+            ])->all();
+
+        return [
+            'month' => $start->format('Y-m'),
+            'payslips' => $payslips,
+            'cutoffs' => $cutoffs,
+            'loans' => $loans,
+            'store' => [
+                'balance_cents' => $this->store->balanceFor($employeeId, now()->toDateString()),
+                'entries' => $charges,
+            ],
+        ];
+    }
+}

@@ -21,7 +21,7 @@
       @for (field of visibleFields(); track field.key) {
         <app-field
           [label]="field.label"
-          [required]="!!field.required"
+          [required]="requiredFor(field)"
           [hint]="hintFor(field)"
           [error]="serverError(field.key) ?? errorFor(field.key)"
           [class.sm:col-span-2]="field.wide || fillsRow().has(field.key)"

@@ -9,8 +9,11 @@ use App\Domain\Identity\Models\NavItem;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Identity\Models\User;
 use App\Domain\Identity\Repositories\UserRepository;
+use App\Domain\Identity\Support\DriverContact;
+use App\Domain\Shared\Enums\Role;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class StaffAccountService
 {
@@ -34,6 +37,9 @@ class StaffAccountService
         $password ??= (string) config('cargo.hr.default_password');
 
         return DB::transaction(function () use ($employee, $email, $role, $password): array {
+            $employee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
+            abort_if($employee->user_id !== null, 422, 'This employee already has an account.');
+
             $user = User::create([
                 'name' => $employee->fullName(),
                 'email' => $email,
@@ -48,6 +54,31 @@ class StaffAccountService
             }
 
             return ['email' => $email, 'password' => $password];
+        });
+    }
+
+    public function enableDriverLogin(Employee $employee): void
+    {
+        abort_unless(config('cargo.internal_driver_sign_in') === true, 403, 'Internal driver sign-in is unavailable.');
+
+        DB::transaction(function () use ($employee): void {
+            $employee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
+            abort_unless($employee->isActiveDriver(), 422, 'Contact sign-in is available for active drivers.');
+            abort_unless(DriverContact::isValid($employee->contact), 422, 'Add a valid contact number to the employee record first.');
+            abort_if($employee->user_id !== null, 422, 'This employee already has an account.');
+
+            $driver = $employee->driver()->lockForUpdate()->first();
+            abort_if($driver !== null && ($driver->isHelper() || $driver->user_id !== null), 422, 'This fleet record cannot be assigned a new driver login.');
+
+            $user = User::create([
+                'name' => $employee->fullName(),
+                'email' => Str::uuid()->toString().User::INTERNAL_DRIVER_EMAIL_SUFFIX,
+                'password' => Hash::make(Str::random(64)),
+                'role' => Role::Driver->value,
+            ]);
+
+            $employee->update(['user_id' => $user->id]);
+            $driver?->update(['user_id' => $user->id]);
         });
     }
 

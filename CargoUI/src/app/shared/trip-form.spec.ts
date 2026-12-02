@@ -20,7 +20,7 @@ describe('trip draft vehicle changes', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        { provide: TripService, useValue: trips },
+        { provide: TripService, useValue: { categories: () => of(['Dry goods', 'Stock transfer', 'Packaging']), ...trips } },
         {
           provide: VehicleService,
           useValue: {
@@ -67,7 +67,6 @@ describe('trip draft vehicle changes', () => {
     component['destination'].set({ place: 'Ozamiz', lat: 8.1, lng: 123.8 });
     component['helpers'].set(['helper']);
     form.patchValue({
-      cargo: '12 pallets',
       weight_kg: 1800,
       customer_id: 'customer',
       scheduled_at: '2026-12-01T08:00',
@@ -84,7 +83,6 @@ describe('trip draft vehicle changes', () => {
       driver_id: 'driver-two',
       origin: 'Pagadian',
       destination: 'Ozamiz',
-      cargo: '12 pallets',
       weight_kg: 1800,
       customer_id: 'customer',
       scheduled_at: '2026-12-01T08:00',
@@ -162,7 +160,8 @@ describe('trip draft vehicle changes', () => {
     const form = component['form'];
     component['origin'].set({ place: 'Warehouse', lat: null, lng: null });
     component['destination'].set({ place: 'Store', lat: null, lng: null });
-    form.patchValue({ cargo: 'Dry goods', weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one' });
+    form.patchValue({ weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one' });
+    component['addTripCategory']('Dry goods');
     form.controls.zone_id.setValue('zone-b');
     form.controls.zone_id.markAsDirty();
     fixture.detectChanges();
@@ -174,13 +173,54 @@ describe('trip draft vehicle changes', () => {
     expect(create.mock.lastCall?.[0]).not.toHaveProperty('distance_total_m');
   });
 
+  it('saves multiple cargo categories and sets stock transfer through the trip type', () => {
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const fixture = mount(undefined, { create });
+    const trip = fixture.componentInstance;
+    const form = trip['form'];
+    form.patchValue({ weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one' });
+    expect(trip['availableCategories']()).toEqual(['Dry goods', 'Stock transfer', 'Packaging']);
+    trip['addTripCategory']('Dry goods');
+    trip['addTripCategory']('Packaging');
+    trip['addTripCategory']('dry GOODS');
+    trip['selectStockTransfer']();
+    fixture.detectChanges();
+
+    expect(trip['availableCategories']()).toEqual([]);
+    expect(trip['hasCargoCategory']()).toBe(true);
+    trip['submit']();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      trip_categories: ['Dry goods', 'Packaging'], trip_type: 'stock_transfer', cargo: 'Dry goods, Packaging',
+    }));
+  });
+
+  it('requires categories for new trips and preserves cargo text on uncategorized older trips', () => {
+    const update = vi.fn(() => of({ id: 'previous' }));
+    const existing = {
+      id: 'previous', cargo: '12 pallets', origin: 'Warehouse', destination: 'Store',
+      scheduled_at: '2026-12-01T08:00:00Z', weight_kg: 500, vehicle_id: 'one', driver_id: 'driver-one',
+      status: 'scheduled',
+    } as Trip;
+    const fixture = mount(existing, { update });
+    const trip = fixture.componentInstance;
+    expect(trip['requiresCargoCategory']()).toBe(false);
+    trip['submit']();
+    expect(update).toHaveBeenCalledWith('previous', expect.objectContaining({ cargo: '12 pallets' }));
+
+    TestBed.inject(TripDialog).create();
+    fixture.detectChanges();
+    expect(trip['requiresCargoCategory']()).toBe(true);
+    expect(trip['hasCargoCategory']()).toBe(false);
+  });
+
   it('omits the selected zone when a draft switches to stock transfer', async () => {
     const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
     const quote = vi.fn(() => of({ cents: 300_000, source: 'stock_transfer' } as QuoteBreakdown));
     const fixture = mount(undefined, { create }, { list: () => of({ data: [] }), quote });
     const component = fixture.componentInstance;
     const form = component['form'];
-    form.patchValue({ cargo: 'Dry goods', weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one', zone_id: 'zone-b' });
+    form.patchValue({ weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one', zone_id: 'zone-b' });
+    component['addTripCategory']('Dry goods');
     form.controls.zone_id.markAsDirty();
     form.controls.trip_type.setValue('stock_transfer');
     fixture.detectChanges();
@@ -250,8 +290,9 @@ describe('trip draft vehicle changes', () => {
     trip['origin'].set({ place: 'Warehouse', lat: null, lng: null });
     trip['addStop']('north');
     trip['form'].patchValue({
-      cargo: 'Dry goods', weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one', trip_type: type,
+      weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one', trip_type: type,
     });
+    trip['addTripCategory']('Dry goods');
     fixture.detectChanges();
 
     trip['submit']();
@@ -272,7 +313,7 @@ describe('trip draft vehicle changes', () => {
     await fixture.whenStable();
 
     const trip = fixture.componentInstance;
-    trip['form'].controls.cargo.setValue('Unsaved cargo edit');
+    trip['addTripCategory']('Packaging');
     trip['addStop']('north');
     expect(trip['form'].controls.vehicle_id.invalid).toBe(true);
     expect(trip['destination']().place).toBe('Recorded destination');
@@ -280,7 +321,7 @@ describe('trip draft vehicle changes', () => {
     trip['saveDeliveryStores']();
 
     expect(updateDeliveryStores).toHaveBeenCalledWith('previous', ['north']);
-    expect(trip['form'].controls.cargo.value).toBe('Unsaved cargo edit');
+    expect(trip['tripCategories']()).toEqual(['Packaging']);
     expect(trip['stops']()).toEqual([stop]);
     expect(trip['stopsChanged']()).toBe(false);
     expect(trip['storeFeedback']()?.saved).toBe(true);

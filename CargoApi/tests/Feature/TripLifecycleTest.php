@@ -45,6 +45,61 @@ it('assigns the reference itself and opens a delivery log with the trip', functi
         ->and(DeliveryLog::where('trip_id', $id)->exists())->toBeTrue();
 });
 
+it('saves multiple trip categories with or without separate cargo details', function (): void {
+    $payload = [...$this->payload, 'cargo' => null, 'trip_categories' => ['Dry goods', 'Packaging']];
+    $url = '/api/v1/trips';
+    $id = $this->actingAs($this->admin)->postJson($url, $payload)->assertCreated()
+        ->assertJsonPath('data.trip_categories', ['Dry goods', 'Packaging'])
+        ->assertJsonPath('data.cargo', 'Dry goods, Packaging')->json('data.id');
+
+    $this->patchJson("{$url}/{$id}", ['cargo' => '12 pallets', 'trip_categories' => ['Dry goods', 'Returns']])
+        ->assertOk()->assertJsonPath('data.cargo', '12 pallets');
+    $this->getJson("{$url}/{$id}")->assertOk()
+        ->assertJsonPath('data.trip_categories', ['Dry goods', 'Returns']);
+
+    $this->patchJson("{$url}/{$id}", ['trip_categories' => []])->assertOk()
+        ->assertJsonPath('data.trip_categories', [])->assertJsonPath('data.cargo', '12 pallets');
+    $this->postJson($url, [...$payload, 'trip_categories' => []])->assertUnprocessable()
+        ->assertJsonValidationErrors('cargo');
+});
+
+it('makes saved category options available to trips within the same company', function (): void {
+    $url = '/api/v1/trip-categories';
+    $this->actingAs($this->admin)->getJson($url)->assertOk()
+        ->assertJsonPath('data', ['Dry goods', 'Stock transfer']);
+    $this->postJson($url, ['name' => 'Retail Returns'])->assertCreated()
+        ->assertJsonPath('data.name', 'Retail Returns');
+    $this->postJson($url, ['name' => 'retail   returns'])->assertUnprocessable()
+        ->assertJsonValidationErrors('name');
+    $this->postJson($url, ['name' => 'Dry Goods'])->assertUnprocessable()
+        ->assertJsonValidationErrors('name');
+    $this->getJson($url)->assertOk()
+        ->assertJsonPath('data', ['Dry goods', 'Stock transfer', 'Retail Returns']);
+
+    $other = $this->makeCompany('Other Trip Operator');
+    $otherAdmin = $this->asCompany($other, fn () => User::factory()->create(['role' => 'administrator']));
+    $this->actingAs($otherAdmin)->getJson($url)->assertOk()
+        ->assertJsonPath('data', ['Dry goods', 'Stock transfer']);
+});
+
+it('archives and restores trip category options without changing existing trips', function (): void {
+    $url = '/api/v1/trip-categories';
+    $this->actingAs($this->admin)->postJson($url, ['name' => 'Returns'])->assertCreated();
+    $id = $this->postJson('/api/v1/trips', [...$this->payload, 'trip_categories' => ['Returns']])
+        ->assertCreated()->json('data.id');
+
+    $this->patchJson("{$url}/archive", ['name' => 'Returns', 'archived' => true])
+        ->assertOk()->assertJsonPath('data.archived', true);
+    $this->getJson($url)->assertOk()->assertJsonPath('data', ['Dry goods', 'Stock transfer']);
+    $this->getJson("{$url}/catalog")->assertOk()->assertJsonFragment(['name' => 'Returns', 'archived' => true]);
+    $this->getJson("/api/v1/trips/{$id}")->assertOk()->assertJsonPath('data.trip_categories', ['Returns']);
+
+    $this->patchJson("{$url}/archive", ['name' => 'Dry goods', 'archived' => true])->assertOk();
+    $this->getJson($url)->assertOk()->assertJsonPath('data', ['Stock transfer']);
+    $this->patchJson("{$url}/archive", ['name' => 'Returns', 'archived' => false])->assertOk();
+    $this->getJson($url)->assertOk()->assertJsonPath('data', ['Stock transfer', 'Returns']);
+});
+
 it('refuses a reference chosen by the client', function (): void {
     $response = $this->actingAs($this->admin)
         ->postJson('/api/v1/trips', [...$this->payload, 'reference' => 'CR-00001'])

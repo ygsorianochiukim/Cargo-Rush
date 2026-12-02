@@ -97,6 +97,13 @@ class EmployeeController extends ApiController
         return $this->item(new EmployeeResource($employee->refresh()->load(['user', 'driver'])));
     }
 
+    public function enableDriverLogin(Employee $employee): JsonResponse
+    {
+        $this->accounts->enableDriverLogin($employee);
+
+        return $this->item(new EmployeeResource($employee->refresh()->load(['user', 'driver'])), status: 201);
+    }
+
     public function modules(Employee $employee): JsonResponse
     {
         abort_if($employee->user === null, 422, 'This employee has no account yet.');

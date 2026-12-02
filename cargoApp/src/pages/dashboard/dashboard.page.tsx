@@ -25,14 +25,13 @@ import { useCurrentTrip } from '@/hooks/use-current-trip';
  * Driver availability · notification for new delivery · pending delivery list ·
  * current trip · upcoming trips · current location.
  */
-export function DashboardPage() {
+export function DashboardPage({ tripsView = false }: { tripsView?: boolean }) {
   const me = useMe();
   const trip = useCurrentTrip();
   const pending = useApi(tripService.pending);
   const upcoming = useApi(tripService.upcoming);
   const notifications = useApi(() => notificationService.list(5));
-  // Back from Inspect: a run that just passed its check says so here, and its
-  // Start button starts it rather than sending the driver back to the list.
+  // Refresh trip assignments and clearance when the dashboard regains focus.
   useRefreshOnFocus(trip.reload, pending.reload, upcoming.reload, notifications.reload);
 
   // Seeded from the driver record, then owned locally so the switch answers
@@ -57,26 +56,8 @@ export function DashboardPage() {
   const [starting, setStarting] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
 
-  /**
-   * Leave on a run — or go and check the truck first.
-   *
-   * A unit does not roll without a passing pre-trip check, and the API refuses
-   * the departure either way. Sending the driver to the checklist is the
-   * difference between an instruction and a complaint: they are standing at the
-   * unit, the check takes seven taps, and the run starts by itself the moment it
-   * passes (see the Inspect screen).
-   *
-   * A unit that was checked and *held* goes to the same place, because the
-   * answer there is the same: the checklist says what failed, and it is the
-   * screen to use again once it is fixed.
-   */
+  /** The API rechecks pre-trip clearance when the driver starts. */
   const startTrip = (t: Trip) => {
-    if (!t.inspection?.passed) {
-      router.push({ pathname: '/inspect', params: { trip: t.id } });
-
-      return;
-    }
-
     setStarting(t.id);
     setStartError(null);
 
@@ -121,8 +102,8 @@ export function DashboardPage() {
         upcoming.reload();
         notifications.reload();
       }}
-      title="Dashboard"
-      brand
+      title={tripsView ? 'Trips' : 'Dashboard'}
+      brand={!tripsView}
       right={
         <Pressable
           accessibilityRole="button"
@@ -244,18 +225,17 @@ export function DashboardPage() {
               <Text style={styles.primaryBtnText}>Record today's trip</Text>
             </Pressable>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Open tracking"
-              onPress={() => router.push('/tracking')}
-              style={({ pressed }) => [styles.linkBtn, pressed && { backgroundColor: Brand.tint }]}>
-              <Text style={styles.linkBtnText}>Open live tracking</Text>
-              <Icon name="chevron-right" size={16} color={Brand.blue} />
-            </Pressable>
           </>
         ) : (
           <EmptyState title="No trip in progress" body="Your next dispatch will show up here." />
         )}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/cargo')}
+          style={({ pressed }) => [styles.linkBtn, pressed && { backgroundColor: Brand.tint }]}>
+          <Text style={styles.linkBtnText}>View cargo details</Text>
+          <Icon name="chevron-right" size={16} color={Brand.blue} />
+        </Pressable>
       </Card>
 
       {/* Report an incident.
@@ -397,12 +377,9 @@ function TripList({
             <View style={styles.rowRight}>
               <StatusPill status={t.status} />
 
-              {/* Why the button says Check. Said on the row rather than only in
-                  the sheet it opens, so the queue itself shows which units have
-                  been looked over. */}
               {onStart && t.status === 'assigned' && !t.inspection?.passed ? (
                 <Text style={styles.checkNote}>
-                  {t.inspection?.inspected_at ? 'held' : 'not checked'}
+                  {t.inspection?.inspected_at ? 'Held at pre-trip check' : 'Awaiting pre-trip clearance'}
                 </Text>
               ) : null}
 
@@ -412,29 +389,18 @@ function TripList({
                   the API refuses to start one. Neither gets a button here —
                   offering one that can only fail is worse than not offering
                   it. */}
-              {onStart && t.status === 'assigned' ? (
+              {onStart && t.status === 'assigned' && t.inspection?.passed ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    t.inspection?.passed
-                      ? `Start ${t.reference}, ${t.origin} to ${t.destination}`
-                      : `Check the unit before starting ${t.reference}`
-                  }
+                  accessibilityLabel={`Start ${t.reference}, ${t.origin} to ${t.destination}`}
                   disabled={starting !== null}
                   onPress={() => onStart(t)}
                   style={({ pressed }) => [
                     styles.startBtn,
                     (pressed || starting !== null) && { opacity: 0.6 },
                   ]}>
-                  {/* The button says which of the two things it does. A driver
-                      who taps Start and lands on a checklist has been
-                      surprised; one who taps Check knows why. */}
                   <Text style={styles.startBtnText}>
-                    {starting === t.id
-                      ? 'Starting…'
-                      : t.inspection?.passed
-                        ? 'Start'
-                        : 'Check'}
+                    {starting === t.id ? 'Starting…' : 'Start'}
                   </Text>
                 </Pressable>
               ) : null}

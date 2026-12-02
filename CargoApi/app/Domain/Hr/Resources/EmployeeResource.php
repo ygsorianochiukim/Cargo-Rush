@@ -62,7 +62,10 @@ class EmployeeResource extends ApiResource
             'driver_id' => $this->driver_id,
             'driver_name' => $this->driver?->name,
             'user_id' => $this->user_id,
-            'account_email' => $this->user?->email,
+            'account_email' => $this->user?->usesInternalDriverLogin() ? null : $this->user?->email,
+            'internal_driver_login' => $this->user?->usesInternalDriverLogin() ?? false,
+            'can_enable_driver_login' => config('cargo.internal_driver_sign_in') === true
+                && $this->user_id === null && $this->isActiveDriver(),
             'has_account' => $this->user_id !== null,
             'role' => $this->user?->role,
             'role_label' => $this->user?->roleLabel(),

@@ -22,6 +22,14 @@ export interface FuelPriceRow {
   butuan_cents: number;
 }
 
+export type InvoiceReprintFormat = 'billing-sheet' | 'invoice';
+
+export function invoiceReprintFormat(invoice: Pick<Invoice, 'billing_cutoff' | 'billing_status'> | InvoiceDocument): InvoiceReprintFormat {
+  return invoice.billing_cutoff && (invoice.billing_status === 'billed' || invoice.billing_status === 'paid')
+    ? 'billing-sheet'
+    : 'invoice';
+}
+
 @Injectable({ providedIn: 'root' })
 export class BillingService {
   private readonly api = inject(ApiService);
@@ -62,6 +70,10 @@ export class BillingService {
     return this.api.postBlobResponse('billing/trip-status', { invoice_ids: ids, action: 'billed', download_sheet: true });
   }
 
+  reprint(ids: string[], format: InvoiceReprintFormat): Observable<HttpResponse<Blob>> {
+    return this.api.postBlobResponse('billing/reprint.pdf', { invoice_ids: ids, format });
+  }
+
   uploadFuelPricing(prices: File | FuelPriceRow[], cutoff: string): Observable<{ id: string; cutoff_start: string }> {
     if (Array.isArray(prices)) return this.api.post('billing/fuel-reviews', { cutoff, rows: prices });
 
@@ -73,10 +85,6 @@ export class BillingService {
 
   document(id: string): Observable<InvoiceDocument> {
     return this.api.get<InvoiceDocument>(`billing/${id}/document`);
-  }
-
-  documentPdf(id: string): Observable<Blob> {
-    return this.api.blob(`billing/${id}/document.pdf`);
   }
 
   exportUrl(query: ListQuery & { cutoff?: string } = {}): string {

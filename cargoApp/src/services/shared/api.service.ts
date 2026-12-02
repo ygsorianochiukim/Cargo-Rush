@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { isDevice } from 'expo-device';
 import { Platform } from 'react-native';
 
 import { ApiError, Envelope, QueryParams } from '@/models/shared/envelope.model';
@@ -15,20 +16,17 @@ import { ApiError, Envelope, QueryParams } from '@/models/shared/envelope.model'
 /**
  * Where the API lives.
  *
- * On a device, `localhost` is the handset — not the laptop running Laravel —
- * so the host is taken from whatever machine served the JavaScript bundle,
- * which is that laptop. `EXPO_PUBLIC_API_URL` overrides it outright.
- *
- * The API has to be listening on that address for this to reach it. Laravel's
- * `php artisan serve` binds to `127.0.0.1` by default, which a phone cannot
- * see however good the Wi-Fi is; it needs `--host=0.0.0.0`. That is the usual
- * cause of a driver app that cannot reach a server which is plainly running.
+ * An Android emulator can reach Laravel on the workstation's loopback
+ * address through 10.0.2.2. A physical phone uses the Metro host, where the
+ * API must be reachable over the network. EXPO_PUBLIC_API_URL takes priority.
  */
 function resolveBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_URL;
   if (configured) return configured;
 
   if (Platform.OS === 'web') return 'http://localhost:8000';
+
+  if (__DEV__ && Platform.OS === 'android' && !isDevice) return 'http://10.0.2.2:8000';
 
   const host = Constants.expoConfig?.hostUri?.split(':')[0];
 

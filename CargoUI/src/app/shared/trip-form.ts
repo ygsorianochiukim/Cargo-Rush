@@ -41,6 +41,7 @@ import { TripCostsPanel } from './trip-costs';
 import { TripHistory } from './trip-history';
 
 const BLANK_LOCATION: TripLocation = { place: '', lat: null, lng: null };
+const CARGO_CATEGORY_LIMIT = 5;
 
 function straightLineMetres(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -209,14 +210,8 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             } @else {
               <p role="status" class="mt-2 text-[13px] text-cr-ink-muted">No matching delivery stores.</p>
             }
-          } @else {
-            <select #storePicker [class]="inputClass" class="mt-2" aria-label="Browse delivery stores"
-              [disabled]="storePickerDisabled()" (change)="addStop(storePicker.value); storePicker.value = ''">
-              <option value="">{{ storePickerLabel() }}</option>
-              @for (store of availableStores(); track store.id) {
-                <option [value]="store.id">{{ storeLabel(store) }}{{ store.address ? ' · ' + store.address : '' }}</option>
-              }
-            </select>
+          } @else if (storePickerMessage(); as message) {
+            <p role="status" class="mt-2 text-[13px] text-cr-ink-muted">{{ message }}</p>
           }
 
           @if (stops().length) {
@@ -256,20 +251,43 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
         </section>
         }
 
-        <app-field
-          label="Cargo"
-          required
-          class="sm:col-span-2"
-          [error]="errorFor('cargo')"
-          hint="What is being moved, and how much of it."
-        >
-          <input
-            formControlName="cargo"
-            [class]="inputClass"
-            [class.uppercase]="tripType() !== 'normal'"
-            placeholder="e.g. Dry goods, 12 pallets"
-          />
-        </app-field>
+        <div class="sm:col-span-2">
+          @let options = categoryOptions();
+          <app-field label="Trip categories" [required]="requiresCargoCategory()"
+            [error]="categorySubmitted() && requiresCargoCategory() && !hasCargoCategory() ? 'Select a trip category.' : null">
+            <select #categoryPicker [class]="inputClass" [disabled]="saving() || !availableCategories().length"
+              (change)="addTripCategory(categoryPicker.value); categoryPicker.value = ''">
+              <option value="">{{ options === null ? 'Loading categories…' : 'Select a trip category' }}</option>
+              @for (category of availableCategories(); track category) {
+                <option [value]="category" [disabled]="category !== tripTypeLabels.stock_transfer && tripCategories().length >= cargoCategoryLimit">
+                  {{ category }}
+                </option>
+              }
+            </select>
+          </app-field>
+
+          @if (options === false) {
+            <p class="mt-1 text-xs text-cr-red" role="status">Could not load trip categories. Reopen the trip to retry.</p>
+          } @else if (options && options.length === 0) {
+            <p class="mt-1 text-xs text-cr-ink-muted">No active trip categories.</p>
+          }
+          @if (hasCargoCategory()) {
+            <ul class="mt-2 flex flex-wrap gap-2" aria-label="Selected trip categories">
+              @if (tripType() === 'stock_transfer') {
+                <li class="rounded-full bg-cr-tint px-2.5 py-1 text-[13px]">{{ tripTypeLabels.stock_transfer }}</li>
+              }
+              @for (category of tripCategories(); track category) {
+                <li class="inline-flex max-w-full items-center gap-1 rounded-full bg-cr-tint px-2.5 py-0.5 text-[13px]">
+                  <span class="break-words">{{ category }}</span>
+                  <button type="button" class="grid size-7 shrink-0 place-items-center rounded-full hover:bg-cr-surface"
+                    [attr.aria-label]="'Remove category ' + category" [disabled]="saving()" (click)="removeTripCategory(category)">
+                    <app-icon name="close" [size]="13" />
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </div>
 
         <app-field label="Weight (kg)" required [error]="errorFor('weight_kg')">
           <input
@@ -729,6 +747,18 @@ export class TripForm {
   protected readonly origin = signal<TripLocation>(BLANK_LOCATION);
   protected readonly destination = signal<TripLocation>(BLANK_LOCATION);
   protected readonly stops = signal<DeliveryStop[]>([]);
+  protected readonly tripCategories = signal<string[]>([]);
+  protected readonly categorySubmitted = signal(false);
+  protected readonly cargoCategoryLimit = CARGO_CATEGORY_LIMIT;
+  protected readonly categoryOptions = toSignal(
+    toObservable(this.open).pipe(switchMap((open) => open
+      ? this.tripApi.categories().pipe(startWith(null), catchError(() => of(false as const)))
+      : of(null))),
+    { initialValue: null },
+  );
+  protected readonly availableCategories = computed(() => (this.categoryOptions() || []).filter(
+    (name) => name === TRIP_TYPE_LABELS.stock_transfer ? this.tripType() !== 'stock_transfer' : !this.hasTripCategory(name),
+  ));
   private readonly savedStoreIds = signal<string[]>([]);
   protected readonly storeFeedback = signal<{ saved: boolean; message: string } | null>(null);
   protected readonly salaryFeedback = signal<{ saved: boolean; message: string } | null>(null);
@@ -765,19 +795,18 @@ export class TripForm {
   protected readonly storePickerDisabled = computed(() =>
     this.saving() || !this.availableStores().length || this.stops().length >= 50,
   );
-  protected readonly storePickerLabel = computed(() => {
+  protected readonly storePickerMessage = computed(() => {
     const directory = this.storeDirectory();
     if (directory === null) return 'Loading stores…';
     if (directory === 'unavailable') return 'Could not load stores. Reopen the trip to retry.';
     if (this.stops().length >= 50) return '50 stops added';
     if (!directory.length) return 'No active stores in Store Management yet';
-    return this.availableStores().length ? 'Add a delivery store…' : 'All available stores added';
+    return this.availableStores().length ? null : 'All available stores added';
   });
 
   protected readonly form = this.fb.nonNullable.group({
     origin: ['', Validators.required],
     destination: ['', Validators.required],
-    cargo: ['', Validators.required],
     weight_kg: [0, [Validators.required, Validators.min(1)]],
     vehicle_id: ['', Validators.required],
     driver_id: ['', Validators.required],
@@ -818,6 +847,11 @@ export class TripForm {
   });
   protected readonly tripType = toSignal(this.form.controls.trip_type.valueChanges, {
     initialValue: this.form.controls.trip_type.value,
+  });
+  protected readonly hasCargoCategory = computed(() => this.tripCategories().length > 0 || this.tripType() === 'stock_transfer');
+  protected readonly requiresCargoCategory = computed(() => {
+    const trip = this.trip();
+    return !trip?.cargo?.trim() || !!trip.trip_categories?.length || trip.trip_type === 'stock_transfer';
   });
 
   protected readonly NEW_CUSTOMER = NEW_CUSTOMER;
@@ -1106,9 +1140,11 @@ export class TripForm {
   }
 
   private initializeDraft(t: Trip | null): void {
+    this.categorySubmitted.set(false);
     this.suggestedDriverId = null;
     const stops = t?.delivery_stops ?? [];
     this.stops.set(stops);
+    this.tripCategories.set(t?.trip_categories ?? []);
     this.savedStoreIds.set(stops.map((stop) => stop.store_id));
     this.storeSearch.set('');
     this.storeFeedback.set(null);
@@ -1129,7 +1165,6 @@ export class TripForm {
     this.form.reset({
       origin: t?.origin ?? '',
       destination: t?.destination ?? '',
-      cargo: t?.cargo ?? '',
       weight_kg: t?.weight_kg ?? 0,
       vehicle_id: t?.vehicle_id ?? '',
       driver_id: t?.driver_id ?? '',
@@ -1177,6 +1212,27 @@ export class TripForm {
 
   protected label(s: StatusValue) {
     return s === 'in_transit' ? 'Traveling (started)' : statusLabel(s);
+  }
+
+  protected hasTripCategory(category: string): boolean {
+    return this.tripCategories().some((name) => name.toLowerCase() === category.toLowerCase());
+  }
+
+  protected selectStockTransfer(): void {
+    this.form.controls.trip_type.setValue('stock_transfer');
+  }
+
+  protected addTripCategory(value: string): void {
+    const category = value.trim().replace(/\s+/g, ' ');
+    if (!category || category.length > 48 || this.saving()) return;
+    if (category.toLowerCase() === 'stock transfer') this.selectStockTransfer();
+    else if (this.tripCategories().length < this.cargoCategoryLimit && !this.hasTripCategory(category)) {
+      this.tripCategories.update((categories) => [...categories, category]);
+    }
+  }
+
+  protected removeTripCategory(category: string): void {
+    this.tripCategories.update((categories) => categories.filter((name) => name.toLowerCase() !== category.toLowerCase()));
   }
 
   protected storeLabel(store: { name: string | null; store_number?: string | null; address: string | null }): string {
@@ -1355,7 +1411,8 @@ export class TripForm {
   }
 
   protected submit(): void {
-    if (this.form.invalid) {
+    this.categorySubmitted.set(true);
+    if (this.form.invalid || (this.requiresCargoCategory() && !this.hasCargoCategory())) {
       this.form.markAllAsTouched();
       return;
     }
@@ -1383,7 +1440,9 @@ export class TripForm {
       destination: destination.place,
       destination_lat: destination.lat,
       destination_lng: destination.lng,
-      cargo: raw.cargo,
+      cargo: this.tripCategories().join(', ')
+        || (raw.trip_type === 'stock_transfer' ? TRIP_TYPE_LABELS.stock_transfer : existing?.cargo ?? ''),
+      trip_categories: this.tripCategories(),
       weight_kg: Number(raw.weight_kg),
       driver_id: raw.driver_id || null,
       helper_ids: this.helpers().filter((id) => id !== raw.driver_id),

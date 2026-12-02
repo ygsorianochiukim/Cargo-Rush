@@ -70,7 +70,7 @@ class NavigationSeeder extends Seeder
             ['access', 'Roles', 'shield', '/access', 900, false, true, 'Administration', 'access.view', null],
             ['zoning', 'Zoning', 'map-pin', '/zoning', 910, false, true, 'Administration', 'company.manage', null],
             ['benefits', 'Benefits', 'badge', '/benefits', 920, false, true, 'Administration', 'company.manage', null],
-            ['categories', 'Categories', 'tag', '/categories', 930, false, true, 'Administration', 'company.manage', null],
+            ['categories', 'Trip Categories', 'tag', '/categories', 930, false, true, 'Administration', 'company.manage', null],
             ['printables', 'Printables', 'billing', '/printables', 940, false, true, 'Administration', 'company.manage', null],
             ['assistant-settings', 'Assistant Settings', 'gauge', '/assistant-settings', 950, false, true, 'Administration', 'company.manage', null],
             ['marketing', 'Marketing', 'tag', '/marketing', 960, false, true, 'Administration', 'company.manage', null],
