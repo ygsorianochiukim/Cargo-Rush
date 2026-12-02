@@ -32,6 +32,7 @@ beforeEach(function (): void {
         'contact' => '0917 555 0199',
         'hired_on' => '2026-01-05',
         'amount_cents' => 3_000_000,
+        'withholding_tax_enabled' => true,
     ])->assertCreated();
 
     $this->run = $this->actingAs($this->admin)->postJson('/api/v1/payroll', [

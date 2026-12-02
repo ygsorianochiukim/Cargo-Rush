@@ -182,6 +182,7 @@ export interface PayRunLine {
   pagibig_enrolled: boolean;
 
   withholding_tax_cents: number;
+  withholding_tax_enabled?: boolean;
 
   employer_sss_cents: number;
   employer_ec_cents: number;
@@ -348,6 +349,7 @@ export interface PayRunLinePayload {
   philhealth_cents?: number;
   pagibig_cents?: number;
   withholding_tax_cents?: number;
+  withholding_tax_enabled?: boolean;
   other_deductions_cents?: number;
   deduction_note?: string | null;
 }

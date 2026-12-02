@@ -301,6 +301,7 @@ class PayrollService
             $enrolled,
             $monthlyTaxableEarnings,
         );
+        $withholding = $employee->withholding_tax_enabled ? $statutory['withholding_tax'] : 0;
 
         $employer = $this->deductions->employerFor(
             $monthly,
@@ -312,7 +313,7 @@ class PayrollService
 
         $beforeStore = $basic + $componentEarnings
             - $statutory['sss'] - $statutory['philhealth'] - $statutory['pagibig']
-            - $statutory['withholding_tax'] - $componentDeductions;
+            - $withholding - $componentDeductions;
 
         $store = min(
             $this->storeCredit->deductionFor($employee, $storeBalanceCents),
@@ -339,7 +340,9 @@ class PayrollService
             'sss_cents' => $statutory['sss'],
             'philhealth_cents' => $statutory['philhealth'],
             'pagibig_cents' => $statutory['pagibig'],
-            'withholding_tax_cents' => $statutory['withholding_tax'],
+            'withholding_tax_cents' => $withholding,
+            'withholding_tax_enabled' => (bool) $employee->withholding_tax_enabled,
+            'calculated_withholding_tax_cents' => $statutory['withholding_tax'],
             'employer_sss_cents' => $employer['sss'],
             'employer_ec_cents' => $employer['ec'],
             'employer_philhealth_cents' => $employer['philhealth'],
@@ -443,16 +446,36 @@ class PayrollService
     /** @param array<string, mixed> $changes */
     public function adjustLine(PayRunLine $line, array $changes): PayRunLine
     {
-        $this->mustBeOpen($line->payRun);
+        return DB::transaction(function () use ($line, $changes): PayRunLine {
+            $this->lockPayroll();
+            $run = PayRun::query()->lockForUpdate()->findOrFail($line->pay_run_id);
+            $this->mustBeOpen($run);
+            $line = PayRunLine::query()->lockForUpdate()->findOrFail($line->getKey());
+            $line->setRelation('payRun', $run);
 
-        $line->fill(array_intersect_key($changes, array_flip([
-            'allowance_cents', 'overtime_cents', 'adjustments_cents', 'adjustment_note',
-            'sss_cents', 'philhealth_cents', 'pagibig_cents', 'withholding_tax_cents',
-            'employer_sss_cents', 'employer_ec_cents', 'employer_philhealth_cents', 'employer_pagibig_cents',
-            'other_deductions_cents', 'deduction_note',
-        ])));
+            if (array_key_exists('withholding_tax_enabled', $changes)) {
+                $enabled = (bool) $changes['withholding_tax_enabled'];
+                $employee = $line->employee()->lockForUpdate()->first();
+                abort_if($employee === null, 422, 'This employee is no longer available.');
+                $employee->update(['withholding_tax_enabled' => $enabled]);
+                if ($line->withholding_tax_enabled !== $enabled) {
+                    $line->withholding_tax_cents = $enabled ? $line->calculated_withholding_tax_cents : 0;
+                    $line->withholding_tax_enabled = $enabled;
+                }
+            }
 
-        return $this->settleTotals($line);
+            abort_if(! $line->withholding_tax_enabled && ($changes['withholding_tax_cents'] ?? 0) > 0, 422,
+                'Enable withholding tax for this employee before entering a tax amount.');
+
+            $line->fill(array_intersect_key($changes, array_flip([
+                'allowance_cents', 'overtime_cents', 'adjustments_cents', 'adjustment_note',
+                'sss_cents', 'philhealth_cents', 'pagibig_cents', 'withholding_tax_cents',
+                'employer_sss_cents', 'employer_ec_cents', 'employer_philhealth_cents', 'employer_pagibig_cents',
+                'other_deductions_cents', 'deduction_note',
+            ])));
+
+            return $this->settleTotals($line);
+        }, 3);
     }
 
     /** @return array<string, list<array<string, mixed>>> */

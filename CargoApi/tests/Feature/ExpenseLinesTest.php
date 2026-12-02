@@ -8,10 +8,13 @@ use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Finance\Models\Truck;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\StatusValue;
+use App\Domain\Shared\Enums\VehicleArrangement;
 use App\Domain\Shared\Enums\WalletEntryKind;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Models\WalletEntry;
+use App\Domain\Vehicle\Models\Vehicle;
+use App\Domain\Vehicle\Services\TruckRentService;
 use Database\Seeders\ExpenseCategorySeeder;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
@@ -105,6 +108,29 @@ it('adds up to the Summary total, with every source in it', function (): void {
         ->toBe(['supplier_bill', 'expense', 'sheet', 'sheet']);
 });
 
+it('groups rental and subcontract costs and shows the truck payment without counting it again', function (): void {
+    $vehicle = Vehicle::create([
+        'plate' => 'MAR1390', 'model' => 'Hino', 'registration_no' => 'SUB-1390', 'capacity_kg' => 5000,
+        'arrangement' => VehicleArrangement::SubContracted,
+    ]);
+    $this->truck->update(['vehicle_id' => $vehicle->id]);
+    ($this->day)('2026-07-15', ['owner_share_cents' => 50_000, 'helper_salary_cents' => 4_000]);
+    $rent = ExpenseCategory::create(['key' => TruckRentService::CATEGORY_KEY, 'name' => 'Truck rental']);
+    ($this->spend)('2026-07-20', 80_000, ['category_id' => $rent->id]);
+    ($this->spend)('2026-07-21', 90_000, ['category_id' => $rent->id, 'status' => 'pending']);
+    ($this->payout)(50_000, '2026-07-22');
+
+    $overview = $this->getJson('/api/v1/expenses/overview?from=2026-07-01&to=2026-07-31')
+        ->assertOk()->assertJsonPath('data.total_cents', 134_000)
+        ->assertJsonCount(1, 'data.truck_payments')
+        ->assertJsonPath('data.truck_payments.0.amount_cents', 50_000)
+        ->json('data');
+
+    expect(collect($overview['lines'])->pluck('amount_cents', 'category')->all())->toBe([
+        'Truck rental' => 80_000, 'Payroll' => 4_000, 'Subcontracted trucks' => 50_000,
+    ])->and($overview['total_cents'])->toBe(($this->quarterTotal)());
+});
+
 it('splits a sheet day into one row per cost column, and skips the empty ones', function (): void {
     ($this->day)('2026-07-15', ['fuel_cents' => 620_000, 'allowance_cents' => 50_000]);
 
@@ -142,4 +168,5 @@ it('is closed to someone without finance access', function (): void {
     ]);
 
     $this->actingAs($driver)->getJson('/api/v1/finance/expense-lines')->assertForbidden();
+    $this->getJson('/api/v1/expenses/overview')->assertForbidden();
 });

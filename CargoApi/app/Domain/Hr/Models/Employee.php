@@ -30,7 +30,7 @@ class Employee extends Model
         'position', 'position_id', 'department', 'employment_type', 'status',
         'hired_on', 'birth_date', 'contact', 'blood_type', 'religion', 'email', 'address',
         'emergency_contact', 'emergency_phone',
-        'sss_enrolled', 'philhealth_enrolled', 'pagibig_enrolled',
+        'sss_enrolled', 'philhealth_enrolled', 'pagibig_enrolled', 'withholding_tax_enabled',
         'photo_path', 'driver_id', 'user_id', 'notes',
     ];
 
@@ -41,6 +41,7 @@ class Employee extends Model
             'birth_date' => 'date',
             'employment_type' => EmploymentType::class,
             'sss_enrolled' => 'boolean',
+            'withholding_tax_enabled' => 'boolean',
             'philhealth_enrolled' => 'boolean',
             'pagibig_enrolled' => 'boolean',
             'status' => StatusValue::class,

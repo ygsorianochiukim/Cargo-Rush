@@ -10,6 +10,7 @@ use App\Domain\Finance\Requests\ExpenseCategoryRequest;
 use App\Domain\Finance\Requests\ExpenseRequest;
 use App\Domain\Finance\Resources\ExpenseCategoryResource;
 use App\Domain\Finance\Resources\ExpenseResource;
+use App\Domain\Finance\Services\ExpenseLinesService;
 use App\Domain\Finance\Services\ExpenseService;
 use App\Domain\Finance\Services\PayrollCostService;
 use App\Domain\Shared\Http\Controllers\ApiController;
@@ -64,6 +65,16 @@ class ExpenseController extends ApiController
         }
 
         return $this->payload($report);
+    }
+
+    public function overview(Request $request, ExpenseLinesService $lines): JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+
+        return $this->payload([
+            ...$lines->between($from, $to),
+            'truck_payments' => $lines->truckPayments($from, $to),
+        ]);
     }
 
     public function categories(Request $request): JsonResponse

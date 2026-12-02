@@ -256,7 +256,7 @@ describe('when an assignment applies', function (): void {
 
 describe('what the tax does', function (): void {
     it('leaves a de minimis allowance out of the tax base', function (): void {
-        $employee = ($this->hire)();
+        $employee = ($this->hire)(['withholding_tax_enabled' => true]);
         $plainRun = ($this->open)()->assertCreated()->json('data');
         $plain = $plainRun['lines'][0];
 
@@ -272,7 +272,7 @@ describe('what the tax does', function (): void {
     });
 
     it('taxes a taxable one, and still leaves the contributions alone', function (): void {
-        $employee = ($this->hire)();
+        $employee = ($this->hire)(['withholding_tax_enabled' => true]);
         $plainRun = ($this->open)()->assertCreated()->json('data');
         $plain = $plainRun['lines'][0];
 

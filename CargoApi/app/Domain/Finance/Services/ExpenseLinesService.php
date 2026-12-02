@@ -12,6 +12,11 @@ use App\Domain\Finance\Repositories\ExpenseRepository;
 use App\Domain\Finance\Repositories\LedgerRepository;
 use App\Domain\Fuel\Models\FuelRecord;
 use App\Domain\Fuel\Repositories\FuelRepository;
+use App\Domain\Shared\Enums\StatusValue;
+use App\Domain\Shared\Enums\VehicleArrangement;
+use App\Domain\Shared\Enums\WalletEntryKind;
+use App\Domain\Trucker\Models\WalletEntry;
+use App\Domain\Vehicle\Services\TruckRentService;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -38,7 +43,9 @@ class ExpenseLinesService
     /** @return array{range: array{from: string, to: string}, lines: array<int, array<string, mixed>>, total_cents: int, currency: string} */
     public function between(Carbon $from, Carbon $to): array
     {
-        $trucks = $this->ledger->trucks()->keyBy('id');
+        $trucks = $this->ledger->trucks()->load([
+            'vehicle' => static fn ($query) => $query->withTrashed()->select('id', 'arrangement'),
+        ])->keyBy('id');
 
         $posted = $this->fuel->postedBetween($from, $to)
             ->filter(static fn (FuelRecord $fill): bool => $trucks->has($fill->posted_truck_id))
@@ -69,6 +76,23 @@ class ExpenseLinesService
             'total_cents' => (int) array_sum(array_column($lines, 'amount_cents')),
             'currency' => 'PHP',
         ];
+    }
+
+    public function truckPayments(Carbon $from, Carbon $to): array
+    {
+        return WalletEntry::query()->with('trucker:id,name')
+            ->where('kind', WalletEntryKind::Payout->value)
+            ->whereIn('status', [StatusValue::Pending->value, StatusValue::Paid->value])
+            ->whereDate('occurred_on', '>=', $from->toDateString())
+            ->whereDate('occurred_on', '<=', $to->toDateString())
+            ->orderByDesc('occurred_on')->orderByDesc('id')->get()
+            ->map(static fn (WalletEntry $entry): array => [
+                'date' => $entry->occurred_on->toDateString(),
+                'payee' => $entry->trucker?->name,
+                'reference' => $entry->reference,
+                'status' => $entry->status->value,
+                'amount_cents' => abs($entry->amount_cents),
+            ])->all();
     }
 
     private function sheetLines(Carbon $from, Carbon $to, Collection $trucks, Collection $posted, Collection $tripCosts): array
@@ -119,9 +143,11 @@ class ExpenseLinesService
 
                 if ($column === 'helper_salary_cents' && $entry->helpers->isNotEmpty()) {
                     foreach ($entry->helpers as $line) {
-                        if ($line->salary_cents === 0) {
+                        $helperCents = min($cents, (int) $line->salary_cents);
+                        if ($helperCents <= 0) {
                             continue;
                         }
+                        $cents -= $helperCents;
 
                         $lines[] = $this->line(
                             key: "sheet:{$entry->id}:helper:{$line->id}",
@@ -130,13 +156,15 @@ class ExpenseLinesService
                             kind: $label,
                             description: $line->driver?->name ?? $entry->route ?? $entry->remarks,
                             truck: $truck->plate ?? $truck->label,
-                            cents: (int) $line->salary_cents,
+                            cents: $helperCents,
                             recordId: $entry->id,
                             truckId: $entry->truck_id,
                         );
                     }
 
-                    continue;
+                    if ($cents === 0) {
+                        continue;
+                    }
                 }
 
                 $lines[] = $this->line(
@@ -149,6 +177,11 @@ class ExpenseLinesService
                     cents: $cents,
                     recordId: $entry->id,
                     truckId: $entry->truck_id,
+                    category: $column === 'owner_share_cents' ? match ($truck->vehicle?->terms()) {
+                        VehicleArrangement::SubContracted => 'Subcontracted trucks',
+                        VehicleArrangement::RentedShare => 'Truck rental',
+                        default => 'Truck owner shares',
+                    } : null,
                 );
             }
         }
@@ -206,7 +239,7 @@ class ExpenseLinesService
     {
         return $this->expenses->between($from, $to)
             ->filter(static fn (Expense $e): bool => $e->truck_id === null || $trucks->has($e->truck_id))
-            ->load(['category:id,name', 'supplier:id,name', 'paymentSource:id,name,kind,last_four'])
+            ->load(['category:id,key,name', 'supplier:id,name', 'paymentSource:id,name,kind,last_four', 'vehicle:id,plate'])
             ->map(function (Expense $expense) use ($trucks): array {
                 $truck = $expense->truck_id === null ? null : $trucks->get($expense->truck_id);
 
@@ -216,11 +249,12 @@ class ExpenseLinesService
                     date: $expense->date->toDateString(),
                     kind: $expense->category?->name ?? 'Expense',
                     description: $expense->supplier?->name ?? $expense->payee ?? $expense->note,
-                    truck: $truck === null ? null : ($truck->plate ?? $truck->label),
+                    truck: $truck?->plate ?? $truck?->label ?? $expense->vehicle?->plate,
                     cents: (int) $expense->amount_cents,
                     recordId: $expense->id,
                     truckId: $truck?->id,
                     paidWith: $expense->paymentSource?->label(),
+                    category: $expense->category?->key === TruckRentService::CATEGORY_KEY ? 'Truck rental' : 'Operating expenses',
                 );
             })
             ->values()
@@ -275,6 +309,7 @@ class ExpenseLinesService
                     truck: null,
                     cents: $run['wages_cents'],
                     recordId: $run['run']->id,
+                    route: $run['run']->scope()->route(),
                 );
             }
 
@@ -288,6 +323,7 @@ class ExpenseLinesService
                     truck: null,
                     cents: $run['employer_cents'],
                     recordId: $run['run']->id,
+                    route: $run['run']->scope()->route(),
                 );
             }
         }
@@ -325,18 +361,26 @@ class ExpenseLinesService
         ?string $recordId,
         ?string $truckId = null,
         ?string $paidWith = null,
+        ?string $category = null,
+        ?string $route = null,
     ): array {
         return [
             'key' => $key,
             'source' => $source,
             'date' => $date,
             'kind' => $kind,
+            'category' => $category ?? match ($kind) {
+                'Driver salary', 'Helper salary', 'Payroll', 'Employer contributions' => 'Payroll',
+                'Driver allowance', 'Helper allowance', 'Allowance' => 'Trip allowances',
+                default => $kind,
+            },
             'description' => $description === '' ? null : $description,
             'truck' => $truck,
             'truck_id' => $truckId,
             'paid_with' => $paidWith,
             'amount_cents' => $cents,
             'record_id' => $recordId,
+            'route' => $route,
         ];
     }
 }

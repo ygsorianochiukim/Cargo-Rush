@@ -78,6 +78,7 @@ class EmployeeRequest extends ApiFormRequest
             'effective_from' => ['sometimes', 'date'],
 
             'sss_enrolled' => ['sometimes', 'boolean'],
+            'withholding_tax_enabled' => ['sometimes', 'boolean'],
             'philhealth_enrolled' => ['sometimes', 'boolean'],
             'pagibig_enrolled' => ['sometimes', 'boolean'],
 

@@ -38,6 +38,7 @@ export interface Employee extends Timestamped {
   paid_per_unit_worked: boolean;
 
   sss_enrolled: boolean;
+  withholding_tax_enabled?: boolean;
   philhealth_enrolled: boolean;
   pagibig_enrolled: boolean;
   has_statutory_exemption: boolean;

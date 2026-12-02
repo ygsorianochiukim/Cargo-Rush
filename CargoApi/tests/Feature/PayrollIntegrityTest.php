@@ -40,6 +40,7 @@ beforeEach(function (): void {
             'sss_enrolled' => true,
             'philhealth_enrolled' => true,
             'pagibig_enrolled' => true,
+            'withholding_tax_enabled' => true,
             ...$overrides,
         ])->assertCreated()->json('data');
 
@@ -63,6 +64,7 @@ beforeEach(function (): void {
             'sss_enrolled' => true,
             'philhealth_enrolled' => true,
             'pagibig_enrolled' => true,
+            'withholding_tax_enabled' => true,
         ]);
 
         payContract($employee, 'per_trip', 150_000);

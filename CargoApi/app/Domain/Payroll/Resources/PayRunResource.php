@@ -117,6 +117,7 @@ class PayRunResource extends ApiResource
                 'pagibig_enrolled' => (bool) $line->pagibig_enrolled,
 
                 'withholding_tax_cents' => $line->withholding_tax_cents,
+                'withholding_tax_enabled' => (bool) $line->withholding_tax_enabled,
 
                 'employer_sss_cents' => $line->employer_sss_cents,
                 'employer_ec_cents' => $line->employer_ec_cents,

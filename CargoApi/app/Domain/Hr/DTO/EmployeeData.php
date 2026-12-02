@@ -37,6 +37,7 @@ final class EmployeeData extends Data
         public readonly ?bool $philhealth_enrolled = null,
         public readonly ?bool $pagibig_enrolled = null,
         public readonly ?string $notes = null,
+        public readonly ?bool $withholding_tax_enabled = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -79,6 +80,9 @@ final class EmployeeData extends Data
                 ? (bool) $attributes['pagibig_enrolled']
                 : null,
             notes: $attributes['notes'] ?? null,
+            withholding_tax_enabled: isset($attributes['withholding_tax_enabled'])
+                ? (bool) $attributes['withholding_tax_enabled']
+                : null,
         );
     }
 
@@ -121,6 +125,7 @@ final class EmployeeData extends Data
             'philhealth_enrolled' => $this->philhealth_enrolled,
             'pagibig_enrolled' => $this->pagibig_enrolled,
             'notes' => $this->notes,
+            'withholding_tax_enabled' => $this->withholding_tax_enabled,
         ];
     }
 }

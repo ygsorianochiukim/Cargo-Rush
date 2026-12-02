@@ -160,6 +160,7 @@ class PayrollController extends ApiController
             'philhealth_cents' => ['sometimes', 'integer', 'min:0'],
             'pagibig_cents' => ['sometimes', 'integer', 'min:0'],
             'withholding_tax_cents' => ['sometimes', 'integer', 'min:0'],
+            'withholding_tax_enabled' => ['sometimes', 'boolean'],
             'employer_sss_cents' => ['sometimes', 'integer', 'min:0'],
             'employer_ec_cents' => ['sometimes', 'integer', 'min:0'],
             'employer_philhealth_cents' => ['sometimes', 'integer', 'min:0'],

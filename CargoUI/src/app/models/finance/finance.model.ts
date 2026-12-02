@@ -149,12 +149,14 @@ export interface ExpenseLine {
   source: ExpenseLineSource;
   date: string;
   kind: string;
+  category?: string;
   description: string | null;
   truck: string | null;
   truck_id: string | null;
   paid_with: string | null;
   amount_cents: number;
   record_id: string | null;
+  route?: string | null;
 }
 
 export interface ExpenseLines {
@@ -162,6 +164,16 @@ export interface ExpenseLines {
   lines: ExpenseLine[];
   total_cents: number;
   currency: string;
+}
+
+export interface ExpenseOverview extends ExpenseLines {
+  truck_payments: {
+    date: string;
+    payee: string | null;
+    reference: string | null;
+    status: 'pending' | 'paid';
+    amount_cents: number;
+  }[];
 }
 
 export type TruckReportPeriod = 'day' | 'cutoff' | 'month';

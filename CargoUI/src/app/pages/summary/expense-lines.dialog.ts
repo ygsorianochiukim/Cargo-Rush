@@ -7,6 +7,7 @@ import { Column, DataTable } from '../../shared/data-table';
 import { fmt } from '../../shared/format';
 import { Modal } from '../../shared/modal';
 import { ErrorState } from '../../shared/states';
+import { expenseCategoryName, expenseCategoryTotals } from '../expenses/expense-categories';
 
 @Component({
   selector: 'app-expense-lines-dialog',
@@ -23,10 +24,34 @@ import { ErrorState } from '../../shared/states';
       @if (error()) {
         <app-error-state [message]="error()!" (retry)="load()" />
       } @else {
+        @if (report(); as data) {
+          <div class="mb-1 rounded-control bg-cr-tint/35 px-4 py-3">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <span class="text-sm font-semibold">Quarter total</span>
+              <span class="cr-num text-xl font-semibold">{{ fmt.pesos(data.total_cents, data.currency) }}</span>
+            </div>
+            @if (categories().length) {
+              <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Expense categories for the quarter">
+                <button type="button" class="rounded-control border border-cr-line bg-cr-surface px-3 py-1.5 text-xs font-semibold"
+                  [class.ring-1]="!category()" [class.ring-cr-blue]="!category()"
+                  [attr.aria-pressed]="!category()" (click)="category.set('')">All categories</button>
+                @for (item of categories(); track item.name) {
+                  <button type="button" class="flex flex-wrap items-center gap-2 rounded-control border border-cr-line bg-cr-surface px-3 py-1.5 text-xs font-semibold"
+                    [class.ring-1]="category() === item.name" [class.ring-cr-blue]="category() === item.name"
+                    [attr.aria-pressed]="category() === item.name" (click)="category.set(item.name)">
+                    {{ item.name }}
+                    <span class="cr-num font-normal text-cr-ink-muted">{{ fmt.pesos(item.cents, data.currency) }}</span>
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        }
         <app-data-table
           [columns]="columns"
-          [rows]="report()?.lines ?? null"
+          [rows]="rows()"
           [minWidth]="640"
+          [compactFilters]="true"
           rowAction="Open"
           emptyIcon="wallet"
           emptyTitle="No expenses in this period"
@@ -35,14 +60,6 @@ import { ErrorState } from '../../shared/states';
           (open)="go($any($event))"
         />
 
-        @if (report(); as r) {
-          <div class="mt-3 flex items-baseline justify-between border-t border-cr-line pt-3">
-            <span class="text-[14px] font-semibold">
-              {{ r.lines.length }} {{ r.lines.length === 1 ? 'transaction' : 'transactions' }}
-            </span>
-            <span class="cr-num text-[16px] font-semibold">{{ fmt.pesos(r.total_cents) }}</span>
-          </div>
-        }
       }
     </app-modal>
   `,
@@ -56,6 +73,14 @@ export class ExpenseLinesDialog {
 
   protected readonly report = signal<ExpenseLines | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly category = signal('');
+  protected readonly categories = computed(() => expenseCategoryTotals(this.report()?.lines ?? []));
+  protected readonly rows = computed(() => {
+    const category = this.category();
+    const lines = this.report()?.lines;
+    if (!lines) return null;
+    return category ? lines.filter((line) => expenseCategoryName(line) === category) : lines;
+  });
 
   protected readonly fmt = fmt;
 
@@ -65,8 +90,11 @@ export class ExpenseLinesDialog {
 
   protected readonly columns: Column<ExpenseLine>[] = [
     { label: 'Date', kind: 'num', value: (l) => fmt.date(l.date), date: (l) => l.date },
-    { label: 'Type', kind: 'strong', value: (l) => l.kind, sub: (l) => l.description },
-    { label: 'Truck', kind: 'muted', value: (l) => l.truck ?? (l.source === 'sheet' ? null : 'No truck') },
+    { label: 'Category', kind: 'strong', value: expenseCategoryName, sub: (line) => [
+      expenseCategoryName(line) !== line.kind ? line.kind : null,
+      line.description,
+    ].filter(Boolean).join(' · ') || null },
+    { label: 'Truck', kind: 'muted', value: (l) => l.truck },
     { label: 'Amount', kind: 'num', value: (l) => fmt.pesos(l.amount_cents) },
   ];
 
@@ -77,6 +105,7 @@ export class ExpenseLinesDialog {
   }
 
   protected load(): void {
+    this.category.set('');
     this.report.set(null);
     this.error.set(null);
 
@@ -103,7 +132,7 @@ export class ExpenseLinesDialog {
         void this.router.navigate(['/billing', line.record_id]);
         break;
       case 'payroll':
-        void this.router.navigate(['/payroll']);
+        void this.router.navigate([line.route ?? '/payroll'], { queryParams: { run: line.record_id } });
         break;
       case 'trucker_payout':
         void this.router.navigate(['/truckers']);

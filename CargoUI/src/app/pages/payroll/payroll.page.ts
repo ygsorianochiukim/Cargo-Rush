@@ -239,35 +239,6 @@ export class PayrollPage {
 
   protected readonly canSetPolicy = computed(() => this.identity.has('company.manage'));
 
-  protected readonly remittances = computed(() => {
-    const run = this.run();
-
-    if (run === null) return [];
-
-    return [
-      { label: 'SSS', goesTo: 'Social Security System', cents: run.statutory.sss },
-      { label: 'PhilHealth', goesTo: 'PhilHealth', cents: run.statutory.philhealth },
-      { label: 'Pag-IBIG', goesTo: 'Pag-IBIG Fund', cents: run.statutory.pagibig },
-      { label: 'Withholding tax', goesTo: 'BIR', cents: run.statutory.withholding_tax },
-      { label: 'Advances recovered', goesTo: 'the company', cents: run.statutory.other },
-    ];
-  });
-
-  protected readonly employerShares = computed(() => {
-    const run = this.run();
-
-    if (run === null) return [];
-
-    const share = run.employer_contributions;
-
-    return [
-      { label: 'SSS', goesTo: 'Social Security System', cents: share.sss },
-      { label: 'EC', goesTo: 'SSS, for Employees’ Compensation', cents: share.ec },
-      { label: 'PhilHealth', goesTo: 'PhilHealth', cents: share.philhealth },
-      { label: 'Pag-IBIG', goesTo: 'Pag-IBIG Fund', cents: share.pagibig },
-    ];
-  });
-
   protected readonly missingContributions = computed(() => {
     const run = this.run();
 
@@ -604,11 +575,7 @@ export class PayrollPage {
       },
       {
         label: 'Withholding tax',
-        why:
-          line.withholding_tax_cents === 0
-            ? 'None. This salary is inside the range that pays no income tax — ₱250,000 a year is exempt.'
-            : "Income tax, held back and sent to the BIR on the employee's behalf. Charged on what is " +
-              'left after the funds above, using the BIR’s own table.',
+        why: 'Income tax withheld for the employee.',
         cents: line.withholding_tax_cents,
         field: 'withholding_tax_cents',
       },
@@ -628,6 +595,7 @@ export class PayrollPage {
 
     return parts.filter((part) => {
       if (part.label === 'Store tab') return part.cents !== 0;
+      if (part.field === 'withholding_tax_cents') return !!line.withholding_tax_enabled || part.cents > 0;
 
       return part.field !== 'other_deductions_cents' || part.cents !== 0 || run.can_edit;
     });
@@ -744,6 +712,24 @@ export class PayrollPage {
       error: (failure: HttpErrorResponse) => {
         this.busy.set(false);
         this.notice.set(failure.error?.message ?? 'Could not delete that run.');
+      },
+    });
+  }
+
+  protected toggleWithholding(run: PayRun, line: PayRunLine, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const enabled = input.checked;
+    this.busy.set(true);
+    this.payroll.adjustLine(run.id, line.id, { withholding_tax_enabled: enabled }).subscribe({
+      next: (fresh) => {
+        this.busy.set(false);
+        this.run.set(fresh);
+        this.notice.set(null);
+      },
+      error: (failure: HttpErrorResponse) => {
+        this.busy.set(false);
+        input.checked = !!line.withholding_tax_enabled;
+        this.notice.set(failure.error?.message ?? 'Could not change withholding tax for this employee.');
       },
     });
   }

@@ -28,7 +28,7 @@ beforeEach(function (): void {
     $this->accountant = User::where('email', 'accounts@cargorush.ph')->firstOrFail();
     $this->driverUser = User::where('email', 'marco@cargorush.ph')->firstOrFail();
 
-    $this->hire = fn (array $overrides = []) => $this->actingAs($this->admin)
+    $this->hire = fn (array $overrides = [], bool $enableWithholding = true) => $this->actingAs($this->admin)
         ->postJson('/api/v1/employees', [
             'first_name' => 'Elena',
             'last_name' => 'Bautista',
@@ -40,6 +40,7 @@ beforeEach(function (): void {
             'sss_enrolled' => true,
             'philhealth_enrolled' => true,
             'pagibig_enrolled' => true,
+            ...($enableWithholding ? ['withholding_tax_enabled' => true] : []),
             ...$overrides,
         ])->assertCreated()->json('data');
 
@@ -81,6 +82,35 @@ describe('who is on a run', function (): void {
 });
 
 describe('what comes off a payslip', function (): void {
+    it('defaults withholding off and lets payroll opt in or out for one employee', function (): void {
+        $employee = ($this->hire)(enableWithholding: false);
+        expect($employee['withholding_tax_enabled'])->toBeFalse();
+        $run = ($this->open)()->assertCreated()
+            ->assertJsonPath('data.lines.0.withholding_tax_enabled', false)
+            ->assertJsonPath('data.lines.0.withholding_tax_cents', 0)->json('data');
+        $url = "/api/v1/payroll/{$run['id']}/lines/{$run['lines'][0]['id']}";
+
+        $this->patchJson($url, ['withholding_tax_cents' => 100])->assertUnprocessable();
+        $this->patchJson($url, ['withholding_tax_enabled' => true, 'allowance_cents' => 900])
+            ->assertOk()->assertJsonPath('data.lines.0.withholding_tax_enabled', true)
+            ->assertJsonPath('data.lines.0.withholding_tax_cents', 50_370);
+        $this->getJson("/api/v1/employees/{$employee['id']}")->assertOk()
+            ->assertJsonPath('data.withholding_tax_enabled', true);
+
+        $second = ($this->open)(['period_start' => '2026-09-16', 'period_end' => '2026-09-30'])
+            ->assertCreated()->assertJsonPath('data.lines.0.withholding_tax_enabled', true)->json('data');
+        $this->postJson("/api/v1/payroll/{$second['id']}/approve")->assertOk();
+        $this->patchJson($url, ['withholding_tax_enabled' => false])
+            ->assertOk()->assertJsonPath('data.lines.0.withholding_tax_enabled', false)
+            ->assertJsonPath('data.lines.0.withholding_tax_cents', 0)
+            ->assertJsonPath('data.lines.0.allowance_cents', 900)
+            ->assertJsonPath('data.lines.0.net_cents', 1_378_400);
+        $this->getJson("/api/v1/employees/{$employee['id']}")->assertOk()
+            ->assertJsonPath('data.withholding_tax_enabled', false);
+        $this->getJson("/api/v1/payroll/{$second['id']}")->assertOk()
+            ->assertJsonPath('data.lines.0.withholding_tax_cents', 50_370);
+    });
+
     it('works out all four statutory deductions to the centavo', function (): void {
         ($this->hire)();
 

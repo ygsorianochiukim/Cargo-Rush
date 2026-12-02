@@ -1,19 +1,87 @@
-<app-list-toolbar
-  [count]="rows()?.length ?? null"
-  singular="expense"
-  plural="expenses"
-  actionLabel="Log expense"
-  (add)="list.create()"
-/>
-
-<div class="mb-4 flex justify-end">
-  <a routerLink="/expenses/receipt-archive" class="text-sm font-semibold text-cr-blue hover:underline">
-    Expense archive
-  </a>
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <div role="group" aria-label="Expense views" class="flex flex-wrap gap-2">
+    @for (item of views(); track item.key) {
+      <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-sm font-semibold"
+        [class.bg-cr-blue]="view() === item.key" [class.text-white]="view() === item.key"
+        [class.bg-cr-surface]="view() !== item.key" [attr.aria-pressed]="view() === item.key"
+        (click)="selectView(item.key)">{{ item.label }}</button>
+    }
+  </div>
+  <div class="flex items-center gap-3">
+    <a routerLink="/expenses/receipt-archive" class="text-sm font-semibold text-cr-blue hover:underline">Expense archive</a>
+    @if (canManage()) {
+      <button type="button" class="h-9 rounded-control bg-cr-blue px-3 text-sm font-semibold text-cr-surface"
+        (click)="list.create()">Log expense</button>
+    }
+  </div>
 </div>
 
-<app-scheduled-expenses [categories]="categories()" (changed)="list.refresh()" />
+@if (view() === 'overview' || view() === 'payments') {
+  <app-card [heading]="view() === 'overview' ? 'Expense overview' : 'Truck payments'" icon="wallet" [padded]="false">
+    <div class="flex flex-wrap items-end justify-between gap-3 border-b border-cr-line bg-cr-tint/35 px-4 py-3">
+      @if (view() === 'overview') {
+        <div>
+          <p class="cr-meta">Total expenses</p>
+          @if (overview().report; as report) {
+            <p class="cr-num mt-1 text-2xl font-semibold">{{ fmt.pesos(report.total_cents) }}</p>
+          }
+        </div>
+      } @else {
+        <p class="text-sm text-cr-ink-muted">Wallet payouts to truck owners and partners.</p>
+      }
+      @if (dates(); as range) {
+        <div class="flex flex-wrap items-end gap-2">
+          <app-field label="From">
+            <input type="date" [class]="inputClass" [value]="range.from" [max]="range.to"
+              (change)="setRange('from', $any($event.target).value)" />
+          </app-field>
+          <app-field label="To">
+            <input type="date" [class]="inputClass" [value]="range.to" [min]="range.from"
+              (change)="setRange('to', $any($event.target).value)" />
+          </app-field>
+          @if (!isThisMonth()) {
+            <button type="button" class="h-10 px-2 text-sm font-semibold text-cr-blue" (click)="resetRange()">This month</button>
+          }
+        </div>
+      }
+    </div>
 
+    @if (overview().failed) {
+      <app-error-state message="Could not load the expense overview." (retry)="refreshReport()" />
+    } @else if (view() === 'overview') {
+      @if (overviewCategories().length) {
+        <div role="group" aria-label="Filter by expense category" class="flex flex-wrap gap-2 border-b border-cr-line px-4 py-3">
+          <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold"
+            [class.bg-cr-tint]="!expenseCategory()" [attr.aria-pressed]="!expenseCategory()"
+            (click)="expenseCategory.set('')">All categories</button>
+          @for (category of overviewCategories(); track category.name) {
+            <button type="button" class="flex flex-wrap items-center gap-2 rounded-control border border-cr-line px-3 py-2 text-sm font-semibold"
+              [class.bg-cr-tint]="expenseCategory() === category.name"
+              [attr.aria-pressed]="expenseCategory() === category.name" (click)="expenseCategory.set(category.name)">
+              {{ category.name }}
+              <span class="cr-num text-xs text-cr-ink-muted">{{ fmt.pesos(category.cents) }}</span>
+            </button>
+          }
+        </div>
+      }
+      <app-data-table [rows]="overviewRows()" [columns]="overviewColumns" [minWidth]="680" rowAction="Open expense source"
+        emptyIcon="wallet" emptyTitle="No expenses in this range" emptyBody="Select another date range to view more expenses."
+        (open)="openOverviewLine($event)" />
+    } @else {
+      <app-data-table [rows]="overview().report?.truck_payments ?? null" [columns]="truckPaymentColumns" [minWidth]="520"
+        emptyIcon="wallet" emptyTitle="No truck payments in this range" emptyBody="Select another date range to view more payments." />
+    }
+  </app-card>
+}
+
+@if (view() === 'scheduled') {
+  <app-scheduled-expenses [categories]="categories()" (changed)="list.refresh(); refreshReport()" />
+}
+
+@if (view() === 'entries') {
+<details class="mb-4 rounded-card border border-cr-line bg-cr-surface">
+  <summary class="cursor-pointer px-4 py-3 text-sm font-semibold">Expense report and payroll audit</summary>
+  <div class="px-4 pb-4">
 <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
   <app-card [heading]="isThisMonth() ? 'Spend this month' : 'Spend in range'" icon="wallet">
     @if (report(); as r) {
@@ -175,7 +243,13 @@
   </app-card>
 }
 
+  </div>
+</details>
+}
+
+@if (view() === 'categories') {
 <app-card heading="Categories" icon="tag" class="mt-4 block">
+  @if (canManage()) {
   <div card-actions class="ml-auto">
     <button
       type="button"
@@ -185,6 +259,7 @@
       {{ managingCategories() ? 'Done' : 'Manage' }}
     </button>
   </div>
+  }
 
   @if (categoryNotice(); as notice) {
     <p
@@ -258,7 +333,9 @@
     <div class="cr-skeleton h-8 w-full"></div>
   }
 </app-card>
+}
 
+@if (view() === 'entries') {
 <app-card
   heading="Expense entries"
   icon="wallet"
@@ -269,12 +346,20 @@
   @if (list.error(); as message) {
     <app-error-state [message]="message" (retry)="list.refresh()" />
   } @else {
-    <div class="border-b border-cr-line px-4 py-3">
+    <div class="flex flex-wrap items-end justify-between gap-3 border-b border-cr-line px-4 py-3">
       <app-filter-bar
         label="How it is paid"
         [options]="scheduleFilters()"
         [selected]="schedule()"
         (select)="schedule.set($any($event))" />
+      <app-field label="Category">
+        <select [class]="inputClass" [value]="recordedCategory()" (change)="recordedCategory.set($any($event.target).value)">
+          <option value="">All categories</option>
+          @for (category of categories() ?? []; track category.id) {
+            <option [value]="category.id">{{ category.name }}</option>
+          }
+        </select>
+      </app-field>
     </div>
     <app-data-table
       [columns]="columns"
@@ -282,7 +367,7 @@
       [minWidth]="1000"
       rowAction="Edit expense"
       removeLabel="Archive"
-      [deletable]="true"
+      [deletable]="canManage()"
       [rowLabel]="label"
       emptyIcon="wallet"
       emptyTitle="No expenses logged yet"
@@ -292,3 +377,4 @@
     />
   }
 </app-card>
+}

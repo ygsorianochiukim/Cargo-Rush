@@ -12,6 +12,7 @@ import {
   ScheduledExpenseDetails,
 } from '../../models/expense/expense.model';
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
+import { DateRange, ExpenseOverview } from '../../models/finance/finance.model';
 
 @Injectable({ providedIn: 'root' })
 export class ExpenseService {
@@ -39,6 +40,10 @@ export class ExpenseService {
 
   report(range?: { from: string; to: string }): Observable<ExpenseReport> {
     return this.api.get<ExpenseReport>('expenses/report', range);
+  }
+
+  overview(range?: DateRange): Observable<ExpenseOverview> {
+    return this.api.get<ExpenseOverview>('expenses/overview', range ? { ...range } : undefined);
   }
 
   categories(activeOnly = false): Observable<ExpenseCategory[]> {
