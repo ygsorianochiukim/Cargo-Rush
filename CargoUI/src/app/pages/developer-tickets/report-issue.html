@@ -1,0 +1,66 @@
+@if (!capturing()) {
+  <app-modal [(open)]="open" [locked]="pending()" title="Report an issue" icon="incident" size="lg" (closed)="reset()">
+    @if (submitted()) {
+      <p class="text-sm" role="status">Issue submitted. Follow its progress in My Tickets.</p>
+    } @else {
+      <form id="developer-ticket-form" class="grid gap-4" (ngSubmit)="submit()">
+        <label class="grid gap-1.5 text-sm font-semibold">
+          Issue title
+          <input name="title" [(ngModel)]="title" required maxlength="160" class="h-10 rounded-control border border-cr-line px-3 font-normal" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-semibold">
+          What happened?
+          <textarea name="description" [(ngModel)]="description" required maxlength="5000" rows="4"
+            placeholder="Include the steps and what you expected to happen."
+            class="rounded-control border border-cr-line px-3 py-2 font-normal"></textarea>
+        </label>
+        <div class="grid gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" [disabled]="pending()" (click)="capture()">Snip page</button>
+            <label class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50 cursor-pointer">
+              Upload screenshot
+              <input type="file" class="sr-only" accept="image/png,image/jpeg,image/webp" [disabled]="pending()" #uploadInput
+                (change)="upload(uploadInput)" />
+            </label>
+            @if (preview()) {
+              <button type="button" class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" [disabled]="pending()" (click)="removeScreenshot()">Remove screenshot</button>
+            }
+          </div>
+          <p class="text-xs text-cr-ink-muted">Choose the Cargo Rush tab to capture it. Crop out private information before sending the screenshot to the developer agent.</p>
+          @if (preview()) {
+            <div class="relative w-fit max-w-full select-none overflow-hidden rounded-control border border-cr-line">
+              <img #previewImage [src]="preview()" alt="Screenshot preview. Drag to select an area." draggable="false"
+                class="block max-h-80 max-w-full cursor-crosshair touch-none"
+                (pointerdown)="select($event, previewImage)" (pointermove)="move($event, previewImage)" />
+              @if (selection(); as area) {
+                <span aria-hidden="true" class="pointer-events-none absolute border-2 border-cr-blue"
+                  style="box-shadow: 0 0 0 9999px rgb(0 0 0 / 45%)"
+                  [style.left.%]="area.x * 100" [style.top.%]="area.y * 100"
+                  [style.width.%]="area.width * 100" [style.height.%]="area.height * 100"></span>
+              }
+            </div>
+            <div class="flex items-center gap-2 text-xs text-cr-ink-muted">
+              Drag over the preview to crop it.
+              @if (start()) {
+                <button type="button" class="font-semibold text-cr-blue" [disabled]="pending()" (click)="clearSelection()">Clear crop</button>
+              }
+            </div>
+          }
+        </div>
+        @if (error()) {
+          <p role="alert" class="text-sm text-cr-red">{{ error() }}</p>
+        }
+      </form>
+    }
+    <ng-container modal-footer>
+      @if (submitted()) {
+        <a routerLink="/tickets" (click)="reset()" class="inline-flex items-center rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50">My Tickets</a>
+      } @else {
+        <button type="button" class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" [disabled]="pending()" (click)="reset()">Cancel</button>
+        <button type="submit" form="developer-ticket-form" class="inline-flex items-center rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" [disabled]="pending() || !title.trim() || !description.trim()">
+          {{ pending() ? 'Submitting…' : 'Submit issue' }}
+        </button>
+      }
+    </ng-container>
+  </app-modal>
+}

@@ -5,7 +5,10 @@ declare(strict_types=1);
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\User;
+use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Printing\Printables\TripTicketPrintable;
+use App\Domain\Printing\Services\PrintableRegistry;
+use App\Domain\Printing\Support\Layout;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Trip\Models\DeliveryStore;
@@ -52,6 +55,8 @@ beforeEach(function (): void {
 it('fills the ticket in from the trip, the crew and the truck', function (): void {
     $jeffrey = ($this->helper)('Jeffrey Marba', 'H01-00-000001');
     $john = ($this->helper)('John Paul Trasadas', 'H01-00-000002');
+    $size = TruckSize::create(['key' => 'test-size', 'name' => 'Large truck', 'cbm' => 54, 'status' => 'active']);
+    $this->vehicle->update(['truck_size_id' => $size->id]);
 
     $trip = ($this->trip)(['helper_ids' => [$john->id, $jeffrey->id]]);
 
@@ -68,6 +73,7 @@ it('fills the ticket in from the trip, the crew and the truck', function (): voi
         ->and($ticket['crew']['helper_2'])->toBe('Jeffrey Marba')
         ->and($ticket['vehicle']['plate'])->toBe('NCR 4412')
         ->and($ticket['vehicle']['model'])->toBe($this->vehicle->model)
+        ->and($ticket['vehicle']['size'])->toBe('54 CBM')
         ->and($ticket['issuer'])->toHaveKeys(['name', 'address', 'contact_email', 'logo_url']);
 });
 
@@ -84,14 +90,16 @@ it('shows the start-off date once the trip is dispatched', function (): void {
 
     expect($this->actingAs($this->admin)->getJson($url)->json('data.trip.start_off_at'))
         ->toBe(now()->toIso8601String());
+    $this->getJson($url)->assertJsonPath('data.trip.route_legs.0.at', now()->toIso8601String());
 });
 
-it('lists every store in order with separate confirmation fields and uses saved proof for a single stop', function (): void {
+it('prints the origin and the first and last stops with their own confirmation fields', function (): void {
     $first = DeliveryStore::create(['name' => 'Bugo Highway', 'store_number' => '4180', 'address' => 'National Highway', 'status' => 'active']);
+    $middle = DeliveryStore::create(['name' => 'Middle Stop', 'store_number' => '1234', 'status' => 'active']);
     $last = DeliveryStore::create(['name' => 'Bayabas CDO', 'store_number' => '5944', 'status' => 'active']);
     $printable = app(TripTicketPrintable::class);
 
-    foreach ([[$first->id, $last->id], [$first->id]] as $storeIds) {
+    foreach ([[$first->id, $middle->id, $last->id], [$first->id], []] as $storeIds) {
         $trip = ($this->trip)(['store_ids' => $storeIds, 'destination' => 'Bayabas CDO']);
         $proof = DeliveryLog::where('trip_id', $trip['id'])->sole();
         $proof->update(['receiver_name' => 'Store Receiver', 'delivered_at' => '2026-09-11 03:15:00']);
@@ -99,20 +107,56 @@ it('lists every store in order with separate confirmation fields and uses saved 
         $ticket = $this->getJson("/api/v1/trips/{$trip['id']}/ticket")->assertOk()->json('data');
         $legs = $ticket['trip']['route_legs'];
         $printed = $printable->data($ticket)['pages'][0]['tables']['legs']['rows'];
-        expect($legs[1]['location'])->toBe("Store #4180 - Bugo Highway\nNational Highway")
+        expect($printed[0]['segment'])->toBe('Origin')
+            ->and($printed[0]['location'])->toBe('CDI Cagayan')
+            ->and($legs[0]['signee'])->toBeNull();
+        if ($storeIds === []) {
+            expect($legs)->toHaveCount(2)
+                ->and($printed[1]['segment'])->toBe('First Drop-off')
+                ->and($printed[1]['location'])->toBe('Bayabas CDO')
+                ->and($legs[1]['at'])->toBe($proof->delivered_at->toIso8601String())
+                ->and($printed[1]['signee'])->toContain('Store Receiver');
+
+            continue;
+        }
+        expect($legs[1]['segment'])->toBe('First Drop-off')
+            ->and($legs[1]['location'])->toBe("Store #4180 - Bugo Highway\nNational Highway")
             ->and($legs[1]['dropoff'])->toBeTrue()
             ->and($printed[1]['signee'])->toContain('________________');
 
-        if (count($storeIds) === 2) {
+        if (count($storeIds) === 3) {
             expect($legs[1]['at'])->toBeNull()
+                ->and($legs)->toHaveCount(3)
+                ->and($legs[2]['segment'])->toBe('Last Drop-off')
                 ->and($legs[2]['signee'])->toBeNull()
                 ->and($printed[2]['location'])->toBe('Store #5944 - Bayabas CDO')
                 ->and($printed[2]['time'])->toBe('________________');
+
+            $pdf = $this->get("/api/v1/trips/{$trip['id']}/ticket.pdf")->assertOk()->getContent();
+            expect(preg_match_all('#/Type\s*/Page[^s]#', $pdf))->toBe(1);
         } else {
             expect($legs[1]['at'])->toBe($proof->delivered_at->toIso8601String())
                 ->and($printed[1]['signee'])->toContain('Store Receiver');
         }
     }
+});
+
+it('upgrades a saved trip ticket layout while keeping customised headers', function (): void {
+    $printable = app(TripTicketPrintable::class);
+    $registry = app(PrintableRegistry::class);
+    $legacy = $printable->defaults();
+    $legacy['elements'] = collect($legacy['elements'])
+        ->reject(fn (array $element): bool => str_starts_with($element['id'], 'allowance_')
+            || in_array($element['id'], ['particulars', 'manifest_l3', 'manifest_v3', 'manifest_rule3'], true))
+        ->map(fn (array $element): array => $element['id'] === 'title' ? [...$element, 'text' => 'Custom trip title'] : $element)
+        ->push(Layout::text('cert_heading', 'Certification', 'bottom', 0, 0, 90, 'Certification'))
+        ->values()->all();
+    $registry->save($printable, $legacy);
+
+    $elements = collect($registry->layout($printable)['elements'])->keyBy('id');
+    expect($elements->has('cert_heading'))->toBeFalse()
+        ->and($elements->has('manifest_v3', 'particulars', 'allowance_role0'))->toBeTrue()
+        ->and($elements['title']['text'])->toBe('Custom trip title');
 });
 
 it('carries the dispatch checklist the paper form has', function (): void {
@@ -148,7 +192,7 @@ it('needs trips.view', function (): void {
     $this->actingAs($trucker)->get("/api/v1/trips/{$trip['id']}/ticket.pdf")->assertForbidden();
 });
 
-it('downloads the two-page ticket as a PDF named after the trip', function (): void {
+it('downloads a one-page trip ticket as a PDF named after the trip', function (): void {
     $trip = ($this->trip)();
 
     $response = $this->actingAs($this->admin)->get("/api/v1/trips/{$trip['id']}/ticket.pdf")->assertOk();
@@ -157,7 +201,7 @@ it('downloads the two-page ticket as a PDF named after the trip', function (): v
     expect($response->headers->get('content-type'))->toBe('application/pdf')
         ->and($response->headers->get('content-disposition'))->toContain("trip-ticket-{$trip['reference']}.pdf")
         ->and(substr($pdf, 0, 5))->toBe('%PDF-')
-        ->and(preg_match_all('#/Type\s*/Page[^s]#', $pdf))->toBe(2);
+        ->and(preg_match_all('#/Type\s*/Page[^s]#', $pdf))->toBe(1);
 });
 
 describe('the dispatch checklist, answered on the phone', function (): void {
@@ -205,7 +249,7 @@ describe('the dispatch checklist, answered on the phone', function (): void {
             ->and($ticket['checked']['at'])->not->toBeNull();
     });
 
-    it('keeps an answered checklist on two PDF pages', function (): void {
+    it('keeps the trip ticket on one page when a checklist was answered in the app', function (): void {
         $trip = ($this->trip)();
 
         $this->actingAs($this->marco)->postJson("/api/v1/trips/{$trip['id']}/dispatch-checklist", [
@@ -215,7 +259,7 @@ describe('the dispatch checklist, answered on the phone', function (): void {
 
         $pdf = (string) $this->actingAs($this->admin)->get("/api/v1/trips/{$trip['id']}/ticket.pdf")->assertOk()->getContent();
 
-        expect(preg_match_all('#/Type\s*/Page[^s]#', $pdf))->toBe(2);
+        expect(preg_match_all('#/Type\s*/Page[^s]#', $pdf))->toBe(1);
     });
 
     it('replaces the answers when the sheet is answered again', function (): void {

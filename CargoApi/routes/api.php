@@ -23,6 +23,9 @@ use App\Domain\Customer\Controllers\PortalController;
 use App\Domain\Customer\Controllers\ShipperRegistrationController;
 use App\Domain\Dashboard\Controllers\DashboardController;
 use App\Domain\Delivery\Controllers\DeliveryController;
+use App\Domain\DeveloperTicket\Controllers\DeveloperTicketController;
+use App\Domain\DeveloperTicket\Controllers\TicketRunnerController;
+use App\Domain\DeveloperTicket\Http\BindTicketRunner;
 use App\Domain\Dispatch\Controllers\DispatchController;
 use App\Domain\Driver\Controllers\DriverController;
 use App\Domain\Finance\Controllers\DiscordExpenseReceiptController;
@@ -92,6 +95,13 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('v1')->group(function (): void {
+    Route::prefix('developer-ticket-runner')->middleware(BindTicketRunner::class)->group(function (): void {
+        Route::post('claim', [TicketRunnerController::class, 'claim']);
+        Route::get('pull-requests', [TicketRunnerController::class, 'pullRequests']);
+        Route::get('{id}/screenshot', [TicketRunnerController::class, 'screenshot'])->whereUlid('id');
+        Route::post('{id}/complete', [TicketRunnerController::class, 'complete'])->whereUlid('id');
+        Route::patch('{id}/sync', [TicketRunnerController::class, 'sync'])->whereUlid('id');
+    });
 
     /* ------------------------------------------------------------- Public */
 
@@ -1431,6 +1441,14 @@ Route::prefix('v1')->group(function (): void {
         });
 
         /* --------------------------------------------------------- Support */
+
+        Route::get('developer-tickets', [DeveloperTicketController::class, 'index']);
+        Route::get('developer-tickets/all', [DeveloperTicketController::class, 'companyIndex'])
+            ->middleware('permission:'.Permission::DEVELOPER_ACCESS);
+        Route::post('developer-tickets', [DeveloperTicketController::class, 'store'])->middleware('throttle:10,1');
+        Route::get('developer-tickets/{developerTicket}/screenshot', [DeveloperTicketController::class, 'screenshot']);
+        Route::patch('developer-tickets/{developerTicket}', [DeveloperTicketController::class, 'review'])
+            ->middleware('permission:'.Permission::DEVELOPER_ACCESS);
 
         /**
          * The driver's own incidents — reported from the road, on `cargoApp`.

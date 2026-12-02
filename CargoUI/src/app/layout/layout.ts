@@ -35,6 +35,7 @@ import { PaymentForm } from '../shared/payment-dialog';
 import { RecordForm } from '../shared/record-form';
 import { TripDialog } from '../shared/trip-dialog';
 import { TripForm } from '../shared/trip-form';
+import { ReportIssue } from '../pages/developer-tickets/report-issue';
 import { Sidebar } from './sidebar';
 
 type Breakpoint = 'wide' | 'rail' | 'drawer' | 'mobile';
@@ -52,6 +53,7 @@ type Breakpoint = 'wide' | 'rail' | 'drawer' | 'mobile';
     RecordForm,
     PaymentForm,
     ConfirmHost,
+    ReportIssue,
   ],
   templateUrl: './layout.html',
 })
@@ -70,6 +72,13 @@ export class Layout {
   protected readonly drawerOpen = signal(false);
 
   protected readonly unread = signal(0);
+  protected readonly reportOpen = signal(false);
+  protected readonly reportPage = signal('/');
+
+  protected reportIssue(): void {
+    this.reportPage.set(this.router.url.split(/[?#;]/, 1)[0]);
+    this.reportOpen.set(true);
+  }
 
   protected readonly title = toSignal(
     this.router.events.pipe(

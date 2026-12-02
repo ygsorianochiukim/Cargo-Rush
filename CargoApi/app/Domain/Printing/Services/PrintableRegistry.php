@@ -71,6 +71,7 @@ class PrintableRegistry
         }
 
         if ($printable instanceof TripTicketPrintable) {
+            $this->upgradeTripTicket($layout, $defaults);
             $signee = collect($defaults['elements'])->firstWhere('id', 'legs')['columns'];
             $signee = collect($signee)->firstWhere('key', 'signee');
             foreach ($layout['elements'] as &$element) {
@@ -82,6 +83,24 @@ class PrintableRegistry
         }
 
         return $layout;
+    }
+
+    private function upgradeTripTicket(array &$layout, array $defaults): void
+    {
+        $removed = ['cert_top', 'cert_heading', 'cert_text', 'cert_sign_line', 'cert_sign', 'cert_date', 'cert_bottom',
+            'received_heading', 'received_sign_line', 'received_sign', 'received_date'];
+        $elements = collect($layout['elements'])->reject(fn (array $element): bool => in_array($element['id'], $removed, true));
+
+        if (! $elements->contains('id', 'particulars') && ! $elements->contains('id', 'manifest_v3')) {
+            $added = collect($defaults['elements'])->filter(fn (array $element): bool => in_array($element['id'], [
+                'manifest_l3', 'manifest_v3', 'manifest_rule3', 'particulars',
+            ], true) || str_starts_with($element['id'], 'allowance_'));
+            $elements = $elements->concat($added);
+            $layout['top_height'] = max($layout['top_height'], $defaults['top_height']);
+            $layout['bottom_height'] = $defaults['bottom_height'];
+        }
+
+        $layout['elements'] = $elements->values()->all();
     }
 
     public function customised(Printable $printable): bool

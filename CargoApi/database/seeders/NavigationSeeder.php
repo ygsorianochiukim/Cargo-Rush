@@ -66,6 +66,7 @@ class NavigationSeeder extends Seeder
 
             ['incidents', 'Incident Management', 'incident', '/incidents', 800, false, true, 'Support', 'incidents.view', 'incidents.open'],
             ['notifications', 'Notifications', 'bell', '/notifications', 810, false, true, 'Support', 'notifications.view', 'notifications.unread'],
+            ['my-tickets', 'My Tickets', 'inbox', '/tickets', 820, false, true, 'Support', null, null],
 
             ['access', 'Roles', 'shield', '/access', 900, false, true, 'Administration', 'access.view', null],
             ['zoning', 'Zoning', 'map-pin', '/zoning', 910, false, true, 'Administration', 'company.manage', null],
@@ -76,6 +77,7 @@ class NavigationSeeder extends Seeder
             ['marketing', 'Marketing', 'tag', '/marketing', 960, false, true, 'Administration', 'company.manage', null],
 
             ['automation', 'Automation Dashboard', 'gauge', '/automation', 1000, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],
+            ['developer-tickets', 'Reported Issues', 'inbox', '/developer-tickets', 1010, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],
 
             ['cargo', 'Cargo', 'shipments', '/cargo', 1100, true, false, 'Driver', 'delivery.view', null],
             ['tracking', 'Tracking', 'map-pin', '/tracking', 1110, true, false, 'Driver', 'gps.write', null],

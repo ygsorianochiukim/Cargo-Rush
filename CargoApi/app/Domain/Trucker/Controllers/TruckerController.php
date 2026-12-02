@@ -56,9 +56,10 @@ class TruckerController extends ApiController
         $details = $request->validate([
             'name' => ['required', 'string', 'max:160'],
             'business_name' => ['nullable', 'string', 'max:160'],
-            'phone' => ['required', 'string', 'max:40'],
+            'phone' => ['nullable', 'string', 'max:40'],
         ]);
 
+        $details['phone'] ??= '';
         $owner = Trucker::create([...$details, 'status' => StatusValue::Active, 'is_online' => false]);
 
         return $this->item(new TruckerResource($owner->refresh()), status: 201);

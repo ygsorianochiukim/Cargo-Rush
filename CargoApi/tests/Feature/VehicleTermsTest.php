@@ -56,8 +56,8 @@ describe('the driver', function (): void {
 });
 
 describe('the terms', function (): void {
-    it('lets the office register a truck owner and assign them without a mobile account', function (): void {
-        $details = ['name' => 'Ana Reyes', 'business_name' => 'Reyes Hauling', 'phone' => '09171234567'];
+    it('lets the office register a truck owner and assign them without a mobile account', function (array $contact): void {
+        $details = ['name' => 'Ana Reyes', 'business_name' => 'Reyes Hauling', ...$contact];
         $role = app(AccessService::class)->createRole(['name' => 'Truckers viewer', 'permissions' => ['truckers.view']]);
         $viewer = User::factory()->create(['role' => $role->key]);
 
@@ -65,12 +65,13 @@ describe('the terms', function (): void {
         $owner = $this->actingAs($this->admin)->postJson('/api/v1/truckers/owners', $details)
             ->assertCreated()
             ->assertJsonPath('data.user_id', null)
+            ->assertJsonPath('data.phone', $contact['phone'] ?? '')
             ->assertJsonPath('data.status', 'active')
             ->assertJsonPath('data.can_take_work', false)
             ->json('data.id');
 
         $this->getJson('/api/v1/vehicles/owners')->assertOk()
-            ->assertJsonFragment(['id' => $owner, ...$details]);
+            ->assertJsonFragment(['id' => $owner, ...$details, 'phone' => $contact['phone'] ?? '']);
 
         $vehicle = ($this->add)(['arrangement' => 'subcontracted', 'owner_trucker_id' => $owner])
             ->assertCreated()->assertJsonPath('data.owner_trucker_id', $owner)
@@ -84,7 +85,11 @@ describe('the terms', function (): void {
             ->assertJsonPath('data.owner_trucker_id', $replacement->id)->assertJsonPath('data.capacity_kg', 5_000);
         $this->patchJson($url, ['owner_trucker_id' => null])->assertUnprocessable()
             ->assertJsonValidationErrors('owner_trucker_id');
-    });
+    })->with([
+        'with a contact number' => [['phone' => '09171234567']],
+        'with a blank contact field' => [['phone' => '']],
+        'without a contact field' => [[]],
+    ]);
 
     it('lists selectable owner details for vehicle managers and scopes assignments to the company', function (): void {
         $owner = Trucker::factory()->approved()->create([

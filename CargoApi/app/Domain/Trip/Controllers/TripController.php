@@ -8,7 +8,6 @@ use App\Domain\Customer\DTO\CustomerData;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Customer\Services\CustomerService;
 use App\Domain\Delivery\DTO\ProofData;
-use App\Domain\Printing\Printables\TripTicketChecklistPrintable;
 use App\Domain\Printing\Printables\TripTicketPrintable;
 use App\Domain\Printing\Services\PrintRenderer;
 use App\Domain\Shared\Enums\StatusValue;
@@ -67,13 +66,13 @@ class TripController extends ApiController
         Trip $trip,
         TripTicketService $tickets,
         TripTicketPrintable $front,
-        TripTicketChecklistPrintable $checklist,
         PrintRenderer $renderer,
     ): Response {
         $ticket = $tickets->build($trip);
 
-        return $renderer->downloadParts(
-            [[$front, $front->data($ticket)], [$checklist, $checklist->data($ticket)]],
+        return $renderer->download(
+            $front,
+            $front->data($ticket),
             'trip-ticket-'.$ticket['trip']['reference'].'.pdf',
         );
     }

@@ -65,6 +65,7 @@ class PrintRenderer
             }
 
             return [
+                'key' => $printable->key(),
                 'layout' => $layout,
                 'pages' => $data['pages'] ?? [],
                 'contentWidth' => $pageWidth - 2 * (float) $layout['margin'],

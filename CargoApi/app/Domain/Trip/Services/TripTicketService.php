@@ -108,6 +108,7 @@ class TripTicketService
             'vehicle' => [
                 'plate' => $vehicle?->plate,
                 'model' => $vehicle?->model,
+                'size' => $size?->cbm ? "{$size->cbm} CBM" : ($size?->name ?: ($vehicle?->wheels ? "{$vehicle->wheels}-wheeler" : null)),
                 'type' => $this->type(
                     $category?->name,
                     $size?->name,
@@ -135,46 +136,46 @@ class TripTicketService
     private function routeLegs(Trip $trip): array
     {
         $destination = $trip->dropoff_place ?: $trip->destination;
-        $stops = $trip->delivery_stops ?? [];
-        $dropoffs = [];
+        $stops = array_values($trip->delivery_stops ?? []);
+        $origin = $this->routeLeg('Origin', (string) ($trip->pickup_place ?: $trip->origin));
+        $origin['at'] = $trip->dispatchRecord?->dispatched_at?->toIso8601String();
+        $legs = [$origin];
 
+        if ($stops === []) {
+            $description = array_unique(array_filter([$destination, $trip->warehouse_name, $trip->store_description]));
+            $legs[] = $this->routeLeg('First Drop-off', implode("\n", $description), dropoff: true);
+        }
+
+        $last = array_key_last($stops);
         foreach ($stops as $index => $stop) {
+            if ($index !== 0 && $index !== $last) {
+                continue;
+            }
             $number = trim((string) ($stop['store_number'] ?? ''));
             $name = trim((string) ($stop['name'] ?? ''));
             $address = trim((string) ($stop['address'] ?? ''));
-            if ($address === '' && $index === array_key_last($stops) && $destination !== $name) {
+            if ($address === '' && $index === $last && $destination !== $name) {
                 $address = (string) $destination;
             }
             $store = implode(' - ', array_filter([$number === '' ? '' : "Store #{$number}", $name === $number ? '' : $name]));
             $description = array_filter([$store, $address]);
-            $dropoffs[] = $this->routeLeg('Drop-off '.($index + 1), implode("\n", $description), dropoff: true);
-        }
-
-        if ($dropoffs === []) {
-            $description = array_unique(array_filter([$destination, $trip->warehouse_name, $trip->store_description]));
-            $dropoffs[] = $this->routeLeg('First Drop-off', implode("\n", $description), dropoff: true);
-            if (($trip->trip_type ?? 'normal') === 'normal') {
-                $dropoffs[] = $this->routeLeg('Last Drop-off', '', dropoff: true);
-            }
+            $legs[] = $this->routeLeg($index === 0 ? 'First Drop-off' : 'Last Drop-off', implode("\n", $description), dropoff: true);
         }
 
         // The saved proof is trip-wide. A multi-store ticket needs confirmation at each stop.
-        if (count($dropoffs) === 1) {
-            $dropoffs[0]['at'] = $trip->deliveryLog?->delivered_at?->toIso8601String();
-            $dropoffs[0]['signee'] = $trip->deliveryLog?->receiver_name;
+        if (count($stops) <= 1) {
+            $index = array_key_last($legs);
+            $legs[$index]['at'] = $trip->deliveryLog?->delivered_at?->toIso8601String();
+            $legs[$index]['signee'] = $trip->deliveryLog?->receiver_name;
         }
 
-        return [
-            $this->routeLeg('Origin / Departure', (string) ($trip->pickup_place ?: $trip->origin), $trip->dispatchRecord?->dispatched_at?->toIso8601String()),
-            ...$dropoffs,
-            $this->routeLeg('Final Return Hub', ''),
-        ];
+        return $legs;
     }
 
     /** @return array{segment: string, location: string, at: ?string, signee: ?string, dropoff: bool} */
-    private function routeLeg(string $segment, string $location, ?string $at = null, bool $dropoff = false): array
+    private function routeLeg(string $segment, string $location, bool $dropoff = false): array
     {
-        return ['segment' => $segment, 'location' => $location, 'at' => $at, 'signee' => null, 'dropoff' => $dropoff];
+        return ['segment' => $segment, 'location' => $location, 'at' => null, 'signee' => null, 'dropoff' => $dropoff];
     }
 
     /** @return list<array{section: string, items: list<array{key: string, label: string}>}> */

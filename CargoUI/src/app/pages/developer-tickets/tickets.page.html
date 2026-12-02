@@ -1,0 +1,89 @@
+<section class="overflow-hidden rounded-panel border border-cr-line bg-cr-surface shadow-panel">
+  <header class="flex flex-wrap items-center justify-between gap-3 border-b border-cr-line px-4 py-3">
+    <h2 class="font-semibold">{{ reviewing ? 'Company tickets' : 'Issues you reported' }}</h2>
+    <button class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" type="button" [disabled]="loading() || busy()" (click)="load()">Refresh</button>
+  </header>
+  @if (error()) {
+    <p role="alert" class="border-b border-cr-line px-4 py-3 text-sm text-cr-red">{{ error() }}</p>
+  }
+  <div class="overflow-x-auto">
+    <table class="w-full min-w-[38rem] text-left text-sm">
+      <thead class="bg-cr-tint text-cr-ink-muted">
+        <tr>
+          <th scope="col" class="px-4 py-3">Issue</th>
+          @if (reviewing) { <th scope="col" class="px-4 py-3">Reporter</th> }
+          <th scope="col" class="px-4 py-3">Reported</th>
+          <th scope="col" class="px-4 py-3">Status</th>
+          <th scope="col" class="px-4 py-3">Pull request</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (ticket of tickets(); track ticket.id) {
+          <tr class="border-b border-cr-line">
+            <td class="px-4 py-3">
+              <button type="button" class="inline-flex items-center gap-1 text-left font-semibold text-cr-blue"
+                [attr.aria-expanded]="expanded() === ticket.id" (click)="expanded.set(expanded() === ticket.id ? null : ticket.id)">
+                <app-icon name="chevron-right" [size]="14" [class.rotate-90]="expanded() === ticket.id" />
+                {{ ticket.title }}
+              </button>
+              <div class="pl-5 text-xs text-cr-ink-muted">{{ ticket.page }}</div>
+            </td>
+            @if (reviewing) { <td class="px-4 py-3">{{ ticket.reporter_name }}</td> }
+            <td class="whitespace-nowrap px-4 py-3">{{ ticket.created_at | date:'mediumDate' }}</td>
+            <td class="px-4 py-3"><span class="rounded-full bg-cr-tint px-2 py-1 text-xs">{{ statusLabels[ticket.status] }}</span></td>
+            <td class="px-4 py-3">
+              @if (ticket.pr_url && ticket.pr_status) {
+                <a [href]="ticket.pr_url" target="_blank" rel="noopener noreferrer" class="font-semibold text-cr-blue">#{{ ticket.pr_number }}</a>
+                <div class="text-xs text-cr-ink-muted">{{ prLabels[ticket.pr_status] }}</div>
+              } @else {
+                <span class="text-cr-ink-muted">—</span>
+              }
+            </td>
+          </tr>
+          @if (expanded() === ticket.id) {
+            <tr class="border-b border-cr-line bg-cr-tint/30">
+              <td [attr.colspan]="reviewing ? 5 : 4" class="space-y-3 px-5 py-4">
+                <p class="whitespace-pre-wrap break-words">{{ ticket.description }}</p>
+                @if (ticket.agent_summary) {
+                  <div>
+                    <h3 class="mb-1 font-semibold">Agent update</h3>
+                    <p class="whitespace-pre-wrap break-words">{{ ticket.agent_summary }}</p>
+                  </div>
+                }
+                <div class="flex flex-wrap gap-2">
+                  @if (ticket.has_screenshot) {
+                    <button class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" type="button" (click)="download(ticket)">Download screenshot</button>
+                  }
+                  @if (reviewing) {
+                    @if (retryable(ticket)) {
+                      <button class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" type="button" [disabled]="busy()" (click)="update(ticket, 'retry')">Retry agent</button>
+                    }
+                    @if (['queued', 'merged', 'closed', 'needs_attention'].includes(ticket.status)) {
+                      <button class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" type="button" [disabled]="busy()" (click)="update(ticket, 'resolve')">Mark resolved</button>
+                    }
+                    @if (ticket.status === 'resolved' && !ticket.pr_number) {
+                      <button class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" type="button" [disabled]="busy()" (click)="update(ticket, 'reopen')">Reopen</button>
+                    }
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        } @empty {
+          <tr>
+            <td [attr.colspan]="reviewing ? 5 : 4" class="px-4 py-8 text-center text-cr-ink-muted">
+              {{ loading() ? 'Loading tickets…' : error() ? 'Tickets unavailable.' : 'No tickets yet.' }}
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (lastPage() > 1) {
+    <footer class="flex items-center justify-end gap-3 px-4 py-3 text-sm">
+      <button class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" type="button" [disabled]="loading() || page() === 1" (click)="load(page() - 1)">Previous</button>
+      <span>{{ page() }} / {{ lastPage() }}</span>
+      <button class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" type="button" [disabled]="loading() || page() === lastPage()" (click)="load(page() + 1)">Next</button>
+    </footer>
+  }
+</section>

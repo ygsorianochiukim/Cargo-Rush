@@ -34,7 +34,7 @@ class TripTicketPrintable implements Printable
 
     public function description(): string
     {
-        return 'Page 1 of the trip ticket: crew, manifest, route log, expenses and certification.';
+        return 'Trip crew, vehicle size, route log, expenses and allowance approvals.';
     }
 
     public function orientation(): string
@@ -64,6 +64,7 @@ class TripTicketPrintable implements Printable
                 ['key' => 'liters', 'label' => 'Liters', 'align' => 'center'],
                 ['key' => 'total', 'label' => 'Total Amount', 'align' => 'right'],
             ],
+            'particulars' => TripTicketChecklistPrintable::particularColumns(),
         ];
     }
 
@@ -94,6 +95,17 @@ class TripTicketPrintable implements Printable
             return $elements;
         };
 
+        $approvals = [
+            L::text('allowance_request', 'Allowance request type', 'bottom', 0, 0, 190, 'Request Type:  ☐ Fuel     ☐ Bank Transfer     ☐ Allowance     ☐ Other', ['size' => 8]),
+        ];
+        foreach ([['Checked by', 'Operations Supervisor'], ['Prepared by', 'Admin Manager'], ['Approved by', 'General Manager'], ['Disbursed by', 'Finance / Disbursement Manager']] as $column => [$role, $title]) {
+            $x = $column * 47.5;
+            $approvals[] = L::text('allowance_role'.$column, $role, 'bottom', $x + 1, 6, 45, $role.':', ['size' => 8]);
+            $approvals[] = L::line('allowance_line'.$column, $role.' line', 'bottom', $x + 2.5, 15, 42.5, '#333333');
+            $approvals[] = L::text('allowance_caption'.$column, $role.' caption', 'bottom', $x, 15.5, 47.5, 'Signature Over Printed Name', ['size' => 7, 'align' => 'center']);
+            $approvals[] = L::text('allowance_title'.$column, $role.' title', 'bottom', $x, 19, 47.5, $title, ['size' => 7, 'italic' => true, 'align' => 'center']);
+        }
+
         return L::make([
             L::image('logo', 'Logo', 'top', 0, 0, 16, 16),
             L::text('company_name', 'Company name', 'top', 19, 0.5, 170, '{{company.name}}', ['size' => 12, 'bold' => true, 'upper' => true]),
@@ -113,23 +125,18 @@ class TripTicketPrintable implements Printable
                 ['Truck Model:', '{{vehicle.model}}', 'Plate / Body No.:', '{{vehicle.plate}}'],
                 ['Client Name:', '{{customer.name}}', 'Waybill / DR No.:', ''],
                 ['Cargo Details:', '{{trip.cargo}}', 'Weight / Volume:', '{{trip.weight}}'],
+                ['Truck Size:', '{{vehicle.size}}'],
             ]),
 
             L::table('legs', 'Route, mileage and time log', 'legs', $tables['legs'], 1, ['title' => 'Route, Mileage & Time Log', 'color' => self::DARK, 'space_before' => 0]),
-            L::table('expenses', 'Trip expenses and fuel', 'expenses', $tables['expenses'], 2, ['title' => 'Trip Expenses & Fuel Tracking', 'color' => self::DARK, 'space_before' => 6]),
+            L::table('expenses', 'Trip expenses and fuel', 'expenses', $tables['expenses'], 2, ['title' => 'Trip Expenses & Fuel Tracking', 'color' => self::DARK, 'space_before' => 3]),
 
-            L::line('cert_top', 'Certification top', 'bottom', 0, 2, 190, '#333333'),
-            L::text('cert_heading', 'Certification heading', 'bottom', 0, 4, 93, 'Certification', ['size' => 9.5, 'bold' => true, 'upper' => true, 'align' => 'center']),
-            L::text('cert_text', 'Certification text', 'bottom', 4, 9.5, 85, 'I hereby certify that all information and entries in this Official Trip Ticket are true and correct.', ['size' => 8.5, 'align' => 'center']),
-            L::line('cert_sign_line', 'Driver signature line', 'bottom', 8, 32, 77, '#333333'),
-            L::text('cert_sign', 'Driver signature caption', 'bottom', 0, 33, 93, 'Driver or Helper Signature Over Printed Name', ['size' => 8, 'align' => 'center']),
-            L::text('cert_date', 'Driver date line', 'bottom', 4, 41, 85, 'Date & Time: ______________________', ['size' => 8.5]),
-            L::text('received_heading', 'Received by heading', 'bottom', 97, 4, 93, 'Received By:', ['size' => 9.5, 'bold' => true, 'upper' => true, 'align' => 'center']),
-            L::line('received_sign_line', 'Received by signature line', 'bottom', 105, 32, 77, '#333333'),
-            L::text('received_sign', 'Received by caption', 'bottom', 97, 33, 93, 'Operations or Admin Signature Over Printed Name', ['size' => 8, 'align' => 'center']),
-            L::text('received_date', 'Received by date line', 'bottom', 101, 41, 85, 'Date & Time: ______________________', ['size' => 8.5]),
-            L::line('cert_bottom', 'Certification bottom', 'bottom', 0, 48, 190, '#333333'),
-        ], 91, 50, 10);
+            L::table('particulars', 'Allowance disbursement', 'particulars', $tables['particulars'], 3, ['title' => 'Allowance Disbursement', 'color' => self::DARK, 'space_before' => 3]),
+            ...$approvals,
+            L::text('allowance_received', 'Disbursement receiver signature', 'bottom', 0, 27, 100, 'Received by / Signature: ___________________________', ['size' => 8]),
+            L::text('allowance_received_at', 'Disbursement date and time', 'bottom', 104, 27, 86, 'Date / Time: ___________________________', ['size' => 8]),
+            L::text('allowance_warning', 'Disbursement warning', 'bottom', 0, 33, 190, 'No funds released or units dispatched without complete approvals and compliance.', ['size' => 7.5, 'bold' => true, 'upper' => true, 'align' => 'center', 'color' => TripTicketChecklistPrintable::WARNING]),
+        ], 97, 38, 10);
     }
 
     public function sample(): array
@@ -172,6 +179,7 @@ class TripTicketPrintable implements Printable
                         ], self::EXPENSES),
                         'foot' => [['item' => 'TOTAL', 'receipt' => '', 'price' => '', 'liters' => '', 'total' => '']],
                     ],
+                    'particulars' => TripTicketChecklistPrintable::particulars($values),
                 ],
             ]],
         ];
