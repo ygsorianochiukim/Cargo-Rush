@@ -1,0 +1,294 @@
+@if (summary(); as slip) {
+  <div class="cr-no-print mx-auto mb-3 flex max-w-4xl flex-wrap items-center justify-between gap-2">
+    <button type="button" (click)="summary.set(null)"
+      class="inline-flex items-center gap-1 rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue">
+      <app-icon name="chevron-left" [size]="16" /> Back to crew totals
+    </button>
+    <button type="button" (click)="printSummary()"
+      class="rounded-control bg-cr-blue px-4 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover">
+      Print payslip
+    </button>
+  </div>
+
+  <article class="crew-payslip mx-auto max-w-4xl rounded-card border border-cr-line bg-cr-surface p-5 shadow-card sm:p-8"
+    aria-labelledby="crew-payslip-title">
+    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-cr-line pb-4">
+      <img #payslipLogo src="brand/logo-full.png" width="880" height="232" alt="CargoRush"
+        class="h-auto w-48 max-w-full object-contain" />
+      <div>
+        <h2 id="crew-payslip-title" class="text-xl font-semibold">Crew cutoff payslip</h2>
+        <p class="mt-1 text-sm text-cr-ink-muted">{{ cutoffRange(slip.period.start, slip.period.end) }}</p>
+      </div>
+    </header>
+
+    <div class="my-4 flex flex-wrap items-end justify-between gap-2">
+      <div>
+        <p class="text-lg font-semibold">{{ slip.person.name }}</p>
+        <p class="text-sm text-cr-ink-muted">
+          {{ slip.person.role }} @if (slip.person.employeeNo) { · {{ slip.person.employeeNo }} }
+        </p>
+      </div>
+      <p class="text-sm font-medium">{{ slip.person.trips.length }} {{ slip.person.trips.length === 1 ? 'trip' : 'trips' }}</p>
+    </div>
+
+    <h3 class="mb-2 font-semibold">Trip income</h3>
+    <table class="w-full border-collapse text-left text-xs" aria-label="Payslip trip income">
+      <thead class="border-y border-cr-line">
+        <tr>
+          <th scope="col" class="px-2 py-2">Date</th>
+          <th scope="col" class="px-2 py-2">Trip / truck</th>
+          <th scope="col" class="px-2 py-2">Route</th>
+          <th scope="col" class="px-2 py-2 text-right">Recorded salary</th>
+          <th scope="col" class="px-2 py-2 text-right">Trip pay</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-cr-line">
+        @for (detail of slip.person.trips; track detail.trip.id) {
+          <tr>
+            <td class="px-2 py-2">{{ fmt.date(detail.trip.on + 'T00:00:00') }}</td>
+            <th scope="row" class="px-2 py-2 font-semibold">
+              {{ detail.trip.reference }}
+              @if (detail.trip.plate) { <span class="block font-normal">{{ detail.trip.plate }}</span> }
+            </th>
+            <td class="px-2 py-2">{{ detail.trip.origin || '—' }} → {{ detail.trip.destination || '—' }}</td>
+            <td class="cr-num px-2 py-2 text-right">{{ detail.salary === null ? '—' : fmt.pesos(detail.salary) }}</td>
+            <td class="cr-num px-2 py-2 text-right">
+              {{ detail.pay === null ? '—' : fmt.pesos(detail.pay) }}
+              @if (detail.withheldReason) { <span class="block text-cr-ink-muted">{{ detail.withheldReason }}</span> }
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="px-2 py-2 text-cr-ink-muted">No trips in this cutoff.</td></tr>
+        }
+      </tbody>
+    </table>
+
+    <h3 class="mb-2 mt-5 font-semibold">Deductions</h3>
+    <table class="w-full border-collapse text-left text-xs" aria-label="Payslip deductions">
+      <thead class="border-y border-cr-line">
+        <tr>
+          <th scope="col" class="px-2 py-2">Type</th>
+          <th scope="col" class="px-2 py-2">Note</th>
+          <th scope="col" class="px-2 py-2 text-right">Amount</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-cr-line">
+        @for (entry of slip.person.deductions; track entry.id) {
+          <tr>
+            <th scope="row" class="px-2 py-2 font-medium">{{ deductionLabels[entry.kind] }}</th>
+            <td class="px-2 py-2">{{ entry.note || '—' }}</td>
+            <td class="cr-num px-2 py-2 text-right">{{ fmt.pesos(entry.amount_cents) }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="3" class="px-2 py-2 text-cr-ink-muted">No recorded deductions.</td></tr>
+        }
+      </tbody>
+    </table>
+
+    <dl class="ml-auto mt-5 grid max-w-sm grid-cols-[1fr_auto] gap-x-6 gap-y-2 border-y border-cr-line py-3 text-sm">
+      <dt>Total recorded salary</dt>
+      <dd class="cr-num text-right">{{ slip.person.salary === null ? '—' : fmt.pesos(slip.person.salary) }}</dd>
+      <dt>Total trip pay</dt>
+      <dd class="cr-num text-right">{{ slip.person.pay === null ? '—' : fmt.pesos(slip.person.pay) }}</dd>
+      <dt>Total deductions</dt>
+      <dd class="cr-num text-right">{{ fmt.pesos(slip.person.deducted) }}</dd>
+      <dt class="font-semibold">Net trip pay</dt>
+      <dd class="cr-num text-right font-semibold">{{ slip.person.pay === null ? '—' : fmt.pesos(slip.person.pay - slip.person.deducted) }}</dd>
+    </dl>
+  </article>
+}
+<div [hidden]="summary() !== null">
+<app-card heading="Crew totals by cutoff" icon="route" [padded]="false">
+  <div class="flex flex-wrap items-center gap-3 border-b border-cr-line bg-cr-tint/35 px-4 py-3">
+    @let cutoff = period();
+    <nav aria-label="Payroll cutoff" class="flex min-w-0 items-center gap-1 rounded-card border border-cr-line bg-cr-surface p-1.5 shadow-card sm:gap-2">
+      <button type="button" aria-label="Previous cutoff" [disabled]="!period()" (click)="moveCutoff(-1)"
+        class="grid size-10 shrink-0 place-items-center rounded-control bg-cr-tint/65 text-cr-blue hover:bg-cr-tint disabled:bg-transparent disabled:opacity-50">
+        <app-icon name="chevron-left" [size]="18" />
+      </button>
+      <div class="relative min-w-0 rounded-control px-2 py-1 hover:bg-cr-tint/35 focus-within:ring-2 focus-within:ring-cr-blue">
+        <p class="text-[10px] font-semibold tracking-wide text-cr-blue uppercase">Payroll cutoff</p>
+        <p aria-live="polite" class="mt-1 flex items-center gap-1.5 text-sm font-semibold tabular-nums">
+          {{ cutoff ? cutoffRange(cutoff.start, cutoff.end) : 'Select cutoff' }}
+          <app-icon name="chevron-right" [size]="13" class="rotate-90 text-cr-ink-muted" />
+        </p>
+        <select aria-label="Jump to a payroll cutoff" [value]="period()?.start ?? ''" [disabled]="!period()"
+          class="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default"
+          (change)="selectedStart.set($any($event.target).value)">
+          @if (!period()) { <option value="">Select cutoff</option> }
+          @for (option of periods()?.data ?? []; track option.start) {
+            <option [value]="option.start" [selected]="period()?.start === option.start">{{ cutoffRange(option.start, option.end) }}</option>
+          }
+        </select>
+      </div>
+      <button type="button" aria-label="Next cutoff" [disabled]="!period()" (click)="moveCutoff(1)"
+        class="grid size-10 shrink-0 place-items-center rounded-control bg-cr-tint/65 text-cr-blue hover:bg-cr-tint disabled:bg-transparent disabled:opacity-50">
+        <app-icon name="chevron-right" [size]="18" />
+      </button>
+    </nav>
+    <label class="grid gap-1">
+      <span class="cr-meta">Month</span>
+      <input type="month" [value]="month()" [class]="inputClass"
+        (change)="chooseMonth($any($event.target).value)" />
+    </label>
+    <a routerLink="/crew-pay-report" class="ml-auto self-center text-sm font-semibold text-cr-blue hover:underline">
+      Crew pay history
+    </a>
+  </div>
+
+  @if (periodsState().failed) {
+    <div class="p-4"><app-error-state message="Could not load payroll cutoffs." (retry)="retryPeriods()" /></div>
+  } @else if (tripsState().failed) {
+    <div class="p-4"><app-error-state message="Could not load crew totals for this cutoff." (retry)="retryTrips()" /></div>
+  } @else if (tripsState().rows; as people) {
+    @if (people.length === 0) {
+      <div class="p-4"><app-empty-state icon="route" title="No crew records in this cutoff" /></div>
+    } @else {
+      <p class="px-4 pt-3 text-xs text-cr-ink-muted">Trip pay uses recorded amounts or contract rates before deductions.</p>
+      <app-table-view #crewTable [rows]="people" label="Search drivers or helpers"
+        [fields]="['name', 'role', 'salary', 'pay']">
+        <div class="overflow-x-auto">
+          <table class="w-full min-w-[780px] text-left text-[13px]" aria-label="Crew totals by payroll cutoff">
+            <thead class="bg-cr-tint">
+              <tr>
+                <th scope="col" class="cr-th px-4 py-2.5">Crew member</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right">Total trips</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right">Total recorded salary</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right">Total trip pay</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right">Deductions</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right">Net trip pay</th>
+                <th scope="col" class="cr-th px-4 py-2.5 text-right"><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-cr-line">
+              @for (person of crewTable.page(); track person.id) {
+                <tr class="hover:bg-cr-tint/35">
+                  <th scope="row" class="px-4 py-3">
+                    <button type="button" class="text-left font-semibold text-cr-blue hover:underline"
+                      [attr.aria-expanded]="expanded(person.id)" (click)="toggle(person.id)">{{ person.name }}</button>
+                    <span class="block text-xs font-normal text-cr-ink-muted">{{ person.role }}</span>
+                  </th>
+                  <td class="cr-num px-4 py-3 text-right">{{ person.trips.length }}</td>
+                  <td class="cr-num px-4 py-3 text-right">{{ person.salary === null ? '—' : fmt.pesos(person.salary) }}</td>
+                  <td class="cr-num px-4 py-3 text-right">{{ person.pay === null ? '—' : fmt.pesos(person.pay) }}</td>
+                  <td class="cr-num px-4 py-3 text-right">{{ fmt.pesos(person.deducted) }}</td>
+                  <td class="cr-num px-4 py-3 text-right font-semibold">{{ person.pay === null ? '—' : fmt.pesos(person.pay - person.deducted) }}</td>
+                  <td class="px-4 py-3 text-right">
+                    <button type="button" (click)="viewSummary(person)" [attr.aria-label]="'View summary for ' + person.name"
+                      class="rounded-control border border-cr-line px-2 py-1 text-xs font-semibold whitespace-nowrap text-cr-blue hover:bg-cr-tint">
+                      View summary
+                    </button>
+                  </td>
+                </tr>
+                @if (expanded(person.id)) {
+                  <tr>
+                    <td colspan="7" class="space-y-3 bg-cr-tint/30 px-4 py-3">
+                      <div class="rounded-control border border-cr-line bg-cr-surface px-3 py-2">
+                        <div class="flex items-center justify-between gap-2">
+                          <h3 class="text-xs font-semibold">Cutoff deductions</h3>
+                          @if (person.employeeId && canManage()) {
+                            <button type="button" (click)="openDeduction(person)" class="rounded-control border border-cr-line px-2 py-1 text-xs font-semibold text-cr-blue hover:bg-cr-tint">
+                              Add deduction
+                            </button>
+                          }
+                        </div>
+                        @if (person.deductions.length) {
+                          <ul class="mt-2 divide-y divide-cr-line text-xs">
+                            @for (entry of person.deductions; track entry.id) {
+                              <li class="flex items-center justify-between gap-2 py-2">
+                                <span>{{ deductionLabels[entry.kind] }} @if (entry.note) { <span class="text-cr-ink-muted">· {{ entry.note }}</span> }</span>
+                                <span class="cr-num font-medium whitespace-nowrap">{{ fmt.pesos(entry.amount_cents) }}</span>
+                              </li>
+                            }
+                          </ul>
+                        }
+                      </div>
+                      @if (person.trips.length) {
+                      <div class="overflow-x-auto rounded-control border border-cr-line bg-cr-surface">
+                        <table class="w-full min-w-[670px] text-left text-xs" [attr.aria-label]="'Covered trips for ' + person.name">
+                          <thead class="border-b border-cr-line">
+                            <tr>
+                              <th scope="col" class="cr-th px-3 py-2">Date</th>
+                              <th scope="col" class="cr-th px-3 py-2">Trip / truck</th>
+                              <th scope="col" class="cr-th px-3 py-2">Route</th>
+                              <th scope="col" class="cr-th px-3 py-2">Crew</th>
+                              <th scope="col" class="cr-th px-3 py-2 text-right">Salary</th>
+                              <th scope="col" class="cr-th px-3 py-2 text-right">Trip pay</th>
+                            </tr>
+                          </thead>
+                          <tbody class="divide-y divide-cr-line">
+                            @for (detail of person.trips; track detail.trip.id) {
+                              <tr>
+                                <td class="px-3 py-2 whitespace-nowrap">{{ fmt.date(detail.trip.on + 'T00:00:00') }}</td>
+                                <th scope="row" class="px-3 py-2 font-semibold whitespace-nowrap">
+                                  {{ detail.trip.reference }}
+                                  <span class="block font-normal text-cr-ink-muted">{{ detail.trip.plate || '—' }}</span>
+                                </th>
+                                <td class="px-3 py-2">{{ detail.trip.origin || '—' }} → {{ detail.trip.destination || '—' }}</td>
+                                <td class="px-3 py-2">
+                                  @if (detail.trip.driver; as driver) {
+                                    <span class="block">Driver · {{ driver.name }}</span>
+                                  }
+                                  @for (helper of detail.trip.helpers; track helper.id) {
+                                    <span class="block text-cr-ink-muted">Helper · {{ helper.name }}</span>
+                                  }
+                                </td>
+                                <td class="cr-num px-3 py-2 text-right whitespace-nowrap">{{ detail.salary === null ? '—' : fmt.pesos(detail.salary) }}</td>
+                                <td class="cr-num px-3 py-2 text-right">
+                                  {{ detail.pay === null ? '—' : fmt.pesos(detail.pay) }}
+                                  @if (detail.withheldReason) {
+                                    <span class="block text-cr-ink-muted">{{ detail.withheldReason }}</span>
+                                  }
+                                </td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                      }
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      </app-table-view>
+    }
+  } @else {
+    <div class="p-4"><app-skeleton-rows /></div>
+  }
+</app-card>
+
+<app-modal title="Add deduction" [open]="deductionPerson() !== null" [locked]="savingDeduction()"
+  (openChange)="!$event && deductionPerson.set(null)">
+  @if (deductionPerson(); as person) {
+    <form class="grid gap-4 p-5" (ngSubmit)="saveDeduction()">
+      <p class="text-sm font-semibold">{{ person.name }} · {{ period()?.label }}</p>
+      <fieldset [disabled]="savingDeduction()" class="grid gap-3">
+        <label class="grid gap-1 text-sm">
+          Type
+          <select name="kind" [class]="inputClass" [ngModel]="deductionKind()" (ngModelChange)="deductionKind.set($event)">
+            @for (kind of deductionKinds; track kind) { <option [value]="kind">{{ deductionLabels[kind] }}</option> }
+          </select>
+        </label>
+        <label class="grid gap-1 text-sm">
+          Amount (₱)
+          <input type="number" name="amount" min="0.01" max="1000000" step="0.01" required [class]="inputClass"
+            [ngModel]="deductionAmount()" (ngModelChange)="deductionAmount.set($event)" />
+        </label>
+        <label class="grid gap-1 text-sm">
+          Note
+          <textarea name="note" rows="2" maxlength="500" [required]="deductionKind() === 'other'" [ngModel]="deductionNote()"
+            (ngModelChange)="deductionNote.set($event)" class="rounded-control border border-cr-line px-3 py-2"></textarea>
+        </label>
+      </fieldset>
+      @if (deductionError(); as message) { <p role="alert" class="text-sm text-cr-red">{{ message }}</p> }
+      <div class="flex justify-end">
+        <button type="submit" [disabled]="savingDeduction() || !deductionAmount() || (deductionKind() === 'other' && !deductionNote().trim())"
+          class="rounded-control bg-cr-blue px-4 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50">Save deduction</button>
+      </div>
+    </form>
+  }
+</app-modal>
+</div>

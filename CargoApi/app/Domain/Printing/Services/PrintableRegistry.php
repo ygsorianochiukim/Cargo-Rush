@@ -70,6 +70,17 @@ class PrintableRegistry
             $layout['elements'][] = $tripRecords;
         }
 
+        if ($printable instanceof TripTicketPrintable) {
+            $signee = collect($defaults['elements'])->firstWhere('id', 'legs')['columns'];
+            $signee = collect($signee)->firstWhere('key', 'signee');
+            foreach ($layout['elements'] as &$element) {
+                if (($element['table'] ?? null) === 'legs' && ! collect($element['columns'])->contains('key', 'signee')) {
+                    $element['columns'][] = [...$signee, 'width' => null];
+                }
+            }
+            unset($element);
+        }
+
         return $layout;
     }
 

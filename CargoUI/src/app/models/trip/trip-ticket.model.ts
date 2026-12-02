@@ -18,6 +18,7 @@ export interface TripTicket {
     destination: string | null;
     trip_type?: TripType;
     delivery_stops?: DeliveryStop[];
+    route_legs: { segment: string; location: string; at: string | null; signee: string | null; dropoff: boolean }[];
     cargo: string | null;
     weight_kg: number | null;
     pieces: number | null;

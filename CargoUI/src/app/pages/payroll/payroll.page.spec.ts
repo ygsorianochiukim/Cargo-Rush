@@ -28,7 +28,7 @@ it('filters the salary table by crew role and browses across payroll months', as
       : [cutoff(0, '2026-10-26', '2026-11-05'), cutoff(1, '2026-11-06', '2026-11-15'), cutoff(2, '2026-11-16', '2026-11-25')],
   }));
   const member = (role_label: string, name: string): CrewCutoffSalary => ({
-    employee_id: role_label.toLowerCase(), name, role_label, employee_no: null, pay_basis_label: 'Per trip',
+    employee_id: role_label.toLowerCase(), driver_id: role_label.toLowerCase(), name, role_label, employee_no: null, pay_basis_label: 'Per trip',
     trips: [], recorded_cents: null, trip_pay_cents: null, run: null,
   });
   const salaries = vi.fn(() => of([member('Driver', 'Marco'), member('Helper', 'Pedro')]));

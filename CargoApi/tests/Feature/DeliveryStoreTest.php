@@ -139,7 +139,7 @@ it('uses the trip destination for a store entered with only its number', functio
 
     $ticket = $this->getJson("/api/v1/trips/{$trip}/ticket")->assertOk()->json('data');
     $printable = app(TripTicketPrintable::class)->data($ticket);
-    expect($printable['pages'][0]['tables']['legs']['rows'][1]['location'])->toBe('0089 · WAREHOUSE ANNEX');
+    expect($printable['pages'][0]['tables']['legs']['rows'][1]['location'])->toBe("Store #0089\nWarehouse Annex");
 });
 
 it('keeps store stops off stock transfers and special trips', function (string $type): void {

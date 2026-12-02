@@ -36,6 +36,16 @@ class CrewPayReportController extends ApiController
         return $this->payload($this->report->salariesForCutoff(Carbon::parse($dates['from']), Carbon::parse($dates['to']), $driversOnly));
     }
 
+    public function trips(Request $request): JsonResponse
+    {
+        $dates = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+        ]);
+
+        return $this->payload($this->report->tripsForCutoff(Carbon::parse($dates['from']), Carbon::parse($dates['to'])));
+    }
+
     public function show(Request $request, Employee $employee): JsonResponse
     {
         $employee->load(['driver' => fn ($driver) => $driver->withTrashed()]);

@@ -69,6 +69,52 @@ beforeEach(function (): void {
         ->json('data');
 });
 
+it('lists delivered trips once per cutoff with all helpers and recorded pay shares', function (): void {
+    $driver = ($this->crew)('Cutoff Driver');
+    $helper = ($this->crew)('First Helper', role: 'helper');
+    $other = ($this->crew)('Second Helper', role: 'helper');
+    $trip = ($this->haul)('2026-08-31', $driver['id'], [$helper['id'], $other['id']]);
+    $trip->update(['driver_salary_cents' => 150_000, 'helper_salary_cents' => 90_001]);
+    DeliveryLog::create(['trip_id' => $trip->id, 'status' => 'delivered', 'delivered_at' => '2026-09-01 07:00:00']);
+    ($this->haul)('2026-09-16', $driver['id'], [$helper['id']]);
+    ($this->haul)('2026-09-08', $driver['id'])->update(['status' => 'scheduled']);
+    Driver::findOrFail($other['id'])->delete();
+
+    $this->actingAs($this->admin)->getJson('/api/v1/payroll/crew-report/trips?from=2026-09-01&to=2026-09-15')
+        ->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.reference', $trip->reference)
+        ->assertJsonPath('data.0.on', '2026-09-01')
+        ->assertJsonPath('data.0.driver.name', 'Cutoff Driver')
+        ->assertJsonPath('data.0.driver.salary_cents', 150_000)
+        ->assertJsonPath('data.0.helpers.0.salary_cents', 45_001)
+        ->assertJsonPath('data.0.helpers.1.name', 'Second Helper')
+        ->assertJsonPath('data.0.helpers.1.salary_cents', 45_000)
+        ->assertJsonMissingPath('data.0.run');
+
+    $this->getJson('/api/v1/payroll/crew-report/trips?from=2026-09-01&to=2026-09-14')->assertUnprocessable();
+});
+
+it('keeps reference deductions with their employee and payroll cutoff without a pay run', function (): void {
+    $helper = ($this->crew)('Cutoff Helper', role: 'helper');
+    $dates = ['from' => '2026-09-01', 'to' => '2026-09-15'];
+    $path = '/api/v1/payroll/crew-report';
+    $payload = [...$dates, 'kind' => 'cash_advance', 'amount_cents' => 25_000, 'note' => 'September advance'];
+
+    $this->actingAs($this->admin)->postJson("{$path}/{$helper['employee_id']}/deductions", $payload)
+        ->assertCreated()->assertJsonPath('data.amount_cents', 25_000);
+    $this->getJson("{$path}/deductions?".http_build_query($dates))->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.employee_id', $helper['employee_id'])
+        ->assertJsonPath('data.0.note', 'September advance');
+    $this->getJson("{$path}/deductions?from=2026-09-16&to=2026-09-30")->assertOk()->assertJsonCount(0, 'data');
+    $this->postJson("{$path}/{$helper['employee_id']}/deductions", [...$payload, 'kind' => 'other', 'note' => null])
+        ->assertUnprocessable()->assertJsonValidationErrors('note');
+    $this->actingAs(User::where('email', 'marco@cargorush.ph')->firstOrFail())
+        ->postJson("{$path}/{$helper['employee_id']}/deductions", $payload)->assertForbidden();
+    Employee::findOrFail($helper['employee_id'])->delete();
+    $this->actingAs($this->admin)->getJson("{$path}/deductions?".http_build_query($dates))
+        ->assertOk()->assertJsonPath('data.0.employee.driver_id', $helper['id']);
+});
+
 describe('the roster', function (): void {
     it('lists company drivers and helpers with their rate, and not a sub-contractor’s driver', function (): void {
         ($this->crew)('Marco Villanueva');
@@ -145,6 +191,7 @@ it('shows drivers and helpers with their individual trip salaries in the selecte
     $crew = collect($this->getJson($salaryUrl)->assertOk()->json('data'))->keyBy('name');
     expect($crew['Marco Villanueva']['role_label'])->toBe('Driver')
         ->and($crew['Pedro Santos']['role_label'])->toBe('Helper')
+        ->and($crew['Pedro Santos']['driver_id'])->toBe($helper['id'])
         ->and($crew['Pedro Santos']['recorded_cents'])->toBe(12_501)
         ->and($crew['Juan Cruz']['recorded_cents'])->toBe(12_500)
         ->and($crew['Pedro Santos']['trips'][0]['seat'])->toBe('helper');

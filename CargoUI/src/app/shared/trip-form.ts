@@ -1229,7 +1229,7 @@ export class TripForm {
         helpers.reset(this.pesos(saved.helper_salary_cents));
         this.costsPanel()?.refreshIfShown();
         this.historyPanel()?.refreshIfShown();
-        this.salaryFeedback.set({ saved: true, message: 'Crew salaries saved. In Crew Payroll, use Work out again to update an existing draft run.' });
+        this.salaryFeedback.set({ saved: true, message: 'Crew salaries saved.' });
         this.saving.set(false);
       },
       error: (error: HttpErrorResponse) => {
