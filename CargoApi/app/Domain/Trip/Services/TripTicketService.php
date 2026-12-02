@@ -137,11 +137,14 @@ class TripTicketService
     {
         $destination = $trip->dropoff_place ?: $trip->destination;
         $stops = array_values($trip->delivery_stops ?? []);
-        $legs = [$this->routeLeg('Destination', implode("\n", array_unique(array_filter([
-            $destination,
-            $stops === [] ? $trip->warehouse_name : null,
-            $stops === [] ? $trip->store_description : null,
-        ]))), dropoff: $stops === [])];
+        $origin = $this->routeLeg('Origin', (string) ($trip->pickup_place ?: $trip->origin));
+        $origin['at'] = $trip->dispatchRecord?->dispatched_at?->toIso8601String();
+        $legs = [$origin];
+
+        if ($stops === []) {
+            $description = array_unique(array_filter([$destination, $trip->warehouse_name, $trip->store_description]));
+            $legs[] = $this->routeLeg('First Drop-off', implode("\n", $description), dropoff: true);
+        }
 
         $last = array_key_last($stops);
         foreach ($stops as $index => $stop) {

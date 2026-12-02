@@ -90,9 +90,10 @@ it('shows the start-off date once the trip is dispatched', function (): void {
 
     expect($this->actingAs($this->admin)->getJson($url)->json('data.trip.start_off_at'))
         ->toBe(now()->toIso8601String());
+    $this->getJson($url)->assertJsonPath('data.trip.route_legs.0.at', now()->toIso8601String());
 });
 
-it('prints the destination and the first and last stops with their own confirmation fields', function (): void {
+it('prints the origin and the first and last stops with their own confirmation fields', function (): void {
     $first = DeliveryStore::create(['name' => 'Bugo Highway', 'store_number' => '4180', 'address' => 'National Highway', 'status' => 'active']);
     $middle = DeliveryStore::create(['name' => 'Middle Stop', 'store_number' => '1234', 'status' => 'active']);
     $last = DeliveryStore::create(['name' => 'Bayabas CDO', 'store_number' => '5944', 'status' => 'active']);
@@ -106,11 +107,15 @@ it('prints the destination and the first and last stops with their own confirmat
         $ticket = $this->getJson("/api/v1/trips/{$trip['id']}/ticket")->assertOk()->json('data');
         $legs = $ticket['trip']['route_legs'];
         $printed = $printable->data($ticket)['pages'][0]['tables']['legs']['rows'];
-        expect($legs[0]['segment'])->toBe('Destination');
+        expect($printed[0]['segment'])->toBe('Origin')
+            ->and($printed[0]['location'])->toBe('CDI Cagayan')
+            ->and($legs[0]['signee'])->toBeNull();
         if ($storeIds === []) {
-            expect($legs)->toHaveCount(1)
-                ->and($legs[0]['at'])->toBe($proof->delivered_at->toIso8601String())
-                ->and($printed[0]['signee'])->toContain('Store Receiver');
+            expect($legs)->toHaveCount(2)
+                ->and($printed[1]['segment'])->toBe('First Drop-off')
+                ->and($printed[1]['location'])->toBe('Bayabas CDO')
+                ->and($legs[1]['at'])->toBe($proof->delivered_at->toIso8601String())
+                ->and($printed[1]['signee'])->toContain('Store Receiver');
 
             continue;
         }

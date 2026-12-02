@@ -142,7 +142,7 @@ final class TripTicketValues
                 'origin' => 'Davao City',
                 'destination' => 'Tagum City',
                 'route_legs' => [
-                    ['segment' => 'Destination', 'location' => 'Tagum City', 'at' => null, 'signee' => null, 'dropoff' => false],
+                    ['segment' => 'Origin', 'location' => 'Davao City', 'at' => now()->setTime(6, 30)->toIso8601String(), 'signee' => null, 'dropoff' => false],
                     ['segment' => 'First Drop-off', 'location' => "Store #1234 - Sample Tagum Store\nNational Highway", 'at' => null, 'signee' => null, 'dropoff' => true],
                     ['segment' => 'Last Drop-off', 'location' => 'Store #5678 - Tagum Central', 'at' => null, 'signee' => null, 'dropoff' => true],
                 ],
