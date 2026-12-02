@@ -55,9 +55,7 @@ it('saves a driver without a contact number after switching from an office posit
     .toContain('This field is required.');
 
   fill('position_id', 'driver');
-  const additional = panel.querySelector<HTMLSelectElement>(
-    'select[formcontrolname="additional_position_ids"]',
-  )!;
+  const additional = inputFor('additional_position_ids') as HTMLSelectElement;
   Array.from(additional.options).find((option) => option.textContent?.trim() === 'Office staff')!.selected = true;
   additional.dispatchEvent(new Event('change'));
   fixture.detectChanges();
