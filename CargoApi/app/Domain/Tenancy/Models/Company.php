@@ -62,6 +62,11 @@ class Company extends Model
         return PayrollCalendar::for($this);
     }
 
+    public function minimumBillingNumber(): int
+    {
+        return $this->last_billing_number === null ? 0 : (int) $this->last_billing_number + 1;
+    }
+
     public function users(): HasMany
     {
         return $this->hasMany(User::class);

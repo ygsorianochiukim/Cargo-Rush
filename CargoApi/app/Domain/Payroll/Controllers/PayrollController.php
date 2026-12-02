@@ -73,17 +73,22 @@ class PayrollController extends ApiController
     public function periods(Request $request): JsonResponse
     {
         $calendar = $this->payroll->calendar();
+        $scope = PayrollScope::tryFrom($request->string('scope')->toString()) ?? PayrollScope::Crew;
 
         $suggested = $calendar->justClosed();
         $month = $this->month($request) ?? $suggested->end;
 
         $periods = array_map(
-            static fn (PayPeriod $period): array => [
-                ...$period->toArray(),
-                'suggested' => $period->matches($suggested),
+            static function (PayPeriod $period) use ($calendar, $scope, $suggested): array {
+                $fixed = $calendar->fixedPayDate($period, $scope);
 
-                'release' => $calendar->releaseFor($period->end)->toDateString(),
-            ],
+                return [
+                    ...$period->toArray(),
+                    'suggested' => $period->matches($suggested),
+                    'release' => ($fixed ?? $calendar->releaseFor($period->end))->toDateString(),
+                    'fixed_pay_date' => $fixed !== null,
+                ];
+            },
             $calendar->inMonth((int) $month->year, (int) $month->month),
         );
 
@@ -113,16 +118,17 @@ class PayrollController extends ApiController
             ]);
         }
 
-        $payDate = isset($validated['pay_date'])
+        $scope = PayrollScope::from($validated['scope'] ?? PayrollScope::Office->value);
+        $payDate = $calendar->fixedPayDate($period, $scope) ?? (isset($validated['pay_date'])
             ? Carbon::parse($validated['pay_date'])
-            : $calendar->releaseFor($period->end);
+            : $calendar->releaseFor($period->end));
 
         $run = $this->payroll->build(
             $period->start,
             $period->end,
             $payDate,
             $this->user($request),
-            scope: PayrollScope::from($validated['scope'] ?? PayrollScope::Office->value),
+            scope: $scope,
         );
 
         return $this->item(new PayRunResource($run), status: 201);

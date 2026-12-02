@@ -47,7 +47,8 @@ it('sends one combined PDF per customer and cutoff in a billing selection', func
     $otherCutoff = ($this->invoice)($address, $first->customer, '2026-12-06T10:00:00+08:00');
     $otherCustomer = ($this->invoice)($address, date: '2026-12-01T10:00:00+08:00');
     $payload = ['invoice_ids' => [$first->id, $second->id, $otherCutoff->id, $otherCustomer->id]];
-    ($this->bill)($first, $payload)->assertNoContent();
+    ($this->bill)($first, [...$payload, 'download_sheet' => true])
+        ->assertOk()->assertDownload('billing-invoices-037-to-039.pdf');
     ($this->bill)($first, $payload)->assertNoContent();
     Bus::assertDispatchedTimes(SendInvoiceEmail::class, 3);
 
@@ -84,14 +85,17 @@ it('queues the downloaded billing sheet layout once and records the confirmed se
     config(['services.invoice_email.webhook_token' => 'test-token']);
     Http::fake([$url => Http::response(['status' => 'sent'])]);
     $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', $this->sender)
-        ->assertOk()->assertJsonPath('data.invoice_sender_email', 'billing@example.com');
+        ->assertOk()->assertJsonPath('data.invoice_sender_email', 'billing@example.com')
+        ->assertJsonPath('data.next_billing_number', 0)->assertJsonPath('data.minimum_billing_number', 0);
     $invoice = ($this->invoice)('customer@example.com');
-    ($this->bill)($invoice, ['download_sheet' => true])->assertOk()->assertDownload('billing-sheet.pdf');
+    ($this->bill)($invoice, ['download_sheet' => true])->assertOk()->assertDownload('billing-invoice-000.pdf');
     ($this->bill)($invoice)->assertNoContent();
     Bus::assertDispatchedTimes(SendInvoiceEmail::class, 1);
 
     $delivery = InvoiceEmailDelivery::query()->sole();
-    expect($delivery->document['billing_sheet_html'])->toContain('TRIP BILLING', 'Store description', 'Less 2% of subtotal before VAT');
+    expect($delivery->document['billing_sheet_html'])->toContain(
+        'TRIP BILLING', 'Store description', 'Less 2% of subtotal before VAT', '<strong>Invoice number</strong> 000',
+    );
     $job = new SendInvoiceEmail($this->company->id, $delivery->id);
     app()->call([$job, 'handle']);
     app()->call([$job, 'handle']);
@@ -102,14 +106,17 @@ it('queues the downloaded billing sheet layout once and records the confirmed se
         && $request->hasHeader('Authorization', 'Bearer test-token')
         && $request->hasHeader('Idempotency-Key', $delivery->id)
         && $request['event'] === 'invoice.billed'
+        && $request['invoice_number'] === '000'
+        && $request['billing_number'] === '000'
         && $request['to'] === 'customer@example.com'
         && $request['from'] === 'billing@example.com'
         && $request['from_name'] === 'Billing Desk'
         && str_starts_with($request['message'], "Hello Customer for email,\n\n")
+        && str_contains($request['message'], 'invoice 000')
         && str_contains($request['message'], 'Billing cutoff: ')
         && str_contains($request['message'], Format::date($request['billing_cutoff']['end']))
-        && $request['subject'] === 'Billing sheet for invoice 001'
-        && $request['attachment']['filename'] === 'billing-sheet-001.pdf'
+        && $request['subject'] === 'Billing sheet for invoice 000'
+        && $request['attachment']['filename'] === 'billing-sheet-000.pdf'
         && str_starts_with(base64_decode($request['attachment']['base64'], true), '%PDF'));
 
     $this->getJson('/api/v1/billing/email-history?search=customer%40example.com')->assertOk()
@@ -117,10 +124,24 @@ it('queues the downloaded billing sheet layout once and records the confirmed se
         ->assertJsonPath('data.0.triggered_by', $this->admin->id)->assertJsonMissingPath('data.0.document');
     expect($delivery->refresh()->document)->toBeNull();
 
+    $this->putJson('/api/v1/automation/invoice-email', [...$this->sender, 'next_billing_number' => 0])
+        ->assertUnprocessable()->assertJsonValidationErrors('next_billing_number');
+    $this->putJson('/api/v1/automation/invoice-email', [...$this->sender, 'next_billing_number' => null])
+        ->assertOk()->assertJsonPath('data.next_billing_number', 1)->assertJsonPath('data.minimum_billing_number', 1);
+
     $other = $this->makeCompany('Other Company');
     $otherAdmin = $this->asCompany($other, fn () => User::factory()->create(['role' => Role::Administrator, 'developer_access' => true]));
     $this->actingAs($otherAdmin)->getJson('/api/v1/billing/email-history')->assertOk()->assertJsonCount(0, 'data');
     $this->getJson('/api/v1/automation/invoice-email')->assertOk()->assertJsonPath('data.invoice_sender_email', null);
+});
+
+it('accepts zero or a blank starting number before any billing invoice is issued', function (): void {
+    $this->actingAs($this->admin);
+    foreach ([37, 0, 38, null] as $number) {
+        $this->putJson('/api/v1/automation/invoice-email', [...$this->sender, 'next_billing_number' => $number])
+            ->assertOk()->assertJsonPath('data.next_billing_number', $number ?? 0)
+            ->assertJsonPath('data.minimum_billing_number', 0);
+    }
 });
 
 it('records missing email configuration without contacting the webhook', function (): void {

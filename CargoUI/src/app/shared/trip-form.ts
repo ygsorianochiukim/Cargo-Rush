@@ -178,18 +178,46 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
               ? 'Add or reorder stops in delivery order. Saving delivery stores keeps the trip’s existing destination.'
               : 'The final stop fills in the destination using its address or store name.'"
           >
-            <select
-              #storePicker
+            <input
+              #storeSearchInput
+              type="search"
               [class]="inputClass"
-              [disabled]="saving() || !availableStores().length || stops().length >= 50"
-              (change)="addStop(storePicker.value); storePicker.value = ''"
-            >
+              placeholder="Search by store number or name"
+              [value]="storeSearch()"
+              [disabled]="storePickerDisabled()"
+              (input)="storeSearch.set(storeSearchInput.value)"
+              (keydown.enter)="selectMatchingStore($event)"
+            />
+          </app-field>
+
+          @if (storeSearch().trim() && availableStores().length && stops().length < 50) {
+            @if (matchingStores().length) {
+              <ul aria-label="Matching delivery stores"
+                class="mt-2 max-h-44 divide-y divide-cr-line overflow-y-auto rounded-control border border-cr-line">
+                @for (store of matchingStores(); track store.id) {
+                  <li>
+                    <button type="button" class="w-full px-3 py-2 text-left text-[13px] hover:bg-cr-tint focus-visible:bg-cr-tint"
+                      [disabled]="saving()" (click)="addStop(store.id); storeSearchInput.focus()">
+                      <span class="font-semibold">{{ storeLabel(store) }}</span>
+                      @if (store.address && store.address !== storeLabel(store)) {
+                        <span class="block text-xs text-cr-ink-muted">{{ store.address }}</span>
+                      }
+                    </button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p role="status" class="mt-2 text-[13px] text-cr-ink-muted">No matching delivery stores.</p>
+            }
+          } @else {
+            <select #storePicker [class]="inputClass" class="mt-2" aria-label="Browse delivery stores"
+              [disabled]="storePickerDisabled()" (change)="addStop(storePicker.value); storePicker.value = ''">
               <option value="">{{ storePickerLabel() }}</option>
               @for (store of availableStores(); track store.id) {
                 <option [value]="store.id">{{ storeLabel(store) }}{{ store.address ? ' · ' + store.address : '' }}</option>
               }
             </select>
-          </app-field>
+          }
 
           @if (stops().length) {
             <ol class="mt-3 divide-y divide-cr-line border-t border-cr-line">
@@ -720,11 +748,23 @@ export class TripForm {
     ),
     { initialValue: null },
   );
+  protected readonly storeSearch = signal('');
   protected readonly availableStores = computed(() => {
     const stores = this.storeDirectory();
     const selected = new Set(this.stops().map((stop) => stop.store_id));
     return Array.isArray(stores) ? stores.filter((store) => !selected.has(store.id)) : [];
   });
+  protected readonly matchingStores = computed(() => {
+    const terms = this.storeSearch().trim().toLowerCase().split(/\s+/);
+
+    return this.availableStores().filter((store) => {
+      const text = [store.store_number, store.name, store.address].join(' ').toLowerCase();
+      return terms.every((term) => text.includes(term));
+    });
+  });
+  protected readonly storePickerDisabled = computed(() =>
+    this.saving() || !this.availableStores().length || this.stops().length >= 50,
+  );
   protected readonly storePickerLabel = computed(() => {
     const directory = this.storeDirectory();
     if (directory === null) return 'Loading stores…';
@@ -1070,6 +1110,7 @@ export class TripForm {
     const stops = t?.delivery_stops ?? [];
     this.stops.set(stops);
     this.savedStoreIds.set(stops.map((stop) => stop.store_id));
+    this.storeSearch.set('');
     this.storeFeedback.set(null);
     this.salaryFeedback.set(null);
     this.origin.set({
@@ -1145,13 +1186,21 @@ export class TripForm {
 
   protected addStop(id: string): void {
     const store = this.availableStores().find((item) => item.id === id);
-    if (!store || this.stops().length >= 50) return;
+    if (!store || this.storePickerDisabled()) return;
+    this.storeSearch.set('');
     this.setStops([...this.stops(), {
       store_id: store.id,
       name: store.name || store.store_number || store.address || 'Store',
       store_number: store.store_number,
       address: store.address ?? '',
     }]);
+  }
+
+  protected selectMatchingStore(event: Event): void {
+    event.preventDefault();
+    if (this.storeSearch().trim() && this.matchingStores().length === 1) {
+      this.addStop(this.matchingStores()[0].id);
+    }
   }
 
   protected removeStop(index: number): void {

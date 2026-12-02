@@ -29,6 +29,7 @@ export interface TruckPayablesCutoff {
     id: string;
     plate: string | null;
     label: string | null;
+    arrangement: 'owned' | 'rented' | 'rented_share' | 'subcontracted' | null;
     owner_cents: number;
     expense_cents: number;
     supplier_cents: number;
@@ -67,6 +68,8 @@ export interface PayableLine {
   due_on: string | null;
   overdue: boolean;
   settle_at: string;
+  truck_scope?: OwnerTruckScope;
+  scheduled?: boolean;
 
   trucker_id?: string;
   period_start?: string;
@@ -75,6 +78,7 @@ export interface PayableLine {
 }
 
 export type OwnerCutoffState = 'unpaid' | 'processing' | 'paid' | 'open' | 'nothing';
+export type OwnerTruckScope = 'rented_share' | 'subcontracted' | 'mixed';
 
 export interface OwnerRun {
   id: string;
@@ -125,6 +129,7 @@ export interface OwnerPaymentRow {
   id: string;
   name: string;
   plates: string;
+  truck_scope: OwnerTruckScope;
   due_on: string;
   state: OwnerCutoffState;
   net_cents: number;

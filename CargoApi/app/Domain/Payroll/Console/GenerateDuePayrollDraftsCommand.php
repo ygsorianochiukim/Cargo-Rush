@@ -42,10 +42,10 @@ class GenerateDuePayrollDraftsCommand extends Command
 
             $calendar = $company->payrollCalendar();
             foreach ($calendar->between($day->copy()->subDays(32), $day) as $period) {
-                $payDate = $calendar->releaseFor($period->end);
-                $draftDate = $payDate->max($period->end->copy()->addDay());
-                if ($draftDate->isSameDay($day)) {
-                    foreach (PayrollScope::cases() as $scope) {
+                foreach (PayrollScope::cases() as $scope) {
+                    $payDate = $calendar->fixedPayDate($period, $scope) ?? $calendar->releaseFor($period->end);
+                    $draftDate = $payDate->max($period->end->copy()->addDay());
+                    if ($draftDate->isSameDay($day)) {
                         $payroll->buildScheduledDraft($period, $payDate, $scope);
                     }
                 }

@@ -1,4 +1,4 @@
-import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
@@ -37,8 +37,21 @@ export class ApiService {
     });
   }
 
-  postBlob(path: string, body: unknown): Observable<Blob> {
-    return this.http.post(this.url(path), body, { ...this.options, responseType: 'blob' });
+  blobResponse(path: string, query?: ListQuery): Observable<HttpResponse<Blob>> {
+    return this.http.get(this.url(path), {
+      ...this.options,
+      params: this.params(query),
+      observe: 'response',
+      responseType: 'blob',
+    });
+  }
+
+  postBlobResponse(path: string, body: unknown): Observable<HttpResponse<Blob>> {
+    return this.http.post(this.url(path), body, {
+      ...this.options,
+      observe: 'response',
+      responseType: 'blob',
+    });
   }
 
   post<T>(path: string, body: unknown): Observable<T> {

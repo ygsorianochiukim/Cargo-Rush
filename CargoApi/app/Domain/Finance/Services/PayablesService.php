@@ -106,7 +106,7 @@ class PayablesService
 
         $trucks = Truck::query()->whereKey($balances->pluck('truck_id')->filter()->unique()->all())->get()->keyBy('id');
         $vehicleIds = $balances->pluck('vehicle_id')->concat($trucks->pluck('vehicle_id'))->filter()->unique()->all();
-        $vehicles = Vehicle::withTrashed()->whereKey($vehicleIds)->get(['id', 'plate', 'model'])->keyBy('id');
+        $vehicles = Vehicle::withTrashed()->whereKey($vehicleIds)->get(['id', 'plate', 'model', 'arrangement'])->keyBy('id');
         $rows = $balances->groupBy(function (array $line) use ($trucks): string {
             $vehicleId = $line['vehicle_id'] ?? $trucks->get($line['truck_id'])?->vehicle_id;
 
@@ -124,6 +124,7 @@ class PayablesService
                 'id' => $key,
                 'plate' => $vehicle?->plate ?? $truck?->plate,
                 'label' => $vehicle?->model ?? $truck?->label,
+                'arrangement' => $vehicle?->terms()->value,
                 'owner_cents' => (int) $lines->where('kind', 'owner')->sum('cents'),
                 'expense_cents' => (int) $lines->where('kind', 'expense')->sum('cents'),
                 'supplier_cents' => (int) $lines->where('kind', 'supplier')->sum('cents'),
@@ -416,6 +417,7 @@ class PayablesService
                 'id' => $expense->getKey(),
                 'name' => $expense->payee ?? $expense->category?->name ?? 'Expense',
                 'detail' => $expense->note ?? $expense->category?->name ?? '',
+                'scheduled' => $expense->scheduled_expense_id !== null,
                 'amount_cents' => (int) $expense->amount_cents,
                 'in_flight_cents' => 0,
                 'due_on' => ($expense->scheduled_due_on ?? $expense->date)?->toDateString(),

@@ -128,6 +128,20 @@ describe('telling the three periods apart', function (): void {
             'release' => '2026-09-27',
         ]);
     });
+
+    it('schedules office payroll on the tenth, twentieth, and thirtieth or the last day of February', function (): void {
+        $office = $this->getJson('/api/v1/payroll/periods?scope=office&month=2026-11')->assertOk()->json('data');
+        expect(array_column($office, 'release'))->toBe(['2026-11-10', '2026-11-20', '2026-11-30'])
+            ->and(array_column($office, 'fixed_pay_date'))->toBe([true, true, true]);
+        $this->getJson('/api/v1/payroll/periods?scope=office&month=2028-02')->assertOk()
+            ->assertJsonPath('data.2.release', '2028-02-29');
+
+        $payload = ['period_start' => '2026-11-06', 'period_end' => '2026-11-15', 'pay_date' => '2026-11-17'];
+        $this->postJson('/api/v1/payroll', [...$payload, 'scope' => 'office'])->assertCreated()
+            ->assertJsonPath('data.pay_date', '2026-11-20');
+        $this->postJson('/api/v1/payroll', [...$payload, 'scope' => 'crew'])->assertCreated()
+            ->assertJsonPath('data.pay_date', '2026-11-17');
+    });
 });
 
 describe('a month, split three ways', function (): void {

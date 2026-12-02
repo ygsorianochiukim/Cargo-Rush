@@ -1,3 +1,4 @@
+import { HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
@@ -100,8 +101,8 @@ export class FinanceService {
     return this.api.get<OwnerTransaction[]>(`finance/payables/owners/${truckerId}/history`);
   }
 
-  ownerStatementPdf(truckerId: string, from: string, to: string): Observable<Blob> {
-    return this.api.blob(`finance/payables/owners/${truckerId}/statement.pdf`, { from, to });
+  ownerStatementPdf(truckerId: string, from: string, to: string): Observable<HttpResponse<Blob>> {
+    return this.api.blobResponse(`finance/payables/owners/${truckerId}/statement.pdf`, { from, to });
   }
 
   settleOwnerCutoff(truckerId: string, payload: OwnerCutoffSettlePayload): Observable<WalletEntry> {

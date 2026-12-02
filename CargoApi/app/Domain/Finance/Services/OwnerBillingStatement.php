@@ -8,6 +8,7 @@ use App\Domain\Tenancy\Services\LogoStore;
 use App\Domain\Tenancy\Support\Tenant;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
+use Illuminate\Support\Str;
 
 class OwnerBillingStatement
 {
@@ -15,9 +16,11 @@ class OwnerBillingStatement
 
     public function download(array $owner, array $cutoff): Response
     {
+        $name = rtrim(substr(Str::slug($owner['name']), 0, 80), '-') ?: 'owner';
+
         return Pdf::loadView('pdf.owner-billing-statement', $this->data($owner, $cutoff))
             ->setPaper('a3', 'landscape')
-            ->download("owner-statement-{$cutoff['start']}-{$cutoff['end']}.pdf");
+            ->download("statement-of-account-{$name}-{$cutoff['start']}-to-{$cutoff['end']}.pdf");
     }
 
     /** @return array<string, mixed> */

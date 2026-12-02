@@ -26,6 +26,7 @@ import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
 import { FileDelivery, deliverFile } from '../../shared/save-file';
 import { Icon } from '../../shared/icon';
+import { Modal } from '../../shared/modal';
 import { EmptyState, ErrorState } from '../../shared/states';
 
 type View = 'simple' | 'register';
@@ -46,7 +47,7 @@ import { CrewSalaryRecords } from './crew-salary-records';
 @Component({
   selector: 'app-payroll',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Card, DataTable, Field, Icon, EmptyState, ErrorState, CrewSalaryRecords, NgTemplateOutlet, RouterLink],
+  imports: [TableView, Card, DataTable, Field, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, NgTemplateOutlet, RouterLink],
   templateUrl: './payroll.page.html',
 })
 export class PayrollPage {
@@ -58,6 +59,7 @@ export class PayrollPage {
   private readonly route = inject(ActivatedRoute);
   private linkedRunId = this.route.snapshot.queryParamMap.get('run');
   private readonly linkedCutoff = this.route.snapshot.queryParamMap.get('cutoff');
+  private periodRequest = 0;
 
   protected readonly fmt = fmt;
 
@@ -74,14 +76,9 @@ export class PayrollPage {
   protected readonly showSalaryRecords = computed(() => this.isCrew() && this.crewView() === 'salaries');
   protected readonly showRunHistory = computed(() => this.isCrew() && this.crewView() === 'history');
   protected readonly filterRunsByCutoff = signal(this.linkedRunId === null);
-
-  protected readonly scopeLabel = computed(() => (this.isCrew() ? 'Crew payroll' : 'Office payroll'));
-
-  protected readonly scopeBlurb = computed(() =>
-    this.isCrew()
-      ? 'The company’s own drivers and helpers, paid for the trips and days they worked each cutoff. A sub-contractor’s driver is never on it — they are paid by the sub-contractor.'
-      : 'The office and admin staff on a monthly salary. Drivers and helpers are paid on the Crew Payroll, on a run of their own.',
-  );
+  protected readonly officeDraftOpen = signal(false);
+  protected readonly officeDraftError = signal('');
+  protected readonly canSetUpOfficePayroll = computed(() => this.identity.has('payroll.manage'));
 
   protected readonly nobodyCopy = computed(() =>
     this.isCrew()
@@ -133,6 +130,27 @@ export class PayrollPage {
     return this.runs()?.find((run) => run.period_start === period.start && run.period_end === period.end);
   });
 
+  protected readonly officeCutoffs = computed(() => {
+    const runs = this.runs() ?? [];
+    const periods = this.periods();
+
+    const cutoffs = periods.map((period) => {
+      const run = runs.find((item) => item.period_start === period.start && item.period_end === period.end);
+      const overlap = !run && runs.some((item) => item.period_start <= period.end && item.period_end >= period.start);
+      return { ...period, index: period.index as number | null, run, overlap };
+    });
+
+    const historical = runs
+      .filter((run) => run.period_end.startsWith(this.month()) &&
+        !periods.some((period) => period.start === run.period_start && period.end === run.period_end))
+      .map((run) => ({
+        start: run.period_start, end: run.period_end, label: run.period_label,
+        release: run.pay_date, index: null, run, overlap: false,
+      }));
+
+    return [...cutoffs, ...historical].sort((a, b) => a.start.localeCompare(b.start));
+  });
+
   protected readonly visibleCrewRuns = computed(() => {
     const runs = this.runs();
     const period = this.period();
@@ -157,21 +175,6 @@ export class PayrollPage {
     { label: 'Take-home pay', kind: 'num', value: (run) => fmt.pesos(run.net_cents, run.currency) },
     { label: 'Status', pill: (run) => ({ label: this.stateLabel(run), on: run.status !== 'draft' }) },
   ];
-
-  protected readonly periodSummary = computed(() => {
-    const period = this.period();
-    const pay = this.payDate();
-
-    if (period === null || pay === '') return null;
-
-    const opening =
-      `${period.label} · ${period.days} ${period.days === 1 ? 'day' : 'days'} · ` +
-      `cut off ${fmt.date(period.cutoff)}`;
-
-    return pay === period.cutoff
-      ? `${opening} · paid the same day`
-      : `${opening} · paid ${fmt.date(pay)}`;
-  });
 
   protected readonly steps = computed(() => {
     const run = this.run();
@@ -293,6 +296,7 @@ export class PayrollPage {
     effect(() => {
       this.scope();
       this.run.set(null);
+      this.officeDraftOpen.set(false);
       this.payslip.set(null);
       this.notice.set(null);
       untracked(() => this.load());
@@ -308,10 +312,13 @@ export class PayrollPage {
   }
 
   protected loadPeriods(month?: string, edge?: 'first' | 'last', cutoff?: string | null): void {
+    const request = ++this.periodRequest;
     this.loadingPeriods.set(true);
     this.periodsError.set(false);
-    this.payroll.periods(month).subscribe({
+    const periods = this.isCrew() ? this.payroll.periods(month) : this.payroll.periods(month, 'office');
+    periods.subscribe({
       next: (page) => {
+        if (request !== this.periodRequest) return;
         this.periods.set(page.data);
         this.month.set(String(page.meta?.['month'] ?? month ?? ''));
         this.calendar.set((page.meta?.['calendar'] as PayrollCalendar | undefined) ?? null);
@@ -325,6 +332,7 @@ export class PayrollPage {
         this.loadingPeriods.set(false);
       },
       error: () => {
+        if (request !== this.periodRequest) return;
         this.loadingPeriods.set(false);
         this.periodsError.set(true);
       },
@@ -383,6 +391,32 @@ export class PayrollPage {
     }
   }
 
+  protected openOfficeDraft(index: number): void {
+    if (!this.canSetUpOfficePayroll()) return;
+    this.choosePeriod(index);
+    this.officeDraftError.set('');
+    this.officeDraftOpen.set(true);
+  }
+
+  protected closeOfficeCutoff(): void {
+    this.officeDraftOpen.set(false);
+    this.run.set(null);
+    this.payslip.set(null);
+    this.notice.set(null);
+    this.pdfError.set(null);
+  }
+
+  protected browseOfficeMonth(month: string): void {
+    if (month) this.loadPeriods(month);
+  }
+
+  protected moveOfficeMonth(offset: -1 | 1): void {
+    if (!this.month() || this.loadingPeriods()) return;
+    const month = new Date(`${this.month()}-01T00:00:00Z`);
+    month.setUTCMonth(month.getUTCMonth() + offset);
+    this.browseOfficeMonth(month.toISOString().slice(0, 7));
+  }
+
   protected openCutoffRun(): void {
     this.filterRunsByCutoff.set(true);
     this.crewView.set('runs');
@@ -431,14 +465,15 @@ export class PayrollPage {
         if (this.linkedRunId !== null) {
           const id = this.linkedRunId;
           this.choose(id, scope === 'crew' ? this.route.snapshot.queryParamMap.get('employee') : null);
-        } else if (current === null && first !== undefined) this.choose(first.id);
+        } else if (current === null && first !== undefined && scope === 'crew') this.choose(first.id);
         else if (current !== null) {
           const fresh = runs.find((candidate) => candidate.id === current.id);
 
-          if (fresh === undefined) this.run.set(first ?? null);
+          if (fresh === undefined) this.run.set(scope === 'crew' ? first ?? null : null);
         }
       },
       error: () => {
+        if (scope !== this.scope()) return;
         this.runs.set(null);
         this.error.set('Could not load the pay runs. Check the connection and try again.');
       },
@@ -452,6 +487,9 @@ export class PayrollPage {
     this.payroll.find(id).subscribe({
       next: (run) => {
         if (this.linkedRunId === id) this.linkedRunId = null;
+        if (!this.isCrew() && run.period_end.slice(0, 7) !== this.month()) {
+          this.loadPeriods(run.period_end.slice(0, 7), undefined, run.period_start);
+        }
         this.run.set(run);
         this.error.set(null);
         if (employeeId !== null) {
@@ -495,9 +533,7 @@ export class PayrollPage {
             }
           : {
               label: `Basic pay for ${run.period_label}`,
-              why: run.is_first_cutoff
-                ? 'Half of the monthly salary. The other half is on the 16th-to-end payslip, and the two add up to the salary exactly.'
-                : 'The other half of the monthly salary — including the odd centavo, so the two payslips add up to the salary exactly.',
+              why: 'This cutoff’s share of the monthly salary under the company’s payroll calendar.',
               cents: line.basic_cents,
               field: null,
             };
@@ -531,7 +567,7 @@ export class PayrollPage {
   protected deductions(run: PayRun, line: PayRunLine): Part[] {
     const share = run.carries_contributions
       ? run.deduct_on === 'split'
-        ? "Half of the month's contribution, which is this firm's policy."
+        ? 'This cutoff’s share of the monthly contribution under the company’s schedule.'
         : `The whole month's contribution: this firm takes it all on the ${run.is_first_cutoff ? 'first' : 'second'} cutoff.`
       : `Nothing on this payslip — this firm takes the whole month on the ${run.is_first_cutoff ? 'second' : 'first'} cutoff.`;
 
@@ -600,8 +636,11 @@ export class PayrollPage {
   protected build(): void {
     const period = this.period();
 
-    if (period === null || (this.isCrew() && this.cutoffRun())) return;
+    if (this.busy() || period === null || this.cutoffRun() || !this.payDate()) return;
 
+    const office = !this.isCrew();
+    if (office && !this.canSetUpOfficePayroll()) return;
+    this.officeDraftError.set('');
     this.busy.set(true);
 
     this.payroll
@@ -614,6 +653,7 @@ export class PayrollPage {
       .subscribe({
         next: (run) => {
           this.busy.set(false);
+          this.officeDraftOpen.set(false);
           this.payslip.set(null);
           this.run.set(run);
           this.notice.set(
@@ -625,7 +665,10 @@ export class PayrollPage {
         },
         error: (failure: HttpErrorResponse) => {
           this.busy.set(false);
-          this.notice.set(failure.error?.message ?? 'Could not open that run.');
+          const message = failure.error?.errors?.pay_date?.[0] ?? failure.error?.errors?.period_start?.[0]
+            ?? failure.error?.message ?? 'Could not create the payroll draft. Try again.';
+          if (office) this.officeDraftError.set(message);
+          else this.notice.set(message);
         },
       });
   }

@@ -297,6 +297,7 @@ export interface PayPeriodOption {
   end: string;
   label: string;
   release: string;
+  fixed_pay_date?: boolean;
   short: string;
   cutoff: string;
   days: number;

@@ -60,14 +60,18 @@ class InvoiceEmailController extends ApiController
         $fields = $request->validate([
             'invoice_sender_email' => ['present', 'nullable', 'email:rfc', 'max:254'],
             'invoice_sender_name' => ['present', 'nullable', 'string', 'max:120', 'not_regex:/[\r\n]/'],
-            'next_billing_number' => ['sometimes', 'required', 'integer', 'min:1', 'max:'.BillingService::MAX_BILLING_NUMBER],
+            'next_billing_number' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:'.BillingService::MAX_BILLING_NUMBER],
         ]);
         $current = $this->company($tenant);
         $id = $current->getKey();
         DB::transaction(function () use ($id, $fields): void {
             $company = Company::query()->lockForUpdate()->findOrFail($id);
-            if (isset($fields['next_billing_number']) && (int) $fields['next_billing_number'] <= (int) $company->last_billing_number) {
-                throw ValidationException::withMessages(['next_billing_number' => 'Enter a number higher than the last issued billing invoice.']);
+            if (array_key_exists('next_billing_number', $fields)) {
+                $minimum = $company->minimumBillingNumber();
+                $fields['next_billing_number'] ??= $minimum;
+                if ((int) $fields['next_billing_number'] < $minimum) {
+                    throw ValidationException::withMessages(['next_billing_number' => 'Enter a number higher than the last issued billing invoice.']);
+                }
             }
             $company->forceFill($fields)->save();
         }, 3);
@@ -88,7 +92,7 @@ class InvoiceEmailController extends ApiController
         return $this->payload([
             ...$company->only(['invoice_sender_email', 'invoice_sender_name']),
             'next_billing_number' => (int) $company->next_billing_number,
-            'minimum_billing_number' => (int) $company->last_billing_number + 1,
+            'minimum_billing_number' => $company->minimumBillingNumber(),
         ]);
     }
 }

@@ -47,24 +47,128 @@
   </div>
 }
 
-@if (!showSalaryRecords() && !showRunHistory()) {
+@if (!isCrew() && visibleRun() === null && !error()) {
+  <app-card [padded]="false">
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-t-card border-b border-cr-line bg-cr-tint/35 px-4 py-3">
+      <h2 class="flex items-center gap-2 text-base font-semibold">
+        <app-icon name="calendar" [size]="18" class="text-cr-blue" />
+        Payroll cutoffs
+      </h2>
+      <div class="flex items-center gap-1 rounded-control border border-cr-line bg-cr-surface p-1">
+        <button type="button" aria-label="Previous payroll month"
+          class="grid size-8 place-items-center rounded-control text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+          [disabled]="!month() || loadingPeriods()" (click)="moveOfficeMonth(-1)">
+          <app-icon name="chevron-left" [size]="16" />
+        </button>
+        <input type="month" aria-label="Payroll month" class="h-8 min-w-0 rounded-control px-2 text-sm"
+          [value]="month()" [disabled]="loadingPeriods()" (change)="browseOfficeMonth($any($event.target).value)" />
+        <button type="button" aria-label="Next payroll month"
+          class="grid size-8 place-items-center rounded-control text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+          [disabled]="!month() || loadingPeriods()" (click)="moveOfficeMonth(1)">
+          <app-icon name="chevron-right" [size]="16" />
+        </button>
+      </div>
+    </div>
+    @if (periodsError()) {
+      <p role="alert" class="px-4 pb-3 text-sm text-cr-red">
+        Could not load cutoffs.
+        <button type="button" class="font-semibold underline" (click)="loadPeriods(month() || undefined)">Retry</button>
+      </p>
+    } @else if (loadingPeriods() || runs() === null) {
+      <p role="status" class="px-4 pb-3 text-sm text-cr-ink-muted">Loading payroll cutoffs…</p>
+    } @else {
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm" aria-label="Office payroll cutoffs">
+          <thead class="border-b border-cr-line text-xs text-cr-ink-muted">
+            <tr>
+              <th scope="col" class="px-4 py-2">Cutoff</th>
+              <th scope="col" class="hidden px-4 py-2 sm:table-cell">Pay date</th>
+              <th scope="col" class="hidden px-4 py-2 text-right sm:table-cell">Take-home pay</th>
+              <th scope="col" class="px-4 py-2">Status</th>
+              <th scope="col" class="px-4 py-2 text-right"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-cr-line">
+            @for (cutoff of officeCutoffs(); track cutoff.run?.id ?? cutoff.start) {
+              <tr>
+                <th scope="row" class="px-4 py-3 font-semibold">
+                  {{ cutoff.label }}
+                  @if (cutoff.run; as item) {
+                    <span class="block text-xs font-normal text-cr-ink-muted">{{ item.reference }}</span>
+                  }
+                  <span class="block text-xs font-normal text-cr-ink-muted sm:hidden">
+                    Pay date {{ fmt.date(cutoff.run?.pay_date ?? cutoff.release) }}
+                    @if (cutoff.run; as item) { · {{ fmt.pesos(item.net_cents, item.currency) }} }
+                  </span>
+                </th>
+                <td class="hidden whitespace-nowrap px-4 py-3 sm:table-cell">{{ fmt.date(cutoff.run?.pay_date ?? cutoff.release) }}</td>
+                <td class="cr-num hidden whitespace-nowrap px-4 py-3 text-right sm:table-cell">
+                  {{ cutoff.run ? fmt.pesos(cutoff.run.net_cents, cutoff.run.currency) : '—' }}
+                </td>
+                <td class="px-4 py-3">
+                  @if (cutoff.run; as item) {
+                    <span class="rounded-full px-2 py-1 text-xs font-semibold" [class]="stateClass(item)">{{ stateLabel(item) }}</span>
+                  } @else {
+                    <span class="inline-block rounded-full bg-cr-tint px-2 py-1 text-xs font-medium text-cr-ink-muted">
+                      {{ cutoff.overlap ? 'Overlaps an existing run' : 'No run yet' }}
+                    </span>
+                  }
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-right">
+                  @if (cutoff.run; as item) {
+                    <button type="button" class="rounded-control border border-cr-line px-3 py-1.5 font-semibold text-cr-blue hover:bg-cr-tint"
+                      [attr.aria-label]="'View payroll for ' + cutoff.label" (click)="choose(item.id)">View payroll</button>
+                  } @else if (!cutoff.overlap && cutoff.index !== null && canSetUpOfficePayroll()) {
+                    <button type="button" class="rounded-control bg-cr-blue px-3 py-1.5 text-xs font-semibold text-cr-surface hover:bg-cr-blue-hover"
+                      [attr.aria-label]="'Set up payroll for ' + cutoff.label" (click)="openOfficeDraft(cutoff.index)">Set up</button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="px-4 py-3 text-cr-ink-muted">No cutoffs for this month.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </app-card>
+}
+
+@if (officeDraftOpen() && period(); as cutoff) {
+  <app-modal [open]="true" [locked]="busy()" title="Set up office payroll" [subtitle]="cutoff.label"
+    icon="wallet" size="sm" (closed)="closeOfficeCutoff()">
+    <form id="office-payroll-setup" (submit)="$event.preventDefault(); build()">
+      <app-field label="Pay date" [required]="true">
+        <input type="date" required [class]="inputClass" [value]="payDate()" [readOnly]="busy() || cutoff.fixed_pay_date === true"
+          (input)="payDate.set($any($event.target).value)" />
+      </app-field>
+      @if (officeDraftError(); as message) {
+        <p role="alert" class="mt-3 text-sm text-cr-red">{{ message }}</p>
+      }
+    </form>
+    <div modal-footer class="flex gap-2">
+      <button type="button" [disabled]="busy()" (click)="closeOfficeCutoff()"
+        class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold hover:bg-cr-tint">Cancel</button>
+      <button type="submit" form="office-payroll-setup" [disabled]="busy() || !payDate()"
+        class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-60">
+        {{ busy() ? 'Creating draft…' : 'Create draft' }}
+      </button>
+    </div>
+  </app-modal>
+}
+
+@if (!showSalaryRecords() && !showRunHistory() && (isCrew() || visibleRun() !== null)) {
 <div class="cr-no-print mb-4 rounded-card bg-cr-surface p-4 shadow-card ring-1 ring-cr-line/60">
   <div class="flex flex-wrap items-end gap-3">
     @if (!isCrew()) {
-    <app-field label="Month">
-      <input
-        type="month"
-        [class]="inputClass"
-        [value]="month()"
-        [disabled]="loadingPeriods()"
-        (change)="loadPeriods($any($event.target).value)"
-      />
-    </app-field>
-
-    <ng-container *ngTemplateOutlet="payrollCutoffPicker; context: { history: false }" />
+      <button type="button" class="inline-flex h-10 items-center gap-1 rounded-control border border-cr-line px-3 text-sm font-semibold hover:bg-cr-tint"
+        [disabled]="busy()" (click)="closeOfficeCutoff()">
+        <app-icon name="chevron-left" [size]="16" />
+        Back to cutoffs
+      </button>
     }
 
-    @if (!isCrew() || (filterRunsByCutoff() && !cutoffRun())) {
+    @if (isCrew() && filterRunsByCutoff() && !cutoffRun()) {
     <app-field label="Pay date">
       <input
         type="date"
@@ -81,10 +185,11 @@
       (click)="build()"
     >
       <app-icon name="wallet" [size]="16" />
-      {{ isCrew() ? 'Create draft' : 'Work out a new run' }}
+      Create draft
     </button>
     }
 
+    @if (isCrew() || visibleRun() !== null) {
     <div class="ml-auto flex items-center gap-2">
       <button
         type="button"
@@ -107,26 +212,11 @@
         {{ savingPdf() ? 'Preparing PDF…' : 'Save as PDF' }}
       </button>
     </div>
+    }
   </div>
 
   @if (pdfError(); as message) {
     <p role="alert" class="mt-3 text-[12px] font-medium text-cr-red">{{ message }}</p>
-  }
-
-  @if (!isCrew()) {
-  <p class="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-cr-ink-muted">
-    <span
-      class="rounded-full px-2 py-[2px] text-[10px] font-semibold tracking-[0.06em] uppercase"
-      [class]="isCrew() ? 'bg-cr-tint text-cr-blue' : 'bg-cr-success-bg text-cr-success'"
-    >
-      {{ scopeLabel() }}
-    </span>
-    <span class="min-w-0 flex-1">{{ scopeBlurb() }}</span>
-  </p>
-
-  @if (periodSummary(); as summary) {
-    <p class="mt-3 text-[13px] text-cr-ink-muted">{{ summary }}</p>
-  }
   }
 
   @if (visibleRun(); as current) {
@@ -280,7 +370,7 @@
 @if (error(); as message) {
   <app-error-state [message]="message" (retry)="load()" />
 } @else {
-  <div class="grid grid-cols-1 gap-4" [class]="isCrew() ? '' : 'lg:grid-cols-[280px_minmax(0,1fr)]'">
+  <div class="grid grid-cols-1 gap-4">
     @if (showRunHistory()) {
       <app-card class="cr-no-print min-w-0" [padded]="false">
         <ng-container [ngTemplateOutlet]="crewCutoffNavigation" [ngTemplateOutletContext]="{ history: true }" />
@@ -303,59 +393,6 @@
           <ng-container [ngTemplateOutlet]="crewCutoffNavigation" />
         </app-card>
       }
-    } @else {
-    <app-card class="cr-no-print" heading="Pay runs" icon="wallet" [padded]="false">
-      @if (runs(); as list) {
-        @if (list.length === 0) {
-          <div class="p-4">
-            <app-empty-state
-              icon="wallet"
-              title="No pay runs yet"
-              body="Choose a pay period above and work one out."
-            />
-          </div>
-        } @else {
-          <app-table-view
-            #payRuns
-            [rows]="list"
-            [fields]="['reference', 'status', 'period_label', 'net_cents', 'staff_count']"
-            label="Search pay runs"
-          >
-            <div class="flex flex-col divide-y divide-cr-line/70">
-              @for (candidate of payRuns.page(); track candidate.id) {
-                <button
-                  type="button"
-                  class="flex flex-col gap-1 px-4 py-3 text-left transition-colors hover:bg-cr-tint"
-                  [class.bg-cr-tint]="run()?.id === candidate.id"
-                  (click)="choose(candidate.id)"
-                >
-                  <span class="flex flex-wrap items-center gap-2">
-                    <span class="cr-num text-[13px] font-semibold">{{ candidate.reference }}</span>
-                    <span
-                      class="rounded-full px-2 py-[2px] text-[10px] font-semibold tracking-[0.06em] uppercase"
-                      [class]="stateClass(candidate)"
-                    >
-                      {{ stateLabel(candidate) }}
-                    </span>
-                  </span>
-                  <span class="text-[12px] text-cr-ink-muted">{{ candidate.period_label }}</span>
-                  <span class="cr-num text-[13px]">
-                    {{ fmt.pesos(candidate.net_cents, candidate.currency) }}
-                    <span class="text-[12px] text-cr-ink-muted">
-                      take-home ·
-                      {{ candidate.staff_count }}
-                      {{ candidate.staff_count === 1 ? 'person' : 'people' }}</span
-                    >
-                  </span>
-                </button>
-              }
-            </div>
-          </app-table-view>
-        }
-      } @else {
-        <p class="p-4 text-[13px] text-cr-ink-muted">Reading the payroll…</p>
-      }
-    </app-card>
     }
 
     @if (!showRunHistory()) {
@@ -1477,14 +1514,6 @@
           }
         </div>
       }
-    } @else if (!isCrew()) {
-      <app-card>
-        <app-empty-state
-          icon="wallet"
-          title="No run selected"
-          body="Pick a run on the left, or work a new one out."
-        />
-      </app-card>
     }
     }
   </div>

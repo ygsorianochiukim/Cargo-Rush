@@ -1,3 +1,4 @@
+import { HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
@@ -57,8 +58,8 @@ export class BillingService {
     return this.api.postVoid('billing/trip-status', { invoice_ids: ids, action, ...payment });
   }
 
-  markBilledAndDownload(ids: string[]): Observable<Blob> {
-    return this.api.postBlob('billing/trip-status', { invoice_ids: ids, action: 'billed', download_sheet: true });
+  markBilledAndDownload(ids: string[]): Observable<HttpResponse<Blob>> {
+    return this.api.postBlobResponse('billing/trip-status', { invoice_ids: ids, action: 'billed', download_sheet: true });
   }
 
   uploadFuelPricing(prices: File | FuelPriceRow[], cutoff: string): Observable<{ id: string; cutoff_start: string }> {

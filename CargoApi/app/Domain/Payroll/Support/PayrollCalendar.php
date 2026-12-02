@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Payroll\Support;
 
+use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Tenancy\Models\Company;
 use Illuminate\Support\Carbon;
 
@@ -31,6 +32,18 @@ final class PayrollCalendar
         return $override === null
             ? $cutoff->copy()->addDays($this->releaseLagDays)
             : Carbon::parse($override, $cutoff->timezone);
+    }
+
+    public function fixedPayDate(PayPeriod $period, PayrollScope $scope): ?Carbon
+    {
+        if ($scope !== PayrollScope::Office || $this->days !== [5, 15, 25]
+            || isset($this->payDates[$period->end->toDateString()])) {
+            return null;
+        }
+
+        $day = ($period->index + 1) * 10;
+
+        return $period->end->copy()->day(min($day, $period->end->daysInMonth));
     }
 
     /** @param array<int, mixed> $days */

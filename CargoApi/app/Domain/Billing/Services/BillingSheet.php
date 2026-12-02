@@ -12,6 +12,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as Document;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Response;
+use Illuminate\Support\Str;
 
 class BillingSheet
 {
@@ -22,7 +23,14 @@ class BillingSheet
     /** @param Collection<int, Invoice> $invoices */
     public function download(Collection $invoices): Response
     {
-        return $this->document($this->html($invoices))->download('billing-sheet.pdf');
+        $numbers = $invoices->map(fn (Invoice $invoice): string => $invoice->billing_number ?? $invoice->number)
+            ->uniqueStrict()->sort(SORT_NATURAL);
+        $first = Str::slug($numbers->first());
+        $filename = $numbers->count() === 1
+            ? "billing-invoice-{$first}.pdf"
+            : "billing-invoices-{$first}-to-".Str::slug($numbers->last()).'.pdf';
+
+        return $this->document($this->html($invoices))->download($filename);
     }
 
     /** @param Collection<int, Invoice> $invoices */

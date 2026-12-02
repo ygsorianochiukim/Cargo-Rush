@@ -368,7 +368,7 @@ it('bills owner cutoffs 25 days later and downloads a statement with the posted 
         ->and(collect($unit['lines'])->where('source', 'trip')->sum('amount_cents'))->toBe($cutoff['costs_cents']);
 
     $response = $this->get("/api/v1/finance/payables/owners/{$this->owner->id}/statement.pdf?from=2026-10-26&to=2026-11-05")
-        ->assertOk()->assertDownload('owner-statement-2026-10-26-2026-11-05.pdf');
+        ->assertOk()->assertDownload('statement-of-account-jun-abad-2026-10-26-to-2026-11-05.pdf');
     expect($response->getContent())->toStartWith('%PDF-');
 });
 
