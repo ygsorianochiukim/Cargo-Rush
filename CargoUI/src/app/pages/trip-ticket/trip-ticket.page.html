@@ -145,6 +145,7 @@
         <img [src]="logo()" alt="" class="h-16 w-16 flex-none object-contain" />
         <div>
           <p class="text-[17px] font-bold uppercase tracking-wide">{{ t.issuer.name }}</p>
+          <p>VAT Registered TIN No: {{ t.issuer.tin }}</p>
           @if (t.issuer.address) {
             <p>{{ t.issuer.address }}</p>
           }

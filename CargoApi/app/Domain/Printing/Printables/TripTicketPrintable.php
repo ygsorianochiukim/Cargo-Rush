@@ -109,7 +109,7 @@ class TripTicketPrintable implements Printable
         return L::make([
             L::image('logo', 'Logo', 'top', 0, 0, 16, 16),
             L::text('company_name', 'Company name', 'top', 19, 0.5, 170, '{{company.name}}', ['size' => 12, 'bold' => true, 'upper' => true]),
-            L::text('company_details', 'Company details', 'top', 19, 6.5, 170, "{{company.address}}\nEmail: {{company.email}} · Tel: {{company.phone}}", ['size' => 8]),
+            L::text('company_details', 'Company details', 'top', 19, 6.5, 170, "VAT Registered TIN No: {{company.tin}}\n{{company.address}}\nEmail: {{company.email}} · Tel: {{company.phone}}", ['size' => 8]),
             L::text('title', 'Title', 'top', 0, 20, 190, 'Official Trip Ticket', ['size' => 11, 'bold' => true, 'upper' => true, 'align' => 'center']),
 
             ...$grid('crew', 26, [
@@ -151,6 +151,10 @@ class TripTicketPrintable implements Printable
     public function data(array $ticket): array
     {
         $values = TripTicketValues::values($ticket);
+        $issuer = $ticket['issuer'] ?? [];
+        foreach (['address' => 'address', 'email' => 'contact_email', 'phone' => 'contact_phone', 'tin' => 'tin'] as $field => $key) {
+            $values['company.'.$field] = $issuer[$key] ?? $values['company.'.$field];
+        }
         $legs = $ticket['trip']['route_legs'];
 
         return [

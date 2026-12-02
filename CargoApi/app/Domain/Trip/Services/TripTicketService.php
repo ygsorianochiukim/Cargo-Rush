@@ -74,9 +74,10 @@ class TripTicketService
         return [
             'issuer' => [
                 'name' => $company?->name,
-                'address' => $company?->address,
-                'contact_phone' => $company?->contact_phone,
-                'contact_email' => $company?->contact_email,
+                'address' => 'POBLACION, KIDAPAWAN CITY, NORTH COTABATO',
+                'contact_phone' => '0917-540-7488',
+                'contact_email' => 'CARGORUSH.SERVICES@GMAIL.COM',
+                'tin' => '404-556-120',
                 'logo_url' => $this->logos->url($company?->logo_path),
             ],
             'trip' => [
