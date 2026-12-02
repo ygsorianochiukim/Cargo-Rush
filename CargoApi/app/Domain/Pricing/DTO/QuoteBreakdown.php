@@ -33,6 +33,9 @@ final readonly class QuoteBreakdown
         public ?int $cbm = null,
         public ?int $cardCbm = null,
         public bool $zonePinned = false,
+        public ?int $driverSalaryCents = null,
+        public ?int $helperSalaryCents = null,
+        public ?int $allowanceCents = null,
     ) {}
 
     /** @param array<int, array{id: string, code: string, name: string, band: string}> $zoneAlternatives */
@@ -112,6 +115,11 @@ final readonly class QuoteBreakdown
             ],
             'zone_pinned' => $this->zonePinned,
             'zone_alternatives' => $this->zoneAlternatives,
+            'crew_defaults' => [
+                'driver_salary_cents' => $this->driverSalaryCents,
+                'helper_salary_cents' => $this->helperSalaryCents,
+                'allowance_cents' => $this->allowanceCents,
+            ],
             'bracket' => $this->bracketId === null ? null : [
                 'id' => $this->bracketId,
                 'label' => $this->bracketLabel,

@@ -123,7 +123,7 @@ export class BillingFuelWorkflow {
             { type: "text", text: (requested
               ? `The requested cutoff is ${cutoff.start} through ${cutoff.end}. Use it to resolve a missing year and flag any row outside it.`
               : `The reference date is ${cutoff.reference_date} in Manila. For a date without a year, use its most recent occurrence on or before that day. Keep any explicit year as printed.`) +
-              ' Return {"rows":[{"date":"YYYY-MM-DD","cdo_cents":8900,"butuan_cents":9100}],"unreadable":false}. Convert pesos per liter to integer centavos. Preserve every visible row and return unreadable:true if any value is illegible, missing, or ambiguous.' },
+              ' Return a JSON object: {"rows":[{"date":"YYYY-MM-DD","cdo_cents":8900,"butuan_cents":9100}],"unreadable":false}. Convert pesos per liter to integer centavos. Preserve every visible row and return unreadable:true if any value is illegible, missing, or ambiguous.' },
             { type: "image_url", image_url: { url: "data:" + attachment.contentType + ";base64," + Buffer.from(image).toString("base64") } },
           ] },
         ],

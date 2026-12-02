@@ -1145,6 +1145,8 @@ Route::prefix('v1')->group(function (): void {
 
         Route::middleware('permission:billing.manage')->group(function (): void {
             Route::post('billing/email-history/{emailDelivery}/retry', [InvoiceEmailController::class, 'retry'])->whereUlid('emailDelivery');
+            Route::post('billing/fuel-reviews', [BillingFuelController::class, 'uploadFromBilling'])->middleware('throttle:10,1');
+            Route::post('billing/fuel-reviews/reapply', [BillingFuelController::class, 'reapply']);
             Route::post('billing/fuel-reviews/{review}', [BillingFuelController::class, 'resolve'])->whereUlid('review');
             Route::post('billing', [BillingController::class, 'store']);
             Route::post('billing/trip-status', [BillingController::class, 'updateTripBilling']);

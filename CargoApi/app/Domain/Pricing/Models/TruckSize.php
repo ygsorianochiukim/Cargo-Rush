@@ -44,6 +44,11 @@ class TruckSize extends Model
         return $this->hasMany(Trip::class);
     }
 
+    public function brackets(): HasMany
+    {
+        return $this->hasMany(PricingBracket::class);
+    }
+
     public function isActive(): bool
     {
         return $this->status === StatusValue::Active;

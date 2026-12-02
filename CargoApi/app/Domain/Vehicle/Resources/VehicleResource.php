@@ -13,6 +13,8 @@ class VehicleResource extends ApiResource
 {
     public function toArray(Request $request): array
     {
+        $this->resource->loadMissing(['size:id,cbm', 'truckCategory:id,name']);
+
         return [
             'id' => $this->id,
             'plate' => $this->plate,
@@ -31,7 +33,9 @@ class VehicleResource extends ApiResource
             'hired' => $this->terms()->isHired(),
             'wheels' => $this->wheels,
             'truck_category_id' => $this->truck_category_id,
+            'truck_category_name' => $this->truckCategory?->name,
             'truck_size_id' => $this->truck_size_id,
+            'truck_size_cbm' => $this->size?->cbm,
 
             'owner_name' => $this->owner_name,
             'owner_contact' => $this->owner_contact,

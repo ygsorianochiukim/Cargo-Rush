@@ -9,8 +9,8 @@
 </div>
 
 @if (billingView() === 'history') {
-  <app-billing-fuel [cutoff]="historyCutoff()" [canManage]="canManage()"
-    (showAll)="historyCutoff.set(null)" (applied)="list.refresh()" />
+  <app-billing-fuel [cutoff]="historyCutoff()" [canManage]="canManage()" [initialReviewId]="fuelReviewId()"
+    (showAll)="fuelReviewId.set(null); historyCutoff.set(null)" (applied)="list.refresh()" />
 }
 
 @if (billingView() === 'email') {
@@ -83,12 +83,85 @@
   </div>
 </div>
 
-<app-filter-bar
-  [options]="filters()"
-  [selected]="direction()"
-  label="Filter by direction"
-  (select)="direction.set($any($event))"
-/>
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <app-filter-bar
+    [options]="filters()"
+    [selected]="direction()"
+    label="Filter by direction"
+    (select)="direction.set($any($event))"
+  />
+  @if (canManage()) {
+    <button type="button"
+      class="ml-auto flex h-9 items-center gap-1.5 rounded-control border border-cr-line bg-cr-surface px-3 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+      (click)="openFuelUpload()">
+      <app-icon name="camera" [size]="16" />
+      Upload fuel pricing
+    </button>
+  }
+</div>
+
+<app-modal [open]="fuelUploadOpen()" (openChange)="fuelUploadOpen.set($event)" [locked]="fuelUploading()"
+  title="Upload fuel pricing" icon="camera" size="sm">
+  @if (fuelUploadOpen()) {
+    <form class="grid gap-4 p-5" (ngSubmit)="uploadFuelPrices()">
+      <label class="grid gap-1 text-sm font-semibold">
+        Date within the billing cutoff
+        <input type="date" name="fuelCutoff" required [ngModel]="fuelUploadDate()" (ngModelChange)="fuelUploadDate.set($event)"
+          [disabled]="fuelUploading()" class="rounded-control border border-cr-line px-3 py-2 text-sm font-normal" />
+      </label>
+      @if (fuelManual()) {
+        @for (row of fuelRows(); track $index; let index = $index) {
+          <div class="grid grid-cols-2 gap-2 rounded-control border border-cr-line p-3">
+            <label class="col-span-2 grid gap-1 text-sm font-semibold">
+              Fuel date
+              <input type="date" required [ngModel]="row.date" (ngModelChange)="updateFuelRow(index, { date: $event })"
+                name="fuelDate{{ index }}" class="w-full rounded-control border border-cr-line px-2 py-1.5 font-normal" />
+            </label>
+            <label class="grid gap-1 text-sm font-semibold">
+              CDO (₱/L)
+              <input type="number" min="0.01" max="1000" step="0.01" required [ngModel]="row.cdo"
+                (ngModelChange)="updateFuelRow(index, { cdo: $event })" name="cdo{{ index }}"
+                class="w-full rounded-control border border-cr-line px-2 py-1.5 font-normal" />
+            </label>
+            <label class="grid gap-1 text-sm font-semibold">
+              Butuan (₱/L)
+              <input type="number" min="0.01" max="1000" step="0.01" required [ngModel]="row.butuan"
+                (ngModelChange)="updateFuelRow(index, { butuan: $event })" name="butuan{{ index }}"
+                class="w-full rounded-control border border-cr-line px-2 py-1.5 font-normal" />
+            </label>
+            @if (fuelRows().length > 1) {
+              <button type="button" class="col-span-2 justify-self-end text-xs font-semibold text-cr-red"
+                [disabled]="fuelUploading()" (click)="removeFuelRow(index)">Remove date</button>
+            }
+          </div>
+        }
+        <button type="button" class="justify-self-start text-sm font-semibold text-cr-blue disabled:opacity-50"
+          [disabled]="fuelUploading() || fuelRows().length >= 12" (click)="addFuelRow()">Add date</button>
+      } @else {
+        <label class="grid gap-1 text-sm font-semibold">
+          Fuel price image
+          <input #fuelImage type="file" accept="image/png,image/jpeg,image/webp" required [disabled]="fuelUploading()"
+            (change)="fuelFile.set(fuelImage.files?.item(0) ?? null)"
+            class="rounded-control border border-cr-line px-3 py-2 text-sm font-normal" />
+          <span class="text-xs font-normal text-cr-ink-muted">JPEG, PNG or WebP up to 2 MB. Include the dates and both CDO and Butuan prices.</span>
+        </label>
+      }
+      @if (fuelUploadError(); as message) {
+        <p role="alert" class="text-sm text-cr-red">{{ message }}</p>
+      }
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <button type="button" class="mr-auto text-sm font-semibold text-cr-blue" [disabled]="fuelUploading()"
+          (click)="toggleFuelInput()">{{ fuelManual() ? 'Upload an image' : 'Enter prices manually' }}</button>
+        <button type="button" class="rounded-control px-3 py-2 text-sm font-semibold" [disabled]="fuelUploading()"
+          (click)="fuelUploadOpen.set(false)">Cancel</button>
+        <button type="submit" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50"
+          [disabled]="fuelUploading() || !fuelUploadDate() || (fuelManual() ? !validFuelRows() : !fuelFile())">
+          {{ fuelManual() ? 'Submit for review' : fuelUploading() ? 'Reading fuel prices…' : 'Upload for review' }}
+        </button>
+      </div>
+    </form>
+  }
+</app-modal>
 
 <app-card [padded]="false" class="mt-4 block">
   @let navigation = cutoffNavigation();
@@ -213,6 +286,36 @@
       (open)="openDocument($any($event))"
       (remove)="list.remove($any($event))"
     />
+    @if (groupedInvoices().length) {
+      <details class="border-t border-cr-line px-4 py-3" [open]="groupedInvoices().length === 1">
+        <summary class="cursor-pointer text-sm font-semibold text-cr-blue">Billing invoice totals</summary>
+        <p class="mt-2 text-xs text-cr-ink-muted">Trip balances above exclude grouped invoice VAT.</p>
+        <div class="mt-2 overflow-x-auto">
+          <table class="w-full min-w-[560px] text-left text-sm">
+            <thead>
+              <tr class="border-b border-cr-line">
+                <th scope="col" class="cr-th px-2 py-2">Invoice</th>
+                <th scope="col" class="cr-th px-2 py-2 text-right">Trip subtotal</th>
+                <th scope="col" class="cr-th px-2 py-2 text-right">VAT</th>
+                <th scope="col" class="cr-th px-2 py-2 text-right">Invoice total</th>
+                <th scope="col" class="cr-th px-2 py-2 text-right">Invoice balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (invoice of groupedInvoices(); track invoice.key) {
+                <tr class="border-b border-cr-line/60 last:border-0">
+                  <th scope="row" class="px-2 py-2 font-semibold">{{ invoice.number }} <span class="font-normal text-cr-ink-muted">{{ invoice.customer }}</span></th>
+                  <td class="cr-num px-2 py-2 text-right">{{ fmt.pesos(invoice.subtotal, invoice.currency) }}</td>
+                  <td class="cr-num px-2 py-2 text-right">{{ fmt.pesos(invoice.vat, invoice.currency) }}</td>
+                  <td class="cr-num px-2 py-2 text-right">{{ fmt.pesos(invoice.total, invoice.currency) }}</td>
+                  <td class="cr-num px-2 py-2 text-right font-semibold">{{ fmt.pesos(invoice.balance, invoice.currency) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </details>
+    }
   }
 </app-card>
 </section>

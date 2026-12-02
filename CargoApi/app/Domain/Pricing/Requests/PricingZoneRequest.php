@@ -42,11 +42,14 @@ class PricingZoneRequest extends ApiFormRequest
             'notes' => ['nullable', 'string', 'max:255'],
 
             'brackets' => ['sometimes', 'array', 'max:20'],
-            'brackets.*.id' => ['nullable', 'string', 'exists:pricing_brackets,id'],
+            'brackets.*.id' => ['nullable', 'string', 'distinct', 'exists:pricing_brackets,id'],
             'brackets.*.label' => ['required', 'string', 'max:60'],
             'brackets.*.base_cents' => ['required', 'integer', 'min:0'],
 
             'brackets.*.diesel_step_cents' => ['sometimes', 'integer', 'min:0'],
+            'brackets.*.driver_salary_cents' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'brackets.*.helper_salary_cents' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'brackets.*.allowance_cents' => ['nullable', 'integer', 'min:0', 'max:200000000'],
 
             'brackets.*.per_km_cents' => ['sometimes', 'integer', 'min:0'],
             'brackets.*.per_kg_cents' => ['sometimes', 'integer', 'min:0'],
@@ -55,6 +58,12 @@ class PricingZoneRequest extends ApiFormRequest
             'brackets.*.truck_category_id' => [
                 'nullable', 'string',
                 Rule::exists('truck_categories', 'id')
+                    ->where('company_id', app(Tenant::class)->id())
+                    ->whereNull('deleted_at'),
+            ],
+            'brackets.*.truck_size_id' => [
+                'nullable', 'string',
+                Rule::exists('truck_sizes', 'id')
                     ->where('company_id', app(Tenant::class)->id())
                     ->whereNull('deleted_at'),
             ],
@@ -76,21 +85,26 @@ class PricingZoneRequest extends ApiFormRequest
             }
 
             $seen = [];
+            $existingSizes = $this->route('zone')?->brackets()->pluck('truck_size_id', 'id');
 
             foreach ((array) $this->input('brackets', []) as $i => $bracket) {
-                $category = $bracket['truck_category_id'] ?? '*';
+                if (! is_array($bracket) || $validator->errors()->hasAny(["brackets.{$i}.id", "brackets.{$i}.truck_category_id", "brackets.{$i}.truck_size_id"])) {
+                    continue;
+                }
 
-                if (isset($seen[$category])) {
+                $size = array_key_exists('truck_size_id', $bracket) ? $bracket['truck_size_id'] : $existingSizes?->get($bracket['id'] ?? '');
+                $key = ($bracket['truck_category_id'] ?? '*').'|'.($size ?? '*');
+
+                if (isset($seen[$key])) {
                     $validator->errors()->add(
                         "brackets.{$i}.base_cents",
-                        'This band already has a rate for that class of truck, so a quote would '
-                        .'depend on which line came first. Correct the one above instead.',
+                        'This band already has a rate for that truck class and size.',
                     );
 
                     continue;
                 }
 
-                $seen[$category] = true;
+                $seen[$key] = true;
             }
         });
     }

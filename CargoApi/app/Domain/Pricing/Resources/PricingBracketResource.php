@@ -17,6 +17,7 @@ class PricingBracketResource extends ApiResource
             'id' => $this->id,
             'zone_id' => $this->zone_id,
             'truck_category_id' => $this->truck_category_id,
+            'truck_size_id' => $this->truck_size_id,
             'truck_category' => $this->whenLoaded(
                 'truckCategory',
                 fn () => $this->truckCategory === null
@@ -32,6 +33,9 @@ class PricingBracketResource extends ApiResource
             'per_kg_cents' => $this->per_kg_cents,
             'minimum_cents' => $this->minimum_cents,
             'diesel_step_cents' => $this->diesel_step_cents,
+            'driver_salary_cents' => $this->driver_salary_cents,
+            'helper_salary_cents' => $this->helper_salary_cents,
+            'allowance_cents' => $this->allowance_cents,
             'position' => $this->position,
 
             ...$this->stamps(),

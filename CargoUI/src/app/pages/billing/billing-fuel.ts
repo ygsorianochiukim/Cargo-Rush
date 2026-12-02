@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { catchError, of, startWith, switchMap } from 'rxjs';
 
@@ -56,6 +56,9 @@ interface FuelChange {
       @if (error(); as message) {
         <p role="alert" class="mb-3 text-sm text-cr-red">{{ message }}</p>
       }
+      @if (reapplyResult(); as message) {
+        <p role="status" class="mb-3 text-sm text-cr-ink">{{ message }}</p>
+      }
       @if (reviews(); as list) {
         @if (!list.length) {
           @if (!error()) {
@@ -101,13 +104,16 @@ interface FuelChange {
                 </table>
               </div>
               @if (review.status === 'pending' && canManage()) {
-                <p class="mt-3 text-xs text-cr-ink-muted">Verify the prices against the image before applying them to matching unbilled trips.</p>
+                <p class="mt-3 text-xs text-cr-ink-muted">Verify the prices before approval. All eligible trips use the CDO price for their trip date.</p>
                 <div class="mt-3 flex flex-wrap gap-2">
                   <button type="button" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50"
                     [disabled]="busy()" (click)="resolve(review, 'approve')">Approve and apply</button>
                   <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold"
                     [disabled]="busy()" (click)="resolve(review, 'dismiss')">Dismiss</button>
                 </div>
+              } @else if (review.status === 'approved' && canManage()) {
+                <button type="button" class="mt-3 rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue"
+                  [disabled]="busy()" (click)="reapply(review)">Reapply approved prices for this cutoff</button>
               }
               @if (changes(); as items) {
                 @if (items.length) {
@@ -155,6 +161,7 @@ interface FuelChange {
 })
 export class BillingFuel {
   readonly cutoff = input<string | null>(null);
+  readonly initialReviewId = input<string | null>(null);
   readonly canManage = input(false);
   readonly applied = output<void>();
   readonly showAll = output<void>();
@@ -169,10 +176,13 @@ export class BillingFuel {
   protected readonly rows = signal<FuelRow[]>([]);
   protected readonly changes = signal<FuelChange[] | null>(null);
   protected readonly error = signal('');
+  protected readonly reapplyResult = signal('');
+  private readonly reload = signal(0);
+  private restoreReviewId: string | null = null;
   protected readonly markets = [{ key: 'cdo_cents', label: 'CDO' }, { key: 'butuan_cents', label: 'Butuan' }] as const;
 
   constructor() {
-    toObservable(this.cutoff).pipe(switchMap((cutoff) => {
+    toObservable(computed(() => ({ cutoff: this.cutoff(), reload: this.reload() }))).pipe(switchMap(({ cutoff }) => {
       this.selected.set(null);
       this.error.set('');
       return allPages((page) => this.api.envelope<Review[]>('billing/fuel-reviews', { ...page, cutoff: cutoff ?? undefined })).pipe(
@@ -184,7 +194,12 @@ export class BillingFuel {
       );
     }), takeUntilDestroyed()).subscribe((list) => {
       this.reviews.set(list);
-      if (this.cutoff() && list?.[0]?.status === 'pending') this.select(list[0]);
+      if (!list) return;
+      const restored = list.find((item) => item.id === this.restoreReviewId);
+      this.restoreReviewId = null;
+      const review = list.find((item) => item.id === this.initialReviewId()) ?? list[0];
+      if (restored) this.select(restored);
+      else if (this.cutoff() && review?.status === 'pending') this.select(review);
     });
 
     toObservable(this.selected).pipe(switchMap((review) => review?.status === 'approved'
@@ -208,6 +223,27 @@ export class BillingFuel {
 
   protected updatePrice(index: number, market: 'cdo_cents' | 'butuan_cents', pesos: number): void {
     this.rows.update((rows) => rows.map((row, position) => position === index ? { ...row, [market]: Math.round(pesos * 100) } : row));
+  }
+
+  protected reapply(review: Review): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.reapplyResult.set('');
+    this.api.post<{ changes_count: number }>('billing/fuel-reviews/reapply', { cutoff: review.cutoff_start })
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: ({ changes_count: count }) => {
+          this.busy.set(false);
+          this.reapplyResult.set(count ? `Updated ${count} ${count === 1 ? 'invoice' : 'invoices'}.` : 'No invoice prices changed.');
+          this.restoreReviewId = review.id;
+          this.reload.update((version) => version + 1);
+          this.applied.emit();
+        },
+        error: (error) => {
+          this.busy.set(false);
+          this.error.set(error.error?.message ?? 'Could not reapply approved fuel prices.');
+        },
+      });
   }
 
   protected resolve(review: Review, action: 'approve' | 'dismiss'): void {

@@ -8,6 +8,7 @@ export interface PricingBracket extends Timestamped {
   id: string;
   truck_category_id: string | null;
   truck_category?: TruckCategory | null;
+  truck_size_id?: string | null;
   label: string;
   min_km: number | null;
   max_km: number | null;
@@ -17,6 +18,9 @@ export interface PricingBracket extends Timestamped {
   per_kg_cents: number;
   minimum_cents: number;
   diesel_step_cents: number;
+  driver_salary_cents?: number | null;
+  helper_salary_cents?: number | null;
+  allowance_cents?: number | null;
   position: number;
 }
 
@@ -45,7 +49,11 @@ export interface BracketPayload {
   per_kg_cents?: number;
   minimum_cents?: number;
   diesel_step_cents?: number;
+  driver_salary_cents?: number | null;
+  helper_salary_cents?: number | null;
+  allowance_cents?: number | null;
   truck_category_id?: string | null;
+  truck_size_id?: string | null;
 }
 
 export interface TruckCategory extends Timestamped {
@@ -146,6 +154,11 @@ export interface QuoteBreakdown {
   zone: { id: string; code: string; name: string; band: string } | null;
   zone_pinned: boolean;
   zone_alternatives: ZoneAlternative[];
+  crew_defaults?: {
+    driver_salary_cents: number | null;
+    helper_salary_cents: number | null;
+    allowance_cents: number | null;
+  };
   bracket: { id: string; label: string; range: string } | null;
   volume: { cbm: number; card_cbm: number } | null;
   diesel: {

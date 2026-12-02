@@ -419,7 +419,7 @@ describe('re-quoting', function (): void {
         $this->artisan('cargo:invoices-requote')->assertSuccessful();
 
         expect($wrong->fresh()->net_amount_cents)->toBe(1_000_000)
-            ->and($wrong->fresh()->vat_cents)->toBe(100_000)
+            ->and($wrong->fresh()->vat_cents)->toBe(0)
             ->and($wrong->fresh()->vat_rate_bp)->toBe(1_000)
             ->and($void->fresh()->amount_cents)->toBe(1_210_000)
             ->and($void->fresh()->status)->toBe(StatusValue::Cancelled);

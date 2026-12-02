@@ -99,6 +99,7 @@ class PricingZoneService extends CrudService
     {
         $inUse = $size->vehicles()->exists()
             || $size->truckerVehicles()->exists()
+            || $size->brackets()->exists()
             || $size->trips()->exists();
 
         if ($inUse) {
@@ -230,6 +231,16 @@ class PricingZoneService extends CrudService
             $existing = $id === null
                 ? null
                 : $zone->brackets()->whereKey($id)->first();
+
+            $attributes['truck_size_id'] = array_key_exists('truck_size_id', $bracket)
+                ? $bracket['truck_size_id']
+                : $existing?->truck_size_id;
+
+            foreach (['driver_salary_cents', 'helper_salary_cents', 'allowance_cents'] as $field) {
+                if (array_key_exists($field, $bracket)) {
+                    $attributes[$field] = $bracket[$field];
+                }
+            }
 
             $row = $existing !== null
                 ? tap($existing)->update($attributes)

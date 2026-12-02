@@ -18,6 +18,7 @@ class TaxService
         int $amountCents,
         ?Customer $customer = null,
         InvoiceDirection $direction = InvoiceDirection::Receivable,
+        bool $deferVat = false,
     ): TaxBreakdown {
         if ($direction === InvoiceDirection::Payable) {
             return $this->untaxed($amountCents);
@@ -27,7 +28,7 @@ class TaxService
         $vatRate = $this->charges($treatment) ? $this->vatRateBp() : 0;
         $withholdingRate = $customer?->withholdsTax() === true ? $this->withholdingRateBp($customer) : 0;
 
-        return $this->atRates($amountCents, $vatRate, $withholdingRate, $treatment);
+        return $this->atRates($amountCents, $vatRate, $withholdingRate, $treatment, deferVat: $deferVat);
     }
 
     public function atRates(
@@ -35,6 +36,7 @@ class TaxService
         int $vatRateBp,
         int $withholdingRateBp,
         VatTreatment $treatment = VatTreatment::Vatable,
+        bool $deferVat = false,
     ): TaxBreakdown {
         $inclusive = $this->rates->pricesIncludeVat();
 
@@ -43,7 +45,7 @@ class TaxService
             $vat = $amountCents - $net;
         } else {
             $net = $amountCents;
-            $vat = self::roundDiv($net * $vatRateBp, 10_000);
+            $vat = $deferVat ? 0 : self::roundDiv($net * $vatRateBp, 10_000);
         }
 
         $withholding = self::roundDiv($net * $withholdingRateBp, 10_000);

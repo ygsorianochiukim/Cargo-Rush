@@ -9,11 +9,14 @@ use App\Domain\Billing\Models\Payment;
 use App\Domain\Billing\Models\PaymentAllocation;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Shared\Enums\StatusValue;
+use App\Domain\Tenancy\Support\RateBook;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class PaymentService
 {
+    public function __construct(private readonly RateBook $rates) {}
+
     /**
      * @param  array<string, mixed>  $attributes
      * @param  array<int, array{invoice_id: string, amount_cents: int}>  $allocations
@@ -42,6 +45,7 @@ class PaymentService
     {
         return DB::transaction(function () use ($invoice, $attributes, $userId): Payment {
             $invoice = $this->lock($invoice);
+            $this->finalizeTripVat($invoice);
             $balance = $invoice->balanceCents();
 
             if ($balance <= 0) {
@@ -109,6 +113,8 @@ class PaymentService
             ]);
         }
 
+        $this->finalizeTripVat($invoice);
+
         $existing = PaymentAllocation::query()
             ->where('payment_id', $payment->id)
             ->where('invoice_id', $invoice->id)
@@ -145,6 +151,20 @@ class PaymentService
         $this->refreshInvoice($invoice);
 
         return $allocation;
+    }
+
+    private function finalizeTripVat(Invoice $invoice): void
+    {
+        if ($invoice->tripBillingStatus() !== 'pending' || $this->rates->pricesIncludeVat()
+            || (int) $invoice->vat_cents !== 0 || (int) $invoice->vat_rate_bp <= 0) {
+            return;
+        }
+
+        $net = (int) $invoice->net_amount_cents;
+        $vat = TaxService::roundDiv($net * (int) $invoice->vat_rate_bp, 10_000);
+        if ($vat > 0) {
+            $invoice->forceFill(['vat_cents' => $vat, 'amount_cents' => $net + $vat])->save();
+        }
     }
 
     public function delete(Payment $payment): void

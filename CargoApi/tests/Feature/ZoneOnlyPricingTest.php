@@ -74,6 +74,129 @@ beforeEach(function (): void {
 });
 
 describe('what prices a run', function (): void {
+    it('uses the selected vehicle size for a matching rate and reports a missing size rate', function (): void {
+        $zone = ($this->card)($this->tenWheeler->id);
+        $size = TruckSize::query()->where('cbm', 17)->firstOrFail();
+        $zone->brackets()->update(['truck_size_id' => $size->id]);
+        $this->vehicle->update(['truck_category_id' => $this->tenWheeler->id, 'truck_size_id' => $size->id]);
+
+        $this->actingAs($this->admin)->getJson("/api/v1/vehicles/{$this->vehicle->id}")->assertOk()
+            ->assertJsonPath('data.truck_size_cbm', 17)
+            ->assertJsonPath('data.truck_category_name', $this->tenWheeler->name);
+
+        ($this->book)(0, ['vehicle_id' => $this->vehicle->id, 'pricing_zone_id' => $zone->id])->assertCreated()
+            ->assertJsonPath('data.truck_size_id', $size->id)
+            ->assertJsonPath('data.price_cents', 1_000_000);
+
+        $other = TruckSize::query()->where('cbm', 54)->firstOrFail();
+        ($this->quote)([
+            'pricing_zone_id' => $zone->id,
+            'truck_category_id' => $this->tenWheeler->id,
+            'truck_size_id' => $other->id,
+        ])->assertOk()
+            ->assertJsonPath('data.cents', null)
+            ->assertJsonPath('data.reason', 'Zone Z (0 – 600 km) has no line for a 10-wheeler at 54 CBM.');
+    });
+
+    it('records crew defaults on new trips and keeps manual values and saved salaries', function (): void {
+        $zone = ($this->card)();
+        $bracket = $zone->brackets()->firstOrFail();
+        $bracket->update(['driver_salary_cents' => 80_000, 'helper_salary_cents' => 140_000, 'allowance_cents' => 50_000]);
+        $helpers = array_map(fn (int $number) => Driver::create([
+            'name' => "Helper {$number}", 'licence_no' => "H01-00-00000{$number}",
+            'licence_expiry' => '2029-08-31', 'status' => 'available',
+        ])->id, [1, 2]);
+        $crew = ['driver_id' => $this->driver->id, 'helper_ids' => $helpers];
+
+        $trip = ($this->book)(120, $crew)->assertCreated()
+            ->assertJsonPath('data.price_cents', 1_000_000)
+            ->assertJsonPath('data.driver_salary_cents', 80_000)
+            ->assertJsonPath('data.helper_salary_cents', 140_000)
+            ->assertJsonPath('data.allowance_cents', 50_000)->json('data');
+
+        $shares = Trip::findOrFail($trip['id'])->crewPayShares();
+        foreach ($helpers as $helper) {
+            expect($shares[$helper]['salary_cents'])->toBe(70_000);
+        }
+
+        $this->vehicle->update(['driver_id' => $this->driver->id]);
+        $withVehicle = [...$crew, 'vehicle_id' => $this->vehicle->id];
+        ($this->book)(120, $withVehicle)->assertCreated()
+            ->assertJsonPath('data.driver_salary_cents', null)
+            ->assertJsonPath('data.helper_salary_cents', 140_000)
+            ->assertJsonPath('data.allowance_cents', 50_000);
+
+        $standIn = Driver::query()->whereNotIn('id', [$this->driver->id, ...$helpers])->firstOrFail();
+        ($this->book)(120, [...$withVehicle, 'driver_id' => $standIn->id])->assertCreated()
+            ->assertJsonPath('data.driver_salary_cents', 80_000)
+            ->assertJsonPath('data.helper_salary_cents', 140_000);
+
+        ($this->book)(120, [
+            'driver_id' => $this->driver->id,
+            'price_cents' => 875_000,
+            'driver_salary_cents' => 0,
+            'allowance_cents' => 0,
+        ])->assertCreated()
+            ->assertJsonPath('data.price_cents', 875_000)
+            ->assertJsonPath('data.driver_salary_cents', 0)
+            ->assertJsonPath('data.helper_salary_cents', null)
+            ->assertJsonPath('data.allowance_cents', 0);
+
+        $bracket->update(['driver_salary_cents' => 90_000, 'helper_salary_cents' => 160_000, 'allowance_cents' => 60_000]);
+        $this->actingAs($this->admin)->patchJson("/api/v1/trips/{$trip['id']}", ['cargo' => 'Boxes'])
+            ->assertOk()
+            ->assertJsonPath('data.driver_salary_cents', 80_000)
+            ->assertJsonPath('data.helper_salary_cents', 140_000)
+            ->assertJsonPath('data.allowance_cents', 50_000);
+    });
+
+    it('uses a unique size rate for a truck without a class and asks for a class when rates are ambiguous', function (): void {
+        $zone = ($this->card)($this->tenWheeler->id);
+        $size = TruckSize::query()->where('cbm', 54)->firstOrFail();
+        $zone->brackets()->update([
+            'truck_size_id' => $size->id,
+            'driver_salary_cents' => 300_000,
+            'helper_salary_cents' => 70_000,
+            'allowance_cents' => 300_000,
+        ]);
+        $this->vehicle->update(['truck_size_id' => $size->id, 'truck_category_id' => null, 'driver_id' => null]);
+        $helper = Driver::query()->whereKeyNot($this->driver->id)->firstOrFail();
+        $request = ['pricing_zone_id' => $zone->id, 'truck_size_id' => $size->id];
+
+        ($this->quote)($request)->assertOk()
+            ->assertJsonPath('data.bracket.label', 'Fleet')
+            ->assertJsonPath('data.cents', 1_000_000)
+            ->assertJsonPath('data.crew_defaults.helper_salary_cents', 70_000);
+
+        ($this->book)(0, [
+            'pricing_zone_id' => $zone->id,
+            'vehicle_id' => $this->vehicle->id,
+            'driver_id' => $this->driver->id,
+            'helper_ids' => [$helper->id],
+        ])->assertCreated()
+            ->assertJsonPath('data.truck_category_id', null)
+            ->assertJsonPath('data.price_cents', 1_000_000)
+            ->assertJsonPath('data.driver_salary_cents', 300_000)
+            ->assertJsonPath('data.helper_salary_cents', 70_000)
+            ->assertJsonPath('data.allowance_cents', 300_000);
+
+        $otherClass = TruckCategory::create(['key' => 'other-54', 'name' => 'Other 54']);
+        ($this->quote)([...$request, 'truck_category_id' => $otherClass->id])->assertOk()
+            ->assertJsonPath('data.cents', null);
+
+        $zone->brackets()->create([
+            'label' => 'Other class',
+            'truck_category_id' => $otherClass->id,
+            'truck_size_id' => $size->id,
+            'base_cents' => 2_000_000,
+        ]);
+        ($this->quote)($request)->assertOk()
+            ->assertJsonPath('data.cents', null)
+            ->assertJsonPath('data.reason', 'Zone Z (0 – 600 km) has multiple rates at 54 CBM. Set the truck class in Vehicle Management.');
+        ($this->quote)([...$request, 'truck_category_id' => $otherClass->id])->assertOk()
+            ->assertJsonPath('data.cents', 2_000_000);
+    });
+
     it('previews and saves the stock transfer rate from the truck capacity without a zone card', function (?int $cbm, int $cents): void {
         $size = $cbm === null ? null : TruckSize::create(['key' => "test-{$cbm}", 'name' => "{$cbm} cbm", 'cbm' => $cbm]);
         $this->vehicle->update(['truck_size_id' => $size?->id]);
@@ -536,6 +659,8 @@ describe('moving sizes off the truck categories', function (): void {
         $other = Vehicle::query()->whereKeyNot($this->vehicle->id)->firstOrFail();
 
         $migration = require database_path('migrations/2026_10_21_000100_separate_truck_sizes_from_categories.php');
+        $sizeRates = require database_path('migrations/2026_12_02_000100_add_truck_size_to_pricing_brackets.php');
+        $sizeRates->down();
         $migration->down();
 
         $ten = TruckCategory::create(['key' => 'ten-wheeler-box', 'name' => 'Ten Wheeler Box']);
@@ -552,6 +677,7 @@ describe('moving sizes off the truck categories', function (): void {
         DB::table('trips')->where('id', $trip['id'])->update(['truck_category_id' => $ten->id]);
 
         $migration->up();
+        $sizeRates->up();
 
         $sizes = TruckSize::query()->pluck('cbm', 'key')->all();
 

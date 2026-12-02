@@ -17,6 +17,8 @@ class BillingSheet
 {
     private const SHEET_DEDUCTION_PERCENT = 2;
 
+    public function __construct(private readonly PricingService $pricing) {}
+
     /** @param Collection<int, Invoice> $invoices */
     public function download(Collection $invoices): Response
     {
@@ -39,8 +41,9 @@ class BillingSheet
     {
         $invoices->loadMissing([
             'customer:id,name,address,tin', 'trip.deliveryLog:id,trip_id,delivered_at',
-            'trip.vehicle:id,plate', 'trip.truckerVehicle:id,plate', 'trip.pricingZone:id,code',
-            'trip.truckSize:id,name',
+            'trip.vehicle:id,plate,truck_size_id', 'trip.vehicle.size:id,cbm',
+            'trip.truckerVehicle:id,plate,truck_size_id', 'trip.truckerVehicle.size:id,cbm',
+            'trip.pricingZone:id,code', 'trip.truckSize:id,cbm',
         ]);
 
         $unlabelledStores = $invoices->filter(fn (Invoice $invoice): bool => ($invoice->trip?->trip_type ?? 'normal') === 'normal')
@@ -62,6 +65,8 @@ class BillingSheet
                 'special' => 'Special trip',
                 default => null,
             };
+            $cbm = $trip->truckSize?->cbm ?? $trip->truckerVehicle?->size?->cbm ?? $trip->vehicle?->size?->cbm
+                ?? ($trip->trip_type === 'stock_transfer' ? 28 : $this->pricing->cardCbm());
 
             return [
                 'key' => BillingCutoff::sheetGroupKey($invoice),
@@ -85,7 +90,7 @@ class BillingSheet
                     : ($storeNumbers->get($stop['store_id'] ?? '') ?? $stop['name']), $type === null ? ($trip->delivery_stops ?? []) : []),
                 'rate_cents' => $invoice->net_amount_cents ?? ($invoice->amount_cents - $invoice->vat_cents),
                 'zone' => $trip->trip_type === 'stock_transfer' ? null : $trip->pricingZone?->code,
-                'size' => $trip->truckSize?->name,
+                'size' => "{$cbm} CBM",
                 'reference' => $trip->reference,
                 'type' => $type,
             ];

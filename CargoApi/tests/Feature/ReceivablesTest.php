@@ -50,7 +50,7 @@ beforeEach(function (): void {
 });
 
 describe('delivering raises the receivable', function (): void {
-    it('bills the customer what the trip was quoted at', function (): void {
+    it('keeps the pending receivable at the quoted trip price before invoice VAT', function (): void {
         expect(Invoice::count())->toBe(0);
 
         $id = ($this->haul)();
@@ -62,8 +62,8 @@ describe('delivering raises the receivable', function (): void {
             ->and($invoice->direction)->toBe(InvoiceDirection::Receivable)
             ->and($invoice->status)->toBe(StatusValue::Pending)
             ->and($invoice->net_amount_cents)->toBe($trip->price_cents)
-            ->and($invoice->vat_cents)->toBe(intdiv($trip->price_cents * 12, 100))
-            ->and($invoice->amount_cents)->toBe($invoice->net_amount_cents + $invoice->vat_cents)
+            ->and($invoice->vat_cents)->toBe(0)
+            ->and($invoice->amount_cents)->toBe($trip->price_cents)
             ->and($invoice->number)->toStartWith('INV-');
     });
 
@@ -168,7 +168,7 @@ describe('the dashboard separates owed from collected', function (): void {
 
         $this->actingAs($this->admin)->getJson('/api/v1/dashboard/receivables')
             ->assertOk()
-            ->assertJsonPath('data.pending_payment_cents', billed($price))
+            ->assertJsonPath('data.pending_payment_cents', $price)
             ->assertJsonPath('data.successful_payment_cents', 0)
             ->assertJsonPath('data.pending_count', 1)
             ->assertJsonPath('data.paid_count', 0)
@@ -202,8 +202,8 @@ describe('the dashboard separates owed from collected', function (): void {
 
         $this->actingAs($this->admin)->getJson('/api/v1/dashboard/receivables')
             ->assertOk()
-            ->assertJsonPath('data.pending_payment_cents', billed($price))
-            ->assertJsonPath('data.overdue_cents', billed($price))
+            ->assertJsonPath('data.pending_payment_cents', $price)
+            ->assertJsonPath('data.overdue_cents', $price)
             ->assertJsonPath('data.pending_count', 1);
     });
 

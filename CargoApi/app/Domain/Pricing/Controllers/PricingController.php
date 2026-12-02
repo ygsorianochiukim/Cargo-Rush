@@ -117,7 +117,7 @@ class PricingController extends ApiController
             new TruckSizeResource($truckSize->refresh()),
             meta: [
                 'retired' => true,
-                'reason' => 'This size is on units or trips, so it has been retired rather than deleted.',
+                'reason' => 'This size is on the rate card, units, or trips, so it has been retired.',
             ],
         );
     }

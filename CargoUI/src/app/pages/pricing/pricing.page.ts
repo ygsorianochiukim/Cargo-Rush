@@ -64,7 +64,8 @@ export class PricingPage {
   protected readonly quoting = signal(false);
 
   protected readonly categories = signal<TruckCategory[]>([]);
-  protected readonly sizes = signal<TruckSize[]>([]);
+  protected readonly allSizes = signal<TruckSize[]>([]);
+  protected readonly sizes = computed(() => this.allSizes().filter((size) => size.status === 'active'));
 
   protected readonly previewZoneId = signal<string | null>(null);
 
@@ -112,22 +113,10 @@ export class PricingPage {
     });
   });
 
-  protected readonly duplicateClasses = computed(() => {
-    const seen = new Set<string>();
-    const twice = new Set<string>();
-
-    for (const id of this.rateClassIds()) {
-      seen.has(id) ? twice.add(id) : seen.add(id);
-    }
-
-    return twice;
+  protected readonly blocked = computed(() => {
+    const keys = this.rateLines().lines.map((line) => `${line.categoryId}|${line.sizeId}`);
+    return this.duplicate() !== null || new Set(keys).size < keys.length;
   });
-
-  protected readonly rateClassIds = signal<string[]>([]);
-
-  protected readonly blocked = computed(
-    () => this.duplicate() !== null || this.duplicateClasses().size > 0,
-  );
 
   protected blockedReason(): string {
     const clash = this.duplicate();
@@ -138,7 +127,7 @@ export class PricingPage {
         : `“${clash.zone.name}” is already a band. Open it and edit it rather than adding a second.`;
     }
 
-    return 'Two rate rows price the same class of truck. A band prices each class once.';
+    return 'Two rate rows use the same truck class and size.';
   }
 
   protected readonly form: FormGroup = this.fb.group({
@@ -185,18 +174,13 @@ export class PricingPage {
       to: to === null || to === '' ? null : Number(to),
     });
 
-    this.rateClassIds.set(
-      this.brackets.controls.map(
-        (group) => String(group.get('truck_category_id')?.value ?? '') || '*',
-      ),
-    );
-
     const baseline = Number(values['diesel_baseline_cents'] ?? 0);
 
     this.rateLines.set({
       baselinePesos: baseline > 0 ? Math.floor(baseline) : null,
       lines: this.brackets.controls.map((group) => ({
         categoryId: String(group.get('truck_category_id')?.value ?? ''),
+        sizeId: String(group.get('truck_size_id')?.value ?? ''),
         label: String(group.get('label')?.value ?? ''),
         baseCents: Math.round(Number(group.get('base')?.value ?? 0) * 100),
         stepCents: Math.round(Number(group.get('diesel_step')?.value ?? 0) * 100),
@@ -206,7 +190,7 @@ export class PricingPage {
 
   private readonly rateLines = signal<{
     baselinePesos: number | null;
-    lines: { categoryId: string; label: string; baseCents: number; stepCents: number }[];
+    lines: { categoryId: string; sizeId: string; label: string; baseCents: number; stepCents: number }[];
   }>({ baselinePesos: null, lines: [] });
 
   protected readonly dieselGrid = computed(() => {
@@ -220,10 +204,10 @@ export class PricingPage {
       columns.map((pesos) => line.baseCents + line.stepCents * Math.max(0, pesos - baseline));
 
     const cardCbm = state?.card_cbm ?? 28;
-    const fleet = lines.find((line) => line.categoryId === '');
+    const fleet = lines.find((line) => line.categoryId === '' && line.sizeId === '');
     const scaled = fleet
       ? this.sizes()
-          .filter((size) => size.cbm !== cardCbm)
+          .filter((size) => size.cbm !== cardCbm && !lines.some((line) => line.sizeId === size.id && line.categoryId === ''))
           .map((size) => ({
             label: `${size.name} · ${size.cbm} cbm`,
             prices: priced(fleet).map((cents) => Math.round((cents * size.cbm) / cardCbm)),
@@ -236,7 +220,10 @@ export class PricingPage {
       cardCbm,
       hasScaled: scaled.length > 0,
       rows: [
-        ...lines.map((line) => ({ label: line.label, prices: priced(line), scaled: false })),
+        ...lines.map((line) => {
+          const size = this.allSizes().find((option) => option.id === line.sizeId);
+          return { label: size ? `${line.label} · ${size.cbm} cbm` : line.label, prices: priced(line), scaled: false };
+        }),
         ...scaled.map((row) => ({ ...row, scaled: true })),
       ],
     };
@@ -245,7 +232,7 @@ export class PricingPage {
   protected readonly fleetToday = computed(() => {
     const zone = this.selected();
     const { baselinePesos, lines } = this.rateLines();
-    const fleet = lines.find((line) => line.categoryId === '');
+    const fleet = lines.find((line) => line.categoryId === '' && line.sizeId === '');
     const state = this.diesel();
 
     if (!zone || !fleet) return null;
@@ -265,9 +252,9 @@ export class PricingPage {
       error: () => this.categories.set([]),
     });
 
-    this.rateCard.truckSizes(true).subscribe({
-      next: (envelope) => this.sizes.set(envelope.data),
-      error: () => this.sizes.set([]),
+    this.rateCard.truckSizes().subscribe({
+      next: (envelope) => this.allSizes.set(envelope.data),
+      error: () => this.allSizes.set([]),
     });
   }
 
@@ -353,8 +340,12 @@ export class PricingPage {
       id: [bracket.id ?? null],
       label: [bracket.label ?? '', Validators.required],
       truck_category_id: [bracket.truck_category_id ?? ''],
+      truck_size_id: [bracket.truck_size_id ?? ''],
       base: [(bracket.base_cents ?? 0) / 100],
       diesel_step: [(bracket.diesel_step_cents ?? 0) / 100],
+      driver_salary: [bracket.driver_salary_cents == null ? null : bracket.driver_salary_cents / 100, [Validators.min(0), Validators.max(1_000_000)]],
+      helper_salary: [bracket.helper_salary_cents == null ? null : bracket.helper_salary_cents / 100, [Validators.min(0), Validators.max(1_000_000)]],
+      allowance: [bracket.allowance_cents == null ? null : bracket.allowance_cents / 100, [Validators.min(0), Validators.max(2_000_000)]],
       per_km: [(bracket.per_km_cents ?? 0) / 100],
       per_kg: [(bracket.per_kg_cents ?? 0) / 100],
       minimum: [(bracket.minimum_cents ?? 0) / 100],
@@ -362,17 +353,17 @@ export class PricingPage {
   }
 
   protected addBracket(): void {
-    const taken = new Set(
-      this.brackets.controls.map((group) => String(group.get('truck_category_id')?.value ?? '')),
-    );
-
-    const next = this.categories().find((category) => !taken.has(category.id));
+    const classes = [...this.categories(), { id: '', name: 'Current fleet' }];
+    const next = [{ id: '', name: '' }, ...this.sizes()].flatMap((size) =>
+      classes.map((category) => ({ category, size })),
+    ).find(({ category, size }) => !this.rateTakenElsewhere(-1, category.id, size.id));
     const last = this.brackets.at(this.brackets.length - 1);
 
     this.brackets.push(
       this.bracketGroup({
-        label: next?.name ?? 'Rate',
-        truck_category_id: next?.id ?? null,
+        label: next?.category.name ?? 'Rate',
+        truck_category_id: next?.category.id || null,
+        truck_size_id: next?.size.id || null,
         diesel_step_cents: Math.round(Number(last?.get('diesel_step')?.value ?? 0) * 100),
       }),
     );
@@ -386,10 +377,10 @@ export class PricingPage {
     this.readForm();
   }
 
-  protected classTakenElsewhere(index: number, categoryId: string): boolean {
+  protected rateTakenElsewhere(index: number, categoryId: string, sizeId: string): boolean {
     return this.brackets.controls.some(
       (group, at) =>
-        at !== index && String(group.get('truck_category_id')?.value ?? '') === categoryId,
+        at !== index && group.value.truck_category_id === categoryId && group.value.truck_size_id === sizeId,
     );
   }
 
@@ -430,8 +421,12 @@ export class PricingPage {
           id: (bracket['id'] as string | null) ?? null,
           label: String(bracket['label']),
           truck_category_id: (bracket['truck_category_id'] as string) || null,
+          truck_size_id: (bracket['truck_size_id'] as string) || null,
           base_cents: Math.round(Number(bracket['base'] ?? 0) * 100),
           diesel_step_cents: Math.round(Number(bracket['diesel_step'] ?? 0) * 100),
+          driver_salary_cents: bracket['driver_salary'] == null ? null : Math.round(Number(bracket['driver_salary']) * 100),
+          helper_salary_cents: bracket['helper_salary'] == null ? null : Math.round(Number(bracket['helper_salary']) * 100),
+          allowance_cents: bracket['allowance'] == null ? null : Math.round(Number(bracket['allowance']) * 100),
           per_km_cents: Math.round(Number(bracket['per_km'] ?? 0) * 100),
           per_kg_cents: Math.round(Number(bracket['per_kg'] ?? 0) * 100),
           minimum_cents: Math.round(Number(bracket['minimum'] ?? 0) * 100),

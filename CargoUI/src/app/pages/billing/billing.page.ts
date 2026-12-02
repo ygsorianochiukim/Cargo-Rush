@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   linkedSignal,
@@ -21,6 +22,7 @@ import { Column, DataTable } from '../../shared/data-table';
 import { FilterBar, FilterOption } from '../../shared/filter-bar';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
+import { Modal } from '../../shared/modal';
 import { PaymentDialog } from '../../shared/payment-dialog';
 import { invoiceSpec } from '../../services/billing/billing.form';
 import { recordList } from '../../shared/record-list';
@@ -28,16 +30,18 @@ import { ErrorState } from '../../shared/states';
 import { statusLabel } from '../../shared/status';
 import { saveFile } from '../../shared/save-file';
 import { BillingFuel } from './billing-fuel';
+import { billingInvoiceTotals, listedAmount, listedBalance } from './billing-list-amounts';
 import { InvoiceEmailHistory } from './invoice-email-history';
 
 type Direction = 'all' | 'receivable' | 'payable';
+type FuelPriceInput = { date: string; cdo: number | null; butuan: number | null };
 
 import { allPages } from '../../services/shared/all-pages';
 
 @Component({
   selector: 'app-billing',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BillingFuel, Card, DataTable, FilterBar, FormsModule, Icon, ErrorState, InvoiceEmailHistory],
+  imports: [BillingFuel, Card, DataTable, FilterBar, FormsModule, Icon, ErrorState, InvoiceEmailHistory, Modal],
   templateUrl: './billing.page.html',
 })
 export class BillingPage {
@@ -46,6 +50,7 @@ export class BillingPage {
   private readonly route = inject(ActivatedRoute);
   private readonly payments = inject(PaymentDialog);
   private readonly identity = inject(IdentityService);
+  private readonly destroy = inject(DestroyRef);
   private readonly spec = invoiceSpec();
 
   private settleId: string | null = this.route.snapshot.queryParamMap.get('settle');
@@ -55,6 +60,17 @@ export class BillingPage {
     { key: 'invoices', label: 'Invoices' }, { key: 'history', label: 'Changes history' }, { key: 'email', label: 'Email history' },
   ] as const;
   protected readonly fuelHistory = viewChild(BillingFuel);
+  protected readonly fuelReviewId = signal<string | null>(null);
+  protected readonly fuelUploadOpen = signal(false);
+  protected readonly fuelUploadDate = signal('');
+  protected readonly fuelFile = signal<File | null>(null);
+  protected readonly fuelUploading = signal(false);
+  protected readonly fuelUploadError = signal('');
+  protected readonly fuelManual = signal(false);
+  protected readonly fuelRows = signal<FuelPriceInput[]>([]);
+  protected readonly validFuelRows = computed(() => this.fuelRows().length > 0 && this.fuelRows().every(
+    (row) => row.date && [row.cdo, row.butuan].every((price) => price !== null && price >= 0.01 && price <= 1000),
+  ));
 
   protected readonly list = recordList<Invoice>(this.spec, () =>
     allPages((page) => this.billingApi.list(page)),
@@ -66,6 +82,69 @@ export class BillingPage {
 
   protected recordPayment(): void {
     this.payments.forAny((this.all() ?? []).filter((invoice) => invoice.balance_cents > 0));
+  }
+
+  protected openFuelUpload(): void {
+    const cutoff = this.cutoffs().find((option) => option.value === this.selectedCutoff() && option.schedule);
+    this.fuelUploadDate.set(cutoff?.value ?? '');
+    this.fuelFile.set(null);
+    this.fuelUploadError.set('');
+    this.fuelManual.set(false);
+    this.fuelRows.set([]);
+    this.fuelUploadOpen.set(true);
+  }
+
+  protected toggleFuelInput(): void {
+    this.fuelUploadError.set('');
+    this.fuelManual.update((manual) => !manual);
+    if (this.fuelManual() && !this.fuelRows().length) this.addFuelRow();
+    if (!this.fuelManual()) this.fuelFile.set(null);
+  }
+
+  protected addFuelRow(): void {
+    this.fuelRows.update((rows) => [...rows, { date: rows.length ? '' : this.fuelUploadDate(), cdo: null, butuan: null }]);
+  }
+
+  protected removeFuelRow(index: number): void {
+    this.fuelRows.update((rows) => rows.filter((_, position) => position !== index));
+  }
+
+  protected updateFuelRow(index: number, fields: Partial<FuelPriceInput>): void {
+    this.fuelRows.update((rows) => rows.map((row, position) => position === index ? { ...row, ...fields } : row));
+  }
+
+  protected uploadFuelPrices(): void {
+    const image = this.fuelFile();
+    const cutoff = this.fuelUploadDate();
+    const manual = this.fuelManual();
+    if (!cutoff || this.fuelUploading() || (manual ? !this.validFuelRows() : !image)) return;
+    if (!manual && image && image.size > 2 * 1024 * 1024) {
+      this.fuelUploadError.set('Choose an image up to 2 MB.');
+      return;
+    }
+
+    const prices = manual ? this.fuelRows().map((row) => ({
+      date: row.date,
+      cdo_cents: Math.round(Number(row.cdo) * 100),
+      butuan_cents: Math.round(Number(row.butuan) * 100),
+    })) : image;
+    if (!prices) return;
+
+    this.fuelUploadError.set('');
+    this.fuelUploading.set(true);
+    this.billingApi.uploadFuelPricing(prices, cutoff).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: (review) => {
+        this.fuelUploading.set(false);
+        this.fuelUploadOpen.set(false);
+        this.historyCutoff.set(review.cutoff_start);
+        this.fuelReviewId.set(review.id);
+        this.billingView.set('history');
+      },
+      error: (error) => {
+        this.fuelUploading.set(false);
+        this.fuelUploadError.set(error.error?.message ?? 'Could not upload the fuel prices.');
+      },
+    });
   }
 
   constructor() {
@@ -202,6 +281,8 @@ export class BillingPage {
     );
   });
 
+  protected readonly groupedInvoices = computed(() => billingInvoiceTotals(this.rows() ?? []));
+
   protected readonly canManage = computed(() => this.identity.can('billing.manage'));
   protected readonly updating = signal(false);
   protected readonly actionError = signal<string | null>(null);
@@ -329,15 +410,14 @@ export class BillingPage {
     { label: 'Issued', kind: 'num', value: (i) => fmt.date(i.issued_at), date: (i) => i.issued_at },
     { label: 'Due', kind: 'num', value: (i) => fmt.date(i.due_at) },
     {
-      label: 'Invoiced',
+      label: 'Trip rate / amount',
       kind: 'num',
-      value: (i) => fmt.money(i.amount_cents, i.currency),
-      sub: (i) => (i.vat_cents > 0 ? `incl. VAT ${fmt.money(i.vat_cents, i.currency)}` : null),
+      value: (i) => fmt.money(listedAmount(i), i.currency),
     },
     {
       label: 'Balance',
       kind: 'num',
-      value: (i) => fmt.money(i.balance_cents, i.currency),
+      value: (i) => fmt.money(listedBalance(i), i.currency),
       sub: (i) => {
         const parts: string[] = [];
         if (i.paid_cents > 0) parts.push(`paid ${fmt.money(i.paid_cents, i.currency)}`);

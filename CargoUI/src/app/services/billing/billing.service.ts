@@ -15,6 +15,12 @@ import { StatementOfAccount } from '../../models/billing/statement-of-account.mo
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 import { environment } from '../../../environments/environment';
 
+export interface FuelPriceRow {
+  date: string;
+  cdo_cents: number;
+  butuan_cents: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class BillingService {
   private readonly api = inject(ApiService);
@@ -53,6 +59,15 @@ export class BillingService {
 
   markBilledAndDownload(ids: string[]): Observable<Blob> {
     return this.api.postBlob('billing/trip-status', { invoice_ids: ids, action: 'billed', download_sheet: true });
+  }
+
+  uploadFuelPricing(prices: File | FuelPriceRow[], cutoff: string): Observable<{ id: string; cutoff_start: string }> {
+    if (Array.isArray(prices)) return this.api.post('billing/fuel-reviews', { cutoff, rows: prices });
+
+    const form = new FormData();
+    form.append('image', prices);
+    form.append('cutoff', cutoff);
+    return this.api.postForm('billing/fuel-reviews', form);
   }
 
   document(id: string): Observable<InvoiceDocument> {

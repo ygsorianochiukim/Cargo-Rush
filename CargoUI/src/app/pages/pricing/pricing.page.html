@@ -380,21 +380,25 @@
         <app-table-view
           #records0
           [rows]="brackets.controls.slice()"
-          [fields]="['value.label', 'value.base', 'value.diesel_step']"
+          [fields]="['value.label', 'value.base', 'value.diesel_step', 'value.driver_salary', 'value.helper_salary', 'value.allowance']"
           label="Search editable rates"
         >
           <div class="overflow-x-auto">
             <table
-              class="w-full border-collapse text-left whitespace-nowrap"
-              style="min-width: 560px"
+              class="w-full table-fixed border-collapse text-left whitespace-nowrap"
+              style="min-width: 1080px"
             >
               <thead>
                 <tr class="border-b border-cr-line">
-                  <th class="cr-th px-2 py-2.5">Rate</th>
-                  <th class="cr-th px-2 py-2.5">Class of truck</th>
+                  <th class="cr-th w-[14%] px-2 py-2.5">Rate</th>
+                  <th class="cr-th w-[15%] px-2 py-2.5">Class of truck</th>
+                  <th class="cr-th w-[17%] px-2 py-2.5">Truck size</th>
                   <th class="cr-th px-2 py-2.5 text-right">Base (₱)</th>
                   <th class="cr-th px-2 py-2.5 text-right">+ per ₱1/L diesel (₱)</th>
-                  <th class="cr-th px-2 py-2.5"><span class="sr-only">Remove</span></th>
+                  <th class="cr-th px-2 py-2.5 text-right">Driver rate (₱)</th>
+                  <th class="cr-th px-2 py-2.5 text-right whitespace-normal">Total helper rate (₱)</th>
+                  <th class="cr-th px-2 py-2.5 text-right">Allowance (₱)</th>
+                  <th class="cr-th w-12 px-2 py-2.5"><span class="sr-only">Remove</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -404,17 +408,22 @@
                         <input type="text" formControlName="label" [class]="inputClass" />
                       </td>
                       <td class="px-2 py-2">
-                        <select formControlName="truck_category_id" [class]="inputClass">
-                          <option value="" [disabled]="classTakenElsewhere(brackets.controls.indexOf(bracket), '')">
-                            Current fleet
-                          </option>
+                        <select aria-label="Truck class for rate" formControlName="truck_category_id" [class]="inputClass">
+                          <option value="">Current fleet</option>
                           @for (category of categories(); track category.id) {
-                            <option
-                              [value]="category.id"
-                              [disabled]="classTakenElsewhere(brackets.controls.indexOf(bracket), category.id)"
-                            >
-                              {{ category.name }}
-                            </option>
+                            <option [value]="category.id">{{ category.name }}</option>
+                          }
+                        </select>
+                      </td>
+                      <td class="px-2 py-2">
+                        <select aria-label="Truck size for rate" formControlName="truck_size_id" [class]="inputClass">
+                          <option value="" [disabled]="rateTakenElsewhere(brackets.controls.indexOf(bracket), bracket.value.truck_category_id, '')">All sizes (scaled)</option>
+                          @for (size of allSizes(); track size.id) {
+                            @if (size.status === 'active' || size.id === bracket.value.truck_size_id) {
+                              <option [value]="size.id" [disabled]="rateTakenElsewhere(brackets.controls.indexOf(bracket), bracket.value.truck_category_id, size.id)">
+                                {{ size.cbm }} CBM · {{ size.name }}
+                              </option>
+                            }
                           }
                         </select>
                       </td>
@@ -435,6 +444,18 @@
                           formControlName="diesel_step"
                           [class]="inputClass + ' cr-num text-right'"
                         />
+                      </td>
+                      <td class="px-2 py-2">
+                        <input type="number" min="0" max="1000000" step="0.01" aria-label="Driver rate in pesos"
+                          formControlName="driver_salary" [class]="inputClass + ' cr-num text-right'" />
+                      </td>
+                      <td class="px-2 py-2">
+                        <input type="number" min="0" max="1000000" step="0.01" aria-label="Total helper rate in pesos"
+                          formControlName="helper_salary" [class]="inputClass + ' cr-num text-right'" />
+                      </td>
+                      <td class="px-2 py-2">
+                        <input type="number" min="0" max="2000000" step="0.01" aria-label="Allowance in pesos"
+                          formControlName="allowance" [class]="inputClass + ' cr-num text-right'" />
                       </td>
                       <td class="px-2 py-2 text-right">
                         <button
@@ -462,7 +483,7 @@
         } @else {
           <p class="mt-3 text-[12px] text-cr-ink-muted">
             Price = base + the diesel amount for every peso the pump price is above the
-            baseline. One rate per class of truck — Current fleet is the default.
+            baseline. You can use the same truck class for different sizes. All sizes rates are scaled from the card size.
           </p>
 
           <div class="mt-6">

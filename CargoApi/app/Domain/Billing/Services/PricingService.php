@@ -94,18 +94,36 @@ class PricingService
             );
         }
 
+        $cardCbm = $this->cardCbm();
+        $candidates = $this->brackets->candidatesFor($zone);
+        $rateSizeId = $truckSizeId;
+        if ($rateSizeId === null && $candidates->contains(fn ($line): bool => $line->truck_size_id !== null)) {
+            $rateSizeId = TruckSize::query()->active()->where('cbm', $cardCbm)->orderBy('id')->value('id');
+        }
+
         $bracket = $this->brackets->pick(
-            $this->brackets->candidatesFor($zone),
+            $candidates,
             $cardKm,
             $truckCategoryId,
+            $rateSizeId,
         );
+
+        $ambiguousSize = false;
+        if ($bracket === null && $truckCategoryId === null && $truckSizeId !== null) {
+            $sizeRates = $candidates->filter(fn ($line): bool => $line->truck_size_id === $truckSizeId
+                && $line->appliesTo($cardKm, $line->truck_category_id, $truckSizeId));
+            if ($sizeRates->count() === 1) {
+                $bracket = $sizeRates->first();
+            }
+            $ambiguousSize = $sizeRates->count() > 1;
+        }
 
         if ($bracket === null) {
             return QuoteBreakdown::unzoned(
                 km: $km,
                 weightKg: $weightKg,
                 currency: $this->currency(),
-                reason: $this->noLineReason($zone, $truckCategoryId),
+                reason: $this->noLineReason($zone, $truckCategoryId, $truckSizeId, $ambiguousSize),
                 zoneId: $zone->id,
                 zoneName: $zone->name,
                 zoneCode: $zone->code,
@@ -119,8 +137,7 @@ class PricingService
         $dieselCents ??= $this->fuel->currentPriceCents();
         $fuel = $this->fuel->surchargeFor($bracket, $card, $zone, $dieselCents);
         $step = (int) $bracket->diesel_step_cents;
-        $cbm = $this->scaledCbm($truckSizeId);
-        $cardCbm = $this->cardCbm();
+        $cbm = $bracket->truck_size_id === null ? $this->scaledCbm($truckSizeId) : null;
 
         if ($cbm !== null) {
             $total = $this->scale($card + $fuel['cents'], $cbm, $cardCbm);
@@ -154,6 +171,9 @@ class PricingService
             cbm: $cbm,
             cardCbm: $cbm === null ? null : $cardCbm,
             zonePinned: $pinned,
+            driverSalaryCents: $bracket->driver_salary_cents,
+            helperSalaryCents: $bracket->helper_salary_cents,
+            allowanceCents: $bracket->allowance_cents,
         );
     }
 
@@ -192,13 +212,20 @@ class PricingService
         return "No zone covers {$km} km".$this->forClass($truckCategoryId).'.';
     }
 
-    private function noLineReason(PricingZone $zone, ?string $truckCategoryId): string
+    private function noLineReason(PricingZone $zone, ?string $truckCategoryId, ?string $truckSizeId, bool $ambiguousSize): string
     {
         $line = $truckCategoryId === null
             ? ' has no rate line'
             : ' has no line'.$this->forClass($truckCategoryId);
 
-        return "Zone {$zone->code} ({$zone->band()}){$line}.";
+        $cbm = $truckSizeId === null ? null : TruckSize::query()->whereKey($truckSizeId)->value('cbm');
+        $size = $cbm === null ? '' : " at {$cbm} CBM";
+
+        if ($ambiguousSize) {
+            return "Zone {$zone->code} ({$zone->band()}) has multiple rates{$size}. Set the truck class in Vehicle Management.";
+        }
+
+        return "Zone {$zone->code} ({$zone->band()}){$line}{$size}.";
     }
 
     private function forClass(?string $truckCategoryId): string

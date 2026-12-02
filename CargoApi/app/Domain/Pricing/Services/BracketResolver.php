@@ -11,12 +11,12 @@ use Illuminate\Support\Collection;
 class BracketResolver
 {
     /** @param iterable<PricingBracket> $brackets */
-    public function pick(iterable $brackets, int $km, ?string $truckCategoryId): ?PricingBracket
+    public function pick(iterable $brackets, int $km, ?string $truckCategoryId, ?string $truckSizeId = null): ?PricingBracket
     {
         $best = null;
 
         foreach ($brackets as $bracket) {
-            if (! $bracket->appliesTo($km, $truckCategoryId)) {
+            if (! $bracket->appliesTo($km, $truckCategoryId, $truckSizeId)) {
                 continue;
             }
 

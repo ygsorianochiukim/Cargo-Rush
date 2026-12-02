@@ -17,7 +17,7 @@ import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
 import { Customer } from '../models/customer/customer.model';
 import { Driver } from '../models/driver/driver.model';
 import { CustomerService } from '../services/customer/customer.service';
-import { PricingZone, QuoteBreakdown } from '../models/pricing/pricing.model';
+import { PricingZone, QuoteBreakdown, QuoteRequest } from '../models/pricing/pricing.model';
 import { IdentityService } from '../services/identity/identity.service';
 import { PricingService } from '../services/pricing/pricing.service';
 import { fmt } from './format';
@@ -176,7 +176,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             label="Delivery stores (optional)"
             [hint]="editing()
               ? 'Add or reorder stops in delivery order. Saving delivery stores keeps the trip’s existing destination.'
-              : 'You can add stores later. The final stop fills in the destination if it has an address.'"
+              : 'The final stop fills in the destination using its address or store name.'"
           >
             <select
               #storePicker
@@ -253,7 +253,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           />
         </app-field>
 
-        <app-field label="Vehicle" required [error]="errorFor('vehicle_id')">
+        <app-field label="Vehicle" required [hint]="vehiclePricingHint()" [error]="errorFor('vehicle_id')">
           <select formControlName="vehicle_id" [class]="inputClass">
             <option value="">Select a vehicle…</option>
             @for (v of vehicles(); track v.id) {
@@ -445,6 +445,8 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 <span class="text-[12px] text-cr-ink-muted">
                   @if (q.km > 0) { · {{ q.km }} km }
                   @if (q.zone) { · {{ q.zone.name }} }
+                  @if (q.bracket) { · Rate: {{ q.bracket.label }} }
+                  @if (q.volume) { · Scaled to {{ q.volume.cbm }} CBM }
                   @if (customTyped()) { · Custom price applies }
                 </span>
               } @else {
@@ -461,14 +463,14 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           }
 
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
-            <app-field label="Allowance (₱)" hint="Optional">
+            <app-field label="Allowance (₱)" [hint]="crewDefaults()?.allowance_cents != null ? rateCardHint : 'Optional'">
               <input
                 type="number"
                 min="0"
                 step="0.01"
                 formControlName="allowance"
                 [class]="inputClass + ' cr-num'"
-                placeholder="0.00"
+                [placeholder]="ratePlaceholder(crewDefaults()?.allowance_cents)"
               />
             </app-field>
             <app-field label="Toll (₱)" hint="Optional">
@@ -487,13 +489,13 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
         <div class="rounded-control border border-cr-line px-3 py-3 sm:col-span-2">
           <p class="text-[13px] font-semibold">Crew salaries</p>
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
-            <app-field label="Driver salary (₱)" hint="Leave blank to use the per-trip contract rate." [error]="errorFor('driver_salary')">
+            <app-field label="Driver salary (₱)" [hint]="driverSalaryHint()" [error]="errorFor('driver_salary')">
               <input type="number" min="0" max="1000000" step="0.01" formControlName="driver_salary"
-                [class]="inputClass + ' cr-num'" [readOnly]="saving()" placeholder="0.00" />
+                [class]="inputClass + ' cr-num'" [readOnly]="saving()" [placeholder]="ratePlaceholder(crewDefaults()?.driver_salary_cents)" />
             </app-field>
-            <app-field label="Total helper salary (₱)" hint="Split among assigned helpers. Leave blank to use their per-trip contract rates." [error]="errorFor('helper_salary')">
+            <app-field label="Total helper salary (₱)" [hint]="crewDefaults()?.helper_salary_cents != null ? 'Split among assigned helpers. ' + rateCardHint : 'Split among assigned helpers. Leave blank to use their per-trip contract rates.'" [error]="errorFor('helper_salary')">
               <input type="number" min="0" max="1000000" step="0.01" formControlName="helper_salary"
-                [class]="inputClass + ' cr-num'" [readOnly]="saving()" placeholder="0.00" />
+                [class]="inputClass + ' cr-num'" [readOnly]="saving()" [placeholder]="ratePlaceholder(crewDefaults()?.helper_salary_cents)" />
             </app-field>
           </div>
           @if (trip()?.status === 'delivered' && canManageTrips()) {
@@ -803,16 +805,35 @@ export class TripForm {
 
   protected readonly currentPreview = computed(() => {
     const quote = this.preview();
-    return quote && (quote.source === 'stock_transfer') === (this.tripType() === 'stock_transfer') ? quote : null;
+    return quote && quote.request === this.quoteRequest() ? quote.breakdown : null;
   });
 
-  protected readonly pricePlaceholder = computed(() => {
-    const cents = this.currentPreview()?.cents ?? null;
+  protected readonly crewDefaults = computed(() => {
+    const defaults = this.editing() ? null : this.currentPreview()?.crew_defaults;
+    if (!defaults) return null;
 
-    return cents === null ? '0.00' : (cents / 100).toFixed(2);
+    return {
+      ...defaults,
+      driver_salary_cents: this.driverId() && !this.usingDesignatedDriver() ? defaults.driver_salary_cents : null,
+      helper_salary_cents: this.helpers().some((id) => id !== this.driverId()) ? defaults.helper_salary_cents : null,
+    };
   });
 
-  protected readonly preview = signal<QuoteBreakdown | null>(null);
+  protected readonly rateCardHint = 'Leave blank to use the rate card.';
+
+  protected readonly driverSalaryHint = computed(() => {
+    if (!this.editing() && this.usingDesignatedDriver()) return 'Rate card skipped for the designated driver.';
+
+    return this.crewDefaults()?.driver_salary_cents != null ? this.rateCardHint : 'Leave blank to use the per-trip contract rate.';
+  });
+
+  protected ratePlaceholder(cents: number | null | undefined): string {
+    return cents == null ? '0.00' : (cents / 100).toFixed(2);
+  }
+
+  protected readonly pricePlaceholder = computed(() => this.ratePlaceholder(this.currentPreview()?.cents));
+
+  private readonly preview = signal<{ request: QuoteRequest; breakdown: QuoteBreakdown } | null>(null);
 
   private readonly weight = toSignal(this.form.controls.weight_kg.valueChanges, {
     initialValue: this.form.controls.weight_kg.value,
@@ -830,6 +851,16 @@ export class TripForm {
     return id ? (this.vehicles().find((v) => v.id === id) ?? null) : null;
   });
 
+  protected readonly vehiclePricingHint = computed(() => {
+    const vehicle = this.chosenVehicle();
+    if (!vehicle) return '';
+
+    const size = vehicle.truck_size_cbm == null
+      ? 'Truck size not set'
+      : `${vehicle.truck_size_cbm} CBM`;
+    return `${size} · ${vehicle.truck_category_name ?? 'Truck class not set'}`;
+  });
+
   protected readonly assignedDriver = computed(() => {
     const vehicle = this.chosenVehicle();
 
@@ -837,6 +868,8 @@ export class TripForm {
 
     return { id: vehicle.driver_id, name: vehicle.driver_name ?? 'the assigned driver' };
   });
+
+  private readonly usingDesignatedDriver = computed(() => this.assignedDriver()?.id === this.driverId());
 
   protected readonly vehicleLabel = computed(() => this.chosenVehicle()?.plate ?? 'this truck');
 
@@ -855,8 +888,7 @@ export class TripForm {
   }
 
   private readonly truckClass = computed(() => {
-    const id = this.vehicleId();
-    const vehicle = id ? this.vehicles().find((v) => v.id === id) : undefined;
+    const vehicle = this.chosenVehicle();
     const trip = this.trip();
 
     if (vehicle) {
@@ -867,6 +899,21 @@ export class TripForm {
     }
 
     return { category: trip?.truck_category_id ?? null, size: trip?.truck_size_id ?? null };
+  });
+
+  private readonly quoteRequest = computed<QuoteRequest | null>(() => {
+    if (!this.open() || !this.canViewPricing()) return null;
+
+    const truck = this.truckClass();
+    const tripType = this.tripType();
+    return {
+      distance_km: this.previewDistance().metres / 1000,
+      weight_kg: Number(this.weight()) || 0,
+      trip_type: tripType,
+      truck_category_id: truck.category,
+      truck_size_id: truck.size,
+      pricing_zone_id: tripType === 'stock_transfer' ? null : this.zoneId() || null,
+    };
   });
 
   private readonly typedKm = toSignal(this.form.controls.km.valueChanges, {
@@ -979,31 +1026,15 @@ export class TripForm {
         });
     }
 
-    toObservable(
-      computed(() => ({
-        open: this.open(),
-        distance: this.previewDistance(),
-        weight: Number(this.weight()) || 0,
-        tripType: this.tripType(),
-        truck: this.truckClass(),
-        zone: this.tripType() === 'stock_transfer' ? null : this.zoneId() || null,
-      })),
-    )
+    toObservable(this.quoteRequest)
       .pipe(
         debounceTime(300),
-        switchMap((ask) => {
-          if (!ask.open || !this.canViewPricing()) return of(null);
+        switchMap((request) => {
+          if (!request) return of(null);
 
           return this.pricingApi
-            .quote({
-              distance_km: ask.distance.metres / 1000,
-              weight_kg: ask.weight,
-              trip_type: ask.tripType,
-              truck_category_id: ask.truck.category,
-              truck_size_id: ask.truck.size,
-              pricing_zone_id: ask.zone,
-            })
-            .pipe(catchError(() => of(null)));
+            .quote(request)
+            .pipe(map((breakdown) => ({ request, breakdown })), catchError(() => of(null)));
         }),
         takeUntilDestroyed(),
       )
@@ -1141,8 +1172,11 @@ export class TripForm {
     this.stops.set(stops);
     this.storeFeedback.set(null);
 
-    if (!this.editing() && last?.address && previous?.store_id !== last.store_id && this.destination().place !== last.address) {
-      this.destination.set({ place: last.address, lat: null, lng: null });
+    if (!this.editing() && last && previous?.store_id !== last.store_id) {
+      const place = last.address.trim() || (last.name !== (last.store_number ?? 'Store') ? last.name.trim() : '');
+      if (place && this.destination().place !== place) {
+        this.destination.set({ place, lat: null, lng: null });
+      }
     }
   }
 

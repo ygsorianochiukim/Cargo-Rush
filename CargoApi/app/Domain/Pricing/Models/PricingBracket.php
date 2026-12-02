@@ -14,9 +14,10 @@ class PricingBracket extends Model
     use BelongsToCompany, HasUlids;
 
     protected $fillable = [
-        'zone_id', 'truck_category_id', 'label', 'min_km', 'max_km',
+        'zone_id', 'truck_category_id', 'truck_size_id', 'label', 'min_km', 'max_km',
         'base_cents', 'per_km_cents', 'per_kg_cents', 'minimum_cents',
         'diesel_step_cents', 'position',
+        'driver_salary_cents', 'helper_salary_cents', 'allowance_cents',
     ];
 
     protected function casts(): array
@@ -29,6 +30,9 @@ class PricingBracket extends Model
             'per_kg_cents' => 'integer',
             'minimum_cents' => 'integer',
             'diesel_step_cents' => 'integer',
+            'driver_salary_cents' => 'integer',
+            'helper_salary_cents' => 'integer',
+            'allowance_cents' => 'integer',
             'position' => 'integer',
         ];
     }
@@ -45,17 +49,18 @@ class PricingBracket extends Model
 
     public function specificity(): int
     {
-        return ($this->zone_id === null ? 0 : 2) + ($this->truck_category_id === null ? 0 : 1);
+        return ($this->zone_id === null ? 0 : 4) + ($this->truck_size_id === null ? 0 : 2)
+            + ($this->truck_category_id === null ? 0 : 1);
     }
 
-    public function appliesTo(int $km, ?string $truckCategoryId): bool
+    public function appliesTo(int $km, ?string $truckCategoryId, ?string $truckSizeId = null): bool
     {
         if (! $this->covers($km)) {
             return false;
         }
 
-        return $this->truck_category_id === null
-            || $this->truck_category_id === $truckCategoryId;
+        return ($this->truck_category_id === null || $this->truck_category_id === $truckCategoryId)
+            && ($this->truck_size_id === null || $this->truck_size_id === $truckSizeId);
     }
 
     public function covers(int $km): bool

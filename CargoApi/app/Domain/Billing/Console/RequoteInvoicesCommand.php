@@ -45,6 +45,12 @@ class RequoteInvoicesCommand extends Command
                     continue;
                 }
 
+                if ($invoice->billing_number !== null) {
+                    $skipped[] = sprintf('%s (issued with a billing number)', $invoice->number);
+
+                    continue;
+                }
+
                 $paid = $invoice->paidCents();
 
                 if ($paid === 0 && in_array($invoice->status, [StatusValue::Paid, StatusValue::Partial], true)) {
@@ -84,6 +90,7 @@ class RequoteInvoicesCommand extends Command
                     (int) $invoice->vat_rate_bp,
                     (int) $invoice->withholding_rate_bp,
                     $invoice->vat_treatment ?? VatTreatment::Vatable,
+                    deferVat: $invoice->billed_at === null,
                 );
                 $columns = $correct->columns();
 

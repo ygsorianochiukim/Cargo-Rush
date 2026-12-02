@@ -8,6 +8,7 @@ use App\Domain\Billing\Services\BillingSheet;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\User;
+use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Support\Money;
 use App\Domain\Trip\Models\DeliveryStore;
@@ -77,6 +78,21 @@ beforeEach(function (): void {
 });
 
 describe('the delivery invoice', function (): void {
+    it('prints the trip truck capacity in Remarks with a vehicle and standard fallback', function (): void {
+        $size17 = TruckSize::query()->where('cbm', 17)->firstOrFail();
+        $size54 = TruckSize::query()->where('cbm', 54)->firstOrFail();
+        $this->vehicle->update(['truck_size_id' => $size54->id]);
+        $id = ($this->haul)(['truck_size_id' => $size17->id]);
+        $sheet = app(BillingSheet::class);
+        $invoices = fn () => Invoice::query()->where('trip_id', $id)->get();
+
+        expect($sheet->html($invoices()))->toContain('<td>17 CBM</td>');
+        Trip::findOrFail($id)->update(['truck_size_id' => null]);
+        expect($sheet->html($invoices()))->toContain('<td>54 CBM</td>');
+        $this->vehicle->update(['truck_size_id' => null]);
+        expect($sheet->html($invoices()))->toContain('<td>28 CBM</td>');
+    });
+
     it('downloads a billing sheet with the destination and store description for each trip type', function (string $type, string $description): void {
         $store = DeliveryStore::create(['name' => 'North Store', 'address' => 'North Road', 'store_number' => '0042']);
         $secondStore = DeliveryStore::create(['name' => 'South Store', 'address' => 'South Road', 'store_number' => '0099']);
@@ -157,6 +173,31 @@ describe('the delivery invoice', function (): void {
         ['special', 'SPECIAL TRIP'],
     ]);
 
+    it('charges VAT on the grouped invoice subtotal and keeps pending trip charges at the quoted rate', function (): void {
+        $first = ($this->haul)(['price_cents' => 1004]);
+        $second = ($this->haul)(['price_cents' => 1004]);
+        $invoices = Invoice::query()->whereIn('trip_id', [$first, $second])->orderBy('id')->get();
+        expect($invoices->sum('amount_cents'))->toBe(2008)
+            ->and($invoices->sum('vat_cents'))->toBe(0);
+
+        $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', [
+            'invoice_ids' => $invoices->modelKeys(), 'action' => 'billed',
+        ])->assertNoContent();
+
+        $billed = $invoices->fresh();
+        expect($billed->pluck('billing_number')->unique())->toHaveCount(1)
+            ->and($billed->sum('vat_cents'))->toBe(241)
+            ->and($billed->sum('amount_cents'))->toBe(2249);
+
+        $sheet = app(BillingSheet::class)->data($billed)['sections']->sole();
+        expect($sheet['subtotal_cents'])->toBe(2008)
+            ->and($sheet['vat_cents'])->toBe(241)
+            ->and($sheet['total_cents'])->toBe(2249);
+
+        $this->artisan('cargo:invoices-requote')->assertSuccessful();
+        expect($billed->fresh()->sum('vat_cents'))->toBe(241);
+    });
+
     it('marks selected trip invoices billed and settles them in full only after billing', function (?int $dateOffset): void {
         $first = ($this->haul)();
         $second = ($this->haul)();
@@ -196,7 +237,7 @@ describe('the delivery invoice', function (): void {
         $this->postJson($endpoint, $payment)->assertNoContent();
         expect(Payment::query()->count())->toBe(2);
 
-        foreach ($invoices as $invoice) {
+        foreach ($invoices->fresh() as $invoice) {
             $this->getJson("/api/v1/billing/{$invoice->id}")
                 ->assertOk()
                 ->assertJsonPath('data.billing_status', 'paid')
