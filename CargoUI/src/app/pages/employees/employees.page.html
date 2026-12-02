@@ -92,7 +92,7 @@
               <div class="min-w-0 flex-1">
                 <p class="break-words text-[16px] font-semibold leading-tight">{{ employee.full_name }}</p>
                 <p class="mt-1 break-words text-[13px] text-cr-ink-muted">
-                  {{ employee.position }}
+                  {{ employee.position }}@for (job of employee.additional_positions ?? []; track job.id) {, {{ job.name }}}
                   @if (employee.department) {
                     · {{ employee.department }}
                   }

@@ -38,6 +38,7 @@ final class EmployeeData extends Data
         public readonly ?bool $pagibig_enrolled = null,
         public readonly ?string $notes = null,
         public readonly ?bool $withholding_tax_enabled = null,
+        public readonly ?array $additional_position_ids = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -48,6 +49,7 @@ final class EmployeeData extends Data
             last_name: $attributes['last_name'] ?? null,
             middle_name: $attributes['middle_name'] ?? null,
             position: $attributes['position'] ?? null,
+            additional_position_ids: $attributes['additional_position_ids'] ?? null,
             position_id: $attributes['position_id'] ?? null,
             department: $attributes['department'] ?? null,
             employment_type: isset($attributes['employment_type'])
@@ -108,6 +110,7 @@ final class EmployeeData extends Data
             'last_name' => $this->last_name,
             'middle_name' => $this->middle_name,
             'position' => $this->position,
+            'additional_position_ids' => $this->additional_position_ids,
             'position_id' => $this->position_id,
             'department' => $this->department,
             'employment_type' => $this->employment_type?->value,

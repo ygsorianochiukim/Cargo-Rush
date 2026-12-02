@@ -37,6 +37,15 @@ class EmployeeRequest extends ApiFormRequest
         'Prefer not to say',
     ];
 
+    protected function prepareForValidation(): void
+    {
+        $ids = $this->input('additional_position_ids');
+
+        if (is_string($ids)) {
+            $this->merge(['additional_position_ids' => json_decode($ids, true) ?? $ids]);
+        }
+    }
+
     public function rules(): array
     {
         $required = $this->requiredOnCreate();
@@ -57,6 +66,13 @@ class EmployeeRequest extends ApiFormRequest
             ],
             'position_id' => [
                 'nullable', 'string',
+                Rule::exists('positions', 'id')
+                    ->where('company_id', app(Tenant::class)->id())
+                    ->whereNull('deleted_at'),
+            ],
+            'additional_position_ids' => ['sometimes', 'array', 'list'],
+            'additional_position_ids.*' => [
+                'required', 'string', 'distinct',
                 Rule::exists('positions', 'id')
                     ->where('company_id', app(Tenant::class)->id())
                     ->whereNull('deleted_at'),
