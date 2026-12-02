@@ -24,6 +24,22 @@ export class TripService {
     return this.api.get<Trip>(`trips/${id}`);
   }
 
+  categories(): Observable<string[]> {
+    return this.api.get<string[]>('trip-categories');
+  }
+
+  categoryCatalog(): Observable<{ name: string; archived: boolean }[]> {
+    return this.api.get<{ name: string; archived: boolean }[]>('trip-categories/catalog');
+  }
+
+  setCategoryArchived(name: string, archived: boolean): Observable<{ name: string; archived: boolean }> {
+    return this.api.patch<{ name: string; archived: boolean }>('trip-categories/archive', { name, archived });
+  }
+
+  addCategory(name: string): Observable<{ name: string }> {
+    return this.api.post<{ name: string }>('trip-categories', { name });
+  }
+
   ticket(id: string): Observable<TripTicket> {
     return this.api.get<TripTicket>(`trips/${id}/ticket`);
   }

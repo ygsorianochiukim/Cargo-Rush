@@ -43,6 +43,7 @@ class Trip extends Model
 
     protected $fillable = [
         'reference', 'customer_id', 'origin', 'destination', 'cargo', 'trip_type', 'delivery_stops', 'store_description', 'warehouse_name',
+        'trip_categories',
         'origin_lat', 'origin_lng', 'destination_lat', 'destination_lng',
         'weight_kg', 'pieces', 'handling', 'driver_id',
         'vehicle_id', 'truck_category_id', 'truck_size_id', 'status', 'pickup_place', 'dropoff_place',
@@ -60,6 +61,7 @@ class Trip extends Model
         return [
             'weight_kg' => 'integer',
             'delivery_stops' => 'array',
+            'trip_categories' => 'array',
             'origin_lat' => 'float',
             'origin_lng' => 'float',
             'destination_lat' => 'float',

@@ -47,6 +47,10 @@ export class EmployeeService {
     return this.api.post<Employee>(`employees/${id}/role`, { role });
   }
 
+  enableDriverLogin(id: string): Observable<Employee> {
+    return this.api.post<Employee>(`employees/${id}/driver-login`, {});
+  }
+
   modules(id: string): Observable<ModuleState> {
     return this.api.get<ModuleState>(`employees/${id}/modules`);
   }

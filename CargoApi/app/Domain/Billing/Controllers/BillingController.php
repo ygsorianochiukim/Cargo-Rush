@@ -74,6 +74,43 @@ class BillingController extends ApiController
         return $renderer->download($printable, $printable->data($doc), ($doc['document']['number'] ?? 'invoice').'.pdf');
     }
 
+    public function reprint(Request $request, BillingSheet $sheet, InvoicePrintable $printable, PrintRenderer $renderer): Response
+    {
+        $data = $request->validate([
+            'invoice_ids' => ['required', 'array', 'list'],
+            'invoice_ids.*' => ['required', 'ulid', 'distinct:ignore_case'],
+            'format' => ['required', 'in:billing-sheet,invoice'],
+        ]);
+
+        $invoices = Invoice::query()->with('trip.deliveryLog')->whereKey($data['invoice_ids'])->orderBy('id')->get();
+        abort_unless($invoices->count() === count($data['invoice_ids']), 422, 'One or more selected invoices are unavailable.');
+
+        if ($data['format'] === 'invoice') {
+            if ($invoices->count() === 1) {
+                return $this->documentPdf($invoices->first(), $printable, $renderer);
+            }
+
+            return $renderer->downloadParts($invoices->map(
+                fn (Invoice $invoice): array => [$printable, $printable->data($this->documents->build($invoice))],
+            )->all(), 'invoices.pdf');
+        }
+
+        $printableTrip = static fn (Invoice $invoice): bool => in_array($invoice->tripBillingStatus(), ['billed', 'paid'], true)
+            && BillingCutoff::forInvoice($invoice) !== null;
+        abort_unless($invoices->every($printableTrip), 422, 'Select billed or paid trip invoices for a billing sheet.');
+
+        $numbers = $invoices->pluck('billing_number')->filter()->unique()->values();
+        if ($numbers->isNotEmpty()) {
+            $groups = $invoices->map(BillingCutoff::sheetGroupKey(...))->flip();
+            $related = Invoice::query()->with('trip.deliveryLog')->whereIn('billing_number', $numbers)->orderBy('id')->get()
+                ->filter(static fn (Invoice $invoice): bool => $printableTrip($invoice)
+                    && $groups->has(BillingCutoff::sheetGroupKey($invoice)));
+            $invoices = $invoices->merge($related)->values();
+        }
+
+        return $sheet->download($invoices);
+    }
+
     public function export(Request $request): StreamedResponse
     {
         $invoices = $this->billing->all($this->filters($request));

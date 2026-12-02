@@ -13,7 +13,7 @@ export interface FieldSpec {
     | 'textarea'
     | 'checkbox'
     | 'file';
-  required?: boolean;
+  required?: boolean | ((values: Record<string, unknown>) => boolean);
   digitsOnly?: boolean;
   hint?: string | ((values: Record<string, unknown>, editing: boolean) => string);
   placeholder?: string;

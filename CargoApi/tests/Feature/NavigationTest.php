@@ -126,7 +126,7 @@ describe('what the rows point at', function (): void {
             'Roles',
             'Zoning',
             'Benefits',
-            'Categories',
+            'Trip Categories',
             'Printables',
             'Assistant Settings',
             'Marketing',

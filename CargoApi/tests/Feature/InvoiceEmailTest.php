@@ -50,6 +50,10 @@ it('sends one combined PDF per customer and cutoff in a billing selection', func
     ($this->bill)($first, [...$payload, 'download_sheet' => true])
         ->assertOk()->assertDownload('billing-invoices-037-to-039.pdf');
     ($this->bill)($first, $payload)->assertNoContent();
+    $reprint = $this->postJson('/api/v1/billing/reprint.pdf', [
+        'invoice_ids' => [$second->id], 'format' => 'billing-sheet',
+    ])->assertOk()->assertDownload('billing-invoice-037.pdf');
+    expect($reprint->getContent())->toStartWith('%PDF-');
     Bus::assertDispatchedTimes(SendInvoiceEmail::class, 3);
 
     $deliveries = InvoiceEmailDelivery::query()->get();

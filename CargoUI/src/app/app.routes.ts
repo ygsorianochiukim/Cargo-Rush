@@ -422,8 +422,8 @@ export const routes: Routes = [
       },
       {
         path: 'categories',
-        title: 'Categories · Cargo Rush',
-        data: { title: 'Categories' },
+        title: 'Trip Categories · Cargo Rush',
+        data: { title: 'Trip Categories' },
         loadComponent: () =>
           import('./pages/settings/categories.page').then((m) => m.CategoriesPage),
       },

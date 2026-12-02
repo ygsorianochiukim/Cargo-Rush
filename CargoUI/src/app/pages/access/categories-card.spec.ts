@@ -1,0 +1,73 @@
+import { TestBed } from '@angular/core/testing';
+import { of, throwError } from 'rxjs';
+import { expect, it, vi } from 'vitest';
+
+import { AssetService } from '../../services/asset/asset.service';
+import { ExpenseService } from '../../services/expense/expense.service';
+import { IdentityService } from '../../services/identity/identity.service';
+import { SupplierService } from '../../services/supplier/supplier.service';
+import { TripService } from '../../services/trip/trip.service';
+import { CategoriesCard } from './categories-card';
+
+it('adds, archives, and restores trip categories from the shared category tabs', () => {
+  const names = new Map([['Dry goods', false], ['Stock transfer', false]]);
+  const categoryCatalog = vi.fn(() => of([...names].map(([name, archived]) => ({ name, archived }))));
+  categoryCatalog.mockImplementationOnce(() => throwError(() => new Error('Unavailable')));
+  const addCategory = vi.fn((name: string) => {
+    names.set(name, false);
+    return of({ name });
+  });
+  const setCategoryArchived = vi.fn((name: string, archived: boolean) => {
+    names.set(name, archived);
+    return of({ name, archived });
+  });
+  TestBed.configureTestingModule({
+    providers: [
+      { provide: AssetService, useValue: { categories: () => of([]) } },
+      { provide: ExpenseService, useValue: { categories: () => of([]) } },
+      { provide: SupplierService, useValue: { categories: () => of([]) } },
+      { provide: TripService, useValue: { categoryCatalog, addCategory, setCategoryArchived } },
+      { provide: IdentityService, useValue: { has: () => true } },
+    ],
+  });
+
+  const fixture = TestBed.createComponent(CategoriesCard);
+  fixture.detectChanges();
+  const panel: HTMLElement = fixture.nativeElement;
+  const tabs = [...panel.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
+    'Supplier categories', 'Expense categories', 'Asset categories', 'Trip categories',
+  ]);
+  tabs[3].click();
+  fixture.detectChanges();
+  expect(panel.querySelector('[role="alert"]')?.textContent).toContain('Could not load trip categories');
+  expect(panel.textContent).not.toContain('No categories yet');
+  panel.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+  fixture.detectChanges();
+  expect(panel.textContent).toContain('Dry goods');
+  expect(panel.textContent).toContain('Stock transfer');
+
+  const input = panel.querySelector<HTMLInputElement>('input')!;
+  input.value = 'Returns';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  panel.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  fixture.detectChanges();
+
+  expect(addCategory).toHaveBeenCalledWith('Returns');
+  expect(panel.querySelector('ul')?.textContent).toContain('Returns');
+
+  panel.querySelector<HTMLButtonElement>('[aria-label="Archive Returns"]')!.click();
+  fixture.detectChanges();
+  expect(setCategoryArchived).toHaveBeenCalledWith('Returns', true);
+  expect(panel.querySelector('ul')?.textContent).not.toContain('Returns');
+
+  panel.querySelector<HTMLButtonElement>('button[aria-pressed="false"]')!.click();
+  fixture.detectChanges();
+  panel.querySelector<HTMLButtonElement>('[aria-label="Restore Returns"]')!.click();
+  fixture.detectChanges();
+  expect(setCategoryArchived).toHaveBeenCalledWith('Returns', false);
+  expect(panel.textContent).toContain('No archived categories.');
+  panel.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')!.click();
+  fixture.detectChanges();
+  expect(panel.querySelector('ul')?.textContent).toContain('Returns');
+});

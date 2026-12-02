@@ -418,7 +418,7 @@ class CrewPayReportService
     }
 
     /** @return list<array{label: string, amount_cents: int}> */
-    private function deductionsFor(PayRunLine $line): array
+    public function deductionsFor(PayRunLine $line): array
     {
         $amounts = [
             ['label' => 'SSS', 'amount_cents' => $line->sss_cents],

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/ui/icon';
 import { Brand, Hit, Radius, TabBarHeight } from '@/constants/theme';
+import { trackingService } from '@/services/gps/tracking.service';
 import { identityService } from '@/services/identity/identity.service';
 import { useSession } from '@/services/identity/session';
 
@@ -51,6 +52,7 @@ type TabDef = {
   label: string;
   icon: string;
   badge?: number | null;
+  hidden?: boolean;
 };
 
 const DRIVER_TABS: TabDef[] = [
@@ -60,6 +62,18 @@ const DRIVER_TABS: TabDef[] = [
   { name: 'inspect', key: 'inspect', href: '/inspect', label: 'Inspect', icon: 'clipboard' },
   { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' },
 ];
+
+const FLEET_DRIVER_TABS = DRIVER_TABS
+  .filter((tab) => tab.key !== 'tracking' && tab.key !== 'inspect')
+  .flatMap<TabDef>((tab) =>
+    tab.key === 'cargo'
+      ? [
+          { ...tab, hidden: true },
+          { name: 'driver-trips', key: 'driver-trips', href: '/driver-trips', label: 'Trips', icon: 'route', hidden: true },
+          { name: 'pay', key: 'driver-pay', href: '/pay', label: 'Pay', icon: 'billing' },
+        ]
+      : [tab],
+  );
 
 const CUSTOMER_TABS: TabDef[] = [
   { name: 'index', key: 'home', href: '/', label: 'Home', icon: 'dashboard' },
@@ -117,9 +131,19 @@ export function AppLayout() {
         ? TRUCKER_TABS
         : me?.role === 'trucker_driver'
           ? CREW_TABS
-          : DRIVER_TABS;
+          : me?.role === 'driver'
+            ? FLEET_DRIVER_TABS
+            : DRIVER_TABS;
 
   const [tabs, setTabs] = useState<TabDef[]>(local);
+
+  useEffect(() => {
+    if (me?.role !== 'driver') return;
+
+    trackingService.isTracking()
+      .then((active) => active ? trackingService.stop() : undefined)
+      .catch(() => undefined);
+  }, [me?.role]);
 
   useEffect(() => {
     identityService
@@ -154,7 +178,9 @@ export function AppLayout() {
           ])}>
           {tabs.map((tab) => (
             <TabTrigger key={tab.name} name={tab.name} href={tab.href as never} asChild>
-              <TabButton label={tab.label} icon={tab.icon} badge={tab.badge ?? undefined} />
+              {tab.hidden ? <View style={styles.hidden} /> : (
+                <TabButton label={tab.label} icon={tab.icon} badge={tab.badge ?? undefined} />
+              )}
             </TabTrigger>
           ))}
         </View>
@@ -196,6 +222,7 @@ function TabButton({ label, icon, badge, isFocused, ...props }: TabButtonProps) 
 }
 
 const styles = StyleSheet.create({
+  hidden: { display: 'none' },
   root: { flex: 1 },
   slot: { flex: 1, minHeight: 0 },
   bar: {

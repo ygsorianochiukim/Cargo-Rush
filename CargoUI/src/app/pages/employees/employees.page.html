@@ -231,6 +231,19 @@
     }
 
     @if (!employee.has_account) {
+      @if (employee.can_enable_driver_login) {
+        <div class="mb-4 rounded-control border border-cr-line p-3">
+          <p class="text-[13px] text-cr-ink">Use {{ employee.full_name }} and {{ employee.contact }} to sign in to the driver app.</p>
+          <button
+            type="button"
+            class="mt-2 h-9 rounded-control border border-cr-blue px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-60"
+            [disabled]="busy()"
+            (click)="enableDriverLogin()"
+          >
+            Enable driver sign-in
+          </button>
+        </div>
+      }
       <form [formGroup]="accountForm" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <app-field label="Sign-in email" required class="sm:col-span-2">
           <input
@@ -255,10 +268,10 @@
       </form>
     } @else {
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <app-field label="Sign-in email">
+        <app-field [label]="employee.internal_driver_login ? 'Sign-in method' : 'Sign-in email'">
           <input
             type="text"
-            [value]="employee.account_email ?? ''"
+            [value]="employee.internal_driver_login ? 'Contact number and full name' : (employee.account_email ?? '')"
             readonly
             [class]="inputClass + ' bg-cr-tint'"
           />

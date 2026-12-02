@@ -261,6 +261,11 @@ class EmployeeService extends CrudService
             $existing->update($details);
         }
 
+        if ($driver->user_id === null && $employee->user?->usesInternalDriverLogin()
+            && ! $driver->employee()->whereKeyNot($employee->id)->exists()) {
+            $driver->update(['user_id' => $employee->user_id]);
+        }
+
         $employee->update(['driver_id' => $driver->id]);
     }
 

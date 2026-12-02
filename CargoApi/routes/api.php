@@ -40,6 +40,7 @@ use App\Domain\Hr\Controllers\PerformanceController;
 use App\Domain\Hr\Controllers\TimeOffController;
 use App\Domain\Identity\Controllers\AccessController;
 use App\Domain\Identity\Controllers\AuthController;
+use App\Domain\Identity\Controllers\DriverLoginController;
 use App\Domain\Identity\Controllers\MeController;
 use App\Domain\Identity\Controllers\NavigationController;
 use App\Domain\Identity\Controllers\PasswordController;
@@ -51,6 +52,7 @@ use App\Domain\Marketing\Controllers\MarketingController;
 use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
 use App\Domain\Payroll\Controllers\CrewPayReportController;
+use App\Domain\Payroll\Controllers\DriverPayController;
 use App\Domain\Payroll\Controllers\PayComponentController;
 use App\Domain\Payroll\Controllers\PayrollController;
 use App\Domain\Payroll\Controllers\PayrollCutoffRequestController;
@@ -65,6 +67,7 @@ use App\Domain\Tenancy\Controllers\CompanyController;
 use App\Domain\Tenancy\Controllers\RegistrationController;
 use App\Domain\Trip\Controllers\DeliveryStoreController;
 use App\Domain\Trip\Controllers\DriverTripController;
+use App\Domain\Trip\Controllers\TripCategoryController;
 use App\Domain\Trip\Controllers\TripController;
 use App\Domain\Trucker\Controllers\CrewController;
 use App\Domain\Trucker\Controllers\PartnerController;
@@ -167,6 +170,10 @@ Route::prefix('v1')->group(function (): void {
         ->middleware('throttle:login')
         ->name('login');
 
+    Route::post('driver-login', DriverLoginController::class)
+        ->middleware('throttle:login')
+        ->name('driver-login');
+
     /**
      * Getting back in.
      *
@@ -220,6 +227,7 @@ Route::prefix('v1')->group(function (): void {
 
         // The two endpoints that make the shell data-driven (section 7.2, 7.3).
         Route::get('me', MeController::class);
+        Route::get('me/driver-pay', DriverPayController::class);
         Route::put('me/developer-access', [MeController::class, 'updateDeveloperAccess']);
         Route::get('navigation', NavigationController::class);
         Route::post('me/office-presence', OfficePresenceController::class);
@@ -266,6 +274,10 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::get('trips', [TripController::class, 'index'])->middleware('permission:trips.view');
+        Route::get('trip-categories', [TripCategoryController::class, 'index'])->middleware('permission:trips.view,company.manage');
+        Route::post('trip-categories', [TripCategoryController::class, 'store'])->middleware('permission:company.manage');
+        Route::get('trip-categories/catalog', [TripCategoryController::class, 'catalog'])->middleware('permission:company.manage');
+        Route::patch('trip-categories/archive', [TripCategoryController::class, 'setArchived'])->middleware('permission:company.manage');
         Route::get('delivery-stores', [DeliveryStoreController::class, 'index'])->middleware('permission:trips.view');
         Route::get('trips/{trip}', [TripController::class, 'show'])->middleware('permission:trips.view');
         // The Official Trip Ticket and the dispatch checklist, filled in for printing.
@@ -1129,6 +1141,7 @@ Route::prefix('v1')->group(function (): void {
              */
             Route::get('billing/export', [BillingController::class, 'export']);
             Route::get('billing', [BillingController::class, 'index']);
+            Route::post('billing/reprint.pdf', [BillingController::class, 'reprint']);
             /**
              * One firm's running account — the collections document.
              *
@@ -1377,8 +1390,9 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('employees/{employee}', [EmployeeController::class, 'destroy']);
 
             // The account is a separate action from the record: plenty of staff
-            // have no login, and creating one is a decision with a password.
+            // have no login, and access is granted by the office.
             Route::post('employees/{employee}/account', [EmployeeController::class, 'createAccount']);
+            Route::post('employees/{employee}/driver-login', [EmployeeController::class, 'enableDriverLogin']);
             Route::post('employees/{employee}/role', [EmployeeController::class, 'assignRole']);
             Route::put('employees/{employee}/modules', [EmployeeController::class, 'assignModules']);
 

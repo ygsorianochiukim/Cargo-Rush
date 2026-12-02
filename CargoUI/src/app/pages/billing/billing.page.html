@@ -242,23 +242,38 @@
   @if (list.error(); as message) {
     <app-error-state [message]="message" (retry)="list.refresh()" />
   } @else {
-    @if (pendingSelection().length || billedSelection().length) {
+    @if (reprintGroups().length || (canManage() && (pendingSelection().length || billedSelection().length))) {
       <div class="flex flex-wrap items-center gap-2 border-b border-cr-line px-4 py-2">
-        @if (pendingSelection().length; as count) {
+        @for (group of reprintGroups(); track group.format) {
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+              [disabled]="reprinting() || updating()" (click)="reprint(group.ids, group.format, 'save')">
+              Download {{ group.label }}
+            </button>
+            <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+              [disabled]="reprinting() || updating()" (click)="reprint(group.ids, group.format, 'print')">
+              Print {{ group.label }}
+            </button>
+          </div>
+        }
+        @if (reprinting()) {
+          <span role="status" class="px-2 text-xs text-cr-ink-muted">Preparing PDF…</span>
+        }
+        @if (canManage() && pendingSelection().length; as count) {
           <button
             type="button"
             class="h-9 rounded-control bg-cr-blue px-3 text-[13px] font-semibold text-cr-surface disabled:opacity-50"
-            [disabled]="updating()"
+            [disabled]="updating() || reprinting()"
             (click)="markBilled()"
           >
             {{ updating() ? 'Preparing billing sheet…' : 'Mark as billed & download (' + count + ')' }}
           </button>
         }
-        @if (billedSelection().length; as count) {
+        @if (canManage() && billedSelection().length; as count) {
           <button
             type="button"
             class="h-9 rounded-control bg-cr-success px-3 text-[13px] font-semibold text-cr-surface disabled:opacity-50"
-            [disabled]="updating()"
+            [disabled]="updating() || reprinting()"
             (click)="markPaid()"
           >
             Mark as paid ({{ count }})
@@ -276,8 +291,8 @@
       rowAction="Open invoice"
       [deletable]="true"
       [rowLabel]="label"
-      [rowSelection]="canManage() ? rowSelection : null"
-      [selectionDisabled]="updating()"
+      [rowSelection]="rowSelection"
+      [selectionDisabled]="updating() || reprinting()"
       [compactFilters]="true"
       (selectionChange)="selectRows($event.rows, $event.checked)"
       emptyIcon="billing"

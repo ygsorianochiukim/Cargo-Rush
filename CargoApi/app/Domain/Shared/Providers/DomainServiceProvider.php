@@ -34,6 +34,7 @@ use App\Domain\Identity\Console\CreateUserCommand;
 use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\Role;
 use App\Domain\Identity\Models\User;
+use App\Domain\Identity\Support\DriverContact;
 use App\Domain\Incident\Models\Incident;
 use App\Domain\Notification\Models\NotificationItem;
 use App\Domain\Payroll\Console\DemoPayrollCommand;
@@ -186,8 +187,21 @@ class DomainServiceProvider extends ServiceProvider
         RateLimiter::for('api', static fn (Request $request) => Limit::perMinute(300)
             ->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
 
-        RateLimiter::for('login', static fn (Request $request) => Limit::perMinute(5)
-            ->by(Str::lower((string) $request->input('email')).'|'.$request->ip()));
+        RateLimiter::for('login', static function (Request $request): Limit|array {
+            $contact = $request->input('contact');
+            if ($request->routeIs('driver-login')) {
+                $number = is_string($contact) ? DriverContact::digits($contact) : '';
+
+                return [
+                    Limit::perMinute(5)->by('driver:'.$number),
+                    Limit::perMinute(10)->by('driver-ip:'.$request->ip()),
+                ];
+            }
+
+            $email = $request->input('email');
+
+            return Limit::perMinute(5)->by((is_string($email) ? Str::lower($email) : '').'|'.$request->ip());
+        });
 
         RateLimiter::for('register', static fn (Request $request) => Limit::perHour(20)->by($request->ip()));
 

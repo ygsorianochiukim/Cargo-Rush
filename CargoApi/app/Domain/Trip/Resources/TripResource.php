@@ -35,6 +35,7 @@ class TripResource extends ApiResource
             'destination_lng' => $this->destination_lng,
             'mapped' => $this->isMapped(),
             'cargo' => $this->cargo,
+            'trip_categories' => $this->trip_categories ?? [],
             'weight_kg' => $this->weight_kg,
             'pieces' => $this->pieces,
             'handling' => $this->handling,

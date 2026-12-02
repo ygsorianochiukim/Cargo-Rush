@@ -1,5 +1,6 @@
 import { CustomerHomePage } from '@/pages/customer/customer-home.page';
 import { DashboardPage } from '@/pages/dashboard/dashboard.page';
+import { DriverPayPage } from '@/pages/driver-pay/driver-pay.page';
 import { MyTripsPage } from '@/pages/trucker/my-trips.page';
 import { TruckerHomePage } from '@/pages/trucker/trucker-home.page';
 import { useSession } from '@/services/identity/session';
@@ -32,6 +33,7 @@ export default function Home() {
   if (me?.role === 'trucker') return <TruckerHomePage />;
   // A trucker's driver: the runs their trucker handed them, and nothing else.
   if (me?.role === 'trucker_driver') return <MyTripsPage crew />;
+  if (me?.role === 'driver') return <DriverPayPage overview />;
 
   return <DashboardPage />;
 }

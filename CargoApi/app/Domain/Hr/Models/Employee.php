@@ -137,6 +137,11 @@ class Employee extends Model
         return $this->status === StatusValue::Active;
     }
 
+    public function isActiveDriver(): bool
+    {
+        return $this->isActive() && ($this->jobPosition?->drives ?? strcasecmp($this->position, 'Driver') === 0);
+    }
+
     public function scopeOnStaff(Builder $query): Builder
     {
         return $query->where('status', StatusValue::Active->value);
