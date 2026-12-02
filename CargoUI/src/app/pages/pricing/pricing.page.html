@@ -402,7 +402,7 @@
                 </tr>
               </thead>
               <tbody>
-                  @for (bracket of records0.page(); track bracket) {
+                  @for (bracket of records0.page(); track bracket.value.id ?? bracket) {
                     <tr class="border-b border-cr-line/70 last:border-0" [formGroup]="bracket">
                       <td class="px-2 py-2">
                         <input type="text" formControlName="label" [class]="inputClass" />
