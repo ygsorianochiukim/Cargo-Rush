@@ -41,6 +41,7 @@ describe('trip draft vehicle changes', () => {
             list: () => of({ data: [
               { id: 'north', name: 'North Store', address: 'North Road' },
               { id: 'south', name: 'South Store', address: 'South Road' },
+              { id: 'bugo', name: 'BUGO HIGHWAY', store_number: '4180', address: null },
             ] }),
           },
         },
@@ -161,6 +162,11 @@ describe('trip draft vehicle changes', () => {
     expect(trip['stops']().map((stop) => stop.store_id)).toEqual(['south', 'north']);
     expect(trip['destination']().place).toBe('North Road');
     trip['removeStop'](1);
+    expect(trip['destination']().place).toBe('South Road');
+
+    trip['addStop']('bugo');
+    expect(trip['destination']().place).toBe('BUGO HIGHWAY');
+    trip['moveStop'](1, -1);
     expect(trip['destination']().place).toBe('South Road');
   });
 

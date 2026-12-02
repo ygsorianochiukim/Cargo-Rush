@@ -17,7 +17,7 @@ import { TableView } from '../../shared/table-view';
   template: `
     <app-card heading="Truck sizes" icon="fleet" [hint]="cardCbm() + ' cbm is the rate card'">
       <p class="cr-meta mb-3">
-        Every run is priced off its rate line ÷ {{ cardCbm() }} cbm × the truck's cbm. No size means {{ cardCbm() }} cbm.
+        All sizes rates are scaled from {{ cardCbm() }} CBM. Trucks without a size use {{ cardCbm() }} CBM.
       </p>
 
       <app-table-view
@@ -34,7 +34,7 @@ import { TableView } from '../../shared/table-view';
                 <th class="cr-th py-2 pr-3 text-right">CBM</th>
                 <th class="cr-th py-2 pr-3 text-right">× rate</th>
                 @if (fleet(); as f) {
-                  <th class="cr-th py-2 pr-3 text-right">Zone {{ f.code }} today</th>
+                  <th class="cr-th py-2 pr-3 text-right">Zone {{ f.code }} scaled fallback</th>
                 }
                 <th class="py-2"></th>
               </tr>
@@ -230,7 +230,7 @@ export class CbmCard {
   protected async remove(size: TruckSize): Promise<void> {
     const ok = await this.confirm.ask({
       title: `Remove ${size.name}?`,
-      body: 'Trips already priced keep their figure. A size on trucks or trips is switched off instead.',
+      body: 'A size used by rates, trucks, or trips is switched off and kept on those records.',
       confirmLabel: 'Remove',
       danger: true,
     });

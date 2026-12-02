@@ -94,10 +94,18 @@ class PricingService
             );
         }
 
+        $cardCbm = $this->cardCbm();
+        $candidates = $this->brackets->candidatesFor($zone);
+        $rateSizeId = $truckSizeId;
+        if ($rateSizeId === null && $candidates->contains(fn ($line): bool => $line->truck_size_id !== null)) {
+            $rateSizeId = TruckSize::query()->active()->where('cbm', $cardCbm)->orderBy('id')->value('id');
+        }
+
         $bracket = $this->brackets->pick(
-            $this->brackets->candidatesFor($zone),
+            $candidates,
             $cardKm,
             $truckCategoryId,
+            $rateSizeId,
         );
 
         if ($bracket === null) {
@@ -119,8 +127,7 @@ class PricingService
         $dieselCents ??= $this->fuel->currentPriceCents();
         $fuel = $this->fuel->surchargeFor($bracket, $card, $zone, $dieselCents);
         $step = (int) $bracket->diesel_step_cents;
-        $cbm = $this->scaledCbm($truckSizeId);
-        $cardCbm = $this->cardCbm();
+        $cbm = $bracket->truck_size_id === null ? $this->scaledCbm($truckSizeId) : null;
 
         if ($cbm !== null) {
             $total = $this->scale($card + $fuel['cents'], $cbm, $cardCbm);

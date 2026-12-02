@@ -536,6 +536,8 @@ describe('moving sizes off the truck categories', function (): void {
         $other = Vehicle::query()->whereKeyNot($this->vehicle->id)->firstOrFail();
 
         $migration = require database_path('migrations/2026_10_21_000100_separate_truck_sizes_from_categories.php');
+        $sizeRates = require database_path('migrations/2026_12_02_000100_add_truck_size_to_pricing_brackets.php');
+        $sizeRates->down();
         $migration->down();
 
         $ten = TruckCategory::create(['key' => 'ten-wheeler-box', 'name' => 'Ten Wheeler Box']);
@@ -552,6 +554,7 @@ describe('moving sizes off the truck categories', function (): void {
         DB::table('trips')->where('id', $trip['id'])->update(['truck_category_id' => $ten->id]);
 
         $migration->up();
+        $sizeRates->up();
 
         $sizes = TruckSize::query()->pluck('cbm', 'key')->all();
 

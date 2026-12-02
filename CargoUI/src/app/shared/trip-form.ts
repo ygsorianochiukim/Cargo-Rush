@@ -176,7 +176,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             label="Delivery stores (optional)"
             [hint]="editing()
               ? 'Add or reorder stops in delivery order. Saving delivery stores keeps the trip’s existing destination.'
-              : 'You can add stores later. The final stop fills in the destination if it has an address.'"
+              : 'The final stop fills in the destination using its address or store name.'"
           >
             <select
               #storePicker
@@ -1141,8 +1141,11 @@ export class TripForm {
     this.stops.set(stops);
     this.storeFeedback.set(null);
 
-    if (!this.editing() && last?.address && previous?.store_id !== last.store_id && this.destination().place !== last.address) {
-      this.destination.set({ place: last.address, lat: null, lng: null });
+    if (!this.editing() && last && previous?.store_id !== last.store_id) {
+      const place = last.address.trim() || (last.name !== (last.store_number ?? 'Store') ? last.name.trim() : '');
+      if (place && this.destination().place !== place) {
+        this.destination.set({ place, lat: null, lng: null });
+      }
     }
   }
 

@@ -1,7 +1,7 @@
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { PricingZone } from '../../models/pricing/pricing.model';
 import { PricingService, RateCardService } from '../../services/pricing/pricing.service';
@@ -37,13 +37,15 @@ const zone = (id: string, code: string, base: number, step: number): PricingZone
 
 const ZONES = [zone('a1', 'A1', 4_165, 14), zone('g', 'G', 17_766, 98)];
 
-function mount(sizes: unknown[] = []) {
+function mount(sizes: unknown[] = [], categories: unknown[] = []) {
+  const update = vi.fn(() => of(ZONES[0]));
   TestBed.configureTestingModule({
     providers: [
       {
         provide: PricingService,
         useValue: {
           list: () => of({ data: ZONES }),
+          update,
           diesel: () =>
             of({
               current: { effective_on: '2026-10-10', price_per_litre_cents: 8_500, source: null },
@@ -61,7 +63,7 @@ function mount(sizes: unknown[] = []) {
       },
       {
         provide: RateCardService,
-        useValue: { truckCategories: () => of({ data: [] }), truckSizes: () => of({ data: sizes }) },
+        useValue: { truckCategories: () => of({ data: categories }), truckSizes: () => of({ data: sizes }) },
       },
       { provide: Confirm, useValue: { ask: async () => false } },
     ],
@@ -86,10 +88,45 @@ function mount(sizes: unknown[] = []) {
     fixture.detectChanges();
   };
 
-  return { el, rateInputs, open };
+  return { el, rateInputs, open, fixture, update };
 }
 
 describe('the rate card editor', () => {
+  it('allows choosing the same truck class before picking a different size', () => {
+    const { el, fixture, update } = mount([
+      { id: 'small', name: 'Small Truck', cbm: 17, status: 'active' },
+      { id: 'standard', name: 'Standard Truck', cbm: 28, status: 'active' },
+      { id: 'ten', name: '10 Wheeler', cbm: 54, status: 'active' },
+    ], [{ id: 'dry', name: 'Dry Goods' }]);
+    const choose = (select: HTMLSelectElement, value: string) => {
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const classes = () => el.querySelectorAll<HTMLSelectElement>('select[aria-label="Truck class for rate"]');
+    choose(classes()[0], 'dry');
+
+    const addRate = Array.from(el.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Add rate');
+    addRate?.click();
+    fixture.detectChanges();
+
+    const selectors = el.querySelectorAll<HTMLSelectElement>('select[aria-label="Truck size for rate"]');
+    expect(selectors).toHaveLength(2);
+    expect(Array.from(classes()[1].options).find((option) => option.value === 'dry')?.disabled).toBe(false);
+    choose(classes()[1], 'dry');
+    fixture.componentInstance['save']();
+    expect(update).not.toHaveBeenCalled();
+
+    choose(selectors[1], 'ten');
+    expect(selectors[1].options[0].disabled).toBe(true);
+    fixture.componentInstance['save']();
+
+    expect(update).toHaveBeenCalledWith('a1', expect.objectContaining({ brackets: [
+      expect.objectContaining({ truck_category_id: 'dry', truck_size_id: null }),
+      expect.objectContaining({ truck_category_id: 'dry', truck_size_id: 'ten' }),
+    ] }));
+  });
+
   it('shows the rates of the first band', () => {
     const { rateInputs } = mount();
 

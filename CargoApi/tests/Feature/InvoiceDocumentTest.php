@@ -8,6 +8,7 @@ use App\Domain\Billing\Services\BillingSheet;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\User;
+use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Support\Money;
 use App\Domain\Trip\Models\DeliveryStore;
@@ -77,6 +78,21 @@ beforeEach(function (): void {
 });
 
 describe('the delivery invoice', function (): void {
+    it('prints the trip truck capacity in Remarks with a vehicle and standard fallback', function (): void {
+        $size17 = TruckSize::query()->where('cbm', 17)->firstOrFail();
+        $size54 = TruckSize::query()->where('cbm', 54)->firstOrFail();
+        $this->vehicle->update(['truck_size_id' => $size54->id]);
+        $id = ($this->haul)(['truck_size_id' => $size17->id]);
+        $sheet = app(BillingSheet::class);
+        $invoices = fn () => Invoice::query()->where('trip_id', $id)->get();
+
+        expect($sheet->html($invoices()))->toContain('<td>17 CBM</td>');
+        Trip::findOrFail($id)->update(['truck_size_id' => null]);
+        expect($sheet->html($invoices()))->toContain('<td>54 CBM</td>');
+        $this->vehicle->update(['truck_size_id' => null]);
+        expect($sheet->html($invoices()))->toContain('<td>28 CBM</td>');
+    });
+
     it('downloads a billing sheet with the destination and store description for each trip type', function (string $type, string $description): void {
         $store = DeliveryStore::create(['name' => 'North Store', 'address' => 'North Road', 'store_number' => '0042']);
         $secondStore = DeliveryStore::create(['name' => 'South Store', 'address' => 'South Road', 'store_number' => '0099']);

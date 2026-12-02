@@ -8,6 +8,7 @@ export interface PricingBracket extends Timestamped {
   id: string;
   truck_category_id: string | null;
   truck_category?: TruckCategory | null;
+  truck_size_id?: string | null;
   label: string;
   min_km: number | null;
   max_km: number | null;
@@ -46,6 +47,7 @@ export interface BracketPayload {
   minimum_cents?: number;
   diesel_step_cents?: number;
   truck_category_id?: string | null;
+  truck_size_id?: string | null;
 }
 
 export interface TruckCategory extends Timestamped {

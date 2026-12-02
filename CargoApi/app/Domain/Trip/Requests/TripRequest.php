@@ -60,7 +60,7 @@ class TripRequest extends ApiFormRequest
             'origin_lat' => ['nullable', 'numeric', 'between:-90,90', 'required_with:origin_lng'],
             'origin_lng' => ['nullable', 'numeric', 'between:-180,180', 'required_with:origin_lat'],
             'destination' => $optionalRoute ? ['sometimes', 'nullable', 'string', 'max:160'] : ($this->creating()
-                ? ['required_without:store_ids', 'string', 'max:160']
+                ? ['required_without:store_ids', 'nullable', 'string', 'max:160']
                 : ['sometimes', 'required', 'string', 'max:160']),
             'destination_lat' => ['nullable', 'numeric', 'between:-90,90', 'required_with:destination_lng'],
             'destination_lng' => ['nullable', 'numeric', 'between:-180,180', 'required_with:destination_lat'],
@@ -241,8 +241,13 @@ class TripRequest extends ApiFormRequest
             if ($stops !== [] && ! isset($payload['destination'])) {
                 $last = $stops[array_key_last($stops)];
                 $previous = $this->route('trip')?->delivery_stops ?? [];
-                if (($last['address'] ?? '') !== '' && ($previous[array_key_last($previous)]['store_id'] ?? null) !== $last['store_id']) {
-                    $payload['destination'] = $last['address'];
+                $destination = trim($last['address'] ?? '');
+                $name = $last['name'] ?? '';
+                if ($destination === '' && $name !== ($last['store_number'] ?? 'Store')) {
+                    $destination = trim($name);
+                }
+                if ($destination !== '' && ($previous[array_key_last($previous)]['store_id'] ?? null) !== $last['store_id']) {
+                    $payload['destination'] = $destination;
                     $payload['destination_lat'] ??= null;
                     $payload['destination_lng'] ??= null;
                 }

@@ -6,6 +6,7 @@ namespace App\Domain\Vehicle\Models;
 
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Fuel\Models\FuelRecord;
+use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\VehicleArrangement;
 use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
@@ -54,6 +55,11 @@ class Vehicle extends Model
     public function ownerPartner(): BelongsTo
     {
         return $this->belongsTo(Trucker::class, 'owner_trucker_id');
+    }
+
+    public function size(): BelongsTo
+    {
+        return $this->belongsTo(TruckSize::class, 'truck_size_id');
     }
 
     public function terms(): VehicleArrangement

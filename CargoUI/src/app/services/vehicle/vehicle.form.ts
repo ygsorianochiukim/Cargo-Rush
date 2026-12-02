@@ -85,7 +85,7 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
         label: 'Truck size',
         kind: 'select',
         options: () => sizes,
-        hint: 'Leave empty for a 28 cbm truck. Other sizes are priced ÷ 28 × their cbm.',
+        hint: 'Leave empty for a standard 28 CBM truck. Rates use the selected size when configured.',
       },
       { key: 'odometer_km', label: 'Odometer (km)', kind: 'number', min: 0 },
       {

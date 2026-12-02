@@ -114,7 +114,17 @@ it('requires a store number and allows clearing the store name', function (): vo
         ->assertOk()->assertJsonPath('data.name', null)->assertJsonPath('data.store_number', '0042');
 });
 
-it('uses the trip destination for a store entered without an address', function (): void {
+it('uses the final store name when there is no address or typed destination', function (): void {
+    $first = DeliveryStore::create(['store_number' => '6554', 'name' => 'BONBON CDO']);
+    $last = DeliveryStore::create(['store_number' => '4180', 'name' => 'BUGO HIGHWAY']);
+
+    ($this->book)(['store_ids' => [$first->id, $last->id], 'destination' => null])->assertCreated()
+        ->assertJsonPath('data.destination', 'BUGO HIGHWAY');
+    ($this->book)(['store_ids' => [$first->id, $last->id], 'destination' => 'Manual destination'])->assertCreated()
+        ->assertJsonPath('data.destination', 'Manual destination');
+});
+
+it('uses the trip destination for a store entered with only its number', function (): void {
     $store = $this->postJson('/api/v1/delivery-stores', ['store_number' => '0089'])
         ->assertCreated()->assertJsonPath('data.address', null)->json('data.id');
 
