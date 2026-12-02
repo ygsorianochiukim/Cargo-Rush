@@ -35,6 +35,10 @@ node deploy/scripts/developer-ticket-agent.mjs --watch
 
 Omit `--watch` for a single pass. Each pass refreshes PR statuses and claims at most one queued ticket. The runner clones `staging`, asks Codex to work in the clone, and creates a draft PR from `feature/ticket-<ticket-id>` to `staging`. The agent shell runs with workspace write access and network access disabled. Preinstall toolchains and cache dependencies on the runner if you want the agent to run tests offline. GitHub CI runs as configured for the PR.
 
+## Discord PR alerts
+
+Create an incoming webhook in the private **#developer-pr-alerts** channel. Store its URL as `DEVELOPER_TICKETS_DISCORD_WEBHOOK` in `/etc/cargo-developer-agent/discord.env` with mode `0600` and restart the runner. The runner posts the PR description, diff size, and GitHub link for new draft PRs. It keeps unsent alerts in its state directory and retries them without rerunning the ticket. GitHub preserves the full diff and the approval workflow.
+
 ## Review and deploy
 
 Require a human approving review and passing CI checks on `staging` and `main`. Assign the repository’s review requirement to the authorized reviewer where supported. The script pushes only the ticket’s feature branch and has no merge or deployment command. GitHub branch rules enforce the same boundary for the runner account. [GitHub rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)

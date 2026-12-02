@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { DeveloperPrAlerts } from './developer-pr-alerts.mjs';
 
 const exec = promisify(execFile);
 const staging = 'staging';
-const prFields = 'number,headRefName,baseRefName,state,isDraft,reviewDecision,isCrossRepository,body';
+const prFields = 'number,headRefName,baseRefName,state,isDraft,reviewDecision,isCrossRepository,body,title,changedFiles,additions,deletions';
 const apiRoot = process.env.DEVELOPER_TICKETS_API_URL;
 const token = process.env.DEVELOPER_TICKETS_RUNNER_TOKEN;
 const watch = process.argv.includes('--watch');
@@ -16,6 +17,15 @@ const appId = process.env.GH_APP_ID;
 const installationId = process.env.GH_APP_INSTALLATION_ID;
 const privateKeyFile = process.env.GH_APP_PRIVATE_KEY_FILE;
 const configuredRepository = process.env.DEVELOPER_TICKETS_REPOSITORY;
+const discordWebhook = process.env.DEVELOPER_TICKETS_DISCORD_WEBHOOK;
+let alerts;
+if (discordWebhook) {
+  try {
+    alerts = new DeveloperPrAlerts(discordWebhook, 'developer-pr-alerts');
+  } catch {
+    console.error('Developer PR Discord alerts are disabled because the webhook configuration is invalid.');
+  }
+}
 let installationToken;
 
 if (!apiRoot || !token || !process.env.OPENAI_API_KEY || (!process.env.GH_TOKEN && !(
@@ -93,6 +103,7 @@ async function command(bin, args, cwd) {
   const env = { ...process.env, GH_TOKEN: await githubToken(), GIT_TERMINAL_PROMPT: '0' };
   delete env.OPENAI_API_KEY;
   delete env.DEVELOPER_TICKETS_RUNNER_TOKEN;
+  delete env.DEVELOPER_TICKETS_DISCORD_WEBHOOK;
   return (await exec(bin, args, { cwd, env, timeout: 90_000, maxBuffer: 2_000_000 })).stdout;
 }
 
@@ -125,6 +136,22 @@ function prStatus(pr) {
   return 'review_required';
 }
 
+async function alertFor(repository, pr) {
+  try {
+    await alerts?.queue(repository, pr);
+  } catch {
+    console.error(`Could not queue the Discord alert for PR #${pr.number}.`);
+  }
+}
+
+async function sendAlerts() {
+  try {
+    await alerts?.flush();
+  } catch {
+    console.error('Could not send a developer PR alert to Discord. The delivery will be retried.');
+  }
+}
+
 async function refreshPRs() {
   let cursor = '';
   while (true) {
@@ -133,6 +160,7 @@ async function refreshPRs() {
       try {
         const pr = JSON.parse(await gh(row.repository, 'pr', 'view', String(row.pr_number), '--json', prFields));
         if (pr.isCrossRepository || pr.baseRefName !== staging || pr.headRefName !== ticketBranch(row.id)) continue;
+        await alertFor(row.repository, pr);
         await request(`${row.id}/sync`, {
           method: 'PATCH', body: { pr_number: pr.number, pr_status: prStatus(pr) },
         });
@@ -230,6 +258,7 @@ async function work(ticket) {
   });
   const existing = await findPR(repository, branch);
   if (existing) {
+    await alertFor(repository, existing);
     await complete(existing.body?.slice(0, 3500) || 'Draft pull request recovered from GitHub.', existing.number);
     return;
   }
@@ -259,6 +288,7 @@ async function work(ticket) {
       '--body', `Ticket: ${ticket.id}\n\n${summary || 'Review the recovered patch and verify the reported behavior.'}\n\nReview and merge to staging when ready.`);
     const pullRequest = await findPR(repository, branch);
     if (!pullRequest) throw new Error('Could not confirm the draft PR.');
+    await alertFor(repository, pullRequest);
     await complete(summary || 'Draft pull request created for review.', pullRequest.number);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -268,10 +298,12 @@ async function work(ticket) {
 async function run() {
   await githubToken();
   await refreshPRs();
+  await sendAlerts();
   const ticket = await data('claim', { method: 'POST' });
   if (!ticket) return;
   try {
     await work(ticket);
+    await sendAlerts();
     console.log(`Processed ${ticket.id}.`);
   } catch {
     console.error(`Could not complete ${ticket.id}. Check runner setup and retry from Reported Issues.`);
@@ -284,7 +316,20 @@ async function run() {
   }
 }
 
-if (process.argv.includes('--check')) {
+if (process.argv.includes('--notify-pr')) {
+  const number = process.argv[process.argv.indexOf('--notify-pr') + 1];
+  if (!alerts || !configuredRepository || !/^[1-9]\d*$/.test(number ?? '')) {
+    throw new Error('A PR number, configured repository and Discord webhook are required.');
+  }
+  const pr = JSON.parse(await gh(configuredRepository, 'pr', 'view', number, '--json', prFields + ',author'));
+  const id = pr.headRefName.startsWith('feature/ticket-') ? pr.headRefName.slice('feature/ticket-'.length) : '';
+  if (!pr.author?.is_bot || pr.isCrossRepository || pr.baseRefName !== staging || pr.headRefName !== ticketBranch(id)) {
+    throw new Error('The pull request does not match a developer-agent branch.');
+  }
+  await alerts.queue(configuredRepository, pr);
+  await alerts.flush();
+  console.log(`Discord alert recorded for PR #${pr.number}.`);
+} else if (process.argv.includes('--check')) {
   await githubToken();
   await data('pull-requests');
   console.log('Ticket API and GitHub authentication verified.');
