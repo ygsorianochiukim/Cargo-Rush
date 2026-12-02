@@ -45,10 +45,18 @@ export function employeeSpec(): RecordSpec<Employee> {
       { key: 'middle_name', label: 'Middle name', kind: 'text' },
       {
         key: 'position_id',
-        label: 'Position',
+        label: 'Primary position',
         kind: 'select',
         options: () => jobs().map((job) => ({ value: job.id, label: job.name })),
         hint: 'Manage the list on the Roles page.',
+      },
+      {
+        key: 'additional_position_ids',
+        label: 'Additional positions',
+        kind: 'multi-select',
+        blank: [],
+        options: () => jobs().map((job) => ({ value: job.id, label: job.name })),
+        hint: 'Select any other positions this employee holds.',
       },
       {
         key: 'position',
@@ -172,6 +180,7 @@ export function employeeSpec(): RecordSpec<Employee> {
       first_name: record.first_name,
       last_name: record.last_name,
       middle_name: record.middle_name ?? '',
+      additional_position_ids: record.additional_positions?.map((job) => job.id) ?? [],
       position_id: record.position_id ?? '',
       position: record.position_id ? '' : record.position,
       employment_type: record.employment_type,
@@ -204,6 +213,7 @@ export function employeeSpec(): RecordSpec<Employee> {
 
       return {
         ...values,
+        additional_position_ids: JSON.stringify(values['additional_position_ids'] ?? []),
         amount_cents: money('amount'),
         amount: undefined,
       };

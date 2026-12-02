@@ -27,7 +27,7 @@ class Employee extends Model
 
     protected $fillable = [
         'employee_no', 'first_name', 'last_name', 'middle_name',
-        'position', 'position_id', 'department', 'employment_type', 'status',
+        'position', 'position_id', 'additional_position_ids', 'department', 'employment_type', 'status',
         'hired_on', 'birth_date', 'contact', 'blood_type', 'religion', 'email', 'address',
         'emergency_contact', 'emergency_phone',
         'sss_enrolled', 'philhealth_enrolled', 'pagibig_enrolled', 'withholding_tax_enabled',
@@ -37,6 +37,7 @@ class Employee extends Model
     protected function casts(): array
     {
         return [
+            'additional_position_ids' => 'array',
             'hired_on' => 'date',
             'birth_date' => 'date',
             'employment_type' => EmploymentType::class,

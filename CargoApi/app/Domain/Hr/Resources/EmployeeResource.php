@@ -6,6 +6,7 @@ namespace App\Domain\Hr\Resources;
 
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Hr\Services\PhotoStore;
+use App\Domain\Identity\Models\Position;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
@@ -25,6 +26,9 @@ class EmployeeResource extends ApiResource
             'full_name' => $this->fullName(),
             'position' => $this->position,
             'position_id' => $this->position_id,
+            'additional_positions' => empty($this->additional_position_ids)
+                ? []
+                : Position::query()->whereIn('id', $this->additional_position_ids)->orderBy('name')->get(['id', 'name']),
             'department' => $this->department,
             'employment_type' => $this->employment_type->value,
             'employment_type_label' => $this->employment_type->label(),

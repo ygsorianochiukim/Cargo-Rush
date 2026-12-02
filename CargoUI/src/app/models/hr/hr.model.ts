@@ -12,6 +12,7 @@ export interface Employee extends Timestamped {
   middle_name: string | null;
   full_name: string;
   position: string;
+  additional_positions?: { id: string; name: string }[];
   position_id: string | null;
   department: string | null;
   employment_type: EmploymentType;

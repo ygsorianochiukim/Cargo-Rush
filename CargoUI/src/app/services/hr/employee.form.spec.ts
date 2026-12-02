@@ -55,6 +55,10 @@ it('saves a driver without a contact number after switching from an office posit
     .toContain('This field is required.');
 
   fill('position_id', 'driver');
+  const additional = inputFor('additional_position_ids') as HTMLSelectElement;
+  Array.from(additional.options).find((option) => option.textContent?.trim() === 'Office staff')!.selected = true;
+  additional.dispatchEvent(new Event('change'));
+  fixture.detectChanges();
   fill('licence_no', 'N01-23-456789');
   fill('licence_expiry', '2029-01-01');
   submit();
@@ -63,5 +67,6 @@ it('saves a driver without a contact number after switching from an office posit
   const [payload] = save.mock.calls[0];
   expect(payload.get('first_name')).toBe('Marco');
   expect(payload.get('position_id')).toBe('driver');
+  expect(JSON.parse(String(payload.get('additional_position_ids')))).toEqual(['office']);
   expect(payload.has('contact')).toBe(false);
 });
