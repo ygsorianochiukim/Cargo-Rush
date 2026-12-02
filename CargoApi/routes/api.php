@@ -1447,6 +1447,8 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('permission:'.Permission::DEVELOPER_ACCESS);
         Route::post('developer-tickets', [DeveloperTicketController::class, 'store'])->middleware('throttle:10,1');
         Route::get('developer-tickets/{developerTicket}/screenshot', [DeveloperTicketController::class, 'screenshot']);
+        Route::get('developer-tickets/{developerTicket}/conversation', [DeveloperTicketController::class, 'conversation']);
+        Route::post('developer-tickets/{developerTicket}/conversation', [DeveloperTicketController::class, 'reply'])->middleware('throttle:20,1');
         Route::patch('developer-tickets/{developerTicket}', [DeveloperTicketController::class, 'review'])
             ->middleware('permission:'.Permission::DEVELOPER_ACCESS);
 

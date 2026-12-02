@@ -37,7 +37,15 @@ Omit `--watch` for a single pass. Each pass refreshes PR statuses and claims at 
 
 ## Discord PR alerts
 
-Create an incoming webhook in the private **#developer-pr-alerts** channel. Store its URL as `DEVELOPER_TICKETS_DISCORD_WEBHOOK` in `/etc/cargo-developer-agent/discord.env` with mode `0600` and restart the runner. The runner posts the PR description, diff size, and GitHub link for new draft PRs. It keeps unsent alerts in its state directory and retries them without rerunning the ticket. GitHub preserves the full diff and the approval workflow.
+Create an incoming webhook in the private **#developer-pr-alerts** channel. Store its URL as `DEVELOPER_TICKETS_DISCORD_WEBHOOK` in `/etc/cargo-developer-agent/discord.env` with mode `0600` and restart the runner. Optionally set `DEVELOPER_TICKETS_WEB_URL` to the full **Reported Issues** URL to link back to Cargo Rush.
+
+The runner posts the PR description, diff size, and GitHub link for new draft PRs. It also alerts when a run ends in **Needs attention** or **Awaiting reply**, with the ticket title and reference. The conversation and screenshot stay on the ticket. Unsent alerts are retried without rerunning the ticket.
+
+## Ticket conversations
+
+When the agent needs a decision, it asks a question and the ticket moves to **Awaiting reply**. The reporter and company developers can reply in the ticket. Their reply queues the same ticket, and the runner receives the most recent conversation messages alongside the original report. A ticket with a pull request keeps its conversation for reference while review continues in GitHub.
+
+Deploy the CargoApi migration before updating the standalone runner on the VPS. Restart the runner after installing the matching script so it can ask structured clarification questions.
 
 ## Review and deploy
 

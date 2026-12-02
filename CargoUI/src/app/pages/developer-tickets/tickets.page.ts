@@ -3,11 +3,12 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { ActivatedRoute } from '@angular/router';
 
 import { Icon } from '../../shared/icon';
+import { TicketConversation } from './ticket-conversation';
 import { DeveloperTicket, TicketAction, TicketService } from './ticket.service';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, Icon],
+  imports: [DatePipe, Icon, TicketConversation],
   templateUrl: './tickets.page.html',
 })
 export class TicketsPage {
@@ -24,6 +25,7 @@ export class TicketsPage {
     queued: 'Queued for agent',
     working: 'Agent working',
     needs_attention: 'Needs attention',
+    awaiting_reply: 'Awaiting reply',
     review: 'PR awaiting review',
     merged: 'PR merged',
     closed: 'PR closed',
@@ -65,7 +67,7 @@ export class TicketsPage {
     this.error.set('');
     this.api.review(ticket.id, action).subscribe({
       next: (updated) => {
-        this.tickets.update((rows) => rows.map((row) => row.id === updated.id ? updated : row));
+        this.replaceTicket(updated);
         this.busy.set(false);
       },
       error: (response) => {
@@ -73,6 +75,10 @@ export class TicketsPage {
         this.error.set(response.error?.message || 'Could not update this ticket.');
       },
     });
+  }
+
+  protected replaceTicket(updated: DeveloperTicket): void {
+    this.tickets.update((rows) => rows.map((row) => row.id === updated.id ? updated : row));
   }
 
   protected retryable(ticket: DeveloperTicket): boolean {

@@ -19,6 +19,7 @@ class DeveloperTicketResource extends JsonResource
             'reporter_name' => $this->reporter_name,
             'has_screenshot' => $this->screenshot_path !== null,
             'status' => $this->status,
+            'accepts_replies' => $this->acceptsReplies(),
             'pr_number' => $this->pr_number,
             'pr_status' => $this->pr_status,
             'pr_url' => $this->pr_number === null ? null : "https://github.com/{$this->repository}/pull/{$this->pr_number}",

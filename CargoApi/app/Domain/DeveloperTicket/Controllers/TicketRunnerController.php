@@ -42,6 +42,7 @@ class TicketRunnerController extends ApiController
             'attempt' => $ticket->attempt,
             'repository' => $ticket->repository,
             'has_screenshot' => $ticket->screenshot_path !== null,
+            'conversation' => $ticket->messages()->latest('id')->limit(16)->get(['author', 'body'])->reverse()->values(),
         ]);
     }
 
@@ -62,16 +63,27 @@ class TicketRunnerController extends ApiController
         $data = $request->validate([
             'pr_number' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
             'summary' => ['required', 'string', 'max:4000'],
+            'question' => ['nullable', 'string', 'max:1200', 'prohibits:pr_number'],
         ]);
         $pr = $data['pr_number'] ?? null;
-        $updated = $this->attempt($request, $id)->update([
-            'status' => $pr === null ? 'needs_attention' : 'review',
-            'pr_number' => $pr,
-            'pr_status' => $pr === null ? null : 'draft',
-            'agent_summary' => $data['summary'],
-            'attempt' => null,
-        ]);
-        abort_unless($updated === 1, 409, 'This attempt is no longer active.');
+        $question = $data['question'] ?? null;
+        DB::transaction(function () use ($request, $id, $data, $pr, $question): void {
+            $ticket = $this->attempt($request, $id)->lockForUpdate()->first();
+            abort_if($ticket === null, 409, 'This attempt is no longer active.');
+            $status = match (true) {
+                $question !== null => 'awaiting_reply',
+                $pr !== null => 'review',
+                default => 'needs_attention',
+            };
+            $ticket->addAgentMessage($question === null ? $data['summary'] : $data['summary']."\n\n".$question);
+            $ticket->update([
+                'status' => $status,
+                'pr_number' => $pr,
+                'pr_status' => $pr === null ? null : 'draft',
+                'agent_summary' => $data['summary'],
+                'attempt' => null,
+            ]);
+        }, 3);
 
         return $this->noContent();
     }
