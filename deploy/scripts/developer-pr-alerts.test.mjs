@@ -37,3 +37,31 @@ test('sends the PR summary and retries without sending a second successful alert
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('alerts once per attempt when a ticket needs attention or a reply', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'cargo-ticket-alerts-'));
+  try {
+    const messages = [];
+    const alerts = new DeveloperPrAlerts('https://discord.com/api/v10/webhooks/123456789012345678/mock-token', directory, async (_url, options) => {
+      messages.push(JSON.parse(options.body));
+      return new Response(null, { status: 200 });
+    });
+    const ticket = { id: 'ticket-id', attempt: 'attempt-1', title: 'Double entry for position' };
+    const page = 'https://app.example.test/developer-tickets';
+    await alerts.queueAttention(ticket, 'needs_attention', page);
+    await alerts.flush();
+    await alerts.queueAttention(ticket, 'needs_attention', page);
+    await alerts.queueAttention({ ...ticket, attempt: 'attempt-2' }, 'awaiting_reply', page);
+    await alerts.flush();
+
+    assert.equal(messages.length, 2);
+    const [attention, reply] = messages.map((message) => message.embeds[0]);
+    assert.match(attention.title, /^Needs attention/);
+    assert.match(reply.title, /^Awaiting reply/);
+    assert.equal(reply.url, page);
+    assert.equal(reply.fields[0].value, ticket.id);
+    assert.deepEqual(messages[0].allowed_mentions, { parse: [] });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -53,6 +53,7 @@ it('limits ticket visibility and private screenshots to the reporter and company
     });
     $this->actingAs($outside)->getJson($this->tickets.'/all')->assertOk()->assertJsonCount(0, 'data');
     $this->get($attachment)->assertNotFound();
+    $this->getJson("{$this->tickets}/{$id}/conversation")->assertNotFound();
     $this->patchJson($this->tickets.'/'.$id, ['action' => 'resolve'])->assertNotFound();
 });
 
@@ -80,4 +81,45 @@ it('hands a ticket to the runner once and records github review and developer re
     $this->actingAs($this->reporter)->getJson($this->tickets)->assertOk()->assertJsonPath('data.0.status', 'merged');
     $this->actingAs($this->developer)->patchJson($this->tickets.'/'.$id, ['action' => 'resolve'])
         ->assertOk()->assertJsonPath('data.status', 'resolved');
+});
+
+it('pauses for clarification and resumes with the private ticket conversation', function (): void {
+    $id = $this->actingAs($this->reporter)->postJson($this->tickets, $this->report)
+        ->assertCreated()->json('data.id');
+    $path = "{$this->tickets}/{$id}/conversation";
+    $headers = ['Authorization' => 'Bearer '.$this->runnerToken];
+    $attempt = $this->postJson($this->runner.'/claim', [], $headers)->assertOk()
+        ->assertJsonPath('data.conversation', [])->json('data.attempt');
+    $completion = [...$headers, 'X-Ticket-Attempt' => $attempt];
+    $result = ['summary' => 'The cutoff depends on the selected date.', 'question' => 'Which date should the filter use?'];
+
+    $this->postJson($path, ['body' => 'Use the delivery date.'])->assertConflict();
+    $this->postJson("{$this->runner}/{$id}/complete", [...$result, 'pr_number' => 42], $completion)
+        ->assertUnprocessable();
+    $this->postJson("{$this->runner}/{$id}/complete", $result, $completion)->assertNoContent();
+    $this->postJson($this->runner.'/claim', [], $headers)->assertNoContent();
+    $this->getJson($path)->assertOk()->assertJsonPath('data.ticket.status', 'awaiting_reply')
+        ->assertJsonPath('data.ticket.accepts_replies', true)
+        ->assertJsonPath('data.messages.0.author', 'agent')
+        ->assertJsonPath('data.messages.0.body', $result['summary']."\n\n".$result['question']);
+
+    $this->actingAs($this->other)->getJson($path)->assertNotFound();
+    $this->postJson($path, ['body' => 'This should stay private.'])->assertNotFound();
+    $this->actingAs($this->developer)->postJson($path, ['body' => 'Use the delivery date.', 'author' => 'agent'])
+        ->assertCreated()->assertJsonPath('data.author', 'developer');
+    $this->actingAs($this->reporter)->postJson($path, ['body' => 'Keep the scheduled date column.'])
+        ->assertCreated()->assertJsonPath('data.author', 'reporter');
+    $this->getJson($path)->assertOk()->assertJsonPath('data.ticket.status', 'queued');
+
+    $next = $this->postJson($this->runner.'/claim', [], $headers)->assertOk()
+        ->assertJsonPath('data.id', $id)
+        ->assertJsonPath('data.conversation.0.body', $result['summary']."\n\n".$result['question'])
+        ->assertJsonPath('data.conversation.1.body', 'Use the delivery date.')
+        ->assertJsonPath('data.conversation.2.body', 'Keep the scheduled date column.')->json('data.attempt');
+    $this->postJson("{$this->runner}/{$id}/complete", $result, $completion)->assertConflict();
+    $this->postJson("{$this->runner}/{$id}/complete", ['summary' => 'Fixed the filter.', 'pr_number' => 42], [...$headers, 'X-Ticket-Attempt' => $next])
+        ->assertNoContent();
+    $this->getJson($path)->assertOk()->assertJsonPath('data.ticket.status', 'review')
+        ->assertJsonPath('data.ticket.accepts_replies', false)
+        ->assertJsonPath('data.messages.3.body', 'Fixed the filter.');
 });

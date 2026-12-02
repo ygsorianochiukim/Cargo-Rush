@@ -15,6 +15,7 @@ export interface ApiError {
 }
 
 export interface ListQuery {
+  before?: number;
   page?: number;
   per_page?: number;
   status?: string | string[];

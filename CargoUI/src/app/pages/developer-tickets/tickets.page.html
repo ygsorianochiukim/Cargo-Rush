@@ -44,12 +44,7 @@
             <tr class="border-b border-cr-line bg-cr-tint/30">
               <td [attr.colspan]="reviewing ? 5 : 4" class="space-y-3 px-5 py-4">
                 <p class="whitespace-pre-wrap break-words">{{ ticket.description }}</p>
-                @if (ticket.agent_summary) {
-                  <div>
-                    <h3 class="mb-1 font-semibold">Agent update</h3>
-                    <p class="whitespace-pre-wrap break-words">{{ ticket.agent_summary }}</p>
-                  </div>
-                }
+                <app-ticket-conversation [ticket]="ticket" (ticketChanged)="replaceTicket($event)" />
                 <div class="flex flex-wrap gap-2">
                   @if (ticket.has_screenshot) {
                     <button class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" type="button" (click)="download(ticket)">Download screenshot</button>
@@ -58,7 +53,7 @@
                     @if (retryable(ticket)) {
                       <button class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" type="button" [disabled]="busy()" (click)="update(ticket, 'retry')">Retry agent</button>
                     }
-                    @if (['queued', 'merged', 'closed', 'needs_attention'].includes(ticket.status)) {
+                    @if (['queued', 'merged', 'closed', 'needs_attention', 'awaiting_reply'].includes(ticket.status)) {
                       <button class="inline-flex items-center rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50" type="button" [disabled]="busy()" (click)="update(ticket, 'resolve')">Mark resolved</button>
                     }
                     @if (ticket.status === 'resolved' && !ticket.pr_number) {

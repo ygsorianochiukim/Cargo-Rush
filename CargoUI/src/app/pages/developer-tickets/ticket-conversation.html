@@ -1,0 +1,57 @@
+<section aria-label="Ticket conversation" class="space-y-3 rounded-control border border-cr-line bg-cr-surface p-4">
+  <h3 class="font-semibold">Conversation</h3>
+
+  @if (loadError()) {
+    <p role="alert" class="text-xs text-cr-red">
+      {{ loadError() }}
+      <button type="button" class="ml-1 font-semibold text-cr-blue" (click)="refreshThread()">Refresh conversation</button>
+    </p>
+  }
+
+  @if (older() !== null) {
+    <button type="button" class="text-xs font-semibold text-cr-blue disabled:opacity-50" [disabled]="loadingOlder()" (click)="loadOlder()">
+      {{ loadingOlder() ? 'Loading…' : 'Load earlier messages' }}
+    </button>
+  }
+
+  <div role="log" aria-label="Conversation messages" class="space-y-2">
+    @if (legacySummary(); as summary) {
+      <article class="rounded-control border border-cr-line bg-cr-tint/40 px-3 py-2">
+        <h4 class="mb-1 text-xs font-semibold text-cr-blue">Developer agent</h4>
+        <p class="whitespace-pre-wrap break-words">{{ summary }}</p>
+      </article>
+    }
+    @for (message of messages(); track message.id) {
+      <article class="rounded-control border border-cr-line px-3 py-2" [class.bg-cr-tint]="message.author === 'agent'">
+        <header class="mb-1 flex flex-wrap items-baseline gap-x-2 text-xs">
+          <h4 class="font-semibold" [class.text-cr-blue]="message.author === 'agent'">{{ message.author_name }}</h4>
+          <time [attr.datetime]="message.created_at" class="text-cr-ink-muted">{{ message.created_at | date:'short' }}</time>
+        </header>
+        <p class="whitespace-pre-wrap break-words">{{ message.body }}</p>
+      </article>
+    }
+    @if (ready() && !messages().length && !legacySummary()) {
+      <p class="text-sm text-cr-ink-muted">No replies yet.</p>
+    }
+  </div>
+
+  @if (ready() && ticket().accepts_replies) {
+    <form class="space-y-2" (submit)="send($event)">
+      <label class="block text-xs font-semibold">
+        Reply to developer agent
+        <textarea rows="3" maxlength="4000" class="mt-1 block w-full rounded-control border border-cr-line bg-cr-surface p-2 text-sm font-normal focus:outline-2 focus:outline-cr-blue"
+          [value]="draft()" [disabled]="sending()" (input)="draft.set($any($event.target).value)"></textarea>
+      </label>
+      <button type="submit" class="rounded-control bg-cr-blue px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+        [disabled]="sending() || !draft().trim()">Send reply</button>
+      @if (ticket().status === 'awaiting_reply' || ticket().status === 'needs_attention') {
+        <span class="ml-2 text-xs text-cr-ink-muted">Sending a reply queues the agent to continue.</span>
+      }
+    </form>
+  } @else if (ticket().status === 'working') {
+    <p role="status" class="text-xs text-cr-ink-muted">The agent is working on this ticket.</p>
+  }
+  @if (replyError()) {
+    <p role="alert" class="text-xs text-cr-red">{{ replyError() }}</p>
+  }
+</section>

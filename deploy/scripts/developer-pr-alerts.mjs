@@ -22,6 +22,31 @@ function prAlert(repository, pr) {
   };
 }
 
+function attentionAlert(ticket, status, ticketsUrl) {
+  const awaitingReply = status === 'awaiting_reply';
+  let pageUrl;
+  if (ticketsUrl) {
+    try {
+      const url = new URL(ticketsUrl);
+      if (url.protocol === 'https:' && !url.username && !url.password) pageUrl = url.href;
+    } catch {
+      // A malformed optional link should not prevent sending the alert.
+    }
+  }
+  return {
+    allowed_mentions: { parse: [] },
+    embeds: [{
+      title: `${awaitingReply ? 'Awaiting reply' : 'Needs attention'} · ${ticket.title || 'Developer ticket'}`.slice(0, 250),
+      description: awaitingReply
+        ? 'The agent asked a question. Open the ticket conversation to reply and resume work.'
+        : 'The agent stopped without a pull request. Open the ticket to review the update, reply, or retry.',
+      ...(pageUrl && { url: pageUrl }),
+      color: 0xd97706,
+      fields: [{ name: 'Ticket', value: ticket.id }],
+    }],
+  };
+}
+
 export class DeveloperPrAlerts {
   constructor(webhook, directory, send = fetch) {
     let url;
@@ -42,8 +67,16 @@ export class DeveloperPrAlerts {
   }
 
   async queue(repository, pr) {
+    return this.queuePayload(`${repository.toLowerCase()}#${pr.number}`, prAlert(repository, pr));
+  }
+
+  async queueAttention(ticket, status, ticketsUrl) {
+    return this.queuePayload(`ticket:${ticket.id}:${ticket.attempt}`, attentionAlert(ticket, status, ticketsUrl));
+  }
+
+  async queuePayload(delivery, payload) {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    const key = createHash('sha256').update(`${repository.toLowerCase()}#${pr.number}`).digest('hex');
+    const key = createHash('sha256').update(delivery).digest('hex');
     for (const state of ['sent', 'pending']) {
       if (await access(join(this.directory, key + '.' + state)).then(() => true, (error) => {
         if (error.code !== 'ENOENT') throw error;
@@ -52,7 +85,7 @@ export class DeveloperPrAlerts {
     }
     const temp = join(this.directory, randomUUID() + '.tmp');
     try {
-      await writeFile(temp, JSON.stringify(prAlert(repository, pr)), { mode: 0o600, flag: 'wx' });
+      await writeFile(temp, JSON.stringify(payload), { mode: 0o600, flag: 'wx' });
       await rename(temp, join(this.directory, key + '.pending'));
     } finally {
       await unlink(temp).catch((error) => {
@@ -83,7 +116,7 @@ export class DeveloperPrAlerts {
         signal: AbortSignal.timeout(15_000),
       });
       await response.body?.cancel();
-      if (!response.ok) throw new Error('Discord rejected a developer PR alert.');
+      if (!response.ok) throw new Error('Discord rejected a developer ticket alert.');
       await rename(file, join(this.directory, receipt));
     }
   }
