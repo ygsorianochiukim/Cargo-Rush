@@ -68,7 +68,8 @@ export class PayrollPage {
 
   protected readonly isCrew = computed(() => this.scope() === 'crew');
   protected readonly crewView = signal<'salaries' | 'runs' | 'history'>(
-    this.linkedRunId || this.route.snapshot.queryParamMap.get('view') === 'runs' ? 'runs' : 'salaries',
+    this.linkedRunId || this.route.snapshot.queryParamMap.get('view') === 'runs' ? 'runs'
+      : this.route.snapshot.queryParamMap.get('view') === 'history' ? 'history' : 'salaries',
   );
   protected readonly showSalaryRecords = computed(() => this.isCrew() && this.crewView() === 'salaries');
   protected readonly showRunHistory = computed(() => this.isCrew() && this.crewView() === 'history');

@@ -2,10 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\User;
+use App\Domain\Printing\Printables\TripTicketPrintable;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
+use App\Domain\Trip\Models\DeliveryStore;
 use App\Domain\Trip\Services\TripTicketService;
 use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\ChartOfAccountsSeeder;
@@ -81,6 +84,35 @@ it('shows the start-off date once the trip is dispatched', function (): void {
 
     expect($this->actingAs($this->admin)->getJson($url)->json('data.trip.start_off_at'))
         ->toBe(now()->toIso8601String());
+});
+
+it('lists every store in order with separate confirmation fields and uses saved proof for a single stop', function (): void {
+    $first = DeliveryStore::create(['name' => 'Bugo Highway', 'store_number' => '4180', 'address' => 'National Highway', 'status' => 'active']);
+    $last = DeliveryStore::create(['name' => 'Bayabas CDO', 'store_number' => '5944', 'status' => 'active']);
+    $printable = app(TripTicketPrintable::class);
+
+    foreach ([[$first->id, $last->id], [$first->id]] as $storeIds) {
+        $trip = ($this->trip)(['store_ids' => $storeIds, 'destination' => 'Bayabas CDO']);
+        $proof = DeliveryLog::where('trip_id', $trip['id'])->sole();
+        $proof->update(['receiver_name' => 'Store Receiver', 'delivered_at' => '2026-09-11 03:15:00']);
+
+        $ticket = $this->getJson("/api/v1/trips/{$trip['id']}/ticket")->assertOk()->json('data');
+        $legs = $ticket['trip']['route_legs'];
+        $printed = $printable->data($ticket)['pages'][0]['tables']['legs']['rows'];
+        expect($legs[1]['location'])->toBe("Store #4180 - Bugo Highway\nNational Highway")
+            ->and($legs[1]['dropoff'])->toBeTrue()
+            ->and($printed[1]['signee'])->toContain('________________');
+
+        if (count($storeIds) === 2) {
+            expect($legs[1]['at'])->toBeNull()
+                ->and($legs[2]['signee'])->toBeNull()
+                ->and($printed[2]['location'])->toBe('Store #5944 - Bayabas CDO')
+                ->and($printed[2]['time'])->toBe('________________');
+        } else {
+            expect($legs[1]['at'])->toBe($proof->delivered_at->toIso8601String())
+                ->and($printed[1]['signee'])->toContain('Store Receiver');
+        }
+    }
 });
 
 it('carries the dispatch checklist the paper form has', function (): void {

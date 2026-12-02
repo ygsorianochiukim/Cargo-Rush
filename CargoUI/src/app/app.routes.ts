@@ -1,4 +1,5 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
 
 import { Layout } from './layout/layout';
 import { authGuard, companyManagerGuard, developerGuard, guestGuard, virtualOperationsGuard } from './services/identity/auth.guard';
@@ -347,6 +348,19 @@ export const routes: Routes = [
       {
         path: 'payroll/crew',
         title: 'Crew Payroll · Cargo Rush',
+        data: { title: 'Crew Payroll' },
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+        canActivate: [(route) => {
+          const view = route.queryParamMap.get('view');
+          return route.queryParamMap.has('run') || view === 'runs' || view === 'history'
+            ? inject(Router).createUrlTree(['/payroll/crew/history'], { queryParams: route.queryParams })
+            : true;
+        }],
+        loadComponent: () => import('./pages/payroll/crew-trips.page').then((m) => m.CrewTripsPage),
+      },
+      {
+        path: 'payroll/crew/history',
+        title: 'Crew Payroll History · Cargo Rush',
         data: { title: 'Crew Payroll', scope: 'crew' },
         loadComponent: () => import('./pages/payroll/payroll.page').then((m) => m.PayrollPage),
       },

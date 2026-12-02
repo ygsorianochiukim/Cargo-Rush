@@ -87,6 +87,45 @@ class CrewPayReportService
     }
 
     /** @return list<array<string, mixed>> */
+    public function tripsForCutoff(Carbon $from, Carbon $to): array
+    {
+        $period = PayrollCalendar::for($this->tenant->company())->matching($from, $to);
+        abort_if($period === null, 422, 'Choose one company payroll cutoff.');
+
+        $query = Trip::query()->where('status', StatusValue::Delivered->value);
+
+        return $this->duringTripDates($query, $period->start, $period->end)
+            ->with([
+                'driver' => static fn ($driver) => $driver->withTrashed()->select('id', 'name'),
+                'helpers' => static fn ($helpers) => $helpers->withTrashed()->select('drivers.id', 'drivers.name'),
+                'vehicle:id,plate', 'truckerVehicle:id,plate', 'deliveryLog:id,trip_id,delivered_at',
+            ])
+            ->get()
+            ->map(function (Trip $trip): array {
+                $shares = $trip->crewPayShares();
+
+                return [
+                    'id' => $trip->id,
+                    'reference' => $trip->reference,
+                    'on' => $this->dayOf($trip)->toDateString(),
+                    'origin' => $trip->origin,
+                    'destination' => $trip->destination,
+                    'plate' => $trip->truckerVehicle?->plate ?? $trip->vehicle?->plate,
+                    'driver' => $trip->driver === null ? null : [
+                        'id' => $trip->driver_id,
+                        'name' => $trip->driver->name,
+                        'salary_cents' => $shares[$trip->driver_id]['salary_cents'] ?? null,
+                    ],
+                    'helpers' => $trip->helpers->where('id', '!=', $trip->driver_id)->map(fn ($helper): array => [
+                        'id' => $helper->id,
+                        'name' => $helper->name,
+                        'salary_cents' => $shares[$helper->id]['salary_cents'],
+                    ])->values()->all(),
+                ];
+            })->sortBy([['on', 'desc'], ['reference', 'desc']])->values()->all();
+    }
+
+    /** @return list<array<string, mixed>> */
     public function salariesForCutoff(Carbon $from, Carbon $to, bool $driversOnly = false): array
     {
         $period = PayrollCalendar::for($this->tenant->company())->matching($from, $to);
@@ -149,6 +188,7 @@ class CrewPayReportService
 
             return [
                 'employee_id' => $employee->getKey(),
+                'driver_id' => $driverId,
                 'employee_no' => $employee->employee_no,
                 'name' => trim($employee->first_name.' '.$employee->last_name),
                 'role_label' => $employee->driver->role?->label() ?? 'Driver',
@@ -290,25 +330,31 @@ class CrewPayReportService
     /** @return Collection<int, Trip> */
     private function tripsFor(array $employeeIds, array $driverIds, Carbon $from, Carbon $to, bool $includeHelpers = true): Collection
     {
-        $start = $from->copy()->startOfDay();
-        $end = $to->copy()->endOfDay();
         $settled = PayRunLineTrip::query()->settled()->whereIn('employee_id', $employeeIds)->select('trip_id');
 
-        return Trip::query()
+        $query = Trip::query()
             ->where(fn ($query) => $query
                 ->whereIn('id', $settled)
                 ->orWhere(fn ($current) => $current->where('status', StatusValue::Delivered->value)
                     ->where(fn ($crew) => $crew->whereIn('driver_id', $driverIds)
-                        ->when($includeHelpers, fn ($query) => $query->orWhereHas('helpers', fn ($helper) => $helper->withTrashed()->whereIn('drivers.id', $driverIds))))))
-            ->where(fn ($query) => $query
-                ->whereHas('deliveryLog', fn ($log) => $log->whereBetween('delivered_at', [$start, $end]))
-                ->orWhere(fn ($noProof) => $noProof->whereDoesntHave('deliveryLog', fn ($log) => $log->whereNotNull('delivered_at'))
-                    ->whereBetween('scheduled_at', [$start, $end])))
+                        ->when($includeHelpers, fn ($query) => $query->orWhereHas('helpers', fn ($helper) => $helper->withTrashed()->whereIn('drivers.id', $driverIds))))));
+
+        return $this->duringTripDates($query, $from, $to)
             ->with([
                 'helpers' => static fn ($helpers) => $helpers->withTrashed()->select('drivers.id'),
                 'vehicle:id,plate', 'truckerVehicle:id,plate', 'deliveryLog:id,trip_id,delivered_at',
             ])
             ->get();
+    }
+
+    private function duringTripDates(Builder $query, Carbon $from, Carbon $to): Builder
+    {
+        $dates = [$from->copy()->startOfDay(), $to->copy()->endOfDay()];
+
+        return $query->where(fn ($query) => $query
+            ->whereHas('deliveryLog', fn ($log) => $log->whereBetween('delivered_at', $dates))
+            ->orWhere(fn ($noProof) => $noProof->whereDoesntHave('deliveryLog', fn ($log) => $log->whereNotNull('delivered_at'))
+                ->whereBetween('scheduled_at', $dates)));
     }
 
     /** @return Collection<int, array{on: string, truck: string|null, salary_cents: int, seat: string}> */

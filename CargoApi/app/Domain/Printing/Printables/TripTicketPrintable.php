@@ -6,6 +6,8 @@ namespace App\Domain\Printing\Printables;
 
 use App\Domain\Printing\Contracts\Printable;
 use App\Domain\Printing\Support\Layout as L;
+use App\Domain\Trip\Models\Trip;
+use Illuminate\Support\Carbon;
 
 class TripTicketPrintable implements Printable
 {
@@ -49,10 +51,11 @@ class TripTicketPrintable implements Printable
     {
         return [
             'legs' => [
-                ['key' => 'segment', 'label' => 'Leg Segment / Destination'],
-                ['key' => 'location', 'label' => 'Location / Hub Landmark', 'align' => 'center'],
-                ['key' => 'time', 'label' => 'Actual Date & Time', 'align' => 'center'],
-                ['key' => 'odometer', 'label' => 'Odometer (KM)', 'align' => 'center'],
+                ['key' => 'segment', 'label' => 'Leg / Stop', 'width' => 28],
+                ['key' => 'location', 'label' => 'Store Description / Location', 'width' => 55],
+                ['key' => 'time', 'label' => 'Actual Date & Time', 'align' => 'center', 'width' => 37],
+                ['key' => 'odometer', 'label' => 'Odometer (KM)', 'align' => 'center', 'width' => 25],
+                ['key' => 'signee', 'label' => 'Signee / Signature', 'align' => 'center', 'width' => 39],
             ],
             'expenses' => [
                 ['key' => 'item', 'label' => 'Expense Item'],
@@ -141,43 +144,21 @@ class TripTicketPrintable implements Printable
     public function data(array $ticket): array
     {
         $values = TripTicketValues::values($ticket);
-        $trip = $ticket['trip'];
-        $stops = $trip['delivery_stops'] ?? [];
-
-        $dropoffs = [];
-        foreach ($stops as $index => $stop) {
-            $label = match (true) {
-                $index === 0 => 'First Drop-off',
-                $index === array_key_last($stops) => 'Last Drop-off',
-                default => 'Stop '.($index + 1),
-            };
-            $address = ($stop['address'] ?? '') ?: ($index === array_key_last($stops) ? ($trip['destination'] ?? '') : '');
-            $place = $address === '' ? $stop['name'] : $stop['name'].' · '.$address;
-            $dropoffs[] = [$label, $place, ''];
-        }
-        if ($dropoffs === []) {
-            $dropoffs[] = ['First Drop-off', (string) ($trip['destination'] ?? ''), ''];
-        }
-        if (count($dropoffs) === 1) {
-            $dropoffs[] = ['Last Drop-off', '', ''];
-        }
-
-        $legs = [
-            ['Origin / Departure', (string) ($trip['origin'] ?? ''), $values['trip.start_off_at']],
-            ...$dropoffs,
-            ['Final Return Hub', '', ''],
-        ];
+        $legs = $ticket['trip']['route_legs'];
 
         return [
             'pages' => [[
                 'values' => $values,
                 'tables' => [
                     'legs' => [
-                        'rows' => array_map(static fn (array $l) => [
-                            'segment' => $l[0],
-                            'location' => mb_strtoupper($l[1]),
-                            'time' => $l[2],
-                            'odometer' => ' ',
+                        'rows' => array_map(static fn (array $leg) => [
+                            'segment' => $leg['segment'],
+                            'location' => $leg['location'],
+                            'time' => $leg['at'] === null
+                                ? ($leg['dropoff'] ? '________________' : ' ')
+                                : Carbon::parse($leg['at'])->timezone(Trip::REFERENCE_TIMEZONE)->format('M j, Y, g:i A'),
+                            'odometer' => '',
+                            'signee' => $leg['dropoff'] ? implode("\n", array_filter([$leg['signee'], '________________'])) : '',
                         ], $legs),
                         'foot' => [['segment' => 'TOTAL', 'location' => '', 'time' => '', 'odometer' => '']],
                     ],

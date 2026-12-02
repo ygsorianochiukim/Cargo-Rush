@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { ApiService } from '../shared/api.service';
-import { CrewCutoffSalary, CrewPayReport, CrewPayRosterRow } from '../../models/hr/payroll.model';
+import { CrewCutoffDeduction, CrewCutoffSalary, CrewCutoffTrip, CrewPayReport, CrewPayRosterRow } from '../../models/hr/payroll.model';
 
 @Injectable({ providedIn: 'root' })
 export class CrewPayReportService {
@@ -14,6 +14,18 @@ export class CrewPayReportService {
 
   salaries(from: string, to: string): Observable<CrewCutoffSalary[]> {
     return this.api.get<CrewCutoffSalary[]>('payroll/crew-report/salaries', { from, to });
+  }
+
+  trips(from: string, to: string): Observable<CrewCutoffTrip[]> {
+    return this.api.get<CrewCutoffTrip[]>('payroll/crew-report/trips', { from, to });
+  }
+
+  deductions(from: string, to: string): Observable<CrewCutoffDeduction[]> {
+    return this.api.get<CrewCutoffDeduction[]>('payroll/crew-report/deductions', { from, to });
+  }
+
+  addDeduction(employeeId: string, data: Pick<CrewCutoffDeduction, 'kind' | 'amount_cents' | 'note'> & { from: string; to: string }): Observable<CrewCutoffDeduction> {
+    return this.api.post<CrewCutoffDeduction>(`payroll/crew-report/${employeeId}/deductions`, data);
   }
 
   forEmployee(employeeId: string, from: string, to: string): Observable<CrewPayReport> {

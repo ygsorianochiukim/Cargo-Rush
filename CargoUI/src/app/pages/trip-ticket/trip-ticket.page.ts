@@ -46,23 +46,7 @@ export class TripTicketPage {
       .join(' · ');
   });
 
-  protected readonly legs = computed(() => {
-    const t = this.ticket()?.trip;
-    const stops = t?.delivery_stops ?? [];
-
-    return [
-      { label: 'Origin / Departure', place: t?.origin ?? '', at: t?.start_off_at ?? null },
-      ...(stops.length ? stops.map((stop, index) => ({
-        label: `Stop ${index + 1} · ${stop.name}`,
-        place: stop.address || (index === stops.length - 1 ? t?.destination ?? '' : ''),
-        at: null,
-      })) : [
-        { label: 'First Drop-off', place: t?.destination ?? '', at: null },
-        { label: 'Last Drop-off', place: '', at: null },
-      ]),
-      { label: 'Final Return Hub', place: '', at: null },
-    ];
-  });
+  protected readonly legs = computed(() => this.ticket()?.trip.route_legs ?? []);
 
   protected readonly expenses = [
     'Fuel Refill 1',

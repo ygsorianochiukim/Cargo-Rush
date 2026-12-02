@@ -119,6 +119,7 @@ export interface PayslipTrip {
 
 export interface CrewCutoffSalary {
   employee_id: string;
+  driver_id: string;
   employee_no: string | null;
   name: string;
   role_label: string;
@@ -300,6 +301,34 @@ export interface PayPeriodOption {
   cutoff: string;
   days: number;
   suggested: boolean;
+}
+
+export interface CrewTripMember {
+  id: string;
+  name: string;
+  salary_cents: number | null;
+}
+
+export interface CrewCutoffTrip {
+  id: string;
+  reference: string;
+  on: string;
+  origin: string | null;
+  destination: string | null;
+  plate: string | null;
+  driver: CrewTripMember | null;
+  helpers: CrewTripMember[];
+}
+
+export type CrewDeductionKind = 'loan' | 'cash_advance' | 'other';
+
+export interface CrewCutoffDeduction {
+  id: string;
+  employee_id: string;
+  kind: CrewDeductionKind;
+  amount_cents: number;
+  note: string | null;
+  employee?: { driver_id: string | null; first_name: string; last_name: string } | null;
 }
 
 export interface PayRunPayload {

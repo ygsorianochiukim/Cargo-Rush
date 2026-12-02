@@ -53,7 +53,7 @@ class TripTicketService
     {
         $trip->loadMissing([
             'customer', 'driver', 'helpers', 'vehicle', 'truckCategory', 'truckSize',
-            'trucker', 'truckerDriver', 'truckerVehicle', 'dispatchRecord',
+            'trucker', 'truckerDriver', 'truckerVehicle', 'dispatchRecord', 'deliveryLog',
         ]);
 
         $company = $this->tenant->company();
@@ -89,6 +89,7 @@ class TripTicketService
                 'destination' => $trip->dropoff_place ?: $trip->destination,
                 'trip_type' => $trip->trip_type,
                 'delivery_stops' => $trip->delivery_stops ?? [],
+                'route_legs' => $this->routeLegs($trip),
                 'cargo' => $trip->cargo,
                 'weight_kg' => $trip->weight_kg,
                 'pieces' => $trip->pieces,
@@ -128,6 +129,52 @@ class TripTicketService
                 'remarks' => $trip->dispatch_remarks,
             ],
         ];
+    }
+
+    /** @return list<array{segment: string, location: string, at: ?string, signee: ?string, dropoff: bool}> */
+    private function routeLegs(Trip $trip): array
+    {
+        $destination = $trip->dropoff_place ?: $trip->destination;
+        $stops = $trip->delivery_stops ?? [];
+        $dropoffs = [];
+
+        foreach ($stops as $index => $stop) {
+            $number = trim((string) ($stop['store_number'] ?? ''));
+            $name = trim((string) ($stop['name'] ?? ''));
+            $address = trim((string) ($stop['address'] ?? ''));
+            if ($address === '' && $index === array_key_last($stops) && $destination !== $name) {
+                $address = (string) $destination;
+            }
+            $store = implode(' - ', array_filter([$number === '' ? '' : "Store #{$number}", $name === $number ? '' : $name]));
+            $description = array_filter([$store, $address]);
+            $dropoffs[] = $this->routeLeg('Drop-off '.($index + 1), implode("\n", $description), dropoff: true);
+        }
+
+        if ($dropoffs === []) {
+            $description = array_unique(array_filter([$destination, $trip->warehouse_name, $trip->store_description]));
+            $dropoffs[] = $this->routeLeg('First Drop-off', implode("\n", $description), dropoff: true);
+            if (($trip->trip_type ?? 'normal') === 'normal') {
+                $dropoffs[] = $this->routeLeg('Last Drop-off', '', dropoff: true);
+            }
+        }
+
+        // The saved proof is trip-wide. A multi-store ticket needs confirmation at each stop.
+        if (count($dropoffs) === 1) {
+            $dropoffs[0]['at'] = $trip->deliveryLog?->delivered_at?->toIso8601String();
+            $dropoffs[0]['signee'] = $trip->deliveryLog?->receiver_name;
+        }
+
+        return [
+            $this->routeLeg('Origin / Departure', (string) ($trip->pickup_place ?: $trip->origin), $trip->dispatchRecord?->dispatched_at?->toIso8601String()),
+            ...$dropoffs,
+            $this->routeLeg('Final Return Hub', ''),
+        ];
+    }
+
+    /** @return array{segment: string, location: string, at: ?string, signee: ?string, dropoff: bool} */
+    private function routeLeg(string $segment, string $location, ?string $at = null, bool $dropoff = false): array
+    {
+        return ['segment' => $segment, 'location' => $location, 'at' => $at, 'signee' => null, 'dropoff' => $dropoff];
     }
 
     /** @return list<array{section: string, items: list<array{key: string, label: string}>}> */

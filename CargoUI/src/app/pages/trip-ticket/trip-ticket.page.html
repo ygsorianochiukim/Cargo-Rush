@@ -49,6 +49,11 @@
   .tt-row td {
     height: 26px;
   }
+  .tt-dropoff-line {
+    display: block;
+    min-height: 12px;
+    border-bottom: 1px solid #555;
+  }
   .tt-band {
     background: #1f3b57;
     color: #fff;
@@ -282,27 +287,39 @@
       <p class="tt-heading">Route, Mileage &amp; Time Log</p>
       <table class="tt-grid">
         <colgroup>
-          <col style="width: 26%" />
+          <col style="width: 15%" />
           <col style="width: 30%" />
-          <col style="width: 22%" />
+          <col style="width: 20%" />
+          <col style="width: 13%" />
           <col style="width: 22%" />
         </colgroup>
         <tr>
-          <th>Leg Segment / Destination</th>
-          <th>Location / Hub Landmark</th>
+          <th>Leg / Stop</th>
+          <th>Store Description / Location</th>
           <th>Actual Date &amp; Time</th>
           <th>Odometer (KM)</th>
+          <th>Signee / Signature</th>
         </tr>
-        @for (leg of legs(); track leg.label) {
+        @for (leg of legs(); track leg.segment) {
           <tr class="tt-row">
-            <td class="tt-label">{{ leg.label }}</td>
-            <td class="tt-value">{{ leg.place }}</td>
-            <td class="tt-value">{{ leg.at ? stamp(leg.at) : '' }}</td>
+            <td class="font-bold">{{ leg.segment }}</td>
+            <td class="whitespace-pre-line">{{ leg.location }}</td>
+            <td class="tt-value">
+              @if (leg.at) { {{ stamp(leg.at) }} }
+              @else if (leg.dropoff) { <span class="tt-dropoff-line"></span> }
+            </td>
             <td></td>
+            <td>
+              @if (leg.dropoff) {
+                {{ leg.signee }}
+                <span class="tt-dropoff-line"></span>
+              }
+            </td>
           </tr>
         }
         <tr class="tt-row">
           <td colspan="3" class="text-center font-bold">TOTAL</td>
+          <td></td>
           <td></td>
         </tr>
       </table>
