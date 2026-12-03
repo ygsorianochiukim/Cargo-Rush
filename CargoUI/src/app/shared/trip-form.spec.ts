@@ -265,6 +265,10 @@ describe('trip draft vehicle changes', () => {
     trip['addStop']('north');
     trip['addStop']('south');
     trip['addStop']('north');
+    expect(trip['stops']().map((stop) => stop.store_id)).toEqual(['north', 'south', 'north']);
+    expect(trip['destination']().place).toBe('North Road');
+
+    trip['removeStop'](2);
     expect(trip['stops']().map((stop) => stop.store_id)).toEqual(['north', 'south']);
     expect(trip['destination']().place).toBe('South Road');
 
