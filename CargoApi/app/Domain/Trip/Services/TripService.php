@@ -360,8 +360,9 @@ class TripService
             }
         }
 
-        if ($quote->helperSalaryCents !== null && $trip->helper_salary_cents === null && $trip->helperIds() !== []) {
-            $trip->helper_salary_cents = $quote->helperSalaryCents;
+        $helperCount = count(array_diff($trip->helperIds(), [$trip->driver_id]));
+        if ($quote->helperSalaryCents !== null && $trip->helper_salary_cents === null && $helperCount > 0) {
+            $trip->helper_salary_cents = $quote->helperSalaryCents * $helperCount;
         }
 
         if ($trip->totalAllowanceCents() === null) {

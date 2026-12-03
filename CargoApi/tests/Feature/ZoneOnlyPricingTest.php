@@ -111,25 +111,25 @@ describe('what prices a run', function (): void {
         $trip = ($this->book)(120, $crew)->assertCreated()
             ->assertJsonPath('data.price_cents', 1_000_000)
             ->assertJsonPath('data.driver_salary_cents', 80_000)
-            ->assertJsonPath('data.helper_salary_cents', 140_000)
+            ->assertJsonPath('data.helper_salary_cents', 280_000)
             ->assertJsonPath('data.allowance_cents', 50_000)->json('data');
 
         $shares = Trip::findOrFail($trip['id'])->crewPayShares();
         foreach ($helpers as $helper) {
-            expect($shares[$helper]['salary_cents'])->toBe(70_000);
+            expect($shares[$helper]['salary_cents'])->toBe(140_000);
         }
 
         $this->vehicle->update(['driver_id' => $this->driver->id]);
         $withVehicle = [...$crew, 'vehicle_id' => $this->vehicle->id];
         ($this->book)(120, $withVehicle)->assertCreated()
             ->assertJsonPath('data.driver_salary_cents', null)
-            ->assertJsonPath('data.helper_salary_cents', 140_000)
+            ->assertJsonPath('data.helper_salary_cents', 280_000)
             ->assertJsonPath('data.allowance_cents', 50_000);
 
         $standIn = Driver::query()->whereNotIn('id', [$this->driver->id, ...$helpers])->firstOrFail();
         ($this->book)(120, [...$withVehicle, 'driver_id' => $standIn->id])->assertCreated()
             ->assertJsonPath('data.driver_salary_cents', 80_000)
-            ->assertJsonPath('data.helper_salary_cents', 140_000);
+            ->assertJsonPath('data.helper_salary_cents', 280_000);
 
         ($this->book)(120, [
             'driver_id' => $this->driver->id,
@@ -146,7 +146,7 @@ describe('what prices a run', function (): void {
         $this->actingAs($this->admin)->patchJson("/api/v1/trips/{$trip['id']}", ['cargo' => 'Boxes'])
             ->assertOk()
             ->assertJsonPath('data.driver_salary_cents', 80_000)
-            ->assertJsonPath('data.helper_salary_cents', 140_000)
+            ->assertJsonPath('data.helper_salary_cents', 280_000)
             ->assertJsonPath('data.allowance_cents', 50_000);
     });
 

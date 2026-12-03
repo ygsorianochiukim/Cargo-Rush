@@ -886,10 +886,14 @@ export class TripForm {
     const defaults = this.editing() ? null : this.currentPreview()?.crew_defaults;
     if (!defaults) return null;
 
+    const helperCount = this.helpers().filter((id) => id !== this.driverId()).length;
+
     return {
       ...defaults,
       driver_salary_cents: this.driverId() && !this.usingDesignatedDriver() ? defaults.driver_salary_cents : null,
-      helper_salary_cents: this.helpers().some((id) => id !== this.driverId()) ? defaults.helper_salary_cents : null,
+      helper_salary_cents: helperCount > 0 && defaults.helper_salary_cents != null
+        ? defaults.helper_salary_cents * helperCount
+        : null,
     };
   });
 
