@@ -157,7 +157,18 @@ export class RecordForm {
   }
 
   protected optionsFor(field: FieldSpec) {
-    return field.options?.(this.initialValues()[field.key]) ?? [];
+    return field.options?.(this.initialValues()[field.key], this.values()) ?? [];
+  }
+
+  protected selectedOptions(key: string): string[] {
+    return this.values()[key] as string[] ?? [];
+  }
+
+  protected toggleOption(key: string, value: string, checked: boolean): void {
+    const control = this.form().get(key);
+    const selected = this.selectedOptions(key);
+    control?.markAsDirty();
+    control?.setValue(checked ? [...new Set([...selected, value])] : selected.filter((id) => id !== value));
   }
 
   protected errorFor(key: string): string | null {

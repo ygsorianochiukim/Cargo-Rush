@@ -7,6 +7,7 @@ namespace App\Domain\Hr\Repositories;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Shared\Repositories\Repository;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 
 class EmployeeRepository extends Repository
 {
@@ -78,13 +79,35 @@ class EmployeeRepository extends Repository
     }
 
     /** @return array<string, int> */
-    public function countsByStatus(): array
+    public function headcountByStatus(): array
     {
-        return Employee::query()
-            ->selectRaw('status, count(*) as aggregate')
-            ->groupBy('status')
-            ->pluck('aggregate', 'status')
-            ->map(static fn ($n): int => (int) $n)
-            ->all();
+        $names = Employee::query()
+            ->get(['id', 'first_name', 'middle_name', 'last_name', 'birth_date', 'status'])
+            ->groupBy(static function (Employee $employee): string {
+                $name = trim("{$employee->first_name} {$employee->middle_name} {$employee->last_name}");
+                $normalized = Str::ascii($name);
+                $normalized = trim(preg_replace('/[^a-z0-9]+/i', ' ', $normalized) ?? '');
+
+                return $normalized === '' ? 'employee:'.$employee->id : strtolower($normalized);
+            });
+
+        $counts = [];
+        foreach ($names as $matches) {
+            $birthDates = $matches->map(static fn (Employee $employee): ?string => $employee->birth_date?->toDateString())
+                ->filter()->unique()->count();
+            // A record without a birth date cannot be assigned to either person when the dates disagree.
+            $people = $matches->groupBy(static fn (Employee $employee): string => $birthDates < 2
+                ? 'same'
+                : ($employee->birth_date?->toDateString() ?? 'employee:'.$employee->id));
+
+            foreach ($people as $records) {
+                $status = $records->contains(static fn (Employee $employee): bool => $employee->isActive())
+                    ? 'active'
+                    : 'inactive';
+                $counts[$status] = ($counts[$status] ?? 0) + 1;
+            }
+        }
+
+        return $counts;
     }
 }

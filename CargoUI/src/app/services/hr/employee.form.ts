@@ -51,19 +51,21 @@ export function employeeSpec(): RecordSpec<Employee> {
         hint: 'Manage the list on the Roles page.',
       },
       {
-        key: 'additional_position_ids',
-        label: 'Additional positions',
-        kind: 'multi-select',
-        blank: [],
-        options: () => jobs().map((job) => ({ value: job.id, label: job.name })),
-        hint: 'Select any other positions this employee holds.',
-      },
-      {
         key: 'position',
         label: 'Custom title',
         kind: 'text',
         placeholder: 'Night Warehouse Supervisor',
         hint: 'Only if the list has no name for it.',
+      },
+      {
+        key: 'additional_position_ids',
+        label: 'Additional positions',
+        kind: 'multi-select',
+        blank: [],
+        wide: true,
+        options: (_initial, values) => jobs()
+          .filter((job) => job.id !== values?.['position_id'])
+          .map((job) => ({ value: job.id, label: job.name })),
       },
       {
         key: 'employment_type',
@@ -211,9 +213,12 @@ export function employeeSpec(): RecordSpec<Employee> {
         return Math.round(Number(raw) * 100);
       };
 
+      const additional = (values['additional_position_ids'] as string[] ?? [])
+        .filter((id) => id !== values['position_id']);
+
       return {
         ...values,
-        additional_position_ids: JSON.stringify(values['additional_position_ids'] ?? []),
+        additional_position_ids: JSON.stringify(additional),
         amount_cents: money('amount'),
         amount: undefined,
       };
