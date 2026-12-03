@@ -12,6 +12,14 @@ class StartTripRequest extends ApiFormRequest
     {
         return [
             'location' => ['nullable', 'string', 'max:255'],
+            'odometer_photo' => ['required', 'image', 'max:8192'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'odometer_photo.required' => 'Take a photo of the truck odometer before starting this trip.',
         ];
     }
 }

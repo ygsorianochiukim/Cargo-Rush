@@ -24,11 +24,11 @@ export interface TripCheckItem {
  * office board shows that a unit was looked over before it rolled, and the
  * customer can see that somebody checked the truck their load is on.
  *
- * A run cannot start without a pass, so anything in transit or delivered has
- * one — it is the record of the truck being checked at the gate.
+ * Fleet inspections are recorded independently of departure. Partner crew
+ * trips may require a passing inspection before departure.
  */
 export interface TripInspection {
-  /** True while the run is confirmed and has not left: the check is still due. */
+  /** True if the partner crew trip requires a pre-trip inspection. */
   required: boolean;
   passed: boolean;
   inspected_at: string | null;

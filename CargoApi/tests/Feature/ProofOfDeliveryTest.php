@@ -38,7 +38,7 @@ beforeEach(function (): void {
         ])->json('data.id');
 
         $this->passPreTripCheck($id);
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertOk();
+        $this->actingAs($this->marco)->startFleetTrip($id)->assertOk();
 
         return $id;
     };

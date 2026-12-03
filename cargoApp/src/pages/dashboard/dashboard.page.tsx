@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Trip } from '@/models/trip/trip.model';
 import { identityService } from '@/services/identity/identity.service';
 import { notificationService } from '@/services/notification/notification.service';
 import { tripService } from '@/services/trip/trip.service';
+import { captureOdometerPhoto } from '@/components/capture-odometer-photo';
 import { DailyLogSheet } from '@/components/daily-log-sheet';
 import { ProofOfDeliverySheet } from '@/components/proof-of-delivery-sheet';
 import { ReportIncidentSheet } from '@/components/report-incident-sheet';
@@ -31,7 +32,7 @@ export function DashboardPage({ tripsView = false }: { tripsView?: boolean }) {
   const pending = useApi(tripService.pending);
   const upcoming = useApi(tripService.upcoming);
   const notifications = useApi(() => notificationService.list(5));
-  // Refresh trip assignments and clearance when the dashboard regains focus.
+  // Refresh trip assignments when the dashboard regains focus.
   useRefreshOnFocus(trip.reload, pending.reload, upcoming.reload, notifications.reload);
 
   // Seeded from the driver record, then owned locally so the switch answers
@@ -56,20 +57,37 @@ export function DashboardPage({ tripsView = false }: { tripsView?: boolean }) {
   const [starting, setStarting] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
 
-  /** The API rechecks pre-trip clearance when the driver starts. */
-  const startTrip = (t: Trip) => {
+  const startTrip = async (t: Trip) => {
+    if (starting !== null) return;
+
+    if (t.status === 'scheduled' && !(Date.parse(t.scheduled_at) <= Date.now())) {
+      Alert.alert('Trip is scheduled', `This trip can start at ${fmt.dateTime(t.scheduled_at)}.`);
+      return;
+    }
+
+    if (trip.data || trip.loading || trip.error) {
+      Alert.alert('Trip cannot start yet', trip.data
+        ? 'Finish the current trip before starting another.'
+        : 'Refresh Trips to check whether you already have a trip in progress.');
+      return;
+    }
+
     setStarting(t.id);
     setStartError(null);
 
-    tripService
-      .start(t.id)
-      .then(() => {
-        // The run moves out of the queue and into Current, so both are stale.
-        trip.reload();
-        pending.reload();
-      })
-      .catch((e: Error) => setStartError(e.message))
-      .finally(() => setStarting(null));
+    try {
+      const photo = await captureOdometerPhoto();
+      if (!photo) return;
+
+      await tripService.start(t.id, photo);
+      trip.reload();
+      pending.reload();
+      upcoming.reload();
+    } catch (error) {
+      setStartError(error instanceof Error ? error.message : 'Could not start the trip. Please try again.');
+    } finally {
+      setStarting(null);
+    }
   };
 
   const greeting = () => {
@@ -94,6 +112,15 @@ export function DashboardPage({ tripsView = false }: { tripsView?: boolean }) {
       ? `${pendingCount + upcomingCount} deliveries lined up for you.`
       : 'Nothing assigned yet — you are clear for now.';
 
+  // A trip can appear in both responses while dispatch releases it from the schedule.
+  const tripsById = new Map([
+    ...(upcoming.data ?? []),
+    ...(pending.data ?? []),
+  ].map((item) => [item.id, item]));
+  const scheduledTrips = [...tripsById.values()].sort(
+    (first, second) => Date.parse(first.scheduled_at) - Date.parse(second.scheduled_at),
+  );
+
   return (
     <Screen
       onRefresh={() => {
@@ -113,15 +140,34 @@ export function DashboardPage({ tripsView = false }: { tripsView?: boolean }) {
           {(notifications.data ?? []).length > 0 ? <View style={styles.notifDot} /> : null}
         </Pressable>
       }>
-      {/* Intro: who, when, and what today looks like at a glance */}
-      <View style={styles.intro}>
-        <Text style={styles.greeting}>
-          {greeting()}
-          {me.data ? `, ${me.data.name.split(' ')[0]}` : ''}
-        </Text>
-        <Text style={styles.introDate}>{today}</Text>
-        <Text style={styles.introSummary}>{summary}</Text>
-      </View>
+      {tripsView ? (
+        <TripList
+          heading="Trip schedule"
+          icon="calendar"
+          state={{
+            data: scheduledTrips,
+            loading: pending.loading || upcoming.loading,
+            error: pending.error ?? upcoming.error,
+            reload: () => {
+              pending.reload();
+              upcoming.reload();
+            },
+          }}
+          emptyBody="Assigned and upcoming trips will appear here."
+          onStart={startTrip}
+          starting={starting}
+          error={startError}
+        />
+      ) : (
+        <View style={styles.intro}>
+          <Text style={styles.greeting}>
+            {greeting()}
+            {me.data ? `, ${me.data.name.split(' ')[0]}` : ''}
+          </Text>
+          <Text style={styles.introDate}>{today}</Text>
+          <Text style={styles.introSummary}>{summary}</Text>
+        </View>
+      )}
 
       {/* Driver availability */}
       <Card>
@@ -264,25 +310,25 @@ export function DashboardPage({ tripsView = false }: { tripsView?: boolean }) {
         <Icon name="chevron-right" size={16} color={Brand.red} />
       </Pressable>
 
-      <TripList
-        heading="Confirmed deliveries"
-        icon="shipments"
-        state={pending}
-        emptyBody="Nothing waiting on you right now."
-        // No Start while a run is already in transit. The API refuses a second
-        // one anyway, and offering a button that can only fail is worse than
-        // not offering it — the driver finishes the run they are on first.
-        onStart={trip.data ? undefined : startTrip}
-        starting={starting}
-        error={startError}
-      />
-
-      <TripList
-        heading="Upcoming trips"
-        icon="calendar"
-        state={upcoming}
-        emptyBody="Your schedule is clear beyond today."
-      />
+      {!tripsView ? (
+        <>
+          <TripList
+            heading="Confirmed deliveries"
+            icon="shipments"
+            state={pending}
+            emptyBody="Nothing waiting on you right now."
+            onStart={startTrip}
+            starting={starting}
+            error={startError}
+          />
+          <TripList
+            heading="Upcoming trips"
+            icon="calendar"
+            state={upcoming}
+            emptyBody="Your schedule is clear beyond today."
+          />
+        </>
+      ) : null}
 
       {trip.data ? (
         <ProofOfDeliverySheet
@@ -332,81 +378,73 @@ function TripList({
   icon: string;
   state: ReturnType<typeof useApi<Trip[]>>;
   emptyBody: string;
-  /** Omitted where starting a run is not on offer — Upcoming, or mid-run. */
+  /** Omitted for read-only lists. */
   onStart?: (trip: Trip) => void;
   /** The run currently being started, if any. */
   starting?: string | null;
   /** A refused start. Shown against the list it was attempted from. */
   error?: string | null;
 }) {
+  const trips = state.data ?? [];
+
   return (
-    <Card heading={heading} icon={icon} hint={state.data ? `${state.data.length}` : undefined} padded={false}>
+    <Card heading={heading} icon={icon} hint={trips.length ? `${trips.length}` : undefined} padded={false}>
       {error ? (
         <Text style={styles.listError} accessibilityLiveRegion="polite">
           {error}
         </Text>
       ) : null}
-      {state.loading ? (
+      {state.error ? <ErrorState message={state.error.message} onRetry={state.reload} /> : null}
+      {state.loading && trips.length === 0 ? (
         <View style={{ padding: Spacing.three }}>
           <SkeletonRows count={2} />
         </View>
-      ) : state.error ? (
-        <ErrorState message={state.error.message} onRetry={state.reload} />
-      ) : (state.data ?? []).length === 0 ? (
-        <EmptyState title="Nothing scheduled" body={emptyBody} />
+      ) : trips.length === 0 ? (
+        state.error ? null : <EmptyState title="Nothing scheduled" body={emptyBody} />
       ) : (
-        (state.data ?? []).map((t, i, arr) => (
-          // A `View`, not a `Pressable`. The row does nothing when you tap it —
-          // the only thing to do to a trip from here is start it, and that is
-          // its own control below. A `Pressable` with no `onPress` announces a
-          // button to a screen reader that answers to nothing, and on the web
-          // it renders a real `<button>`: the Start button then sits inside it,
-          // which is invalid HTML and a hydration error.
-          <View
-            key={t.id}
-            style={[styles.row, i < arr.length - 1 && styles.rowDivider]}>
+        trips.map((t, i) => {
+          const action = t.status === 'assigned' || t.status === 'scheduled' ? onStart : undefined;
+          const opensLater = t.status === 'scheduled' && Date.parse(t.scheduled_at) > Date.now();
+          const label = opensLater ? 'Start time' : 'Photo & Start';
+          const rowStyle = [styles.row, i < trips.length - 1 && styles.rowDivider];
+          const details = <>
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
               <Text style={styles.rowTitle}>{t.reference}</Text>
-              <Text style={styles.rowSub} numberOfLines={1}>
+              <Text style={styles.rowSub} numberOfLines={2}>
                 {t.origin} → {t.destination}
               </Text>
               <Text style={styles.rowSub}>
-                {fmt.dateTime(t.scheduled_at)} · {fmt.kg(t.weight_kg)}
+                {fmt.dateTime(t.scheduled_at)}
+              </Text>
+              <Text style={styles.rowSub}>
+                {[t.vehicle_plate, fmt.kg(t.weight_kg)].filter(Boolean).join(' · ')}
               </Text>
             </View>
             <View style={styles.rowRight}>
               <StatusPill status={t.status} />
 
-              {onStart && t.status === 'assigned' && !t.inspection?.passed ? (
-                <Text style={styles.checkNote}>
-                  {t.inspection?.inspected_at ? 'Held at pre-trip check' : 'Awaiting pre-trip clearance'}
-                </Text>
-              ) : null}
-
-              {/* Only confirmed work can be started. `scheduled` is booked for
-                  later and becomes `assigned` on its own once its time comes;
-                  `pending` is a request the office has not confirmed yet, and
-                  the API refuses to start one. Neither gets a button here —
-                  offering one that can only fail is worse than not offering
-                  it. */}
-              {onStart && t.status === 'assigned' && t.inspection?.passed ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Start ${t.reference}, ${t.origin} to ${t.destination}`}
-                  disabled={starting !== null}
-                  onPress={() => onStart(t)}
-                  style={({ pressed }) => [
-                    styles.startBtn,
-                    (pressed || starting !== null) && { opacity: 0.6 },
-                  ]}>
+              {action ? (
+                <View style={styles.startBtn}>
                   <Text style={styles.startBtnText}>
-                    {starting === t.id ? 'Starting…' : 'Start'}
+                    {starting === t.id ? 'Starting…' : label}
                   </Text>
-                </Pressable>
+                </View>
               ) : null}
             </View>
-          </View>
-        ))
+          </>;
+
+          return action ? (
+            <Pressable
+              key={t.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${label}. ${t.reference}, ${t.origin} to ${t.destination}, ${fmt.dateTime(t.scheduled_at)}`}
+              disabled={starting !== null}
+              onPress={() => action(t)}
+              style={({ pressed }) => [...rowStyle, (pressed || starting !== null) && styles.rowPressed]}>
+              {details}
+            </Pressable>
+          ) : <View key={t.id} style={rowStyle}>{details}</View>;
+        })
       )}
     </Card>
   );
@@ -432,7 +470,7 @@ const styles = StyleSheet.create({
     borderColor: Brand.surface,
   },
 
-  checkNote: { fontSize: 11, fontWeight: '600', color: Brand.warning },
+  rowPressed: { opacity: 0.6 },
 
   incidentBtn: {
     flexDirection: 'row',

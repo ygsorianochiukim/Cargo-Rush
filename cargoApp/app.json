@@ -76,7 +76,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Cargo Rush attaches a photo of the delivered load as proof of delivery.",
-          "cameraPermission": "Cargo Rush uses the camera to photograph the load at the door as proof of delivery."
+          "cameraPermission": "Cargo Rush uses the camera to photograph the truck odometer before a trip and the load as proof of delivery."
         }
       ]
     ],

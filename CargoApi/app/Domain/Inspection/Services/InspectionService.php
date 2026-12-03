@@ -63,7 +63,8 @@ class InspectionService
         $show = $detailed || $passed;
 
         return [
-            'required' => $trip->status === StatusValue::Assigned,
+            'required' => $trip->hauledByPartner() && config('cargo.inspection.required_before_start', true)
+                && in_array($trip->status, [StatusValue::Assigned, StatusValue::Scheduled], true),
             'passed' => $passed,
             'inspected_at' => $inspection?->inspected_at?->format('Y-m-d\\TH:i:s\\Z'),
             'checked_by' => $show ? $inspection?->inspectorName() : null,

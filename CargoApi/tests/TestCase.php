@@ -8,10 +8,15 @@ use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trip\Models\Trip;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 
 abstract class TestCase extends BaseTestCase
 {
     protected Company $company;
+
+    private bool $odometerStorageFaked = false;
 
     protected function setUp(): void
     {
@@ -47,6 +52,19 @@ abstract class TestCase extends BaseTestCase
                 'results' => $results,
             ]),
         );
+    }
+
+    protected function startFleetTrip(string $tripId, array $data = []): TestResponse
+    {
+        if (! $this->odometerStorageFaked) {
+            Storage::fake('local');
+            $this->odometerStorageFaked = true;
+        }
+
+        return $this->post("/api/v1/trips/{$tripId}/start", [
+            'odometer_photo' => UploadedFile::fake()->image('odometer.jpg'),
+            ...$data,
+        ], ['Accept' => 'application/json']);
     }
 
     /**
