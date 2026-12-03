@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { map } from 'rxjs';
+import { map, merge } from 'rxjs';
 
 import { Employee, ModuleState, RosterOverview, StaffCredentials } from '../../models/hr/hr.model';
 import { employeeSpec } from '../../services/hr/employee.form';
@@ -16,6 +17,7 @@ import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { ListToolbar } from '../../shared/list-toolbar';
 import { Modal } from '../../shared/modal';
+import { RecordDialog } from '../../shared/record-dialog';
 import { recordList } from '../../shared/record-list';
 import { ErrorState, SkeletonRows } from '../../shared/states';
 import { StatusPill } from '../../shared/status-pill';
@@ -85,7 +87,13 @@ export class EmployeesPage {
   protected readonly roles = signal<{ value: string; label: string }[]>([]);
 
   constructor() {
-    if (this.profileId === null) this.refreshOverview();
+    if (this.profileId === null) {
+      this.refreshOverview();
+      const dialog = inject(RecordDialog);
+      merge(dialog.savedFor(this.spec), dialog.deletedFor(this.spec))
+        .pipe(takeUntilDestroyed())
+        .subscribe(() => this.refreshOverview());
+    }
 
     this.accessApi.roles(true).subscribe({
       next: (res) =>

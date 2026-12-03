@@ -2,7 +2,7 @@
   <a routerLink="/employees" class="mb-3 inline-block text-[13px] font-semibold text-cr-blue hover:underline">Back to employee roster</a>
 } @else {
 <app-list-toolbar
-  [count]="rows()?.length ?? null"
+  [count]="overview()?.headcount ?? null"
   singular="employee"
   plural="employees"
   actionLabel="Register employee"

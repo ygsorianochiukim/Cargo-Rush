@@ -309,7 +309,7 @@ class EmployeeService extends CrudService
     /** @return array<string, mixed> */
     public function overview(): array
     {
-        $byStatus = $this->employees->countsByStatus();
+        $byStatus = $this->employees->headcountByStatus();
         $byPosition = $this->employees->countsByPosition();
 
         arsort($byPosition);

@@ -19,7 +19,7 @@ export interface FieldSpec {
   hint?: string | ((values: Record<string, unknown>, editing: boolean) => string);
   placeholder?: string;
   blank?: unknown;
-  options?: (initialValue: unknown) => { value: string; label: string }[];
+  options?: (initialValue: unknown, values?: Record<string, unknown>) => { value: string; label: string }[];
   accept?: string;
   min?: number;
   max?: number;
