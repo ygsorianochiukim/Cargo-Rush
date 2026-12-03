@@ -16,7 +16,7 @@ import { TripDialog } from './trip-dialog';
 import { TripForm } from './trip-form';
 
 describe('trip draft vehicle changes', () => {
-  function mount(existing?: Trip, trips = {}, pricing?: Partial<PricingService>) {
+  function mount(existing?: Trip, trips = {}, pricing?: Partial<PricingService>, renderForm = false) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -27,13 +27,15 @@ describe('trip draft vehicle changes', () => {
             list: () =>
               of({
                 data: [
-                  { id: 'one', driver_id: 'driver-one', driver_name: 'Driver One', truck_category_id: 'dry', truck_category_name: 'Dry Goods', truck_size_id: 'small', truck_size_cbm: 17 },
-                  { id: 'two', driver_id: 'driver-two', driver_name: 'Driver Two', truck_category_id: 'dry', truck_category_name: 'Dry Goods', truck_size_id: 'standard', truck_size_cbm: 28 },
+                  { id: 'one', plate: 'DEMO 001', model: 'Fuso Fighter', driver_id: 'driver-one', driver_name: 'Driver One', truck_category_id: 'dry', truck_category_name: 'Dry Goods', truck_size_id: 'small', truck_size_cbm: 17 },
+                  { id: 'two', plate: 'DEMO 002', model: 'Isuzu Elf', driver_id: 'driver-two', driver_name: 'Driver Two', truck_category_id: 'dry', truck_category_name: 'Dry Goods', truck_size_id: 'standard', truck_size_cbm: 28 },
                 ],
               }),
           },
         },
-        { provide: DriverService, useValue: { crew: () => of({ data: [] }) } },
+        { provide: DriverService, useValue: { crew: () => of({ data: [
+          { id: 'manual-driver', name: 'Marco Reyes', role: 'driver' },
+        ] }) } },
         { provide: CustomerService, useValue: { list: () => of({ data: [] }) } },
         {
           provide: DeliveryStoreService,
@@ -50,7 +52,7 @@ describe('trip draft vehicle changes', () => {
       ],
     });
 
-    TestBed.overrideComponent(TripForm, { set: { template: '' } });
+    if (!renderForm) TestBed.overrideComponent(TripForm, { set: { template: '' } });
     const fixture = TestBed.createComponent(TripForm);
     const dialog = TestBed.inject(TripDialog);
     if (existing) dialog.edit(existing);
@@ -91,17 +93,36 @@ describe('trip draft vehicle changes', () => {
     expect(component['origin']().lat).toBe(7.8);
   });
 
-  it('keeps an explicitly chosen driver when another truck is selected', () => {
-    const fixture = mount();
+  it('searches by plate, model, and driver name and keeps the manual driver when the truck changes', () => {
+    const fixture = mount(undefined, {}, undefined, true);
     const component = fixture.componentInstance;
     const form = component['form'];
-    form.controls.vehicle_id.setValue('one');
-    fixture.detectChanges();
-    form.controls.driver_id.setValue('manual-driver');
-    form.controls.driver_id.markAsDirty();
-    form.controls.vehicle_id.setValue('two');
-    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const find = (placeholder: string, query: string) => {
+      const input = el.querySelector<HTMLInputElement>(`input[placeholder="${placeholder}"]`)!;
+      input.value = query;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      return input;
+    };
+    const click = (text: string) => {
+      const button = Array.from(el.querySelectorAll('button')).find((option) => option.textContent?.trim() === text)!;
+      button.click();
+      fixture.detectChanges();
+    };
 
+    find('Search by plate or model', '001 fuso').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    fixture.detectChanges();
+    expect(form.controls.vehicle_id.value).toBe('one');
+    expect(form.controls.driver_id.value).toBe('driver-one');
+
+    click('Swap driver for this trip');
+    find('Search by driver name', 'reyes');
+    click('Marco Reyes');
+    find('Search by plate or model', 'isuzu');
+    click('DEMO 002 — Isuzu Elf');
+
+    expect(form.controls.vehicle_id.value).toBe('two');
     expect(form.controls.driver_id.value).toBe('manual-driver');
     expect(component['swapping']()).toBe(true);
   });
