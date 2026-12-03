@@ -289,7 +289,7 @@ async function work(ticket) {
   const existing = await findPR(repository, branch);
   if (existing) {
     await alertFor(repository, existing);
-    await complete(existing.body?.slice(0, 3500) || 'Draft pull request recovered from GitHub.', existing.number);
+    await complete(existing.body?.slice(0, 3500) || 'Pull request recovered from GitHub.', existing.number);
     return;
   }
   const directory = await mkdtemp(join(tmpdir(), 'cargo-rush-ticket-'));
@@ -318,13 +318,13 @@ async function work(ticket) {
       await git(checkout, 'push', 'origin', `HEAD:refs/heads/${branch}`);
     }
 
-    await gh(repository, 'pr', 'create', '--draft', '--base', staging, '--head', branch,
+    await gh(repository, 'pr', 'create', '--base', staging, '--head', branch,
       '--title', `Fix reported issue ${ticket.id}`,
       '--body', `Ticket: ${ticket.id}\n\n${summary || 'Review the recovered patch and verify the reported behavior.'}\n\nReview and merge to staging when ready.`);
     const pullRequest = await findPR(repository, branch);
-    if (!pullRequest) throw new Error('Could not confirm the draft PR.');
+    if (!pullRequest) throw new Error('Could not confirm the PR.');
     await alertFor(repository, pullRequest);
-    await complete(summary || 'Draft pull request created for review.', pullRequest.number);
+    await complete(summary || 'Pull request created and ready for review.', pullRequest.number);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -342,7 +342,7 @@ async function run() {
     console.log(`Processed ${ticket.id}.`);
   } catch {
     console.error(`Could not complete ${ticket.id}. Check runner setup and retry from Reported Issues.`);
-    await completeTicket(ticket, 'The agent could not prepare a draft PR. A developer can check the runner and retry this ticket.');
+    await completeTicket(ticket, 'The agent could not prepare a PR. A developer can check the runner and retry this ticket.');
     await sendAlerts();
     if (!watch) process.exitCode = 1;
   }

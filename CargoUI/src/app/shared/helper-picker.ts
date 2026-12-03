@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, computed, input, model } from '@ang
 
 import { Driver } from '../models/driver/driver.model';
 import { Icon } from './icon';
+import { SearchPicker } from './search-picker';
 
 const MAX_HELPERS = 5;
 
 @Component({
   selector: 'app-helper-picker',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [Icon, SearchPicker],
   template: `
     <div role="group" [attr.aria-label]="label()">
       <span class="cr-meta">{{ label() }}</span>
@@ -24,6 +25,7 @@ const MAX_HELPERS = 5;
                   type="button"
                   class="flex h-6 w-6 items-center justify-center rounded-full text-cr-ink-muted transition-colors hover:bg-cr-surface hover:text-cr-red"
                   [attr.aria-label]="'Remove ' + helper.name"
+                  [disabled]="disabled()"
                   (click)="remove(helper.id)">
                   <app-icon name="close" [size]="12" />
                 </button>
@@ -33,15 +35,8 @@ const MAX_HELPERS = 5;
         }
 
         @if (chosen().length < max) {
-          <select
-            [class]="inputClass"
-            [attr.aria-label]="chosen().length === 0 ? 'Add a helper' : 'Add another helper'"
-            (change)="add($any($event.target))">
-            <option value="">{{ chosen().length === 0 ? 'None — add a helper…' : 'Add another helper…' }}</option>
-            @for (d of available(); track d.id) {
-              <option [value]="d.id">{{ d.name }}</option>
-            }
-          </select>
+          <app-search-picker placeholder="Search by helper name" resultsLabel="Matching helpers"
+            [items]="available()" [active]="active()" [disabled]="disabled()" (picked)="add($event)" />
         } @else {
           <p class="text-[12px] text-cr-ink-muted">That is the most one run can carry.</p>
         }
@@ -61,13 +56,12 @@ export class HelperPicker {
   readonly error = input<string | null>(null);
   readonly drivers = input.required<Driver[]>();
   readonly driverId = input<string | null>(null);
+  readonly disabled = input(false);
+  readonly active = input(true);
 
   readonly value = model<string[]>([]);
 
   protected readonly max = MAX_HELPERS;
-
-  protected readonly inputClass =
-    'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink focus:border-cr-blue focus:outline-none';
 
   protected readonly chosen = computed(() => {
     const byId = new Map(this.drivers().map((d) => [d.id, d]));
@@ -80,17 +74,11 @@ export class HelperPicker {
   protected readonly available = computed(() => {
     const taken = new Set([...this.value(), this.driverId()]);
 
-    return this.drivers().filter((d) => !taken.has(d.id));
+    return this.drivers().filter((d) => !taken.has(d.id)).map(({ id, name }) => ({ id, label: name }));
   });
 
-  protected add(select: HTMLSelectElement): void {
-    const id = select.value;
-
-    select.value = '';
-
-    if (id && !this.value().includes(id)) {
-      this.value.set([...this.value(), id]);
-    }
+  protected add(id: string): void {
+    this.value.set([...this.value(), id]);
   }
 
   protected remove(id: string): void {
