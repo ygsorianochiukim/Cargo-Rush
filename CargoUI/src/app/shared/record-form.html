@@ -19,6 +19,28 @@
 
     <form [formGroup]="form()" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
       @for (field of visibleFields(); track field.key) {
+        @if (field.kind === 'multi-select') {
+          <fieldset class="min-w-0" [class.sm:col-span-2]="field.wide || fillsRow().has(field.key)" [disabled]="saving()">
+            <legend class="cr-meta">{{ field.label }}</legend>
+            <div class="mt-1.5 grid max-h-36 gap-1 overflow-y-auto rounded-control border border-cr-line p-1 sm:grid-cols-2">
+              @for (option of optionsFor(field); track option.value) {
+                <label class="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-[13px] hover:bg-cr-tint">
+                  <input #choice type="checkbox" class="size-4 shrink-0 accent-cr-blue"
+                    [value]="option.value" [checked]="selectedOptions(field.key).includes(option.value)"
+                    (change)="toggleOption(field.key, option.value, choice.checked)" />
+                  {{ option.label }}
+                </label>
+              } @empty {
+                <span class="px-2 py-1.5 text-[13px] text-cr-ink-muted sm:col-span-2">No additional options available.</span>
+              }
+            </div>
+            @if (serverError(field.key) ?? errorFor(field.key); as error) {
+              <p class="mt-1 text-[12px] font-medium text-cr-red" role="alert">{{ error }}</p>
+            } @else if (hintFor(field); as hint) {
+              <p class="mt-1 text-[12px] text-cr-ink-muted">{{ hint }}</p>
+            }
+          </fieldset>
+        } @else {
         <app-field
           [label]="field.label"
           [required]="requiredFor(field)"
@@ -32,13 +54,6 @@
                 <option value="">Select…</option>
                 @for (option of optionsFor(field); track option.value) {
                   <option [value]="option.value">{{ option.label }}</option>
-                }
-              </select>
-            }
-            @case ('multi-select') {
-              <select multiple [formControlName]="field.key" [class]="inputClass">
-                @for (option of optionsFor(field); track option.value) {
-                  <option [ngValue]="option.value">{{ option.label }}</option>
                 }
               </select>
             }
@@ -110,6 +125,7 @@
             }
           }
         </app-field>
+        }
       }
     </form>
 

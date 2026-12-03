@@ -296,6 +296,24 @@ describe('registering an employee', function (): void {
         expect($overview->json('data.without_account'))->toBe(2);
         expect($overview->json('data.by_position'))->toHaveCount(2);
     });
+
+    it('counts duplicate names once in headcount and preserves the original roster records', function (): void {
+        ($this->register)(['last_name' => 'Cedeño,', 'birth_date' => '1990-01-02'])->assertCreated();
+        ($this->register)(['first_name' => 'marco', 'last_name' => 'CEDENO', 'position' => 'Helper', 'status' => 'inactive'])
+            ->assertCreated();
+        ($this->register)(['first_name' => 'Ana', 'birth_date' => '1991-02-03'])->assertCreated();
+        ($this->register)(['first_name' => 'Ana', 'birth_date' => '1992-02-03', 'status' => 'inactive'])->assertCreated();
+
+        $this->actingAs($this->admin)
+            ->getJson('/api/v1/employees/overview')
+            ->assertOk()
+            ->assertJsonPath('data.headcount', 3)
+            ->assertJsonPath('data.active', 2)
+            ->assertJsonPath('data.inactive', 1)
+            ->assertJsonPath('data.without_account', 4);
+
+        $this->getJson('/api/v1/employees')->assertOk()->assertJsonCount(4, 'data');
+    });
 });
 
 describe('giving an employee a login', function (): void {

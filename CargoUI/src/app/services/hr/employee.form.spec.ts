@@ -4,14 +4,15 @@ import { By } from '@angular/platform-browser';
 import { of } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
+import { Employee } from '../../models/hr/hr.model';
 import { RecordDialog } from '../../shared/record-dialog';
 import { RecordForm } from '../../shared/record-form';
 import { AccessService } from '../identity/access.service';
 import { employeeSpec } from './employee.form';
 import { EmployeeService } from './employee.service';
 
-it('saves a driver without a contact number after switching from an office position', () => {
-  const save = vi.fn((_payload: FormData) => of({ id: 'new-driver' }));
+function mount(record?: Employee) {
+  const save = vi.fn((_payload: FormData, _id?: string) => of({ id: record?.id ?? 'new-driver' }));
   TestBed.configureTestingModule({
     providers: [
       { provide: EmployeeService, useValue: { save } },
@@ -21,13 +22,17 @@ it('saves a driver without a contact number after switching from an office posit
           positions: () => of({ data: [
             { id: 'office', key: 'office-staff', name: 'Office staff', drives: false },
             { id: 'driver', key: 'driver', name: 'Driver', drives: true },
+            { id: 'dispatch', key: 'dispatch', name: 'Dispatcher', drives: false },
           ] }),
         },
       },
     ],
   });
   const fixture = TestBed.createComponent(RecordForm);
-  TestBed.inject(RecordDialog).create(TestBed.runInInjectionContext(employeeSpec));
+  const dialog = TestBed.inject(RecordDialog);
+  const spec = TestBed.runInInjectionContext(employeeSpec);
+  if (record) dialog.edit(spec, record);
+  else dialog.create(spec);
   fixture.detectChanges();
 
   const panel: HTMLElement = fixture.nativeElement;
@@ -44,6 +49,17 @@ it('saves a driver without a contact number after switching from an office posit
     panel.querySelector<HTMLButtonElement>('footer button:last-child')!.click();
     fixture.detectChanges();
   };
+  const position = (id: string) => panel.querySelector<HTMLInputElement>(`fieldset input[value="${id}"]`);
+  const togglePosition = (id: string) => {
+    position(id)!.click();
+    fixture.detectChanges();
+  };
+
+  return { save, inputFor, fill, submit, position, togglePosition };
+}
+
+it('saves a driver with multiple additional positions and no contact number', () => {
+  const { save, inputFor, fill, submit, position, togglePosition } = mount();
 
   fill('first_name', 'Marco');
   fill('last_name', 'Reyes');
@@ -55,10 +71,9 @@ it('saves a driver without a contact number after switching from an office posit
     .toContain('This field is required.');
 
   fill('position_id', 'driver');
-  const additional = inputFor('additional_position_ids') as HTMLSelectElement;
-  Array.from(additional.options).find((option) => option.textContent?.trim() === 'Office staff')!.selected = true;
-  additional.dispatchEvent(new Event('change'));
-  fixture.detectChanges();
+  expect(position('driver')).toBeNull();
+  togglePosition('office');
+  togglePosition('dispatch');
   fill('licence_no', 'N01-23-456789');
   fill('licence_expiry', '2029-01-01');
   submit();
@@ -67,6 +82,31 @@ it('saves a driver without a contact number after switching from an office posit
   const [payload] = save.mock.calls[0];
   expect(payload.get('first_name')).toBe('Marco');
   expect(payload.get('position_id')).toBe('driver');
-  expect(JSON.parse(String(payload.get('additional_position_ids')))).toEqual(['office']);
+  expect(JSON.parse(String(payload.get('additional_position_ids')))).toEqual(['office', 'dispatch']);
   expect(payload.has('contact')).toBe(false);
+});
+
+it('loads existing additional positions and clears them when they are unchecked or promoted to primary', () => {
+  const { save, fill, submit, position, togglePosition } = mount({
+    id: 'employee',
+    first_name: 'Marco',
+    last_name: 'Reyes',
+    hired_on: '2026-03-01',
+    contact: '09123456789',
+    position_id: 'office',
+    additional_positions: [{ id: 'dispatch', name: 'Dispatcher' }, { id: 'driver', name: 'Driver' }],
+  } as Employee);
+
+  expect(position('driver')?.checked).toBe(true);
+  expect(position('dispatch')?.checked).toBe(true);
+  togglePosition('driver');
+  fill('position_id', 'dispatch');
+  expect(position('dispatch')).toBeNull();
+
+  submit();
+  expect(save).toHaveBeenCalledTimes(1);
+  const [payload, id] = save.mock.calls[0];
+  expect(id).toBe('employee');
+  expect(payload.get('position_id')).toBe('dispatch');
+  expect(payload.get('additional_position_ids')).toBe('[]');
 });
