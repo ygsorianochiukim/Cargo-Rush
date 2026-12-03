@@ -10,6 +10,9 @@ use App\Domain\Trip\Models\Trip;
 use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\Demo\FleetSeeder;
 use Database\Seeders\NavigationSeeder;
+use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 
 beforeEach(function (): void {
     zoneCard();
@@ -103,12 +106,46 @@ describe('scheduled work becomes due', function (): void {
 });
 
 describe('the driver starts the run', function (): void {
+    it('keeps a trip assigned when the odometer photo is missing or invalid', function (): void {
+        $id = ($this->waiting)();
+
+        $this->actingAs($this->marco)
+            ->postJson("/api/v1/trips/{$id}/start")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('odometer_photo');
+
+        $this->startFleetTrip($id, ['odometer_photo' => UploadedFile::fake()->create('odometer.txt', 1, 'text/plain')])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('odometer_photo');
+
+        $trip = Trip::findOrFail($id);
+        expect($trip->status)->toBe(StatusValue::Assigned)
+            ->and($trip->dispatchRecord)->toBeNull();
+        expect(Storage::disk('local')->allFiles())->toBeEmpty();
+    });
+
+    it('rolls back the dispatch when the odometer photo cannot be saved', function (): void {
+        $id = ($this->waiting)();
+        $this->passPreTripCheck($id);
+        $disk = Mockery::mock(FilesystemAdapter::class);
+        $disk->shouldReceive('putFileAs')->once()->andReturn(false);
+        Storage::shouldReceive('disk')->once()->with('local')->andReturn($disk);
+
+        $this->actingAs($this->marco)->post("/api/v1/trips/{$id}/start", [
+            'odometer_photo' => UploadedFile::fake()->image('odometer.jpg'),
+        ], ['Accept' => 'application/json'])->assertServiceUnavailable();
+
+        $trip = Trip::findOrFail($id);
+        expect($trip->status)->toBe(StatusValue::Assigned)
+            ->and($trip->dispatchRecord)->toBeNull();
+    });
+
     it('moves assigned to in transit and opens the dispatch record', function (): void {
         $id = ($this->waiting)();
         $this->passPreTripCheck($id);
 
         $this->actingAs($this->marco)
-            ->postJson("/api/v1/trips/{$id}/start", ['location' => 'Manila depot · Bay 3'])
+            ->startFleetTrip($id, ['location' => 'Manila depot · Bay 3'])
             ->assertOk()
             ->assertJsonPath('data.status', StatusValue::InTransit->value);
 
@@ -116,14 +153,16 @@ describe('the driver starts the run', function (): void {
 
         expect($trip->dispatchRecord)->not->toBeNull()
             ->and($trip->dispatchRecord->location)->toBe('Manila depot · Bay 3')
-            ->and($trip->dispatchRecord->dispatched_at)->not->toBeNull();
+            ->and($trip->dispatchRecord->dispatched_at)->not->toBeNull()
+            ->and($trip->dispatchRecord->odometer_photo_path)->toStartWith("trip-odometers/{$id}/");
+        Storage::disk('local')->assertExists($trip->dispatchRecord->odometer_photo_path);
     });
 
     it('falls back to the booked pickup place when the handset has no fix', function (): void {
         $id = ($this->waiting)(['pickup_place' => 'Sta. Mesa yard']);
         $this->passPreTripCheck($id);
 
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertOk();
+        $this->actingAs($this->marco)->startFleetTrip($id)->assertOk();
 
         expect(Trip::findOrFail($id)->dispatchRecord->location)->toBe('Sta. Mesa yard');
     });
@@ -134,21 +173,42 @@ describe('the driver starts the run', function (): void {
             'helper_ids' => [$this->driver->id],
         ]);
 
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertForbidden();
+        $this->actingAs($this->marco)->startFleetTrip($id)->assertForbidden();
 
         expect(Trip::findOrFail($id)->status)->toBe(StatusValue::Assigned);
     });
 
-    it('will not start work that is still only scheduled', function (): void {
+    it('will not start scheduled work early even with an odometer photo', function (): void {
         $id = ($this->waiting)(['status' => StatusValue::Scheduled->value]);
 
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertStatus(422);
+        $this->actingAs($this->marco)->startFleetTrip($id)
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'This run can start at its scheduled time.');
+        expect(Trip::findOrFail($id)->status)->toBe(StatusValue::Scheduled);
+    });
+
+    it('starts a due scheduled trip with an odometer photo without waiting for the release job', function (): void {
+        $id = ($this->waiting)([
+            'status' => StatusValue::Scheduled->value,
+            'scheduled_at' => now()->subMinute()->toIso8601String(),
+        ]);
+
+        $this->actingAs($this->marco)->getJson('/api/v1/trips/upcoming')
+            ->assertOk()
+            ->assertJsonPath('data.0.inspection.required', false);
+
+        $this->startFleetTrip($id)->assertOk()->assertJsonPath('data.status', StatusValue::InTransit->value);
+        $this->artisan('cargo:trips-release')->assertSuccessful();
+
+        $trip = Trip::findOrFail($id);
+        expect($trip->status)->toBe(StatusValue::InTransit);
+        Storage::disk('local')->assertExists($trip->dispatchRecord->odometer_photo_path);
     });
 
     it('will not start a request the office has not confirmed', function (): void {
         $id = ($this->waiting)(['status' => StatusValue::Pending->value]);
 
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])
+        $this->actingAs($this->marco)->startFleetTrip($id)
             ->assertStatus(422);
 
         expect(Trip::findOrFail($id)->status)->toBe(StatusValue::Pending);
@@ -168,8 +228,8 @@ describe('the driver starts the run', function (): void {
         $this->passPreTripCheck($first);
         $this->passPreTripCheck($second);
 
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$first}/start", [])->assertOk();
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$second}/start", [])->assertStatus(422);
+        $this->actingAs($this->marco)->startFleetTrip($first)->assertOk();
+        $this->actingAs($this->marco)->startFleetTrip($second)->assertStatus(422);
 
         expect(Trip::findOrFail($second)->status)->toBe(StatusValue::Assigned);
     });
@@ -185,7 +245,7 @@ describe('the driver starts the run', function (): void {
 
         $this->passPreTripCheck($id);
 
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertOk();
+        $this->actingAs($this->marco)->startFleetTrip($id)->assertOk();
         expect(Trip::findOrFail($id)->status)->toBe(StatusValue::InTransit);
 
         $this->actingAs($this->marco)

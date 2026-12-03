@@ -31,35 +31,8 @@ import { PreTripChecklist, Verdict } from './pre-trip-checklist';
  * Capture lives here and nowhere else: the back office reads these results but
  * never records them (section 5.4).
  *
- * ## The check is what lets a run start
- *
- * This screen used to be a form with no consequence — a driver could skip it
- * and leave. The API now refuses a departure until the unit has passed a check
- * *for that run*, so the Dashboard sends a driver here when they tap Start on
- * an unchecked run, with the trip in the route (`/inspect?trip=…`).
- *
- * Which is why a pass ends with the run leaving. The driver is standing at the
- * unit, they have just been through seven items, and making them walk back to
- * the Dashboard to press Start again would be the app forgetting what it asked
- * them here for. A fail keeps them here with the fault named, because that is
- * the screen they will use again once it is fixed.
- *
- * A pass hands them to **Tracking**, which is the map: the suggested route from
- * A to B, the distance and driving time, and the switch that starts reporting
- * their position. Cleared, started, and looking at the road — in that order,
- * which is the order the morning actually happens in.
- *
- * Opened from the tab bar with no trip in the route, it is the same screen
- * doing the same thing against whatever run they are on — which is how a check
- * mid-route, or one on an idle unit, gets recorded.
- *
- * ## A trucker's driver uses the same screen
- *
- * Same seven items, same verdict, same "a pass starts the run and opens the
- * map". What differs is whose truck it is: theirs is the trucker's, so the
- * check goes to `crew/*` against the run itself rather than a fleet unit, and
- * the fleet's maintenance card is not shown. They check a run before it
- * leaves — so with none named, the next run handed to them is the one checked.
+ * Fleet inspections record a unit's condition. Partner crew inspections use
+ * `crew/*` to clear a run, and a passing result starts it and opens Tracking.
  */
 export function InspectPage() {
   const me = useMe();
@@ -134,7 +107,9 @@ export function InspectPage() {
    * The one on the run when there is one, because that is the truck in front of
    * them — and the one they hold the keys to otherwise.
    */
-  const checkingVehicle = queued?.vehicle_id ?? trip.data?.vehicle_id ?? me.data?.vehicle_id ?? null;
+  const checkingVehicle = queuedId === null
+    ? trip.data?.vehicle_id ?? me.data?.vehicle_id ?? null
+    : queued?.id === queuedId ? queued.vehicle_id : null;
   const checkingPlate =
     queued?.vehicle_plate ??
     queued?.trucker_plate ??
@@ -260,18 +235,15 @@ export function InspectPage() {
           return;
         }
 
-        // Cleared. If this check was for a run waiting to leave, leave on it:
-        // the driver is at the unit and has just answered for it.
-        if (queuedId === null) {
-          setResult('Recorded — the unit is cleared to roll.');
-
+        if (!crew || queuedId === null) {
+          setResult('Inspection passed and recorded.');
           return;
         }
 
         setLeaving(true);
         setResult('Cleared — starting the run…');
 
-        (crew ? crewService.start(queuedId) : tripService.start(queuedId))
+        crewService.start(queuedId)
           .then(() => {
             /**
              * Straight to the map.
@@ -309,14 +281,11 @@ export function InspectPage() {
           ? `${tripReference}${checkingPlate ? ' · ' + checkingPlate : ''}`
           : 'Pre-trip check and maintenance'
       }>
-      {/* Why they are here, when the Dashboard sent them. A driver who tapped
-          Start and landed on a checklist needs the connection made. */}
-      {queuedId !== null ? (
+      {crew && queuedId !== null ? (
         <View style={styles.forRun}>
           <Icon name="route" size={16} color={Brand.blue} />
           <Text style={styles.forRunText}>
-            {tripReference ?? 'This run'} cannot leave until the unit passes. It starts on its own
-            once it does.
+            {tripReference ?? 'This run'} starts once the unit passes.
           </Text>
         </View>
       ) : null}
@@ -383,7 +352,7 @@ export function InspectPage() {
               ? leaving
                 ? 'Starting…'
                 : 'Submitting…'
-              : goodToGo && queuedId !== null
+              : crew && goodToGo && queuedId !== null
                 ? 'Submit and start trip'
                 : 'Submit inspection'
           }

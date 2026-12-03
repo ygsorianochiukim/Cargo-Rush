@@ -69,7 +69,7 @@ const FLEET_DRIVER_TABS = DRIVER_TABS
     tab.key === 'cargo'
       ? [
           { ...tab, hidden: true },
-          { name: 'driver-trips', key: 'driver-trips', href: '/driver-trips', label: 'Trips', icon: 'route', hidden: true },
+          { name: 'driver-trips', key: 'driver-trips', href: '/driver-trips', label: 'Trips', icon: 'route' },
           { name: 'pay', key: 'driver-pay', href: '/pay', label: 'Pay', icon: 'billing' },
         ]
       : [tab],

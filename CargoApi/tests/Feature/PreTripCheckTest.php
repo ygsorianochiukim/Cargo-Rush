@@ -61,100 +61,43 @@ beforeEach(function (): void {
     };
 });
 
-describe('a unit cannot leave without a check', function (): void {
-    it('refuses the run and says where to do it', function (): void {
+describe('fleet inspections and departures', function (): void {
+    it('starts an assigned run with an odometer photo and no inspection', function (): void {
         $id = ($this->waiting)();
 
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])
-            ->assertStatus(422)
-            ->assertJsonPath(
-                'message',
-                fn (string $message): bool => str_contains($message, 'pre-trip check')
-                    && str_contains($message, 'Inspect'),
-            );
-
-        expect(Trip::findOrFail($id)->status)->toBe(StatusValue::Assigned);
-    });
-
-    it('lets the run start once the unit has passed', function (): void {
-        $id = ($this->waiting)();
-
-        ($this->check)($id)->assertCreated()->assertJsonPath('data.good_to_go', true);
-
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])
+        $this->actingAs($this->marco)->startFleetTrip($id)
             ->assertOk()
             ->assertJsonPath('data.status', StatusValue::InTransit->value);
+
+        expect(Trip::findOrFail($id)->latestInspection)->toBeNull();
     });
 
-    it('holds a unit that failed, and names the fault', function (): void {
+    it('records a new inspection after a failed check', function (): void {
         $id = ($this->waiting)();
-
         ($this->check)($id, ['brakes'])->assertCreated()->assertJsonPath('data.good_to_go', false);
-
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])
-            ->assertStatus(422)
-            ->assertJsonPath(
-                'message',
-                fn (string $message): bool => str_contains($message, 'brakes'),
-            );
-
-        expect(Trip::findOrFail($id)->status)->toBe(StatusValue::Assigned);
+        ($this->check)($id)->assertCreated()->assertJsonPath('data.good_to_go', true);
     });
 
-    it('lets it go once the fault is seen to and checked again', function (): void {
+    it('marks an incomplete checklist as failed', function (): void {
         $id = ($this->waiting)();
-
-        ($this->check)($id, ['brakes'])->assertCreated();
-        ($this->check)($id)->assertCreated();
-
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertOk();
-    });
-
-    it('will not clear a half-finished checklist', function (): void {
-        $id = ($this->waiting)();
-
         $this->actingAs($this->marco)->postJson('/api/v1/inspections', [
             'trip_id' => $id,
             'vehicle_id' => $this->vehicle->id,
             'driver_id' => $this->driver->id,
             'results' => ['tires' => true, 'brakes' => true, 'lights' => true, 'oil' => true],
         ])->assertCreated()->assertJsonPath('data.good_to_go', false);
-
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertStatus(422);
-    });
-
-    it('does not let one run clear another', function (): void {
-        $morning = ($this->waiting)();
-        $afternoon = ($this->waiting)();
-
-        ($this->check)($morning)->assertCreated();
-
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$afternoon}/start", [])
-            ->assertStatus(422);
-
-        ($this->check)($afternoon)->assertCreated();
-
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$afternoon}/start", [])->assertOk();
-    });
-
-    it('can be switched off for an install that records checks elsewhere', function (): void {
-        config()->set('cargo.inspection.required_before_start', false);
-
-        $id = ($this->waiting)();
-
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertOk();
     });
 });
 
 describe('what the driver is shown', function (): void {
-    it('says a confirmed run still needs its check', function (): void {
+    it('shows inspection status without requiring a check for a fleet trip', function (): void {
         ($this->waiting)();
 
         $queued = $this->actingAs($this->marco)->getJson('/api/v1/trips/pending')
             ->assertOk()
             ->json('data.0.inspection');
 
-        expect($queued['required'])->toBeTrue()
+        expect($queued['required'])->toBeFalse()
             ->and($queued['passed'])->toBeFalse()
             ->and($queued['total_items'])->toBe(7)
             ->and($queued['items'])->toBe([]);
@@ -163,7 +106,7 @@ describe('what the driver is shown', function (): void {
     it('carries the check on the run they are on', function (): void {
         $id = ($this->waiting)();
         ($this->check)($id)->assertCreated();
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertOk();
+        $this->actingAs($this->marco)->startFleetTrip($id)->assertOk();
 
         $current = $this->actingAs($this->marco)->getJson('/api/v1/trips/current')
             ->assertOk()
@@ -214,7 +157,7 @@ describe('what the customer is shown', function (): void {
     it('sees that the unit was checked before their load left', function (): void {
         $id = ($this->waiting)();
         ($this->check)($id)->assertCreated();
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertOk();
+        $this->actingAs($this->marco)->startFleetTrip($id)->assertOk();
 
         $inspection = $this->actingAs($this->buyer)->getJson("/api/v1/portal/requests/{$id}")
             ->assertOk()
@@ -235,7 +178,7 @@ describe('what the customer is shown', function (): void {
             ->json('data.inspection');
 
         expect($inspection['passed'])->toBeFalse()
-            ->and($inspection['required'])->toBeTrue()
+            ->and($inspection['required'])->toBeFalse()
             ->and($inspection['failures'])->toBe([])
             ->and($inspection['items'])->toBe([])
             ->and($inspection['checked_by'])->toBeNull();

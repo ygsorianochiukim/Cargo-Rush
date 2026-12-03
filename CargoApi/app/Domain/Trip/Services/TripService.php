@@ -16,8 +16,8 @@ use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Delivery\Services\ProofStore;
 use App\Domain\Delivery\Services\TripCostPostingService;
 use App\Domain\Dispatch\Models\DispatchRecord;
+use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Services\FinanceService;
-use App\Domain\Inspection\Services\InspectionService;
 use App\Domain\Notification\Services\NotificationService;
 use App\Domain\Pricing\DTO\QuoteBreakdown;
 use App\Domain\Shared\Enums\InvoiceDirection;
@@ -31,10 +31,13 @@ use App\Domain\Trucker\Services\WalletService;
 use App\Domain\Vehicle\Models\Vehicle;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class TripService
 {
@@ -45,7 +48,6 @@ class TripService
         private readonly PricingService $pricing,
         private readonly BillingService $billing,
         private readonly ProofStore $proofs,
-        private readonly InspectionService $inspections,
         private readonly WalletService $wallet,
         private readonly RoadDistance $roads,
         private readonly TaxService $tax,
@@ -723,72 +725,79 @@ class TripService
 
     public function releaseDueTrips(): int
     {
-        $due = $this->trips->dueScheduled();
+        $released = 0;
+        foreach ($this->trips->dueScheduled() as $trip) {
+            $released += (int) DB::transaction(function () use ($trip): bool {
+                // A driver can start the due trip while this job is processing its list.
+                $fresh = Trip::query()->whereKey($trip->id)
+                    ->where('status', StatusValue::Scheduled->value)
+                    ->where('scheduled_at', '<=', now())
+                    ->lockForUpdate()->first();
 
-        foreach ($due as $trip) {
-            DB::transaction(function () use ($trip): void {
-                $trip->update(['status' => StatusValue::Assigned->value]);
-
-                if ($trip->driver?->user_id === null) {
-                    return;
+                if ($fresh === null) {
+                    return false;
                 }
 
-                $this->notifications->push(
-                    icon: 'shipments',
-                    title: 'Delivery ready to start',
-                    detail: "{$trip->reference} · {$trip->origin} → {$trip->destination}",
-                    tone: Tone::Info,
-                    userId: $trip->driver->user_id,
-                );
+                $fresh->update(['status' => StatusValue::Assigned->value]);
+                if ($fresh->driver?->user_id !== null) {
+                    $this->notifications->push(
+                        icon: 'shipments',
+                        title: 'Delivery ready to start',
+                        detail: "{$fresh->reference} · {$fresh->origin} → {$fresh->destination}",
+                        tone: Tone::Info,
+                        userId: $fresh->driver->user_id,
+                    );
+                }
+
+                return true;
             });
         }
 
-        return $due->count();
+        return $released;
     }
 
-    public function startForDriver(string $driverId, Trip $trip, ?string $location): Trip
+    public function startForDriver(string $driverId, Trip $trip, ?string $location, UploadedFile $odometerPhoto): Trip
     {
-        abort_unless($trip->driver_id === $driverId, 403, 'That run is not assigned to you.');
+        $photoPath = null;
 
-        abort_unless(
-            $trip->status === StatusValue::Assigned,
-            422,
-            $trip->status === StatusValue::Pending
-                ? 'That request has not been confirmed by the office yet.'
-                : "Only confirmed work can be started. This run is {$trip->status->value}.",
-        );
+        try {
+            return DB::transaction(function () use ($driverId, $trip, $location, $odometerPhoto, &$photoPath): Trip {
+                // Serialize starts for the same driver, even when they target different trips.
+                Driver::query()->lockForUpdate()->findOrFail($driverId);
+                $trip = Trip::query()->lockForUpdate()->findOrFail($trip->id);
 
-        abort_if(
-            $this->currentForDriver($driverId) !== null,
-            422,
-            'Finish the run you are on before starting another.',
-        );
+                abort_unless($trip->driver_id === $driverId, 403, 'That run is not assigned to you.');
+                $due = $trip->status === StatusValue::Scheduled && $trip->scheduled_at?->lte(now());
+                abort_unless(
+                    $trip->status === StatusValue::Assigned || $due,
+                    422,
+                    $trip->status === StatusValue::Pending
+                        ? 'That request has not been confirmed by the office yet.'
+                        : ($trip->status === StatusValue::Scheduled
+                            ? 'This run can start at its scheduled time.'
+                            : "Only confirmed work can be started. This run is {$trip->status->value}."),
+                );
 
-        $this->mustBeCleared($trip);
+                abort_if(
+                    $this->currentForDriver($driverId) !== null,
+                    422,
+                    'Finish the run you are on before starting another.',
+                );
 
-        $this->dispatch($trip, $location ?? $trip->pickup_place ?? $trip->origin);
+                $dispatch = $this->dispatch($trip, $location ?? $trip->pickup_place ?? $trip->origin);
+                $photoPath = $odometerPhoto->store('trip-odometers/'.$trip->id, 'local');
+                abort_if($photoPath === false, 503, 'The odometer photo could not be saved. Please try again.');
+                $dispatch->update(['odometer_photo_path' => $photoPath]);
 
-        return $trip->refresh();
-    }
+                return $trip->refresh();
+            });
+        } catch (Throwable $exception) {
+            if (is_string($photoPath)) {
+                Storage::disk('local')->delete($photoPath);
+            }
 
-    private function mustBeCleared(Trip $trip): void
-    {
-        if (! config('cargo.inspection.required_before_start', true)) {
-            return;
+            throw $exception;
         }
-
-        if ($this->inspections->clearanceFor($trip) !== null) {
-            return;
-        }
-
-        $attempt = $trip->latestInspection;
-
-        abort(422, $attempt === null
-            ? 'Run the pre-trip check on Inspect before you leave — the unit has not been checked for this run.'
-            : sprintf(
-                'This unit is held on its pre-trip check: %s. Get it seen to, then check it again.',
-                implode(', ', $attempt->failures()) ?: 'the checklist was not finished',
-            ));
     }
 
     public function deliverForDriver(string $driverId, ProofData $proof): Trip

@@ -59,10 +59,12 @@ class DriverTripController extends ApiController
 
     public function start(StartTripRequest $request, Trip $trip): JsonResponse
     {
+        $data = $request->validated();
         $started = $this->trips->startForDriver(
             $this->driver($request)->id,
             $trip,
-            $request->validated()['location'] ?? null,
+            $data['location'] ?? null,
+            $data['odometer_photo'],
         );
 
         return $this->item(new TripResource($started));
