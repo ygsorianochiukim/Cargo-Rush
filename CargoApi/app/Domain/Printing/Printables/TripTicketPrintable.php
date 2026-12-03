@@ -98,9 +98,17 @@ class TripTicketPrintable implements Printable
         $approvals = [
             L::text('allowance_request', 'Allowance request type', 'bottom', 0, 0, 190, 'Request Type:  ☐ Fuel     ☐ Bank Transfer     ☐ Allowance     ☐ Other', ['size' => 8]),
         ];
-        foreach ([['Checked by', 'Operations Supervisor'], ['Prepared by', 'Admin Manager'], ['Approved by', 'General Manager'], ['Disbursed by', 'Finance / Disbursement Manager']] as $column => [$role, $title]) {
+        foreach ([
+            ['Prepared by', 'Assistant Admin Manager', 'Elmer T. Magbago'],
+            ['Approved by', 'Operations Manager', 'Yvert Glynn Soriano'],
+            ['Approved by', 'General Manager', ''],
+            ['Disbursed by', 'Assistant Finance Manager', 'Janet B. Sagrado'],
+        ] as $column => [$role, $title, $name]) {
             $x = $column * 47.5;
             $approvals[] = L::text('allowance_role'.$column, $role, 'bottom', $x + 1, 6, 45, $role.':', ['size' => 8]);
+            if ($name !== '') {
+                $approvals[] = L::text('allowance_name'.$column, $title.' name', 'bottom', $x, 11, 47.5, $name, ['size' => 7, 'align' => 'center']);
+            }
             $approvals[] = L::line('allowance_line'.$column, $role.' line', 'bottom', $x + 2.5, 15, 42.5, '#333333');
             $approvals[] = L::text('allowance_caption'.$column, $role.' caption', 'bottom', $x, 15.5, 47.5, 'Signature Over Printed Name', ['size' => 7, 'align' => 'center']);
             $approvals[] = L::text('allowance_title'.$column, $role.' title', 'bottom', $x, 19, 47.5, $title, ['size' => 7, 'italic' => true, 'align' => 'center']);
