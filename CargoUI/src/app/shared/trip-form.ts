@@ -217,7 +217,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
 
           @if (stops().length) {
             <ol class="mt-3 divide-y divide-cr-line border-t border-cr-line">
-              @for (stop of stops(); track stop.store_id; let index = $index; let last = $last) {
+              @for (stop of stops(); track $index; let index = $index; let last = $last) {
                 <li class="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
                   <div class="min-w-0 break-words">
                     <div class="font-semibold">{{ index + 1 }}. {{ storeLabel(stop) }}</div>
@@ -781,8 +781,7 @@ export class TripForm {
   protected readonly storeSearch = signal('');
   protected readonly availableStores = computed(() => {
     const stores = this.storeDirectory();
-    const selected = new Set(this.stops().map((stop) => stop.store_id));
-    return Array.isArray(stores) ? stores.filter((store) => !selected.has(store.id)) : [];
+    return Array.isArray(stores) ? stores : [];
   });
   protected readonly matchingStores = computed(() => {
     const terms = this.storeSearch().trim().toLowerCase().split(/\s+/);
@@ -800,8 +799,7 @@ export class TripForm {
     if (directory === null) return 'Loading stores…';
     if (directory === 'unavailable') return 'Could not load stores. Reopen the trip to retry.';
     if (this.stops().length >= 50) return '50 stops added';
-    if (!directory.length) return 'No active stores in Store Management yet';
-    return this.availableStores().length ? null : 'All available stores added';
+    return directory.length ? null : 'No active stores in Store Management yet';
   });
 
   protected readonly form = this.fb.nonNullable.group({
@@ -886,10 +884,14 @@ export class TripForm {
     const defaults = this.editing() ? null : this.currentPreview()?.crew_defaults;
     if (!defaults) return null;
 
+    const helperCount = this.helpers().filter((id) => id !== this.driverId()).length;
+
     return {
       ...defaults,
       driver_salary_cents: this.driverId() && !this.usingDesignatedDriver() ? defaults.driver_salary_cents : null,
-      helper_salary_cents: this.helpers().some((id) => id !== this.driverId()) ? defaults.helper_salary_cents : null,
+      helper_salary_cents: helperCount > 0 && defaults.helper_salary_cents != null
+        ? defaults.helper_salary_cents * helperCount
+        : null,
     };
   });
 

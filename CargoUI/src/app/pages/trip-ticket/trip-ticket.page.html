@@ -354,16 +354,17 @@
       <div class="mt-4 grid grid-cols-4 gap-4">
         @for (
           role of [
-            ['Checked by', 'Operations Supervisor'],
-            ['Prepared by', 'Admin Manager'],
-            ['Approved by', 'General Manager'],
-            ['Disbursed by', 'Finance / Disbursement Manager'],
+            ['Prepared by', 'Assistant Admin Manager', 'Elmer T. Magbago'],
+            ['Approved by', 'Operations Manager', 'Yvert Glynn Soriano'],
+            ['Approved by', 'General Manager', ''],
+            ['Disbursed by', 'Assistant Finance Manager', 'Janet B. Sagrado'],
           ];
-          track role[0]
+          track role[1]
         ) {
           <div>
             <p class="text-[10.5px]">{{ role[0] }}:</p>
-            <p class="tt-sign mt-7">Signature Over Printed Name</p>
+            <p class="mt-3 h-4 text-center text-[10.5px]">{{ role[2] }}</p>
+            <p class="tt-sign">Signature Over Printed Name</p>
             <p class="text-center text-[10px] italic">{{ role[1] }}</p>
           </div>
         }

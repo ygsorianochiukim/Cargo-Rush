@@ -169,6 +169,9 @@ describe('trip draft vehicle changes', () => {
       driver_salary_cents: null, helper_salary_cents: 140_000, allowance_cents: 50_000,
     }));
 
+    component['helpers'].set(['helper', 'second-helper']);
+    expect(component['crewDefaults']()?.helper_salary_cents).toBe(280_000);
+
     form.controls.driver_id.setValue('driver-two');
     expect(component['crewDefaults']()?.driver_salary_cents).toBe(80_000);
   });
@@ -262,6 +265,10 @@ describe('trip draft vehicle changes', () => {
     trip['addStop']('north');
     trip['addStop']('south');
     trip['addStop']('north');
+    expect(trip['stops']().map((stop) => stop.store_id)).toEqual(['north', 'south', 'north']);
+    expect(trip['destination']().place).toBe('North Road');
+
+    trip['removeStop'](2);
     expect(trip['stops']().map((stop) => stop.store_id)).toEqual(['north', 'south']);
     expect(trip['destination']().place).toBe('South Road');
 
@@ -298,7 +305,8 @@ describe('trip draft vehicle changes', () => {
     expect(search()).toBe('');
 
     search.set('4180');
-    expect(trip['matchingStores']()).toEqual([]);
+    trip['selectMatchingStore'](enter);
+    expect(trip['stops']().map((stop) => stop.store_id)).toEqual(['bugo', 'bugo']);
     search.set('South Road');
     expect(trip['matchingStores']().map((store) => store.id)).toEqual(['south']);
   });
@@ -328,7 +336,7 @@ describe('trip draft vehicle changes', () => {
       scheduled_at: '2026-11-25T08:00:00Z', delivery_stops: [],
     } as unknown as Trip;
     const stop = { store_id: 'north', name: 'North Store', address: 'North Road' };
-    const saved = { ...oldTrip, delivery_stops: [stop] };
+    const saved = { ...oldTrip, delivery_stops: [stop, stop] };
     const updateDeliveryStores = vi.fn(() => of(saved));
     const fixture = mount(oldTrip, { updateDeliveryStores });
     await fixture.whenStable();
@@ -336,14 +344,15 @@ describe('trip draft vehicle changes', () => {
     const trip = fixture.componentInstance;
     trip['addTripCategory']('Packaging');
     trip['addStop']('north');
+    trip['addStop']('north');
     expect(trip['form'].controls.vehicle_id.invalid).toBe(true);
     expect(trip['destination']().place).toBe('Recorded destination');
 
     trip['saveDeliveryStores']();
 
-    expect(updateDeliveryStores).toHaveBeenCalledWith('previous', ['north']);
+    expect(updateDeliveryStores).toHaveBeenCalledWith('previous', ['north', 'north']);
     expect(trip['tripCategories']()).toEqual(['Packaging']);
-    expect(trip['stops']()).toEqual([stop]);
+    expect(trip['stops']()).toEqual([stop, stop]);
     expect(trip['stopsChanged']()).toBe(false);
     expect(trip['storeFeedback']()?.saved).toBe(true);
   });
