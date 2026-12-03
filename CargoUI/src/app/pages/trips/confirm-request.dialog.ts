@@ -9,17 +9,19 @@ import { Vehicle } from '../../models/vehicle/vehicle.model';
 import { DriverService } from '../../services/driver/driver.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { PricingService } from '../../services/pricing/pricing.service';
+import { allPages } from '../../services/shared/all-pages';
 import { TripService } from '../../services/trip/trip.service';
 import { VehicleService } from '../../services/vehicle/vehicle.service';
 import { Field } from '../../shared/field';
 import { HelperPicker } from '../../shared/helper-picker';
+import { SearchPicker } from '../../shared/search-picker';
 import { fmt } from '../../shared/format';
 import { Modal } from '../../shared/modal';
 
 @Component({
   selector: 'app-confirm-request',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, Field, HelperPicker, ReactiveFormsModule],
+  imports: [Modal, Field, HelperPicker, SearchPicker, ReactiveFormsModule],
   template: `
     <app-modal
       [(open)]="open"
@@ -83,12 +85,9 @@ import { Modal } from '../../shared/modal';
 
       <form [formGroup]="form" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <app-field label="Vehicle" required [error]="errorFor('vehicle_id')">
-          <select formControlName="vehicle_id" [class]="inputClass">
-            <option value="">Select a vehicle…</option>
-            @for (v of vehicles(); track v.id) {
-              <option [value]="v.id">{{ v.plate }} — {{ v.model }}</option>
-            }
-          </select>
+          <app-search-picker placeholder="Search by plate or model" resultsLabel="Matching vehicles"
+            [items]="vehicleOptions()" [selectedLabel]="selectedVehicleLabel()" [active]="open()" [disabled]="saving()"
+            (picked)="form.controls.vehicle_id.markAsDirty(); form.controls.vehicle_id.setValue($event)" />
         </app-field>
 
         @if (assignedDriver(); as assigned) {
@@ -103,12 +102,9 @@ import { Modal } from '../../shared/modal';
             ">
             @if (swapping()) {
               <div class="flex items-center gap-2">
-                <select formControlName="driver_id" [class]="inputClass">
-                  <option value="">Select a driver…</option>
-                  @for (d of drivers(); track d.id) {
-                    <option [value]="d.id">{{ d.name }}</option>
-                  }
-                </select>
+                <app-search-picker class="min-w-0 flex-1" placeholder="Search by driver name" resultsLabel="Matching drivers"
+                  [items]="driverOptions()" [selectedLabel]="selectedDriverLabel()" [active]="open()" [disabled]="saving()"
+                  (picked)="form.controls.driver_id.markAsDirty(); form.controls.driver_id.setValue($event)" />
                 <button
                   type="button"
                   class="h-10 flex-none rounded-control border border-cr-line px-3 text-[12px] font-semibold text-cr-blue transition-colors hover:bg-cr-tint"
@@ -135,12 +131,9 @@ import { Modal } from '../../shared/modal';
             required
             [error]="errorFor('driver_id')"
             [hint]="vehicleId() ? 'This truck has no driver assigned, so name one here.' : ''">
-            <select formControlName="driver_id" [class]="inputClass">
-              <option value="">Select a driver…</option>
-              @for (d of drivers(); track d.id) {
-                <option [value]="d.id">{{ d.name }}</option>
-              }
-            </select>
+            <app-search-picker placeholder="Search by driver name" resultsLabel="Matching drivers"
+              [items]="driverOptions()" [selectedLabel]="selectedDriverLabel()" [active]="open()" [disabled]="saving()"
+              (picked)="form.controls.driver_id.markAsDirty(); form.controls.driver_id.setValue($event)" />
           </app-field>
         }
 
@@ -148,6 +141,8 @@ import { Modal } from '../../shared/modal';
           hint="Optional — add as many as the load needs."
           [drivers]="helperChoices()"
           [driverId]="driverId()"
+          [active]="open()"
+          [disabled]="saving()"
           [(value)]="helpers" />
 
         <app-field
@@ -215,6 +210,12 @@ export class ConfirmRequestDialog {
   protected readonly zones = signal<PricingZone[]>([]);
 
   protected readonly drivers = computed(() => this.crew().filter((d) => d.role === 'driver'));
+  protected readonly driverOptions = computed(() => this.drivers().map(({ id, name }) => ({ id, label: name })));
+  protected readonly vehicleOptions = computed(() => this.vehicles().map(({ id, plate, model }) => ({ id, label: [plate, model].filter(Boolean).join(' — ') })));
+  protected readonly selectedVehicleLabel = computed(() => this.vehicleOptions().find(({ id }) => id === this.vehicleId())?.label
+    ?? (this.vehicleId() === this.trip()?.vehicle_id ? this.trip()?.vehicle_plate ?? null : null));
+  protected readonly selectedDriverLabel = computed(() => this.driverOptions().find(({ id }) => id === this.driverId())?.label
+    ?? (this.driverId() === this.trip()?.driver_id ? this.trip()?.driver_name ?? null : null));
   protected readonly helperChoices = computed(() => {
     const chosen = new Set(this.helpers());
 
@@ -297,8 +298,8 @@ export class ConfirmRequestDialog {
   }
 
   constructor() {
-    this.vehiclesApi.list().subscribe((res) => this.vehicles.set(res.data));
-    this.driversApi.crew().subscribe((res) => this.crew.set(res.data));
+    allPages((query) => this.vehiclesApi.list(query)).pipe(takeUntilDestroyed()).subscribe((vehicles) => this.vehicles.set(vehicles));
+    allPages((query) => this.driversApi.crew(query)).pipe(takeUntilDestroyed()).subscribe((crew) => this.crew.set(crew));
 
     if (this.identity.can('pricing.view')) {
       this.pricingApi

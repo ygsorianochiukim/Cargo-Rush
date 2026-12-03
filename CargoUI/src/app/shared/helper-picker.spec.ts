@@ -25,45 +25,54 @@ function mount() {
   fixture.detectChanges();
 
   const el = fixture.nativeElement as HTMLElement;
-  const select = () => el.querySelector('select') as HTMLSelectElement;
+  const search = (query: string) => {
+    const input = el.querySelector<HTMLInputElement>('input[type="search"]')!;
+    input.value = query;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+  const results = () => el.querySelectorAll<HTMLButtonElement>('ul[aria-label="Matching helpers"] button');
   const offered = () =>
-    Array.from(select().options)
-      .map((o) => o.value)
-      .filter(Boolean);
-  const chips = () => Array.from(el.querySelectorAll('li')).map((li) => li.textContent?.trim());
+    Array.from(results(), (button) => button.textContent?.trim());
+  const chips = () =>
+    Array.from(el.querySelectorAll('ul[aria-label="Helpers on this run"] li'), (li) => li.textContent?.trim());
 
-  const pick = (id: string) => {
-    select().value = id;
-    select().dispatchEvent(new Event('change'));
+  const pick = (name: string) => {
+    search(name);
+    results()[0].click();
     fixture.detectChanges();
   };
 
-  return { fixture, el, select, offered, chips, pick };
+  return { fixture, el, search, offered, chips, pick };
 }
 
 describe('HelperPicker', () => {
   it('does not offer the driver as a helper', () => {
-    const { offered } = mount();
+    const { search, offered } = mount();
 
-    expect(offered()).toEqual(['h1', 'h2']);
+    search('marco');
+    expect(offered()).toEqual([]);
+    search('lim');
+    expect(offered()).toEqual(['Ana Lim']);
   });
 
   it('adds several helpers in order, and stops offering the ones already on', () => {
-    const { fixture, offered, chips, pick } = mount();
+    const { fixture, offered, chips, pick, search } = mount();
 
-    pick('h2');
-    pick('h1');
+    pick('cruz');
+    search('cruz');
+    expect(offered()).toEqual([]);
+    pick('lim');
 
     expect(fixture.componentInstance.helpers()).toEqual(['h2', 'h1']);
     expect(chips()).toEqual(['Ben Cruz', 'Ana Lim']);
-    expect(offered()).toEqual([]);
   });
 
   it('takes a helper off with their remove button', () => {
     const { fixture, el, pick } = mount();
 
-    pick('h1');
-    pick('h2');
+    pick('lim');
+    pick('cruz');
 
     (el.querySelector('button[aria-label="Remove Ana Lim"]') as HTMLButtonElement).click();
     fixture.detectChanges();
