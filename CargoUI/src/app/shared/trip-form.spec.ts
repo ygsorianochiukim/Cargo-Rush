@@ -169,6 +169,9 @@ describe('trip draft vehicle changes', () => {
       driver_salary_cents: null, helper_salary_cents: 140_000, allowance_cents: 50_000,
     }));
 
+    component['helpers'].set(['helper', 'second-helper']);
+    expect(component['crewDefaults']()?.helper_salary_cents).toBe(280_000);
+
     form.controls.driver_id.setValue('driver-two');
     expect(component['crewDefaults']()?.driver_salary_cents).toBe(80_000);
   });
