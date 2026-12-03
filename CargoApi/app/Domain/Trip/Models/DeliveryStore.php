@@ -14,9 +14,19 @@ class DeliveryStore extends Model
 
     protected $fillable = ['name', 'store_number', 'address', 'contact', 'status', 'latitude', 'longitude'];
 
-    protected $casts = ['latitude' => 'float', 'longitude' => 'float'];
-
     protected $hidden = ['company_id'];
 
-    protected $attributes = ['status' => 'active', 'name' => null, 'store_number' => null, 'address' => null, 'latitude' => null, 'longitude' => null];
+    protected $attributes = [
+        'status' => 'active',
+        'name' => null,
+        'store_number' => null,
+        'address' => null,
+        'latitude' => null,
+        'longitude' => null,
+    ];
+
+    protected function casts(): array
+    {
+        return ['latitude' => 'float', 'longitude' => 'float'];
+    }
 }
