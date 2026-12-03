@@ -59,6 +59,8 @@ export class StoresPage {
       { key: 'store_number', label: 'Store number', kind: 'text', required: true, digitsOnly: true },
       { key: 'name', label: 'Store name', kind: 'text' },
       { key: 'contact', label: 'Contact', kind: 'text' },
+      { key: 'latitude', label: 'Latitude', kind: 'number', min: -90, max: 90, step: 'any', blank: null },
+      { key: 'longitude', label: 'Longitude', kind: 'number', min: -180, max: 180, step: 'any', blank: null },
       {
         key: 'status',
         label: 'Status',
@@ -69,7 +71,7 @@ export class StoresPage {
         hint: 'Only active stores can be added to new stops.',
       },
     ],
-    toForm: ({ name, store_number, contact, status }) => ({ name, store_number, contact, status }),
+    toForm: ({ name, store_number, contact, status, latitude, longitude }) => ({ name, store_number, contact, status, latitude, longitude }),
     toPayload: (values) => values,
     save: (values, id) => this.stores.save(values, id),
   };
