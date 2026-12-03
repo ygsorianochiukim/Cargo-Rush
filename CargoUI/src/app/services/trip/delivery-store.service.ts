@@ -9,6 +9,8 @@ export interface DeliveryStore {
   store_number: string | null;
   address: string | null;
   contact: string | null;
+  latitude: number | null;
+  longitude: number | null;
   status: 'active' | 'inactive';
 }
 

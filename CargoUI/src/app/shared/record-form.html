@@ -71,6 +71,7 @@
                 [formControlName]="field.key"
                 [attr.min]="field.min"
                 [attr.max]="field.max"
+                [attr.step]="field.step ?? null"
                 [placeholder]="field.placeholder ?? ''"
                 [class]="inputClass + ' cr-num'"
               />

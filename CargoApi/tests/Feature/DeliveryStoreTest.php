@@ -98,6 +98,24 @@ it('books and reorders store stops for normal trips', function (): void {
     ($this->book)(['store_ids' => [$north]])->assertUnprocessable()->assertJsonValidationErrors(['store_ids.0']);
 });
 
+it('stores and clears a valid coordinate pair without requiring coordinates for older stores', function (): void {
+    $store = DeliveryStore::create(['store_number' => '0003', 'name' => 'North', 'status' => 'inactive']);
+    $url = "/api/v1/delivery-stores/{$store->id}";
+
+    $this->patchJson($url, ['latitude' => 8.4856])
+        ->assertUnprocessable()->assertJsonValidationErrors('longitude');
+    $this->patchJson($url, ['latitude' => 91, 'longitude' => 181])
+        ->assertUnprocessable()->assertJsonValidationErrors(['latitude', 'longitude']);
+    $this->patchJson($url, ['latitude' => 8.4856, 'longitude' => 124.5808])
+        ->assertOk()->assertJsonPath('data.latitude', 8.4856)->assertJsonPath('data.longitude', 124.5808);
+    $this->getJson('/api/v1/delivery-stores?status=inactive')->assertOk()
+        ->assertJsonFragment(['id' => $store->id, 'latitude' => 8.4856, 'longitude' => 124.5808]);
+    $this->patchJson($url, ['latitude' => null])
+        ->assertUnprocessable()->assertJsonValidationErrors('longitude');
+    $this->patchJson($url, ['latitude' => null, 'longitude' => null])
+        ->assertOk()->assertJsonPath('data.latitude', null)->assertJsonPath('data.longitude', null);
+});
+
 it('requires a store number and allows clearing the store name', function (): void {
     $this->postJson('/api/v1/delivery-stores', ['name' => 'North', 'address' => 'North Road'])
         ->assertUnprocessable()->assertJsonValidationErrors(['store_number']);

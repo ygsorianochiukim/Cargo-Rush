@@ -12,9 +12,21 @@ class DeliveryStore extends Model
 {
     use BelongsToCompany, HasUlids;
 
-    protected $fillable = ['name', 'store_number', 'address', 'contact', 'status'];
+    protected $fillable = ['name', 'store_number', 'address', 'contact', 'status', 'latitude', 'longitude'];
 
     protected $hidden = ['company_id'];
 
-    protected $attributes = ['status' => 'active', 'name' => null, 'store_number' => null, 'address' => null];
+    protected $attributes = [
+        'status' => 'active',
+        'name' => null,
+        'store_number' => null,
+        'address' => null,
+        'latitude' => null,
+        'longitude' => null,
+    ];
+
+    protected function casts(): array
+    {
+        return ['latitude' => 'float', 'longitude' => 'float'];
+    }
 }
