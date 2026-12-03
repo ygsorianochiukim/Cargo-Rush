@@ -23,6 +23,7 @@ export interface FieldSpec {
   accept?: string;
   min?: number;
   max?: number;
+  step?: number | 'any';
   wide?: boolean;
   showWhen?: (values: Record<string, unknown>, editing: boolean) => boolean;
 }

@@ -46,6 +46,8 @@ class DeliveryStoreController extends ApiController
             'store_number' => [...$presence, 'string', 'max:40', 'regex:/\A[0-9]+\z/'],
             'address' => ['nullable', 'string', 'max:160'],
             'contact' => ['nullable', 'string', 'max:120'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'status' => ['sometimes', Rule::in(['active', 'inactive'])],
         ], ['store_number.regex' => 'Use digits 0–9 only.']);
     }
