@@ -21,7 +21,7 @@ class DispatchRecord extends Model
     use BelongsToCompany, HasFactory, HasUlids, SoftDeletes;
 
     protected $fillable = [
-        'trip_id', 'vehicle_id', 'dispatched_at', 'location', 'arrived_at', 'status',
+        'trip_id', 'vehicle_id', 'dispatched_at', 'location', 'arrived_at', 'status', 'odometer_photo_path',
     ];
 
     protected function casts(): array

@@ -1,4 +1,4 @@
-import { ProofOfDelivery } from '@/models/delivery/delivery.model';
+import { ProofOfDelivery, ProofPhoto } from '@/models/delivery/delivery.model';
 import { proofForm } from '../delivery/delivery.service';
 import {
   CargoDetail,
@@ -9,6 +9,7 @@ import {
 } from '@/models/trip/trip.model';
 
 import { api } from '../shared/api.service';
+import { appendPhoto } from '../shared/form-file';
 
 /**
  * The driver's own work.
@@ -62,8 +63,12 @@ export const tripService = {
    * no fix yet — the API falls back to the booked pickup place rather than
    * refusing to open the record.
    */
-  start(id: string, location?: string): Promise<Trip> {
-    return api.post<Trip>(`trips/${id}/start`, { location: location ?? null });
+  async start(id: string, odometerPhoto: ProofPhoto, location?: string): Promise<Trip> {
+    const body = new FormData();
+    await appendPhoto(body, 'odometer_photo', odometerPhoto);
+    if (location) body.append('location', location);
+
+    return api.postForm<Trip>(`trips/${id}/start`, body);
   },
 
   /**

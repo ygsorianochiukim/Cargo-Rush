@@ -293,7 +293,7 @@ describe('the desk confirms it', function (): void {
 
         $this->actingAs($this->admin)->postJson("/api/v1/trips/{$id}/confirm", $crew)->assertOk();
         $this->passPreTripCheck($id);
-        $this->actingAs($this->marco)->postJson("/api/v1/trips/{$id}/start", [])->assertOk();
+        $this->actingAs($this->marco)->startFleetTrip($id)->assertOk();
 
         $this->actingAs($this->admin)->postJson("/api/v1/trips/{$id}/confirm", $crew)
             ->assertStatus(422);
