@@ -39,7 +39,7 @@ class TripRequest extends ApiFormRequest
         $storesOnly = $this->routeIs('trips.delivery-stores.update');
         $storeRules = [
             'store_ids' => [$storesOnly ? 'present' : 'sometimes', 'array', 'list', 'max:50'],
-            'store_ids.*' => ['required', 'ulid', 'distinct:ignore_case'],
+            'store_ids.*' => ['required', 'ulid'],
         ];
 
         if ($storesOnly) {

@@ -190,7 +190,9 @@ it('keeps manual destinations and rejects invalid trip types and inaccessible st
     ($this->book)(['destination' => 'Manual destination', 'trip_type' => 'delivered'])
         ->assertUnprocessable()->assertJsonValidationErrors(['trip_type']);
     ($this->book)(['store_ids' => [$local->id, $local->id]])
-        ->assertUnprocessable()->assertJsonValidationErrors(['store_ids.0']);
+        ->assertCreated()->assertJsonCount(2, 'data.delivery_stops')
+        ->assertJsonPath('data.delivery_stops.0.store_id', $local->id)
+        ->assertJsonPath('data.delivery_stops.1.store_id', $local->id);
     ($this->book)(['store_ids' => [$foreign->id]])
         ->assertUnprocessable()->assertJsonValidationErrors(['store_ids.0']);
 
@@ -214,7 +216,9 @@ it('adds stores to a historical delivery without changing its route or invoice',
     $path = "/api/v1/trips/{$trip['id']}/delivery-stores";
 
     $this->patchJson($path, [])->assertUnprocessable()->assertJsonValidationErrors(['store_ids']);
-    $saved = $this->patchJson($path, ['store_ids' => [$store->id]])->assertOk()
+    $saved = $this->patchJson($path, ['store_ids' => [$store->id, $store->id]])->assertOk()
+        ->assertJsonCount(2, 'data.delivery_stops')
+        ->assertJsonPath('data.delivery_stops.1.store_id', $store->id)
         ->assertJsonPath('data.delivery_stops.0.store_number', '0042')->json('data');
 
     foreach (['destination', 'destination_lat', 'destination_lng', 'distance_total_m', 'price_cents', 'status', 'billed_at', 'invoice'] as $field) {
