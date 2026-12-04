@@ -42,17 +42,21 @@ class MarketingGenerator
      * @param  array<string, mixed>  $brand
      * @return list<array{content: array, trend: array|null}>
      */
-    public function generate(?AssistantSetting $settings, string $company, array $brand, string $topic, bool $useTrends, bool $plan = false): array
+    public function generate(?AssistantSetting $settings, string $company, array $brand, string $topic, bool $useTrends, bool $plan = false, bool $revision = false): array
     {
         if ($settings === null || ! $this->configured($settings)) {
             throw ValidationException::withMessages(['generation' => 'Save an AI provider and API key in Assistant Settings first.']);
         }
 
         $trends = $useTrends ? $this->trends->current(includeLogistics: $plan) : [];
-        $count = $plan ? 5 : 2;
+        $count = $revision ? 1 : ($plan ? 5 : 2);
         $instruction = $plan
             ? 'Act as a Philippine trucking marketing researcher. Evaluate the recent logistics headlines and search trends for useful, timely angles. Create exactly five distinct Facebook posts. Mix practical tips, a relevant industry development when available, behind-the-scenes operations, and service awareness. Each draft needs the string fields topic, hook, caption and cta. Use a short poster headline (up to 90 characters). Set image_scene to highway, depot, or provincial to match the topic. Set trend_index according to the zero-based research_signals index only if genuinely relevant.'
             : 'Create exactly two distinct options on the requested topic. Each needs the string fields format, hook, caption, cta and visual_brief, plus trend_index. Choose format from photo, carousel, reel or text.';
+        if ($revision) {
+            $instruction = str_replace('exactly five distinct Facebook posts', 'exactly one replacement Facebook post', $instruction)
+                .' Take a different angle from the previous draft and avoid the other days’ topics.';
+        }
         $input = [
             'brand' => ['company' => $company, ...$brand],
             'post_topic' => $topic,

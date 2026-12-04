@@ -27,6 +27,7 @@ class RestrictAssistantWrites
                 'assistant.payroll-alerts.delivered',
                 'assistant.billing-fuel.store',
                 'assistant.billing-fuel.channel',
+                'assistant.marketing.review',
             ), 403);
         }
 

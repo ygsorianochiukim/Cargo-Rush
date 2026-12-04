@@ -35,6 +35,11 @@ return [
 
     'marketing' => [
         'pdftoppm' => env('MARKETING_PDFTOPPM'),
+        'facebook_test_page_id' => env('MARKETING_FACEBOOK_TEST_PAGE_ID'),
+        'facebook_test_page_token' => env('MARKETING_FACEBOOK_TEST_PAGE_TOKEN'),
+        'facebook_test_company_id' => env('MARKETING_FACEBOOK_TEST_COMPANY_ID'),
+        'discord_reviewer_id' => env('MARKETING_DISCORD_REVIEWER_ID'),
+        'publish_time' => env('MARKETING_PUBLISH_TIME', '09:00'),
     ],
 
     'odometer' => [

@@ -220,6 +220,8 @@ jobs:
         env:
           APP_URL: ${{ vars.APP_URL }}
           API_URL: ${{ vars.API_URL }}
+          MARKETING_FACEBOOK_TEST_PAGE_TOKEN: ${{ secrets.MARKETING_FACEBOOK_TEST_PAGE_TOKEN }}
+          MARKETING_DISCORD_REVIEWER_ID: ${{ vars.MARKETING_DISCORD_REVIEWER_ID }}
           ENV_OVERRIDES: ${{ secrets.ENV_OVERRIDES }}
         run: |
           set -euo pipefail
@@ -245,6 +247,12 @@ jobs:
             echo "FRONTEND_URL=${APP_URL%/}"
             echo "SANCTUM_STATEFUL_DOMAINS=$spa_host"
             echo "SESSION_DOMAIN=$session_domain"
+            if [ -n "$MARKETING_FACEBOOK_TEST_PAGE_TOKEN" ]; then
+              printf 'MARKETING_FACEBOOK_TEST_PAGE_TOKEN=%s\n' "$MARKETING_FACEBOOK_TEST_PAGE_TOKEN"
+            fi
+            if [ -n "$MARKETING_DISCORD_REVIEWER_ID" ]; then
+              printf 'MARKETING_DISCORD_REVIEWER_ID=%s\n' "$MARKETING_DISCORD_REVIEWER_ID"
+            fi
             printf '%s\n' "$ENV_OVERRIDES" | tr -d '\r'
           } > env.overrides
 

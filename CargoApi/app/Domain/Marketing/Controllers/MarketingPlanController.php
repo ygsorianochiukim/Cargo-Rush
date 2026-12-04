@@ -9,10 +9,12 @@ use App\Domain\Marketing\Jobs\BuildMarketingPlan;
 use App\Domain\Marketing\Models\MarketingPlan;
 use App\Domain\Marketing\Models\MarketingProfile;
 use App\Domain\Marketing\Services\MarketingDiscord;
+use App\Domain\Marketing\Services\MarketingFacebook;
 use App\Domain\Marketing\Services\MarketingGenerator;
 use App\Domain\Marketing\Services\MarketingImages;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,17 +23,62 @@ use Throwable;
 
 class MarketingPlanController extends ApiController
 {
-    public function index(MarketingGenerator $generator, MarketingImages $images): JsonResponse
+    public function index(Tenant $tenant, MarketingGenerator $generator, MarketingImages $images, MarketingFacebook $facebook): JsonResponse
     {
         $settings = AssistantSetting::query()->first();
+        $publishing = $facebook->configurationFor($tenant->id());
 
         return $this->payload([
             'channel_id' => MarketingProfile::query()->value('discord_channel_id'),
             'text_configured' => $generator->configured($settings),
             'renderer_available' => $images->available(),
             'discord_configured' => filled($settings?->discord_token),
+            'publishing' => $this->publishingPayload($publishing, $facebook),
             'plans' => MarketingPlan::query()->latest()->latest('id')->limit(10)->get(),
         ]);
+    }
+
+    public function updatePublishing(Request $request, Tenant $tenant, MarketingFacebook $facebook): JsonResponse
+    {
+        $input = $request->validate([
+            'page_id' => ['required', 'string', 'regex:/\A[0-9]{5,20}\z/'],
+            'reviewer_id' => ['required', 'string', 'regex:/\A[0-9]{17,20}\z/'],
+            'page_access_token' => ['nullable', 'string', 'max:2048', 'regex:/\A[\x21-\x7e]+\z/'],
+            'publish_time' => ['nullable', 'string', 'regex:/\A(?:0[0-9]|1[01]):[0-5][0-9]\z/'],
+        ]);
+        $profile = MarketingProfile::query()->first();
+        abort_if($profile === null, 422, 'Save the brand profile before setting up Facebook publishing.');
+        $current = $facebook->configurationFor($tenant->id());
+        $token = $input['page_access_token'] ?? $current['token'];
+        if (blank($token)) {
+            throw ValidationException::withMessages(['page_access_token' => 'Enter the access token for the Facebook test Page.']);
+        }
+
+        if ($input['page_id'] !== $current['page_id'] || isset($input['page_access_token']) || $profile->facebook_test_page_id === null) {
+            if (! $facebook->matchesPage($input['page_id'], $token)) {
+                throw ValidationException::withMessages(['page_access_token' => 'Facebook could not verify that this token belongs to the test Page.']);
+            }
+        }
+
+        $profile->update([
+            'facebook_test_page_id' => $input['page_id'],
+            'facebook_test_page_token' => $token,
+            'discord_reviewer_id' => $input['reviewer_id'],
+            'publish_time' => $input['publish_time'] ?? $current['publish_time'],
+        ]);
+
+        return $this->payload($this->publishingPayload($facebook->configurationFor($tenant->id()), $facebook));
+    }
+
+    private function publishingPayload(array $settings, MarketingFacebook $facebook): array
+    {
+        return [
+            'page_id' => $settings['page_id'],
+            'reviewer_id' => $settings['reviewer_id'],
+            'publish_time' => $settings['publish_time'],
+            'has_token' => filled($settings['token']),
+            'enabled' => $facebook->enabled($settings),
+        ];
     }
 
     public function channel(Request $request): JsonResponse
@@ -44,7 +91,7 @@ class MarketingPlanController extends ApiController
         return $this->payload(['channel_id' => $profile->discord_channel_id]);
     }
 
-    public function store(Request $request, Tenant $tenant, MarketingGenerator $generator, MarketingImages $images): JsonResponse
+    public function store(Request $request, Tenant $tenant, MarketingGenerator $generator, MarketingImages $images, MarketingFacebook $facebook): JsonResponse
     {
         $input = $request->validate(['brief' => ['nullable', 'string', 'max:500']]);
         $settings = AssistantSetting::query()->first();
@@ -52,7 +99,12 @@ class MarketingPlanController extends ApiController
             throw ValidationException::withMessages(['generation' => 'Configure a text AI provider in Assistant Settings to generate the plan.']);
         }
         abort_unless($images->available(), 503, 'Install Poppler on the queue worker to render marketing graphics.');
-        $plan = DB::transaction(function () use ($input, $settings): MarketingPlan {
+        $publishing = $facebook->configurationFor($tenant->id());
+        $page = $facebook->enabled($publishing) ? $publishing['page_id'] : null;
+        $time = $publishing['publish_time'];
+        abort_if($page !== null && ! preg_match('/\A(?:0[0-9]|1[0-1]):[0-5][0-9]\z/', $time), 422, 'Set a morning publishing time in HH:MM format.');
+
+        $plan = DB::transaction(function () use ($input, $settings, $page, $time): MarketingPlan {
             $profile = MarketingProfile::query()->lockForUpdate()->first();
             abort_if($profile === null, 422, 'Save your brand profile first.');
             abort_if(blank($profile->discord_channel_id) || blank($settings->discord_token), 422, 'Save the Marketing channel ID and connect your Discord bot first.');
@@ -62,6 +114,8 @@ class MarketingPlanController extends ApiController
                 'brief' => $input['brief'] ?? null,
                 'brand' => $profile->brand,
                 'discord_channel_id' => $profile->discord_channel_id,
+                'facebook_page_id' => $page,
+                'first_publish_at' => $page === null ? null : CarbonImmutable::tomorrow('Asia/Manila')->setTimeFromTimeString($time)->utc(),
             ]);
         });
 
@@ -124,6 +178,7 @@ class MarketingPlanController extends ApiController
         ]);
         $approved = DB::transaction(function () use ($plan, $input): MarketingPlan {
             $current = MarketingPlan::query()->lockForUpdate()->findOrFail($plan->id);
+            abort_if($current->facebook_page_id !== null, 409, 'Review each scheduled post in Discord.');
             abort_unless($current->status === 'ready', 409, 'Wait for all five images before approving a plan.');
             $drafts = $current->drafts()->whereKey($input['draft_ids'])->whereNotNull('image_path')->pluck('id')->all();
             if (count($drafts) !== count($input['draft_ids'])) {
@@ -145,6 +200,8 @@ class MarketingPlanController extends ApiController
     {
         $channel = MarketingProfile::query()->value('discord_channel_id');
         abort_if(blank($channel) || blank(AssistantSetting::query()->first()?->discord_token), 422, 'Check the Marketing Discord settings.');
+        abort_if($plan->first_publish_at !== null && $channel !== $plan->discord_channel_id, 409,
+            'Restore this plan’s original Discord review channel before retrying delivery.');
         abort_unless(MarketingPlan::query()->whereKey($plan->id)->where('status', 'ready')
             ->where('discord_status', 'failed')->update(['discord_status' => 'pending', 'discord_channel_id' => $channel]),
             409, 'This plan is not eligible for a Discord retry.');

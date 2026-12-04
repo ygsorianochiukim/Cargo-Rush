@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Marketing\Services;
 
+use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Marketing\Models\MarketingPlan;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -30,6 +31,13 @@ class MarketingDiscord
     public function send(MarketingPlan $plan, string $token): void
     {
         $reviewUrl = rtrim(config('app.frontend_url'), '/').'/marketing?plan='.$plan->id;
+        if ($plan->first_publish_at !== null) {
+            foreach ($plan->drafts as $draft) {
+                $this->sendDraft($plan, $draft, $token);
+            }
+
+            return;
+        }
         $embeds = [];
         $attachments = [];
         $request = $this->request($token);
@@ -64,6 +72,49 @@ class MarketingDiscord
         ]);
 
         $this->ensureSuccessful($response);
+    }
+
+    public function sendDraft(MarketingPlan $plan, MarketingDraft $draft, string $token): void
+    {
+        if ($draft->discord_review_message_id !== null) {
+            return;
+        }
+        $image = Storage::disk('local')->get($draft->image_path);
+        if ($image === null) {
+            throw new RuntimeException('A plan image is missing.');
+        }
+
+        $name = 'day-'.$draft->plan_day.'.jpg';
+        $buttons = [];
+        foreach (['confirm' => ['Confirm', 3], 'reject' => ['Reject', 4], 'retry' => ['Retry this day', 2]] as $action => [$label, $style]) {
+            $buttons[] = ['type' => 2, 'style' => $style, 'label' => $label,
+                'custom_id' => "marketing:{$draft->id}:{$draft->review_revision}:{$action}"];
+        }
+
+        $date = $draft->publish_at->setTimezone('Asia/Manila')->format('F j, Y, g:i A');
+        $url = rtrim(config('app.frontend_url'), '/').'/marketing?plan='.$plan->id;
+        $response = $this->request($token)->timeout(10)->attach('files[0]', $image, $name, ['Content-Type' => 'image/jpeg'])
+            ->post('https://discord.com/api/v10/channels/'.$plan->discord_channel_id.'/messages', [
+                'payload_json' => json_encode([
+                    'content' => "Facebook test Page · {$date} Manila time\n".$url,
+                    'embeds' => [[
+                        'title' => 'Day '.$draft->plan_day.' · '.Str::limit($draft->topic, 100),
+                        'description' => implode("\n\n", [$draft->content['hook'], $draft->content['caption'], $draft->content['cta']]),
+                        'image' => ['url' => 'attachment://'.$name],
+                    ]],
+                    'components' => [['type' => 1, 'components' => $buttons]],
+                    'attachments' => [['id' => 0, 'filename' => $name]],
+                    'allowed_mentions' => ['parse' => []],
+                    'nonce' => substr(hash('sha256', $draft->id.':'.$draft->review_revision.':'.$image), 0, 24),
+                    'enforce_nonce' => true,
+                ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            ]);
+        $this->ensureSuccessful($response);
+        $id = $response->json('id');
+        if (! is_string($id) || ! preg_match('/\A[0-9]{17,20}\z/', $id)) {
+            throw new RuntimeException('Discord did not return a review message ID.');
+        }
+        $draft->forceFill(['discord_review_message_id' => $id])->saveOrFail();
     }
 
     private function request(string $token): PendingRequest

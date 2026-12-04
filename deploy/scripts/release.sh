@@ -44,21 +44,39 @@ fail() { printf '\033[1;31m!!!\033[0m %s\n' "$*" >&2; exit 1; }
 # ---------------------------------------------------------------------------
 # Keys the deploy job sets from GitHub (see "Render .env overrides" in
 # .github/workflows/deploy.yml). Each KEY=VALUE replaces that key's line in
-# shared/.env, or is appended if the key is new; every other line — comments,
-# APP_KEY, DB_PASSWORD — is left exactly as it was. Later lines in the file
-# win, so ENV_OVERRIDES beats the derived host keys.
+# shared/.env, or is appended if the key is new. Later override lines win.
+# Production marketing defaults are added only when the key is absent from
+# both shared/.env and the GitHub overrides.
 OVERRIDES="$RELEASE_DIR/env.overrides"
-if [ -f "$OVERRIDES" ]; then
-  log "Applying .env overrides from GitHub"
+if [ -f "$OVERRIDES" ] || [ "$ENV_NAME" = production ]; then
+  log "Applying shared .env settings"
   tmp="$(mktemp "$SHARED_DIR/.env.XXXXXX")"
-  awk '
-    function key(line) { return match(line, /^[A-Za-z_][A-Za-z0-9_]*=/) ? substr(line, 1, RLENGTH - 1) : "" }
-    NR == FNR { k = key($0); if (k != "") { if (!(k in val)) order[++n] = k; val[k] = $0 }; next }
-    { k = key($0) }
+  overrides_input=/dev/null
+  [ ! -f "$OVERRIDES" ] || overrides_input="$OVERRIDES"
+  awk -v environment="$ENV_NAME" '
+    function key(line, name) {
+      if (!match(line, /^[[:blank:]]*(export[[:blank:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:blank:]]*=/)) return ""
+      name = substr(line, 1, RLENGTH - 1)
+      sub(/^[[:blank:]]*(export[[:blank:]]+)?/, "", name)
+      sub(/[[:blank:]]+$/, "", name)
+      return name
+    }
+    function default_value(k, value) {
+      if (!(k in existing) && !(k in val)) print k "=" value
+    }
+    FILENAME == ARGV[1] { k = key($0); if (k != "") { if (!(k in val)) order[++n] = k; val[k] = $0 }; next }
+    { k = key($0); if (k != "") existing[k] = 1 }
     k != "" && (k in val) { if (!(k in done)) { print val[k]; done[k] = 1 }; next }
     { print }
-    END { for (i = 1; i <= n; i++) if (!(order[i] in done)) print val[order[i]] }
-  ' "$OVERRIDES" "$SHARED_DIR/.env" > "$tmp"
+    END {
+      for (i = 1; i <= n; i++) if (!(order[i] in done)) print val[order[i]]
+      if (environment == "production") {
+        default_value("MARKETING_FACEBOOK_TEST_PAGE_ID", "842180178984507")
+        default_value("MARKETING_FACEBOOK_TEST_COMPANY_ID", "01m3rbjg5gz2a183am7n069kc7")
+        default_value("MARKETING_PUBLISH_TIME", "09:00")
+      }
+    }
+  ' "$overrides_input" "$SHARED_DIR/.env" > "$tmp"
   rm -f "$OVERRIDES"
 
   if cmp -s "$tmp" "$SHARED_DIR/.env"; then

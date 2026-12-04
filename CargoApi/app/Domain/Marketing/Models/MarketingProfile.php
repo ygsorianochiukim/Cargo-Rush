@@ -12,7 +12,9 @@ class MarketingProfile extends Model
 {
     use BelongsToCompany, HasUlids;
 
-    protected $fillable = ['brand', 'discord_channel_id'];
+    protected $fillable = ['brand', 'discord_channel_id', 'facebook_test_page_id', 'facebook_test_page_token', 'discord_reviewer_id', 'publish_time'];
 
-    protected $casts = ['brand' => 'array'];
+    protected $hidden = ['facebook_test_page_token'];
+
+    protected $casts = ['brand' => 'array', 'facebook_test_page_token' => 'encrypted'];
 }

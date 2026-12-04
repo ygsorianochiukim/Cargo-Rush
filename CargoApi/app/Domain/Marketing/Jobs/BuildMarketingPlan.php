@@ -71,7 +71,12 @@ class BuildMarketingPlan implements ShouldQueue
                         $plan->brief ?? 'Suggest five relevant Facebook topics for our logistics business.', true, plan: true);
                     DB::transaction(function () use ($plan, $drafts): void {
                         foreach ($drafts as $index => $draft) {
-                            $plan->drafts()->create([...$draft, 'plan_day' => $index + 1]);
+                            $plan->drafts()->create([
+                                ...$draft,
+                                'plan_day' => $index + 1,
+                                'publish_at' => $plan->first_publish_at?->addDays($index),
+                                'review_status' => $plan->first_publish_at === null ? null : 'pending',
+                            ]);
                         }
                     });
                 }

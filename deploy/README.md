@@ -216,6 +216,13 @@ To apply a change without a code change: **Actions → Deploy → Run workflow**
 on the branch. Removing a key from `ENV_OVERRIDES` does not delete it from the
 server — set it to the value you want instead.
 
+Production deploys also fill in absent marketing defaults for the RP Inquiry
+test Page, the CargoRush company, and 09:00 Manila time. Staging does not receive
+these production defaults. To manage credentials from GitHub, use the
+`MARKETING_FACEBOOK_TEST_PAGE_TOKEN` environment secret and the
+`MARKETING_DISCORD_REVIEWER_ID` environment variable. Existing server values
+are kept when those GitHub entries are blank. `ENV_OVERRIDES` takes precedence.
+
 `SSH_KNOWN_HOSTS` is a secret rather than an `ssh-keyscan` at deploy time on
 purpose: keyscan trusts whatever answers on the night, which is not
 verification.
@@ -260,6 +267,20 @@ git push origin staging
 ```
 
 Watch it under Actions. The run ends with a `GET /up -> 200`.
+
+## Facebook test Page publishing
+
+After deploying the API, web app and Discord bot, open **Marketing → Five-day
+plans → Facebook test Page publishing**. Save the test Page ID, Page access
+token and Discord reviewer user ID. CargoRush uses the signed-in company and
+defaults to 09:00 Manila time. The token is stored encrypted and can be replaced
+in the form. The Meta token needs the Page content creation task and
+`pages_manage_posts`, `pages_read_engagement` and `pages_show_list` permissions.
+
+Generate a new plan to get the Discord review buttons. Its first posting slot
+is the next morning, and the Laravel scheduler and queue worker publish
+confirmed posts on their dates. Existing environment settings serve as a
+fallback for the configured company until its settings are saved in Marketing.
 
 ## Day-to-day
 

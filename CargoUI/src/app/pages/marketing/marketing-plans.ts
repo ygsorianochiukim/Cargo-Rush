@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -15,6 +16,9 @@ interface PlanDraft {
   topic: string;
   content: { hook: string; caption: string; cta: string };
   trend: { topic: string; source: string; url?: string } | null;
+  review_revision?: number;
+  review_status?: 'pending' | 'rejected' | 'retrying' | 'scheduled' | 'publishing' | 'published' | 'publish_failed' | 'missed' | null;
+  publish_at?: string | null;
 }
 
 interface Plan {
@@ -26,6 +30,7 @@ interface Plan {
   failure_reason?: string | null;
   drafts?: PlanDraft[];
   created_at: string;
+  first_publish_at?: string | null;
 }
 
 interface Settings {
@@ -33,13 +38,22 @@ interface Settings {
   text_configured: boolean;
   renderer_available: boolean;
   discord_configured: boolean;
+  publishing: PublishingSettings;
   plans: Plan[];
+}
+
+interface PublishingSettings {
+  page_id: string | null;
+  reviewer_id: string | null;
+  publish_time: string;
+  has_token: boolean;
+  enabled: boolean;
 }
 
 @Component({
   selector: 'app-marketing-plans',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, Field, FormsModule, RouterLink],
+  imports: [Card, DatePipe, Field, FormsModule, RouterLink],
   templateUrl: './marketing-plans.html',
 })
 export class MarketingPlans {
@@ -51,6 +65,10 @@ export class MarketingPlans {
   protected readonly settings = signal<Settings | null>(null);
   protected readonly channel = signal('');
   protected readonly brief = signal('');
+  protected readonly pageId = signal('');
+  protected readonly reviewerId = signal('');
+  protected readonly pageAccessToken = signal('');
+  protected readonly publishTime = signal('09:00');
   protected readonly plans = signal<Plan[]>([]);
   protected readonly plan = signal<Plan | null>(null);
   protected readonly selected = signal<string[]>([]);
@@ -66,17 +84,27 @@ export class MarketingPlans {
   protected readonly canGenerate = computed(() => this.brandSaved() && this.settings()?.text_configured && this.settings()?.renderer_available
     && this.settings()?.discord_configured && !!this.settings()?.channel_id
     && !this.plans().some(({ status }) => status === 'queued' || status === 'generating'));
-  private readonly readyId = computed(() => this.plan()?.status === 'ready' ? this.plan()?.id : null);
+  protected readonly reviewLabels = {
+    pending: 'Awaiting review', rejected: 'Rejected', retrying: 'Regenerating', scheduled: 'Scheduled',
+    publishing: 'Publishing', published: 'Published', publish_failed: 'Check Facebook delivery', missed: 'Missed posting date',
+  };
+  private readonly imageKey = computed(() => {
+    const plan = this.plan();
+    return plan?.status === 'ready' ? plan.drafts?.map((draft) => `${draft.id}:${draft.review_revision ?? 1}`).join(',') : null;
+  });
   private readonly pollingId = computed(() => {
     const plan = this.plan();
     return plan && (plan.status === 'queued' || plan.status === 'generating'
-      || (plan.status === 'ready' && ['pending', 'sending'].includes(plan.discord_status))) ? plan.id : null;
+      || (plan.status === 'ready' && (plan.first_publish_at || ['pending', 'sending'].includes(plan.discord_status)))) ? plan.id : null;
   });
 
   constructor() {
     this.request(this.api.get<Settings>('marketing/plans'), (settings) => {
       this.settings.set(settings);
       this.channel.set(settings.channel_id ?? '');
+      this.pageId.set(settings.publishing.page_id ?? '');
+      this.reviewerId.set(settings.publishing.reviewer_id ?? '');
+      this.publishTime.set(settings.publishing.publish_time);
       this.plans.set(settings.plans);
       const id = this.route.snapshot.queryParamMap.get('plan') ?? settings.plans[0]?.id;
       if (id) this.open(id);
@@ -92,11 +120,11 @@ export class MarketingPlans {
       cleanup(() => updates.unsubscribe());
     });
     effect((cleanup) => {
-      const id = this.readyId();
+      const key = this.imageKey();
       this.images.set({});
       this.imageErrors.set([]);
       const urls: string[] = [];
-      const requests = (id ? untracked(this.plan)?.drafts ?? [] : []).map((draft) =>
+      const requests = (key ? untracked(this.plan)?.drafts ?? [] : []).map((draft) =>
         this.api.blob(`marketing/drafts/${draft.id}/image`).subscribe({
           next: (image) => {
             const url = URL.createObjectURL(image);
@@ -124,6 +152,20 @@ export class MarketingPlans {
       this.settings.update((settings) => settings && { ...settings, channel_id: result.channel_id });
       this.channel.set(result.channel_id);
       this.notice.set('Discord review channel saved.');
+    });
+  }
+
+  protected savePublishing(): void {
+    const token = this.pageAccessToken().trim();
+    this.request(this.api.put<PublishingSettings>('marketing/plans/publishing', {
+      page_id: this.pageId().trim(),
+      reviewer_id: this.reviewerId().trim(),
+      publish_time: this.publishTime(),
+      ...(token ? { page_access_token: token } : {}),
+    }), (publishing) => {
+      this.settings.update((settings) => settings && { ...settings, publishing });
+      this.pageAccessToken.set('');
+      this.notice.set('Facebook publishing settings saved.');
     });
   }
 
