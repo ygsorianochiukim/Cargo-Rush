@@ -8,6 +8,7 @@ import { CargoApiError, CargoClient } from "./cargo.js";
 import { privateTextChannel } from "./channels.js";
 import { loadConfig } from "./config.js";
 import { FinanceReports } from "./finance-reports.js";
+import { reviewMarketingPost } from "./marketing-review.js";
 import { ConversationMemory, KeyedQueue } from "./memory.js";
 import { OFFICE_AGENT_TOPIC_PREFIX, officeAgentTopic, provisionOfficeAgents } from "./office-agents.js";
 import { CredentialStore, pair } from "./pairing.js";
@@ -311,6 +312,7 @@ function newDiscordClient(): Client {
   });
   client.on(Events.InteractionCreate, (interaction) => {
     void receipts.interact(interaction).catch(() => console.error("Receipt interaction failed."));
+    void reviewMarketingPost(interaction, cargo).catch(() => console.error("Marketing review interaction failed."));
   });
 
   return client;

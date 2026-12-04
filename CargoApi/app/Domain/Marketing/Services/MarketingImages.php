@@ -29,8 +29,14 @@ class MarketingImages
 
     public function generate(Company $company, MarketingPlan $plan, MarketingDraft $draft): void
     {
+        $draft->forceFill(['image_path' => $this->storeGraphic($company, $plan, $draft)])->saveOrFail();
+    }
+
+    public function storeGraphic(Company $company, MarketingPlan $plan, MarketingDraft $draft): string
+    {
         $bytes = $this->render($company, $draft);
-        $path = "marketing/{$company->id}/{$plan->id}/day-{$draft->plan_day}.jpg";
+        $suffix = $draft->review_revision > 1 ? '-v'.$draft->review_revision : '';
+        $path = "marketing/{$company->id}/{$plan->id}/day-{$draft->plan_day}{$suffix}.jpg";
         try {
             $saved = Storage::disk('local')->put($path, $bytes);
         } catch (FilesystemException $error) {
@@ -38,7 +44,8 @@ class MarketingImages
             $saved = false;
         }
         abort_unless($saved, 502, 'The worker could not save the post graphic. Check private storage permissions before retrying.');
-        $draft->forceFill(['image_path' => $path])->save();
+
+        return $path;
     }
 
     public function render(Company $company, MarketingDraft $draft): string

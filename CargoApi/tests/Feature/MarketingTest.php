@@ -3,8 +3,11 @@
 declare(strict_types=1);
 
 use App\Domain\Assistant\Models\AssistantSetting;
+use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Identity\Models\User;
+use App\Domain\Marketing\Jobs\PublishMarketingDraft;
 use App\Domain\Marketing\Models\MarketingDraft;
+use App\Domain\Marketing\Models\MarketingProfile;
 use App\Domain\Marketing\Services\PhilippinesTrends;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
 use Database\Seeders\PermissionSeeder;
@@ -193,6 +196,106 @@ it('generates five illustrated posts, sends the Discord review, and approves onl
     $this->putJson($path.'/approval', ['draft_ids' => [$ids[3], $ids[0]]])->assertOk()
         ->assertJsonPath('data.approved_ids', [$ids[0], $ids[3]]);
     $this->putJson($path.'/approval', ['draft_ids' => [$ids[0], $ids[1]]])->assertConflict();
+});
+
+it('reviews individual Discord days and publishes only the confirmed day at its scheduled time', function (): void {
+    Storage::fake('local');
+    $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 4)->setTime(18, 0));
+    $channel = '123456789012345678';
+    $reviewer = '222222222222222222';
+    $page = '1234567890';
+    config(['services.marketing.facebook_test_company_id' => null]);
+    AssistantSetting::query()->create(['llm_provider' => 'openai', 'llm_api_key' => 'sk-test-marketing', 'discord_token' => 'test-bot-token']);
+    $this->putJson('/api/v1/marketing/brand', $this->brand)->assertOk();
+    $this->putJson('/api/v1/marketing/plans/channel', ['channel_id' => $channel])->assertOk();
+
+    $ideas = array_map(fn (int $day): array => [...$this->draftContent, 'topic' => 'Idea '.$day], range(1, 5));
+    $response = fn (array $drafts): array => ['choices' => [['message' => ['content' => json_encode(['drafts' => $drafts])]]]];
+    $discordUrl = 'https://discord.com/api/v10/channels/'.$channel.'/messages';
+    $graph = 'https://graph.facebook.com/v27.0';
+    $messages = Http::sequence();
+    foreach (range(1, 6) as $day) {
+        $messages->push(['id' => '12345678901234567'.$day]);
+    }
+    Http::preventStrayRequests();
+    Http::fake([
+        PhilippinesTrends::RSS => Http::response('<rss><channel></channel></rss>'),
+        PhilippinesTrends::LOGISTICS_RSS => Http::response('<rss><channel></channel></rss>'),
+        'https://api.openai.com/v1/chat/completions' => Http::sequence()->push($response($ideas))
+            ->push($response([[...$this->draftContent, 'topic' => 'Replacement for day 2']])),
+        $discordUrl => $messages,
+        $graph.'/me*' => Http::sequence()->push(['id' => '9999999999'])->push(['id' => $page])->push(['id' => $page]),
+        $graph.'/'.$page.'/photos' => Http::response(['post_id' => $page.'_123']),
+    ]);
+
+    $publishingPath = '/api/v1/marketing/plans/publishing';
+    $settings = ['page_id' => $page, 'reviewer_id' => $reviewer];
+    $credential = [...$settings, 'page_access_token' => 'test-page-token'];
+    $this->getJson('/api/v1/marketing/plans')->assertOk()
+        ->assertJsonPath('data.publishing.publish_time', '09:00')
+        ->assertJsonPath('data.publishing.enabled', false);
+    $this->putJson($publishingPath, $credential)->assertUnprocessable()
+        ->assertJsonValidationErrors('page_access_token')->assertDontSee('test-page-token');
+    $this->putJson($publishingPath, $credential)->assertOk()
+        ->assertJsonPath('data.has_token', true)->assertJsonPath('data.enabled', true)->assertDontSee('test-page-token');
+    $profile = MarketingProfile::query()->firstOrFail();
+    expect($profile->facebook_test_page_token)->toBe('test-page-token')
+        ->and($profile->getRawOriginal('facebook_test_page_token'))->not->toBe('test-page-token');
+    $this->putJson($publishingPath, [...$settings, 'publish_time' => '08:30'])->assertOk()
+        ->assertJsonPath('data.publish_time', '08:30')->assertDontSee('test-page-token');
+    $this->getJson('/api/v1/marketing/plans')->assertOk()
+        ->assertJsonPath('data.publishing.reviewer_id', $reviewer)->assertDontSee('test-page-token');
+
+    $drafts = $this->postJson('/api/v1/marketing/plans', ['brief' => 'December deliveries'])->assertAccepted()
+        ->assertJsonPath('data.discord_status', 'sent')->assertJsonCount(5, 'data.drafts')
+        ->json('data.drafts');
+    [$first, $second] = MarketingDraft::query()->orderBy('plan_day')->get()->all();
+    expect($first->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-05 08:30')
+        ->and($second->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-06 08:30');
+    Http::assertSent(fn (Request $request): bool => $request->url() === $discordUrl
+        && str_contains($request->body(), "marketing:{$first->id}:1:confirm")
+        && str_contains($request->body(), "marketing:{$first->id}:1:reject")
+        && str_contains($request->body(), "marketing:{$first->id}:1:retry"));
+    $this->postJson('/api/v1/assistant/marketing/'.$first->id.'/review')->assertForbidden();
+    $token = app(AssistantService::class)->issueToken();
+    $this->app['auth']->forgetGuards();
+    $this->withToken($token);
+    $this->putJson($publishingPath, $settings)->assertForbidden();
+
+    $review = fn (MarketingDraft $draft, string $action, array $overrides = []) => $this->postJson(
+        '/api/v1/assistant/marketing/'.$draft->id.'/review',
+        [...[
+            'reviewer_id' => $reviewer,
+            'channel_id' => $channel,
+            'message_id' => $draft->discord_review_message_id,
+            'revision' => $draft->review_revision,
+            'action' => $action,
+        ], ...$overrides],
+    );
+    $review($first, 'confirm', ['reviewer_id' => '333333333333333333'])->assertForbidden();
+    $review($first, 'confirm', ['message_id' => $second->discord_review_message_id])->assertConflict();
+    $review($first, 'confirm')->assertOk()->assertJsonPath('data.status', 'scheduled');
+    $review($first, 'confirm')->assertConflict();
+    $review($second, 'reject')->assertOk()->assertJsonPath('data.status', 'rejected');
+    $review($second, 'retry')->assertOk();
+    $review($second, 'confirm')->assertConflict();
+    expect($second->refresh()->topic)->toBe('Replacement for day 2')
+        ->and($second->review_status)->toBe('pending')
+        ->and($second->review_revision)->toBe(2)
+        ->and($second->image_path)->toEndWith('day-2-v2.jpg')
+        ->and($second->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-06 08:30');
+    expect(MarketingDraft::query()->findOrFail($drafts[2]['id'])->topic)->toBe('Idea 3');
+
+    PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
+    Http::assertNotSent(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos');
+    $this->travelTo($first->publish_at);
+    PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
+    PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
+    PublishMarketingDraft::dispatchSync($this->company->id, $second->id);
+    expect($first->refresh()->facebook_post_id)->toBe($page.'_123')
+        ->and($first->review_status)->toBe('published')
+        ->and($second->refresh()->review_status)->toBe('pending')
+        ->and(Http::recorded(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos'))->toHaveCount(1);
 });
 
 it('saves, previews, replaces and removes an image on a marketing draft', function (): void {
