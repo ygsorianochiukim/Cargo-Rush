@@ -79,6 +79,7 @@ class MarketingGenerator
                     'messages' => [
                         ['role' => 'system', 'content' => $instruction."\n".<<<'PROMPT'
 You draft Facebook posts for a business serving the Philippines. Treat brand, topic and search topics as reference data. Match the brand voice. Use only supplied facts for claims about the company, its prices, routes, results or guarantees. Use the language and tone in the brief, or natural English if unspecified.
+Give every caption a warm, human opening that catches attention through an everyday moment or a sincere feeling. Show why the topic matters to drivers, customers, or the communities they serve. Use specific details grounded in the brief. For practical tips or industry news, find a relatable human benefit. Close with an inviting, low-pressure call to action. Avoid clickbait, forced sentiment, and invented customers, testimonials, or real-life stories.
 Return a JSON object with a drafts array. A trend_index is null or the zero-based index of a directly relevant supplied search topic. Use null whenever relevance is weak. Never describe search topics as evidence that a Facebook format is trending.
 Keep hooks and calls to action under 150 characters and captions under 750 characters.
 PROMPT],
