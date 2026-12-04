@@ -52,6 +52,7 @@ use App\Domain\Incident\Controllers\DriverIncidentController;
 use App\Domain\Incident\Controllers\IncidentController;
 use App\Domain\Inspection\Controllers\InspectionController;
 use App\Domain\Marketing\Controllers\MarketingController;
+use App\Domain\Marketing\Controllers\MarketingPlanController;
 use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
 use App\Domain\Payroll\Controllers\CrewPayReportController;
@@ -1233,6 +1234,14 @@ Route::prefix('v1')->group(function (): void {
             Route::post('drafts', [MarketingController::class, 'generate'])->middleware('throttle:marketing-generation');
             Route::put('drafts/{draft}', [MarketingController::class, 'updateDraft'])->whereUlid('draft');
             Route::get('drafts/{draft}/image', [MarketingController::class, 'draftImage'])->whereUlid('draft');
+            Route::get('plans', [MarketingPlanController::class, 'index']);
+            Route::put('plans/channel', [MarketingPlanController::class, 'channel']);
+            Route::get('plans/discord-check', [MarketingPlanController::class, 'checkDiscord'])->middleware('throttle:10,1');
+            Route::post('plans', [MarketingPlanController::class, 'store'])->middleware('throttle:marketing-generation');
+            Route::get('plans/{plan}', [MarketingPlanController::class, 'show'])->whereUlid('plan');
+            Route::post('plans/{plan}/retry', [MarketingPlanController::class, 'restart'])->whereUlid('plan')->middleware('throttle:marketing-generation');
+            Route::put('plans/{plan}/approval', [MarketingPlanController::class, 'approve'])->whereUlid('plan');
+            Route::post('plans/{plan}/discord', [MarketingPlanController::class, 'retryDiscord'])->whereUlid('plan')->middleware('throttle:marketing-generation');
         });
 
         Route::middleware('permission:'.Permission::DEVELOPER_ACCESS)->prefix('automation')->group(function (): void {

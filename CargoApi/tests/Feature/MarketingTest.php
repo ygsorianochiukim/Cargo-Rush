@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Identity\Models\User;
 use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Marketing\Services\PhilippinesTrends;
@@ -10,6 +11,7 @@ use Database\Seeders\PermissionSeeder;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function (): void {
@@ -109,6 +111,88 @@ it('reports missing AI configuration before making external requests', function 
         ->assertUnprocessable()
         ->assertJsonValidationErrors('generation');
     Http::assertNothingSent();
+});
+
+it('checks the saved Discord token and channel without posting a message', function (): void {
+    $channel = '123456789012345678';
+    $this->putJson('/api/v1/marketing/brand', $this->brand)->assertOk();
+    $this->putJson('/api/v1/marketing/plans/channel', ['channel_id' => $channel])->assertOk();
+    AssistantSetting::query()->create(['discord_token' => 'test-bot-token']);
+
+    $url = 'https://discord.com/api/v10/channels/'.$channel;
+    Http::preventStrayRequests();
+    Http::fake([$url => Http::sequence()
+        ->pushStatus(401)->push(['code' => 50001], 403)->push(['type' => 2])->push(['type' => 0])]);
+
+    $check = '/api/v1/marketing/plans/discord-check';
+    $this->getJson($check)->assertStatus(502)->assertJsonPath('message', 'Discord rejected the bot token. Update it in Assistant Settings, then retry delivery.');
+    $this->getJson($check)->assertStatus(502)->assertJsonPath('message', 'The bot cannot access this Discord channel. Grant it View Channel and retry.');
+    $this->getJson($check)->assertUnprocessable();
+    $this->getJson($check)->assertOk()->assertJsonPath('data.accessible', true);
+    Http::assertSentCount(4);
+    Http::assertSent(fn (Request $request): bool => $request->method() === 'GET' && $request->url() === $url
+        && $request->hasHeader('Authorization', 'Bot test-bot-token'));
+});
+
+it('generates five illustrated posts, sends the Discord review, and approves only two or three posts', function (): void {
+    Storage::fake('local');
+    $channel = '123456789012345678';
+    AssistantSetting::query()->create(['llm_provider' => 'openai', 'llm_api_key' => 'sk-test-marketing', 'discord_token' => 'test-bot-token']);
+    $this->putJson('/api/v1/marketing/brand', $this->brand)->assertOk();
+    $this->putJson('/api/v1/marketing/plans/channel', ['channel_id' => $channel])->assertOk();
+
+    $ideas = array_map(fn (int $day): array => [
+        ...$this->draftContent, 'format' => 'photo', 'topic' => 'Idea '.$day, 'trend_index' => $day === 1 ? 0 : null,
+    ], range(1, 5));
+    $discordUrl = 'https://discord.com/api/v10/channels/'.$channel.'/messages';
+    Http::preventStrayRequests();
+    Http::fake([
+        PhilippinesTrends::RSS => Http::response('<rss><channel><item><title>Retail deliveries</title></item></channel></rss>'),
+        PhilippinesTrends::LOGISTICS_RSS => Http::response('<rss><channel><item><title>Freight planning</title><source>Local publisher</source><link>https://news.google.com/rss/articles/test</link><pubDate>'.now()->subDay()->toRfc2822String().'</pubDate></item></channel></rss>'),
+        'https://api.openai.com/v1/chat/completions' => Http::response([
+            'choices' => [['message' => ['content' => json_encode(['drafts' => $ideas], JSON_THROW_ON_ERROR)]]],
+        ]),
+        $discordUrl => Http::sequence()->pushStatus(401)->push(['id' => '123456789012345679']),
+    ]);
+
+    $process = clone Process::getFacadeRoot();
+    Process::fake(['*' => Process::result(exitCode: 1)]);
+    try {
+        $this->postJson('/api/v1/marketing/plans', ['brief' => 'Holiday logistics'])->assertStatus(502);
+    } finally {
+        Process::swap($process);
+    }
+    $failed = $this->getJson('/api/v1/marketing/plans')->assertOk()
+        ->assertJsonPath('data.plans.0.status', 'failed')
+        ->assertJsonPath('data.plans.0.failure_reason', 'The HTML layout could not be converted to a post image. Check Poppler and retry the plan.')
+        ->json('data.plans.0.id');
+
+    $plan = $this->postJson('/api/v1/marketing/plans/'.$failed.'/retry')->assertAccepted()
+        ->assertJsonPath('data.status', 'ready')
+        ->assertJsonPath('data.failure_reason', 'Discord rejected the bot token. Update it in Assistant Settings, then retry delivery.')
+        ->assertJsonPath('data.discord_status', 'failed')
+        ->assertJsonPath('data.drafts.0.trend.topic', 'Freight planning')
+        ->assertJsonPath('data.drafts.0.trend.url', 'https://news.google.com/rss/articles/test')
+        ->assertJsonPath('data.drafts.4.has_image', true)
+        ->assertJsonCount(5, 'data.drafts')
+        ->json('data');
+    $path = '/api/v1/marketing/plans/'.$plan['id'];
+    $ids = array_column($plan['drafts'], 'id');
+
+    $this->postJson($path.'/discord')->assertAccepted()->assertJsonPath('data.discord_status', 'sent')
+        ->assertJsonPath('data.failure_reason', null);
+    Http::assertSentCount(5);
+    Http::assertSent(fn (Request $request): bool => $request->url() === $discordUrl
+        && $request->hasHeader('Authorization', 'Bot test-bot-token')
+        && str_contains($request->body(), 'day-5.jpg')
+        && str_contains($request->body(), '/marketing?plan='.$plan['id']));
+    $image = $this->get('/api/v1/marketing/drafts/'.$ids[0].'/image')->assertOk()->streamedContent();
+    expect(array_slice(getimagesizefromstring($image), 0, 3))->toBe([1080, 1080, IMAGETYPE_JPEG]);
+    $this->putJson($path.'/approval', ['draft_ids' => [$ids[0]]])->assertUnprocessable();
+    $this->putJson($path.'/approval', ['draft_ids' => array_slice($ids, 0, 4)])->assertUnprocessable();
+    $this->putJson($path.'/approval', ['draft_ids' => [$ids[3], $ids[0]]])->assertOk()
+        ->assertJsonPath('data.approved_ids', [$ids[0], $ids[3]]);
+    $this->putJson($path.'/approval', ['draft_ids' => [$ids[0], $ids[1]]])->assertConflict();
 });
 
 it('saves, previews, replaces and removes an image on a marketing draft', function (): void {

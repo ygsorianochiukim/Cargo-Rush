@@ -33,6 +33,10 @@ return [
         'webhook_token' => env('INVOICE_EMAIL_WEBHOOK_TOKEN'),
     ],
 
+    'marketing' => [
+        'pdftoppm' => env('MARKETING_PDFTOPPM'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
