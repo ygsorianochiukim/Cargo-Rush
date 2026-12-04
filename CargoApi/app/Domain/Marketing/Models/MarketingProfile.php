@@ -12,7 +12,7 @@ class MarketingProfile extends Model
 {
     use BelongsToCompany, HasUlids;
 
-    protected $fillable = ['brand'];
+    protected $fillable = ['brand', 'discord_channel_id'];
 
     protected $casts = ['brand' => 'array'];
 }

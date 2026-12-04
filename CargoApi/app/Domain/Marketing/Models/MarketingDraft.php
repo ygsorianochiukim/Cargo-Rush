@@ -15,9 +15,9 @@ class MarketingDraft extends Model
 
     public const FORMATS = ['photo', 'carousel', 'reel', 'text'];
 
-    protected $fillable = ['topic', 'content', 'trend'];
+    protected $fillable = ['topic', 'content', 'trend', 'plan_day'];
 
-    protected $visible = ['id', 'topic', 'content', 'trend', 'updated_at', 'has_image'];
+    protected $visible = ['id', 'topic', 'content', 'trend', 'updated_at', 'has_image', 'plan_day'];
 
     protected $appends = ['has_image'];
 
