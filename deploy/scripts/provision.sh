@@ -161,7 +161,7 @@ if ! have_php_packages; then
   exit 78
 fi
 packages=(
-  nginx mysql-server rsync curl git unzip acl
+  nginx mysql-server rsync curl git unzip acl poppler-utils
   "php${PHP_VERSION}-fpm"
   "php${PHP_VERSION}-cli"
   "php${PHP_VERSION}-mysql"

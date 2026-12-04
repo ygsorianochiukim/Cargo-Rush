@@ -1,0 +1,161 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Marketing\Controllers;
+
+use App\Domain\Assistant\Models\AssistantSetting;
+use App\Domain\Marketing\Jobs\BuildMarketingPlan;
+use App\Domain\Marketing\Models\MarketingPlan;
+use App\Domain\Marketing\Models\MarketingProfile;
+use App\Domain\Marketing\Services\MarketingDiscord;
+use App\Domain\Marketing\Services\MarketingGenerator;
+use App\Domain\Marketing\Services\MarketingImages;
+use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Tenancy\Support\Tenant;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Throwable;
+
+class MarketingPlanController extends ApiController
+{
+    public function index(MarketingGenerator $generator, MarketingImages $images): JsonResponse
+    {
+        $settings = AssistantSetting::query()->first();
+
+        return $this->payload([
+            'channel_id' => MarketingProfile::query()->value('discord_channel_id'),
+            'text_configured' => $generator->configured($settings),
+            'renderer_available' => $images->available(),
+            'discord_configured' => filled($settings?->discord_token),
+            'plans' => MarketingPlan::query()->latest()->latest('id')->limit(10)->get(),
+        ]);
+    }
+
+    public function channel(Request $request): JsonResponse
+    {
+        $input = $request->validate(['channel_id' => ['required', 'string', 'regex:/\A[0-9]{17,20}\z/']]);
+        $profile = MarketingProfile::query()->first();
+        abort_if($profile === null, 422, 'Save the brand profile before setting the Discord channel.');
+        $profile->update(['discord_channel_id' => $input['channel_id']]);
+
+        return $this->payload(['channel_id' => $profile->discord_channel_id]);
+    }
+
+    public function store(Request $request, Tenant $tenant, MarketingGenerator $generator, MarketingImages $images): JsonResponse
+    {
+        $input = $request->validate(['brief' => ['nullable', 'string', 'max:500']]);
+        $settings = AssistantSetting::query()->first();
+        if (! $generator->configured($settings)) {
+            throw ValidationException::withMessages(['generation' => 'Configure a text AI provider in Assistant Settings to generate the plan.']);
+        }
+        abort_unless($images->available(), 503, 'Install Poppler on the queue worker to render marketing graphics.');
+        $plan = DB::transaction(function () use ($input, $settings): MarketingPlan {
+            $profile = MarketingProfile::query()->lockForUpdate()->first();
+            abort_if($profile === null, 422, 'Save your brand profile first.');
+            abort_if(blank($profile->discord_channel_id) || blank($settings->discord_token), 422, 'Save the Marketing channel ID and connect your Discord bot first.');
+            abort_if(MarketingPlan::query()->whereIn('status', ['queued', 'generating'])->exists(), 409, 'A five-day plan is already being generated.');
+
+            return MarketingPlan::query()->create([
+                'brief' => $input['brief'] ?? null,
+                'brand' => $profile->brand,
+                'discord_channel_id' => $profile->discord_channel_id,
+            ]);
+        });
+
+        return $this->queue($plan, $tenant);
+    }
+
+    public function checkDiscord(MarketingDiscord $discord): JsonResponse
+    {
+        $channel = MarketingProfile::query()->value('discord_channel_id');
+        $token = AssistantSetting::query()->first()?->discord_token;
+        abort_if(blank($channel), 422, 'Save the Marketing channel ID first.');
+        abort_if(blank($token), 422, 'Save the Discord bot token in Assistant Settings first.');
+        $discord->checkChannel($channel, $token);
+
+        return $this->payload(['accessible' => true]);
+    }
+
+    public function show(MarketingPlan $plan): JsonResponse
+    {
+        return $this->payload($plan->load('drafts')->toArray());
+    }
+
+    public function restart(MarketingPlan $plan, Tenant $tenant, MarketingGenerator $generator, MarketingImages $images): JsonResponse
+    {
+        $settings = AssistantSetting::query()->first();
+        abort_if(! $plan->drafts()->exists() && ! $generator->configured($settings), 422, 'Configure a text AI provider in Assistant Settings first.');
+        abort_unless($images->available(), 503, 'Install Poppler on the queue worker to render marketing graphics.');
+
+        DB::transaction(function () use ($plan): void {
+            $profile = MarketingProfile::query()->lockForUpdate()->first();
+            abort_if(blank($profile?->discord_channel_id), 422, 'Save the Marketing Discord channel first.');
+            abort_if(MarketingPlan::query()->whereIn('status', ['queued', 'generating'])->exists(), 409, 'A five-day plan is already being generated.');
+            abort_unless(MarketingPlan::query()->whereKey($plan->id)->where('status', 'failed')->update([
+                'status' => 'queued', 'discord_status' => 'pending', 'failure_reason' => null,
+                'discord_channel_id' => $profile->discord_channel_id,
+            ]), 409, 'Only a failed plan can be restarted.');
+        });
+
+        return $this->queue($plan, $tenant);
+    }
+
+    private function queue(MarketingPlan $plan, Tenant $tenant): JsonResponse
+    {
+        try {
+            BuildMarketingPlan::dispatch($tenant->id(), $plan->id);
+        } catch (Throwable $error) {
+            MarketingPlan::query()->whereKey($plan->id)->where('status', 'queued')
+                ->update(['status' => 'failed', 'failure_reason' => 'The plan could not be added to the queue.']);
+            throw $error;
+        }
+
+        return $this->payload($plan->refresh()->load('drafts')->toArray())->setStatusCode(202);
+    }
+
+    public function approve(Request $request, MarketingPlan $plan): JsonResponse
+    {
+        $input = $request->validate([
+            'draft_ids' => ['required', 'array', 'list', 'min:2', 'max:3'],
+            'draft_ids.*' => ['required', 'ulid', 'distinct:strict'],
+        ]);
+        $approved = DB::transaction(function () use ($plan, $input): MarketingPlan {
+            $current = MarketingPlan::query()->lockForUpdate()->findOrFail($plan->id);
+            abort_unless($current->status === 'ready', 409, 'Wait for all five images before approving a plan.');
+            $drafts = $current->drafts()->whereKey($input['draft_ids'])->whereNotNull('image_path')->pluck('id')->all();
+            if (count($drafts) !== count($input['draft_ids'])) {
+                throw ValidationException::withMessages(['draft_ids' => 'Choose posts with images from this plan.']);
+            }
+            if ($current->approved_at !== null) {
+                abort_unless($current->approved_ids === $drafts, 409, 'This plan has already been approved.');
+            } else {
+                $current->update(['approved_ids' => $drafts, 'approved_at' => now()]);
+            }
+
+            return $current->load('drafts');
+        });
+
+        return $this->payload($approved->toArray());
+    }
+
+    public function retryDiscord(MarketingPlan $plan, Tenant $tenant): JsonResponse
+    {
+        $channel = MarketingProfile::query()->value('discord_channel_id');
+        abort_if(blank($channel) || blank(AssistantSetting::query()->first()?->discord_token), 422, 'Check the Marketing Discord settings.');
+        abort_unless(MarketingPlan::query()->whereKey($plan->id)->where('status', 'ready')
+            ->where('discord_status', 'failed')->update(['discord_status' => 'pending', 'discord_channel_id' => $channel]),
+            409, 'This plan is not eligible for a Discord retry.');
+
+        try {
+            BuildMarketingPlan::dispatch($tenant->id(), $plan->id, BuildMarketingPlan::SEND);
+        } catch (Throwable $error) {
+            MarketingPlan::query()->whereKey($plan->id)->where('discord_status', 'pending')->update(['discord_status' => 'failed']);
+            throw $error;
+        }
+
+        return $this->payload($plan->refresh()->load('drafts')->toArray())->setStatusCode(202);
+    }
+}

@@ -9,6 +9,7 @@ import { Observable, finalize } from 'rxjs';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
+import { MarketingPlans } from './marketing-plans';
 
 interface Brand {
   mission: string;
@@ -45,12 +46,13 @@ interface MarketingDashboard {
 @Component({
   selector: 'app-marketing-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, Field, FormsModule, RouterLink],
+  imports: [Card, DatePipe, Field, FormsModule, MarketingPlans, RouterLink],
   templateUrl: './marketing.page.html',
 })
 export class MarketingPage {
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly tab = signal<'plans' | 'posts'>('plans');
 
   protected readonly savedBrand = signal<Brand | null>(null);
   protected readonly brand = signal<Brand>({ mission: '', vision: '', voice: '', audience: '', guidelines: null });

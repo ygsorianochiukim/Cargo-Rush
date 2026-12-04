@@ -6,6 +6,16 @@
     <button type="button" class="mt-3 text-sm font-semibold text-cr-blue" (click)="load()">Try again</button>
   }
 } @else {
+  <div class="mb-4 flex flex-wrap gap-2" role="group" aria-label="Marketing views">
+    <button type="button" class="rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold aria-pressed:bg-cr-tint aria-pressed:text-cr-blue"
+      [attr.aria-pressed]="tab() === 'plans'" (click)="tab.set('plans')">Five-day plans</button>
+    <button type="button" class="rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold aria-pressed:bg-cr-tint aria-pressed:text-cr-blue"
+      [attr.aria-pressed]="tab() === 'posts'" (click)="tab.set('posts')">Single posts</button>
+  </div>
+
+  @if (tab() === 'plans') {
+    <app-marketing-plans [brandSaved]="!!savedBrand() && !brandDirty()" />
+  } @else {
   @if (error()) {
     <p role="alert" class="mb-4 rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm text-cr-red">{{ error() }}</p>
   }
@@ -147,5 +157,6 @@
         </app-card>
       </div>
     }
+  }
   }
 }

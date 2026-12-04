@@ -27,7 +27,7 @@ class MarketingController extends ApiController
         return $this->payload([
             'brand' => MarketingProfile::query()->first()?->brand,
             'ai_configured' => $this->generator->configured(AssistantSetting::query()->first()),
-            'drafts' => MarketingDraft::query()->latest('updated_at')->latest('id')->limit(25)->get()->all(),
+            'drafts' => MarketingDraft::query()->whereNull('marketing_plan_id')->latest('updated_at')->latest('id')->limit(25)->get()->all(),
         ]);
     }
 
@@ -75,6 +75,8 @@ class MarketingController extends ApiController
 
     public function updateDraft(Request $request, MarketingDraft $draft): JsonResponse
     {
+        abort_if($draft->marketing_plan_id !== null, 409, 'Five-day plan drafts are fixed for review.');
+
         $content = $request->validate(MarketingGenerator::contentRules());
         $request->validate([
             'image' => ['sometimes', 'required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
