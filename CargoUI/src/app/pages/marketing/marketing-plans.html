@@ -22,6 +22,8 @@
         <p class="text-sm text-cr-ink-muted">Install Poppler on the queue worker to render post graphics.</p>
       } @else if (settings() && !settings()?.channel_id) {
         <p class="text-sm text-cr-ink-muted">Save a Discord review channel to generate a plan.</p>
+      } @else if (settings()?.publishing?.enabled) {
+        <p class="text-sm text-cr-ink-muted">Confirmed posts go to the Facebook test Page at {{ settings()?.publishing?.publish_time }} Manila time, starting tomorrow.</p>
       }
       <button type="submit" class="justify-self-start" [class]="primaryClass" [disabled]="busy() || !canGenerate()">
         Generate five posts
@@ -45,6 +47,33 @@
       </div>
     </form>
   </app-card>
+
+  @if (settings(); as current) {
+    <app-card class="lg:col-span-2" heading="Facebook test Page publishing" icon="calendar">
+      <form #publishingForm="ngForm" class="grid gap-3 md:grid-cols-2" (ngSubmit)="savePublishing()">
+        <app-field label="Test Page ID" [required]="true">
+          <input name="page-id" type="text" inputmode="numeric" required pattern="[0-9]{5,20}" maxlength="20"
+            [class]="inputClass" [ngModel]="pageId()" (ngModelChange)="pageId.set($event)" [disabled]="busy()" />
+        </app-field>
+        <app-field label="Discord reviewer user ID" [required]="true">
+          <input name="reviewer-id" type="text" inputmode="numeric" required pattern="[0-9]{17,20}" maxlength="20"
+            [class]="inputClass" [ngModel]="reviewerId()" (ngModelChange)="reviewerId.set($event)" [disabled]="busy()" />
+        </app-field>
+        <app-field label="Page access token" [required]="!current.publishing.has_token"
+          [hint]="current.publishing.has_token ? 'Token saved. Leave blank to keep it.' : 'Use the Page access token for the test Page.'">
+          <input name="page-token" type="password" autocomplete="new-password" maxlength="2048"
+            [required]="!current.publishing.has_token" [class]="inputClass"
+            [ngModel]="pageAccessToken()" (ngModelChange)="pageAccessToken.set($event)" [disabled]="busy()" />
+        </app-field>
+        <app-field label="Morning posting time (Manila)" hint="Applies to new plans." [required]="true">
+          <input name="publish-time" type="time" min="00:00" max="11:59" required [class]="inputClass"
+            [ngModel]="publishTime()" (ngModelChange)="publishTime.set($event)" [disabled]="busy()" />
+        </app-field>
+        <button type="submit" class="justify-self-start" [class]="secondaryClass"
+          [disabled]="busy() || !brandSaved() || publishingForm.invalid">Save publishing settings</button>
+      </form>
+    </app-card>
+  }
 </div>
 
 @if (plans().length || plan()) {
@@ -88,10 +117,11 @@
       @if (active.status === 'ready') {
         <div class="my-4 flex flex-wrap items-center justify-between gap-2">
           <p class="text-sm text-cr-ink" role="status">
-            @if (active.approved_ids?.length) { {{ active.approved_ids?.length }} posts approved. }
+            @if (active.first_publish_at) { Review each day in Discord to schedule it on the Facebook test Page. }
+            @else if (active.approved_ids?.length) { {{ active.approved_ids?.length }} posts approved. }
             @else { Choose two or three posts. {{ selected().length }} selected. }
           </p>
-          @if (!active.approved_ids?.length) {
+          @if (!active.first_publish_at && !active.approved_ids?.length) {
             <button type="button" [class]="primaryClass" [disabled]="busy() || selected().length < 2"
               (click)="approve(active)">Approve selected posts</button>
           }
@@ -120,7 +150,12 @@
                   }
                 </p>
               }
-              @if (active.approved_ids?.includes(draft.id)) {
+              @if (draft.review_status; as review) {
+                <p class="mt-3 text-sm font-semibold" role="status">
+                  {{ reviewLabels[review] }} · {{ draft.publish_at | date:'MMM d, y, h:mm a':'+0800' }} Manila time
+                </p>
+              }
+              @if (active.first_publish_at || active.approved_ids?.includes(draft.id)) {
                 <div class="mt-3 flex flex-wrap gap-2">
                   @if (images()[draft.id]; as url) {
                     <a [href]="url" [download]="'cargorush-day-' + draft.plan_day + '.jpg'" [class]="secondaryClass">Download image</a>

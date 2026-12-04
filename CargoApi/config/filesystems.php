@@ -33,6 +33,11 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
+            // PHP-FPM and queue workers share private storage through the www-data group.
+            'permissions' => [
+                'file' => ['private' => 0660],
+                'dir' => ['private' => 0770],
+            ],
             'serve' => true,
             'throw' => false,
             'report' => false,

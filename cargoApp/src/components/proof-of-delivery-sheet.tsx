@@ -1,39 +1,16 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { ProofOfDelivery, ProofPhoto } from '@/models/delivery/delivery.model';
 import { ApiRequestError } from '@/services/shared/api.service';
-import { tripService } from '@/services/trip/trip.service';
+import { OdometerPhotoField } from '@/components/odometer-photo-field';
 import { Icon } from '@/components/ui/icon';
 import { Sheet } from '@/components/ui/sheet';
+import { fmt } from '@/constants/format';
 import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
 
-/**
- * The hand-off, done from the cab — in transit → delivered.
- *
- * The status is not something the driver picks from a list. There is exactly
- * one move available while a run is on the road, and it is this one, so the
- * screen asks for the proof instead and lets the transition follow from it.
- *
- * **What it asks for changed, and that is the point.** It used to demand a
- * "proof of delivery reference" — a number the driver had no source for, and
- * therefore made up at the door. It looked like evidence and was not. The
- * reference is now assigned by the API, and this screen asks for the two
- * things a driver genuinely has:
- *
- *  - **A photograph** of the load where it was left, from the camera or the
- *    gallery. Optional, because signal and camera permissions at a warehouse
- *    gate are what they are, and a failed upload must not be a dead end.
- *  - **The name of whoever took it**, typed. Required — it is what makes the
- *    delivery attributable to a person, which is the job the invented
- *    reference was pretending to do.
- *
- * The typed name is a deliberate stand-in for a drawn signature, which needs a
- * canvas and a stroke format. When that arrives it replaces how this is
- * captured, not what it means.
- */
 export function ProofOfDeliverySheet({
   open,
   onClose,
@@ -41,6 +18,7 @@ export function ProofOfDeliverySheet({
   reference,
   destination,
   deliver,
+  endingOdometer,
   late = false,
   initialReceiver = '',
 }: {
@@ -50,20 +28,11 @@ export function ProofOfDeliverySheet({
   onDelivered: () => void;
   reference: string;
   destination: string;
-  /**
-   * Who is handing the load over.
-   *
-   * The screen is identical for an employee driver and a partner trucker —
-   * same photograph, same typed name, same one available transition — but the
-   * endpoint is not: a driver closes *the run they are on*, resolved from the
-   * token with no id at all, and a partner names the run, because the API
-   * checks it is theirs before acting.
-   *
-   * Passed in rather than branched on inside, so this component keeps knowing
-   * nothing about roles. Defaults to the driver's call, which is what every
-   * caller written before partners existed wants.
-   */
   deliver?: (proof: ProofOfDelivery) => Promise<unknown>;
+  endingOdometer?: {
+    startKm?: number | null;
+    deliver: (proof: ProofOfDelivery, photo: ProofPhoto) => Promise<unknown>;
+  };
   /**
    * Sending the photograph for a run already handed over.
    *
@@ -78,8 +47,11 @@ export function ProofOfDeliverySheet({
 }) {
   const [receiver, setReceiver] = useState(initialReceiver);
   const [photo, setPhoto] = useState<ProofPhoto | null>(null);
+  const [odometerPhoto, setOdometerPhoto] = useState<ProofPhoto | null>(null);
+  const [showLoadPhoto, setShowLoadPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { height } = useWindowDimensions();
 
   // The hooks own the permission state, so the screen can say what is wrong
   // instead of a picker silently returning nothing.
@@ -89,8 +61,11 @@ export function ProofOfDeliverySheet({
   const trimmedName = receiver.trim();
 
   const close = () => {
+    if (saving) return;
     setReceiver(initialReceiver);
     setPhoto(null);
+    setOdometerPhoto(null);
+    setShowLoadPhoto(false);
     setError(null);
     onClose();
   };
@@ -142,7 +117,8 @@ export function ProofOfDeliverySheet({
     take(await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.6 }));
   };
 
-  const submit = () => {
+  const submit = async () => {
+    if (saving || (endingOdometer && !odometerPhoto)) return;
     // Checked here as well as by the API so the driver is told before the
     // request goes out — a cab is the wrong place to wait on a round trip to
     // learn a field was blank.
@@ -161,109 +137,150 @@ export function ProofOfDeliverySheet({
     setSaving(true);
     setError(null);
 
-    const send = deliver ?? ((proof: ProofOfDelivery) => tripService.deliver(proof));
-
-    send({ receiver_name: trimmedName, photo })
-      .then(() => {
-        setReceiver(initialReceiver);
-        setPhoto(null);
-        onDelivered();
-        onClose();
-      })
-      .catch((e: Error) => {
-        // A 422 here is the API refusing the transition — the run is no
-        // longer in transit, usually because it was already handed over.
-        // Its own wording is better than anything this screen can guess.
-        setError(
-          e instanceof ApiRequestError
-            ? (e.fieldErrors.receiver_name?.[0] ?? e.fieldErrors.photo?.[0] ?? e.message)
-            : e.message,
-        );
-      })
-      .finally(() => setSaving(false));
+    const proof = { receiver_name: trimmedName, photo };
+    try {
+      if (endingOdometer && odometerPhoto) {
+        await endingOdometer.deliver(proof, odometerPhoto);
+      } else if (deliver) {
+        await deliver(proof);
+      } else {
+        return;
+      }
+      setReceiver(initialReceiver);
+      setPhoto(null);
+      setOdometerPhoto(null);
+      setShowLoadPhoto(false);
+      onDelivered();
+      onClose();
+    } catch (e) {
+      setError(e instanceof ApiRequestError
+        ? (e.fieldErrors.end_odometer_photo?.[0] ?? e.fieldErrors.receiver_name?.[0] ?? e.fieldErrors.photo?.[0] ?? e.message)
+        : 'Could not save the delivery. Try again.');
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const missingDetail = endingOdometer ? !odometerPhoto || !trimmedName : late && !photo;
+  const confirmDisabled = saving || missingDetail;
+  const loadPhotoExpanded = !endingOdometer || showLoadPhoto;
 
   return (
     <Sheet
       open={open}
       onClose={close}
-      title={late ? 'Add delivery photo' : 'Mark delivered'}
+      title={late ? 'Add delivery photo' : 'Complete delivery'}
       subtitle={`${reference} · ${destination}`}
       icon="check"
       footer={
         <>
           {error ? (
-            <Text style={styles.error} accessibilityLiveRegion="polite">
+            <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
               {error}
             </Text>
           ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={late ? 'Send photo' : 'Confirm delivery'}
-            disabled={saving}
+            accessibilityState={{ busy: saving }}
+            disabled={confirmDisabled}
             onPress={submit}
-            style={[styles.save, saving && { opacity: 0.6 }]}>
-            <Text style={styles.saveText}>{saving ? 'Sending…' : late ? 'Send photo' : 'Confirm delivery'}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={close} style={styles.cancel}>
-            <Text style={styles.cancelText}>Cancel</Text>
+            style={({ pressed }) => [styles.save, missingDetail && styles.saveDisabled, pressed && styles.pressed]}>
+            {saving ? <ActivityIndicator size="small" color={Brand.surface} /> : null}
+            <Text style={[styles.saveText, missingDetail && styles.saveDisabledText]}>
+              {saving ? (endingOdometer ? 'Reading odometer…' : 'Sending…') : late ? 'Send photo' : 'Confirm delivery'}
+            </Text>
           </Pressable>
         </>
       }>
-      <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={styles.label}>PHOTO OF THE LOAD</Text>
-
-        {photo ? (
-          <View style={styles.preview}>
-            <Image source={{ uri: photo.uri }} style={styles.previewImage} contentFit="cover" />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Remove this photo"
-              onPress={() => setPhoto(null)}
-              style={styles.previewRemove}>
-              <Icon name="close" size={16} color={Brand.surface} />
-            </Pressable>
+      <ScrollView style={{ maxHeight: Math.min(430, height * 0.6) }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {endingOdometer ? (
+          <View style={styles.ending}>
+            <View style={styles.sectionHeading}>
+              <Text style={styles.label}>Ending odometer</Text>
+              <Text style={styles.optional}>Required</Text>
+            </View>
+            {endingOdometer.startKm != null ? (
+              <View style={styles.startReading}>
+                <Text style={styles.hintText}>Starting odometer</Text>
+                <Text style={styles.reading}>{fmt.km(endingOdometer.startKm)}</Text>
+              </View>
+            ) : null}
+            <OdometerPhotoField
+              photo={odometerPhoto}
+              ending
+              disabled={saving}
+              onError={setError}
+              onChange={(value) => { setOdometerPhoto(value); setError(null); }}
+            />
           </View>
-        ) : (
-          <View style={styles.captureRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Take a photo of the delivered load"
-              onPress={shoot}
-              style={({ pressed }) => [styles.capture, pressed && { backgroundColor: Brand.tint }]}>
-              <Icon name="camera" size={20} color={Brand.blue} />
-              <Text style={styles.captureText}>Take photo</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Choose a photo from the gallery"
-              onPress={pick}
-              style={({ pressed }) => [styles.capture, pressed && { backgroundColor: Brand.tint }]}>
-              <Icon name="clipboard" size={20} color={Brand.blue} />
-              <Text style={styles.captureText}>From gallery</Text>
-            </Pressable>
+        ) : null}
+
+        <View>
+          <View style={styles.sectionHeading}>
+            <Text style={styles.label}>Received by</Text>
+            <Text style={styles.optional}>Required</Text>
           </View>
-        )}
+          <TextInput
+            value={receiver}
+            onChangeText={setReceiver}
+            maxLength={120}
+            autoCapitalize="words"
+            placeholder="Recipient’s full name"
+            placeholderTextColor={Brand.inkMuted}
+            accessibilityLabel="Name of the person who received the load"
+            editable={!saving}
+            style={styles.input}
+          />
+        </View>
 
-        <Text style={[styles.label, { marginTop: Spacing.four }]}>RECEIVED BY</Text>
-        <TextInput
-          value={receiver}
-          onChangeText={setReceiver}
-          maxLength={120}
-          autoCapitalize="words"
-          placeholder="Name of the person signing"
-          placeholderTextColor={Brand.inkMuted}
-          accessibilityLabel="Name of the person who received the load"
-          style={styles.input}
-        />
+        <View>
+          {endingOdometer ? (
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: loadPhotoExpanded }}
+              disabled={saving || !!photo} onPress={() => setShowLoadPhoto((value) => !value)} style={styles.loadToggle}>
+              <Icon name="camera" size={18} color={Brand.blue} />
+              <View style={styles.loadCopy}>
+                <Text style={styles.label}>{photo ? 'Load photo attached' : 'Load photo'}</Text>
+                <Text style={styles.optional}>Optional</Text>
+              </View>
+              {photo ? null : <Icon name={loadPhotoExpanded ? 'close' : 'plus'} size={16} color={Brand.blue} />}
+            </Pressable>
+          ) : <Text style={styles.label}>{late ? 'Photo of the load' : 'Photo of the load (optional)'}</Text>}
 
-        <View style={styles.hint}>
-          <Icon name="check" size={14} color={Brand.blue} />
-          <Text style={styles.hintText}>
-            {late
-              ? 'This run is already delivered. Sending the photo only adds it to the delivery log.'
-              : 'This closes the run and files its delivery log. The proof number is assigned for you.'}
-          </Text>
+          {loadPhotoExpanded && (photo ? (
+            <View style={styles.preview}>
+              <Image source={{ uri: photo.uri }} style={styles.previewImage} contentFit="cover" />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Remove this photo"
+                disabled={saving}
+                onPress={() => setPhoto(null)}
+                style={styles.previewRemove}>
+                <Icon name="close" size={16} color={Brand.surface} />
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.captureRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Take a photo of the delivered load"
+                disabled={saving}
+                onPress={shoot}
+                style={({ pressed }) => [styles.capture, pressed && { backgroundColor: Brand.tint }]}>
+                <Icon name="camera" size={20} color={Brand.blue} />
+                <Text style={styles.captureText}>Take photo</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Choose a photo from the gallery"
+                disabled={saving}
+                onPress={pick}
+                style={({ pressed }) => [styles.capture, pressed && { backgroundColor: Brand.tint }]}>
+                <Icon name="clipboard" size={20} color={Brand.blue} />
+                <Text style={styles.captureText}>From gallery</Text>
+              </Pressable>
+            </View>
+          ))}
         </View>
       </ScrollView>
     </Sheet>
@@ -271,8 +288,18 @@ export function ProofOfDeliverySheet({
 }
 
 const styles = StyleSheet.create({
-  scroll: { maxHeight: 380 },
-  label: { fontSize: 10, fontWeight: '600', letterSpacing: 0.6, color: Brand.inkMuted },
+  content: { gap: Spacing.three, paddingBottom: Spacing.one },
+  ending: { gap: Spacing.two },
+  sectionHeading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: Spacing.two },
+  label: { fontSize: 14, fontWeight: '700', color: Brand.ink },
+  optional: { fontSize: 12, color: Brand.inkMuted },
+  startReading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: Spacing.one },
+  reading: { fontSize: 13, color: Brand.blue, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  loadToggle: {
+    minHeight: Hit.min, flexDirection: 'row', alignItems: 'center', gap: Spacing.two, padding: Spacing.two,
+    borderWidth: 1, borderColor: Brand.line, borderRadius: Radius.card,
+  },
+  loadCopy: { flex: 1, gap: Spacing.half },
   input: {
     marginTop: 6,
     minHeight: 46,
@@ -319,23 +346,20 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(31,31,31,0.65)',
   },
 
-  hint: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: Spacing.three },
-  hintText: { flex: 1, fontSize: 12, color: Brand.inkMuted },
+  hintText: { fontSize: 13, color: Brand.inkMuted },
 
   save: {
-    minHeight: 48,
+    minHeight: Hit.min + Spacing.two,
+    flexDirection: 'row',
+    gap: Spacing.two,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: Radius.control,
+    borderRadius: Radius.card,
     backgroundColor: Brand.success,
   },
-  saveText: { fontSize: 15, fontWeight: '600', color: Brand.surface },
-  error: { marginBottom: Spacing.two, fontSize: 13, fontWeight: '500', color: Brand.red },
-  cancel: {
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: Radius.control,
-  },
-  cancelText: { fontSize: 15, fontWeight: '600', color: Brand.ink },
+  saveText: { fontSize: 15, fontWeight: '700', color: Brand.surface },
+  saveDisabled: { backgroundColor: Brand.line },
+  saveDisabledText: { color: Brand.inkMuted },
+  pressed: { opacity: 0.85 },
+  error: { fontSize: 13, color: Brand.red, backgroundColor: Brand.redBg, padding: Spacing.two, borderRadius: Radius.control },
 });

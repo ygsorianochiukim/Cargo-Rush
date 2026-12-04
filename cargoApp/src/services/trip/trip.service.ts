@@ -77,12 +77,13 @@ export const tripService = {
    * Multipart rather than JSON, because the proof is a photograph. The
    * reference the driver used to have to type is the API's to assign.
    *
-   * Takes no id, like the reads above. The office closes a trip through
-   * `trips/{id}/complete`; that path is not this app's to call, because an id
-   * in the URL is an id a handset could change to somebody else's run.
+   * The API checks the expected trip ID against the driver's current trip.
    */
-  deliver(proof: ProofOfDelivery): Promise<Trip> {
-    return api.postForm<Trip>('trips/current/deliver', proofForm(proof));
+  async deliver(tripId: string, proof: ProofOfDelivery, odometerPhoto: ProofPhoto): Promise<Trip> {
+    const body = await proofForm(proof);
+    body.append('trip_id', tripId);
+    await appendPhoto(body, 'end_odometer_photo', odometerPhoto);
+    return api.postForm<Trip>('trips/current/deliver', body);
   },
 
   /** The dispatch checklist's lines — from the API, so the keys never drift. */

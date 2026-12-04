@@ -101,6 +101,8 @@ class TripResource extends ApiResource
             'dispatched_at' => $this->whenLoaded('dispatchRecord', fn () => $this->iso($this->dispatchRecord?->dispatched_at)),
             'eta' => $this->iso($this->eta),
             'distance_total_m' => $this->distance_total_m,
+            'start_odometer_km' => $this->start_odometer_km,
+            'end_odometer_km' => $this->end_odometer_km,
             'distance_source' => $this->distance_source,
             'billed_at' => $this->iso($this->billed_at),
             'invoice' => $this->invoiceSummary(),

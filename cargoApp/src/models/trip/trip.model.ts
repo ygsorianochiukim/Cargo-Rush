@@ -189,6 +189,7 @@ export interface CurrentTrip {
   /** Matches the ledger sheet for this unit. Survives a plate correction. */
   vehicle_id: string | null;
   vehicle_plate: string | null;
+  start_odometer_km?: number | null;
   /** Who is riding along today, by name. Empty when the driver is alone. */
   helper_names: string[];
   status: StatusValue;

@@ -13,6 +13,7 @@ use Dompdf\FontMetrics;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use League\Flysystem\FilesystemException;
 use Symfony\Component\Process\ExecutableFinder;
 
 class MarketingImages
@@ -28,10 +29,23 @@ class MarketingImages
 
     public function generate(Company $company, MarketingPlan $plan, MarketingDraft $draft): void
     {
+        $draft->forceFill(['image_path' => $this->storeGraphic($company, $plan, $draft)])->saveOrFail();
+    }
+
+    public function storeGraphic(Company $company, MarketingPlan $plan, MarketingDraft $draft): string
+    {
         $bytes = $this->render($company, $draft);
-        $path = "marketing/{$company->id}/{$plan->id}/day-{$draft->plan_day}.jpg";
-        abort_unless(Storage::disk('local')->put($path, $bytes), 502, 'The post graphic could not be saved. Retry the plan.');
-        $draft->forceFill(['image_path' => $path])->save();
+        $suffix = $draft->review_revision > 1 ? '-v'.$draft->review_revision : '';
+        $path = "marketing/{$company->id}/{$plan->id}/day-{$draft->plan_day}{$suffix}.jpg";
+        try {
+            $saved = Storage::disk('local')->put($path, $bytes);
+        } catch (FilesystemException $error) {
+            report($error);
+            $saved = false;
+        }
+        abort_unless($saved, 502, 'The worker could not save the post graphic. Check private storage permissions before retrying.');
+
+        return $path;
     }
 
     public function render(Company $company, MarketingDraft $draft): string

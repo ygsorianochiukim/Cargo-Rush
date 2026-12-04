@@ -1,5 +1,7 @@
 <?php
 
+use App\Domain\Marketing\Jobs\PublishMarketingDraft;
+use App\Domain\Marketing\Models\MarketingDraft;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -52,3 +54,12 @@ Schedule::command('cargo:payroll-drafts')->dailyAt('12:00')->timezone('Asia/Mani
 */
 Schedule::command('cargo:truck-rent')->dailyAt('00:15')->withoutOverlapping();
 Schedule::command('cargo:scheduled-expenses')->dailyAt('08:00')->timezone('Asia/Manila')->withoutOverlapping();
+
+Schedule::call(function (): void {
+    MarketingDraft::acrossCompanies()->where('review_status', 'scheduled')->where('publish_at', '<=', now())
+        ->select(['id', 'company_id'])->chunkById(100, function ($drafts): void {
+            foreach ($drafts as $draft) {
+                PublishMarketingDraft::dispatch($draft->company_id, $draft->id);
+            }
+        });
+})->name('marketing-facebook-publication')->everyMinute()->withoutOverlapping();

@@ -52,6 +52,7 @@ use App\Domain\Incident\Controllers\DriverIncidentController;
 use App\Domain\Incident\Controllers\IncidentController;
 use App\Domain\Inspection\Controllers\InspectionController;
 use App\Domain\Marketing\Controllers\MarketingController;
+use App\Domain\Marketing\Controllers\MarketingDiscordReviewController;
 use App\Domain\Marketing\Controllers\MarketingPlanController;
 use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
@@ -269,8 +270,8 @@ Route::prefix('v1')->group(function (): void {
             Route::get('upcoming', [DriverTripController::class, 'upcoming']);
             Route::get('cargo', [DriverTripController::class, 'cargo']);
 
-            // The hand-off. Scoped to the caller like the reads above, so it
-            // carries no trip id to change.
+            // The hand-off is scoped to the caller's current trip. The mobile
+            // app sends the expected ID to detect a stale delivery screen.
             Route::post('current/deliver', [DriverTripController::class, 'deliver'])
                 ->middleware('permission:delivery.write');
 
@@ -1236,6 +1237,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('drafts/{draft}/image', [MarketingController::class, 'draftImage'])->whereUlid('draft');
             Route::get('plans', [MarketingPlanController::class, 'index']);
             Route::put('plans/channel', [MarketingPlanController::class, 'channel']);
+            Route::put('plans/publishing', [MarketingPlanController::class, 'updatePublishing'])->middleware('throttle:10,1');
             Route::get('plans/discord-check', [MarketingPlanController::class, 'checkDiscord'])->middleware('throttle:10,1');
             Route::post('plans', [MarketingPlanController::class, 'store'])->middleware('throttle:marketing-generation');
             Route::get('plans/{plan}', [MarketingPlanController::class, 'show'])->whereUlid('plan');
@@ -1255,6 +1257,8 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::prefix('assistant')->group(function (): void {
+            Route::post('marketing/{draft}/review', MarketingDiscordReviewController::class)
+                ->whereUlid('draft')->middleware('throttle:30,1')->name('assistant.marketing.review');
             Route::post('billing-fuel/channel', [BillingFuelController::class, 'channel'])->name('assistant.billing-fuel.channel');
             Route::get('billing-fuel/reminder', [BillingFuelController::class, 'reminder']);
             Route::get('billing-fuel/context', [BillingFuelController::class, 'context']);

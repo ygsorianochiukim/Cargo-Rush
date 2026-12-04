@@ -7,6 +7,7 @@ use App\Domain\Inspection\Services\InspectionService;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trip\Models\Trip;
+use App\Domain\Trip\Services\OdometerReader;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -58,11 +59,25 @@ abstract class TestCase extends BaseTestCase
     {
         if (! $this->odometerStorageFaked) {
             Storage::fake('local');
+            $this->fakeOdometerReader();
             $this->odometerStorageFaked = true;
         }
 
         return $this->post("/api/v1/trips/{$tripId}/start", [
             'odometer_photo' => UploadedFile::fake()->image('odometer.jpg'),
+            ...$data,
+        ], ['Accept' => 'application/json']);
+    }
+
+    protected function fakeOdometerReader(): void
+    {
+        $this->mock(OdometerReader::class)->shouldReceive('read')->andReturn(123456);
+    }
+
+    protected function deliverFleetTrip(array $data): TestResponse
+    {
+        return $this->post('/api/v1/trips/current/deliver', [
+            'end_odometer_photo' => UploadedFile::fake()->image('ending.jpg', 100, 100),
             ...$data,
         ], ['Accept' => 'application/json']);
     }

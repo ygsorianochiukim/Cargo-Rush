@@ -40,6 +40,7 @@ class MeResource extends ApiResource
             'can_access_virtual_operations' => $this->canAccessVirtualOperations(),
 
             'driver_id' => $driver?->id,
+            'has_fleet_trips' => $this->hasFleetTrips(),
             'licence_no' => $driver?->licence_no,
             'licence_expiry' => $driver?->licence_expiry?->toDateString(),
             'available' => $driver === null ? null : $driver->status->value !== 'inactive',

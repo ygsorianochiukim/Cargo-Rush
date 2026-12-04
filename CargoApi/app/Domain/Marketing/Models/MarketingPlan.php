@@ -15,13 +15,14 @@ class MarketingPlan extends Model
 
     public const DAYS = 5;
 
-    protected $fillable = ['brief', 'brand', 'discord_channel_id', 'status', 'discord_status', 'approved_ids', 'approved_at', 'failure_reason'];
+    protected $fillable = ['brief', 'brand', 'discord_channel_id', 'status', 'discord_status', 'approved_ids', 'approved_at', 'failure_reason',
+        'facebook_page_id', 'first_publish_at'];
 
     protected $attributes = ['status' => 'queued', 'discord_status' => 'pending'];
 
-    protected $visible = ['id', 'brief', 'status', 'discord_status', 'approved_ids', 'approved_at', 'created_at', 'drafts', 'failure_reason'];
+    protected $visible = ['id', 'brief', 'status', 'discord_status', 'approved_ids', 'approved_at', 'created_at', 'drafts', 'failure_reason', 'first_publish_at'];
 
-    protected $casts = ['brand' => 'array', 'approved_ids' => 'array', 'approved_at' => 'datetime'];
+    protected $casts = ['brand' => 'array', 'approved_ids' => 'array', 'approved_at' => 'datetime', 'first_publish_at' => 'immutable_datetime'];
 
     public function drafts(): HasMany
     {

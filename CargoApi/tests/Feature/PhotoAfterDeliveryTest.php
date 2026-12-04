@@ -51,7 +51,7 @@ beforeEach(function (): void {
         $this->passPreTripCheck($id);
         $this->actingAs($this->marco)->startFleetTrip($id)->assertOk();
         $this->actingAs($this->marco)
-            ->post('/api/v1/trips/current/deliver', ['receiver_name' => 'Ana Cruz'])
+            ->deliverFleetTrip(['receiver_name' => 'Ana Cruz'])
             ->assertOk();
 
         return DeliveryLog::where('trip_id', $id)->firstOrFail();

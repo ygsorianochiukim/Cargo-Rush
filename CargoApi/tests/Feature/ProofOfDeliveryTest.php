@@ -48,13 +48,13 @@ it('assigns the proof reference itself, in a running series', function (): void 
     $first = ($this->onTheRoad)();
 
     $this->actingAs($this->marco)
-        ->post('/api/v1/trips/current/deliver', ['receiver_name' => 'Ana Cruz'])
+        ->deliverFleetTrip(['receiver_name' => 'Ana Cruz'])
         ->assertOk();
 
     $second = ($this->onTheRoad)();
 
     $this->actingAs($this->marco)
-        ->post('/api/v1/trips/current/deliver', ['receiver_name' => 'L. Tan'])
+        ->deliverFleetTrip(['receiver_name' => 'L. Tan'])
         ->assertOk();
 
     $one = DeliveryLog::where('trip_id', $first)->firstOrFail()->pod_ref;
@@ -69,7 +69,7 @@ it('ignores a reference the handset tries to choose', function (): void {
     ($this->onTheRoad)();
 
     $this->actingAs($this->marco)
-        ->post('/api/v1/trips/current/deliver', [
+        ->deliverFleetTrip([
             'receiver_name' => 'Ana Cruz',
             'pod_ref' => 'POD-9999',
         ])
@@ -97,7 +97,7 @@ it('keeps the photograph and hands back a URL to read it', function (): void {
     $id = ($this->onTheRoad)();
 
     $this->actingAs($this->marco)
-        ->post('/api/v1/trips/current/deliver', [
+        ->deliverFleetTrip([
             'receiver_name' => 'Ana Cruz',
             'photo' => UploadedFile::fake()->create('at-the-door.jpg', 640, 'image/jpeg'),
         ])
@@ -115,11 +115,11 @@ it('keeps the photograph and hands back a URL to read it', function (): void {
         ->assertJsonPath('data.pod_image_url', $log->podImageUrl());
 });
 
-it('closes the run without a photograph when the gate has no signal', function (): void {
+it('closes the run with an odometer photograph and no photo of the load', function (): void {
     $id = ($this->onTheRoad)();
 
     $this->actingAs($this->marco)
-        ->post('/api/v1/trips/current/deliver', ['receiver_name' => 'Ana Cruz'])
+        ->deliverFleetTrip(['receiver_name' => 'Ana Cruz'])
         ->assertOk();
 
     $log = DeliveryLog::where('trip_id', $id)->firstOrFail();
@@ -134,7 +134,7 @@ it('refuses a hand-off with nobody signing for it', function (): void {
     ($this->onTheRoad)();
 
     $this->actingAs($this->marco)
-        ->post('/api/v1/trips/current/deliver', [])
+        ->deliverFleetTrip([])
         ->assertStatus(422)
         ->assertJsonValidationErrors('receiver_name');
 });
@@ -143,7 +143,7 @@ it('refuses something that is not a photograph', function (): void {
     ($this->onTheRoad)();
 
     $this->actingAs($this->marco)
-        ->post('/api/v1/trips/current/deliver', [
+        ->deliverFleetTrip([
             'receiver_name' => 'Ana Cruz',
             'photo' => UploadedFile::fake()->create('manifest.pdf', 40, 'application/pdf'),
         ])
@@ -155,7 +155,7 @@ it('lets a late photograph attach without wiping the one already there', functio
     $id = ($this->onTheRoad)();
 
     $this->actingAs($this->marco)
-        ->post('/api/v1/trips/current/deliver', [
+        ->deliverFleetTrip([
             'receiver_name' => 'Ana Cruz',
             'photo' => UploadedFile::fake()->create('first.jpg', 640, 'image/jpeg'),
         ])
