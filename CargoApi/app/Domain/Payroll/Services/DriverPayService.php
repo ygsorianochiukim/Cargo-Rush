@@ -21,7 +21,7 @@ class DriverPayService
     ) {}
 
     /** @return array<string, mixed> */
-    public function forMonth(Employee $employee, Carbon $month): array
+    public function forMonth(Employee $employee, Carbon $month, bool $includeTrips): array
     {
         $start = $month->copy()->startOfMonth();
         $end = $month->copy()->endOfMonth();
@@ -48,17 +48,7 @@ class DriverPayService
                 'deductions' => $this->crew->deductionsFor($line),
             ])->all();
 
-        $report = $this->crew->forEmployee($employee, $start, $end);
-        $cutoffs = collect($report['cutoffs'])
-            ->filter(fn (array $cutoff): bool => $cutoff['end'] >= $dates[0] && $cutoff['end'] <= $dates[1])
-            ->map(fn (array $cutoff): array => [
-                'label' => $cutoff['label'],
-                'end' => $cutoff['end'],
-                'trips' => array_map(static fn (array $trip): array => Arr::only($trip, [
-                    'id', 'reference', 'on', 'origin', 'destination', 'plate',
-                    'counted', 'pay_cents', 'paid_on_run', 'paid_on_run_status',
-                ]), $cutoff['trips']),
-            ])->values()->all();
+        $cutoffs = $includeTrips ? $this->tripCutoffs($employee, $start, $end) : [];
 
         $loans = CrewCutoffDeduction::query()
             ->where('employee_id', $employeeId)
@@ -96,5 +86,24 @@ class DriverPayService
                 'entries' => $charges,
             ],
         ];
+    }
+
+    private function tripCutoffs(Employee $employee, Carbon $start, Carbon $end): array
+    {
+        $report = $this->crew->forEmployee($employee, $start, $end);
+        $first = $start->toDateString();
+        $last = $end->toDateString();
+
+        return collect($report['cutoffs'])
+            ->filter(fn (array $cutoff): bool => $cutoff['end'] >= $first && $cutoff['end'] <= $last)
+            ->map(fn (array $cutoff): array => [
+                'label' => $cutoff['label'],
+                'end' => $cutoff['end'],
+                'trips' => array_map(static fn (array $trip): array => Arr::only($trip, [
+                    'id', 'reference', 'on', 'origin', 'destination', 'plate',
+                    'counted', 'pay_cents', 'paid_on_run', 'paid_on_run_status',
+                    'start_odometer_km', 'end_odometer_km',
+                ]), $cutoff['trips']),
+            ])->values()->all();
     }
 }

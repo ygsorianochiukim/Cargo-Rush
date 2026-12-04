@@ -8,7 +8,7 @@ use App\Domain\Driver\Models\Driver;
 use App\Domain\Driver\Services\DriverService;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Trip\Models\Trip;
-use App\Domain\Trip\Requests\DeliverTripRequest;
+use App\Domain\Trip\Requests\DeliverFleetTripRequest;
 use App\Domain\Trip\Requests\StartTripRequest;
 use App\Domain\Trip\Resources\CargoResource;
 use App\Domain\Trip\Resources\CurrentTripResource;
@@ -70,11 +70,13 @@ class DriverTripController extends ApiController
         return $this->item(new TripResource($started));
     }
 
-    public function deliver(DeliverTripRequest $request): JsonResponse
+    public function deliver(DeliverFleetTripRequest $request): JsonResponse
     {
         $trip = $this->trips->deliverForDriver(
             $this->driver($request)->id,
             $request->toProof(),
+            $request->file('end_odometer_photo'),
+            $request->validated('trip_id'),
         );
 
         return $this->item(new TripResource($trip));

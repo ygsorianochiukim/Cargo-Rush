@@ -40,6 +40,7 @@ class CurrentTripResource extends ApiResource
             'destination_lat' => $this->destination_lat,
             'destination_lng' => $this->destination_lng,
             'distance_total_m' => $this->distance_total_m,
+            'start_odometer_km' => $this->start_odometer_km,
             'mapped' => $this->isMapped(),
 
             'progress_pct' => $ping?->progress_pct ?? 0,

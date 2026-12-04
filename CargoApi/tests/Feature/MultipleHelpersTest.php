@@ -110,7 +110,7 @@ describe('the delivery carrying the crew onto the sheet', function (): void {
         $this->passPreTripCheck($id);
         $this->actingAs($this->marco)->startFleetTrip($id)->assertOk();
         $this->actingAs($this->marco)
-            ->postJson('/api/v1/trips/current/deliver', ['receiver_name' => 'R. Uy'])
+            ->deliverFleetTrip(['receiver_name' => 'R. Uy'])
             ->assertOk();
 
         $row = LedgerEntry::where('trip_id', $id)->firstOrFail();

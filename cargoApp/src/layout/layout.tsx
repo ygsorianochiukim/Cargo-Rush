@@ -5,43 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/ui/icon';
 import { Brand, Hit, Radius, TabBarHeight } from '@/constants/theme';
+import { NavItem } from '@/models/identity/identity.model';
 import { trackingService } from '@/services/gps/tracking.service';
 import { identityService } from '@/services/identity/identity.service';
+import { hasFleetTrips } from '@/services/identity/mobile-access';
 import { useSession } from '@/services/identity/session';
-
-/**
- * The mobile translation of the sidebar (DESIGN.md section 6): a bottom tab bar
- * capped at five tabs, surface background, blue active state.
- *
- * This is the mobile Layout — the one piece of chrome every screen inherits,
- * the same role `layout/layout.ts` plays on the web.
- *
- * **Three tab sets, one bar.** `cargoApp` is one app holding three products:
- * the driver's six modules (section 5.2), the customer's portal, and the
- * partner trucker's board. Which set a person gets follows from their role and
- * nothing else — a customer has no `drivers` row, so every driver screen would
- * 404 for them; a driver has no `customers` row, so every portal screen would
- * 404 for a driver; and neither has a `truckers` row, so the board and the
- * wallet would 404 for both. No set is a subset of another, which is why this
- * is three lists rather than one list with rows hidden.
- *
- * The trucker's set is the one worth reading against the driver's, because the
- * two look superficially alike and share almost nothing. There is no Inspect
- * tab — a pre-trip check is the fleet looking over the fleet's own unit, and a
- * partner's truck is not the fleet's to clear. There is a Wallet, because a
- * partner is paid a share of what each run billed rather than a wage, and that
- * figure is the reason they open the app.
- *
- * Built on the headless `expo-router/ui` tabs so the bar matches the design
- * system exactly on every platform rather than inheriting native chrome.
- *
- * **Which tabs exist is fixed; what they say is not.** expo-router resolves
- * `TabTrigger name` against route files at build time, so the sets below cannot
- * come from a network call — but the label, the icon, the order and the badge
- * all can, and they do (DESIGN.md section 7.3). The API is asked on mount and
- * merged in by `key`; until it answers, these values render, so a driver in a
- * dead spot still gets a working tab bar.
- */
 
 type TabDef = {
   /** The route file name expo-router binds to. */
@@ -55,25 +23,22 @@ type TabDef = {
   hidden?: boolean;
 };
 
-const DRIVER_TABS: TabDef[] = [
-  { name: 'index', key: 'dashboard', href: '/', label: 'Dashboard', icon: 'dashboard' },
-  { name: 'cargo', key: 'cargo', href: '/cargo', label: 'Cargo', icon: 'shipments' },
-  { name: 'tracking', key: 'tracking', href: '/tracking', label: 'Tracking', icon: 'map-pin' },
-  { name: 'inspect', key: 'inspect', href: '/inspect', label: 'Inspect', icon: 'clipboard' },
-  { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' },
+const PAYSLIP_TAB: TabDef = { name: 'index', key: 'payslip', href: '/', label: 'Payslip', icon: 'clipboard' };
+const PAYROLL_TABS: TabDef[] = [
+  { name: 'loans', key: 'loans', href: '/loans', label: 'Loans', icon: 'billing' },
+  { name: 'pay', key: 'pay-history', href: '/pay', label: 'Pay history', icon: 'clock' },
 ];
+const MORE_TAB: TabDef = { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' };
 
-const FLEET_DRIVER_TABS = DRIVER_TABS
-  .filter((tab) => tab.key !== 'tracking' && tab.key !== 'inspect')
-  .flatMap<TabDef>((tab) =>
-    tab.key === 'cargo'
-      ? [
-          { ...tab, hidden: true },
-          { name: 'driver-trips', key: 'driver-trips', href: '/driver-trips', label: 'Trips', icon: 'route' },
-          { name: 'pay', key: 'driver-pay', href: '/pay', label: 'Pay', icon: 'billing' },
-        ]
-      : [tab],
-  );
+const EMPLOYEE_TABS: TabDef[] = [PAYSLIP_TAB, ...PAYROLL_TABS, { ...MORE_TAB, hidden: true }];
+
+const FLEET_DRIVER_TABS: TabDef[] = [
+  PAYSLIP_TAB,
+  { name: 'driver-trips', key: 'driver-trips', href: '/driver-trips', label: 'Trips', icon: 'route' },
+  ...PAYROLL_TABS,
+  MORE_TAB,
+  { name: 'cargo', key: 'cargo', href: '/cargo', label: 'Cargo', icon: 'shipments', hidden: true },
+];
 
 const CUSTOMER_TABS: TabDef[] = [
   { name: 'index', key: 'home', href: '/', label: 'Home', icon: 'dashboard' },
@@ -119,11 +84,7 @@ export function AppLayout() {
   const insets = useSafeAreaInsets();
   const { me } = useSession();
 
-  // Read once at mount time from a session that was already verified before
-  // these tabs rendered, so there is no frame where the wrong set is drawn.
-  // The driver's set is the fallback rather than a fourth branch: a back-office
-  // account signing in on a phone gets the cab screens, which is what it has
-  // always done.
+  const fleetDriver = hasFleetTrips(me);
   const local =
     me?.role === 'customer'
       ? CUSTOMER_TABS
@@ -131,11 +92,16 @@ export function AppLayout() {
         ? TRUCKER_TABS
         : me?.role === 'trucker_driver'
           ? CREW_TABS
-          : me?.role === 'driver'
+          : fleetDriver
             ? FLEET_DRIVER_TABS
-            : DRIVER_TABS;
+            : EMPLOYEE_TABS;
 
-  const [tabs, setTabs] = useState<TabDef[]>(local);
+  const [remoteItems, setRemoteItems] = useState<NavItem[]>([]);
+  // The signed-in account determines routes. Navigation metadata can update labels, icons and badges.
+  const tabs = local.map((tab) => {
+    const remote = remoteItems.find((item) => item.key === tab.key);
+    return remote ? { ...tab, label: remote.label, icon: remote.icon, badge: remote.badge } : tab;
+  });
 
   useEffect(() => {
     if (me?.role !== 'driver') return;
@@ -146,28 +112,19 @@ export function AppLayout() {
   }, [me?.role]);
 
   useEffect(() => {
+    let active = true;
     identityService
       .navigation()
       .then((items) => {
-        // Merge by key, and keep the local order: the API sorts for a sidebar,
-        // but a tab bar's order is also its muscle memory.
-        setTabs(
-          local.map((tab) => {
-            const remote = items.find((item) => item.key === tab.key);
-
-            return remote
-              ? { ...tab, label: remote.label, icon: remote.icon, badge: remote.badge }
-              : tab;
-          }),
-        );
+        if (active) setRemoteItems(items);
       })
       // A tab bar that fails to render is worse than one with stale labels.
       .catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me?.role]);
+    return () => { active = false; };
+  }, [me?.id]);
 
   return (
-    <Tabs style={styles.root}>
+    <Tabs key={tabs.map((tab) => tab.name).join(',')} style={styles.root}>
       <TabSlot style={styles.slot} />
       <TabList asChild>
         {/* Slot children must receive a single flattened style object, not an array. */}

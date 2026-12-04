@@ -269,8 +269,8 @@ Route::prefix('v1')->group(function (): void {
             Route::get('upcoming', [DriverTripController::class, 'upcoming']);
             Route::get('cargo', [DriverTripController::class, 'cargo']);
 
-            // The hand-off. Scoped to the caller like the reads above, so it
-            // carries no trip id to change.
+            // The hand-off is scoped to the caller's current trip. The mobile
+            // app sends the expected ID to detect a stale delivery screen.
             Route::post('current/deliver', [DriverTripController::class, 'deliver'])
                 ->middleware('permission:delivery.write');
 

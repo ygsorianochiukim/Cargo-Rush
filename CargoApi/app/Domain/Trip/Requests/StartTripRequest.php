@@ -12,7 +12,7 @@ class StartTripRequest extends ApiFormRequest
     {
         return [
             'location' => ['nullable', 'string', 'max:255'],
-            'odometer_photo' => ['required', 'image', 'max:8192'],
+            'odometer_photo' => ['required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:8192'],
         ];
     }
 
@@ -20,6 +20,7 @@ class StartTripRequest extends ApiFormRequest
     {
         return [
             'odometer_photo.required' => 'Take a photo of the truck odometer before starting this trip.',
+            'odometer_photo.mimes' => 'Use a JPG, PNG, or WebP odometer photo.',
         ];
     }
 }

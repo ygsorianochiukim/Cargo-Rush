@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { DeliveryLog } from '@/models/delivery/delivery.model';
 import { deliveryService } from '@/services/delivery/delivery.service';
 import { useSession } from '@/services/identity/session';
+import { hasFleetTrips, usesEmployeePayroll } from '@/services/identity/mobile-access';
 import { MyDriversCard } from '@/components/my-drivers-card';
 import { MyTrucksCard } from '@/components/my-trucks-card';
 import { ProofOfDeliverySheet } from '@/components/proof-of-delivery-sheet';
@@ -35,12 +36,8 @@ export function MorePage() {
   const me = useMe();
 
   const role = me.data?.role;
-  const driving = role !== 'customer';
-  /**
-   * A trucker and their drivers have no `drivers` row — their finished runs
-   * are on My Trips — so the fleet's delivery log card is not theirs.
-   */
-  const fleetDriver = driving && role !== 'trucker' && role !== 'trucker_driver';
+  const fleetDriver = hasFleetTrips(me.data);
+  const payrollOnly = usesEmployeePayroll(me.data) && !fleetDriver;
 
   const [signOutOpen, setSignOutOpen] = useState(false);
   /** A delivered run whose photo is being sent late. */
@@ -50,8 +47,8 @@ export function MorePage() {
   // Scoped to whoever is signed in, so this waits for the driver record
   // rather than asking the API for everybody's history.
   const logs = useApi(
-    () => (me.data?.driver_id ? deliveryService.history(me.data.driver_id) : Promise.resolve([])),
-    [me.data?.driver_id],
+    () => (fleetDriver && me.data?.driver_id ? deliveryService.history(me.data.driver_id) : Promise.resolve([])),
+    [fleetDriver, me.data?.driver_id],
   );
 
   const initials = (me.data?.name ?? '')
@@ -64,7 +61,7 @@ export function MorePage() {
   const delivered = (logs.data ?? []).filter((l) => l.status === 'delivered').length;
 
   return (
-    <Screen title="More">
+    <Screen title={payrollOnly ? 'Account' : 'More'}>
       {/* Profile */}
       <Card>
         {me.loading ? (
@@ -102,7 +99,7 @@ export function MorePage() {
                   </Text>
                 </View>
               </View>
-            ) : driving ? (
+            ) : fleetDriver ? (
               <View style={styles.licence}>
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={styles.metaLabel}>LICENCE NO.</Text>
@@ -113,7 +110,7 @@ export function MorePage() {
                   <Text style={styles.metaValue}>{fmt.date(me.data?.licence_expiry)}</Text>
                 </View>
               </View>
-            ) : (
+            ) : role === 'customer' ? (
               <View style={styles.licence}>
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={styles.metaLabel}>ACCOUNT</Text>
@@ -124,6 +121,13 @@ export function MorePage() {
                   <Text style={styles.metaValue} numberOfLines={1}>
                     {me.data?.email}
                   </Text>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.licence}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.metaLabel}>EMAIL</Text>
+                  <Text style={styles.metaValue}>{me.data?.email}</Text>
                 </View>
               </View>
             )}
@@ -232,7 +236,7 @@ export function MorePage() {
       </Pressable>
 
       <Text style={styles.version}>
-        Cargo Rush · {driving ? 'Driver' : 'Customer'} v1.0.0
+        Cargo Rush · v1.0.0
       </Text>
 
       {photographing ? (

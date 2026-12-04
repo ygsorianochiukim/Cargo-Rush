@@ -506,6 +506,8 @@ class CrewPayReportService
             ),
             'paid_on_run' => $paidOn['reference'] ?? null,
             'paid_on_run_status' => $paidOn['status'] ?? null,
+            'start_odometer_km' => $trip->start_odometer_km,
+            'end_odometer_km' => $trip->end_odometer_km,
         ];
     }
 
