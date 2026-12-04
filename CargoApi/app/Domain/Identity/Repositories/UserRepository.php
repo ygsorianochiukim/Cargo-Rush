@@ -21,7 +21,7 @@ class UserRepository extends Repository
 
     public function query(): Builder
     {
-        return User::query()->with('driver:id,user_id,licence_no,licence_expiry,status')->orderBy('name');
+        return User::query()->with('driver:id,user_id,role,licence_no,licence_expiry,status')->orderBy('name');
     }
 
     protected function searchable(): array
@@ -40,7 +40,7 @@ class UserRepository extends Repository
         $name = Str::lower(Str::squish($name));
 
         $users = $this->query()
-            ->with(['driver:id,user_id,name,licence_no,licence_expiry,status', 'truckerDriver', 'employee.jobPosition'])
+            ->with(['driver:id,user_id,name,role,licence_no,licence_expiry,status', 'truckerDriver', 'employee.jobPosition'])
             ->where(function (Builder $query) use ($variants): void {
                 $query->where(function (Builder $query) use ($variants): void {
                     $query->where('role', Role::Driver->value)

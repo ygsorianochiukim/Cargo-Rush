@@ -41,6 +41,7 @@ export interface Me {
   permissions: string[];
 
   driver_id: string | null;
+  has_fleet_trips?: boolean;
   licence_no: string | null;
   licence_expiry: string | null;
   /** Drives the availability switch on the dashboard. */

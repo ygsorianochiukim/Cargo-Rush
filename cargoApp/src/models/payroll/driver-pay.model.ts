@@ -35,6 +35,8 @@ export type DriverTripCutoff = {
     pay_cents: number | null;
     paid_on_run: string | null;
     paid_on_run_status: string | null;
+    start_odometer_km?: number | null;
+    end_odometer_km?: number | null;
   }[];
 };
 

@@ -320,6 +320,7 @@ it('gives a driver only their own approved cutoff pay, trips, loan records, and 
     $run = ($this->open)(['scope' => 'crew'])->assertCreated()->json('data');
     $url = '/api/v1/me/driver-pay?month=2026-09&employee_id='.$other['id'];
     $this->actingAs($this->admin)->getJson($url)->assertForbidden();
+    $this->actingAs($driver)->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.has_fleet_trips', true);
     $this->actingAs($driver)->getJson($url)->assertOk()->assertJsonCount(0, 'data.payslips');
     $approved = ($this->approve)($run['id'])->assertOk()->json('data.lines.0');
 
@@ -335,6 +336,49 @@ it('gives a driver only their own approved cutoff pay, trips, loan records, and 
         ->assertJsonPath('data.store.entries.0.signed_cents', -50025);
 
     expect(collect($response->json('data.cutoffs'))->pluck('trips')->flatten(1)->pluck('id')->all())->toBe([$trip->id]);
+});
+
+it('gives helpers and office staff their own payroll without trip records', function (): void {
+    $helper = User::factory()->create(['role' => 'driver']);
+    $record = Driver::create(['user_id' => $helper->id, 'name' => $helper->name, 'role' => 'helper']);
+    $staff = User::factory()->create(['role' => 'dispatcher']);
+    $helperEmployee = ($this->hire)(['position' => 'Helper', 'first_name' => 'Jamie']);
+    $staffEmployee = ($this->hire)();
+
+    Employee::findOrFail($helperEmployee['id'])->update(['user_id' => $helper->id, 'driver_id' => $record->id]);
+    Employee::findOrFail($staffEmployee['id'])->update(['user_id' => $staff->id]);
+
+    foreach ([$helperEmployee['id'] => 10000, $staffEmployee['id'] => 25000] as $employeeId => $amount) {
+        CrewCutoffDeduction::create([
+            'employee_id' => $employeeId,
+            'kind' => 'loan',
+            'amount_cents' => $amount,
+            'period_start' => '2026-09-01',
+            'period_end' => '2026-09-15',
+        ]);
+    }
+
+    foreach (['crew', 'office'] as $scope) {
+        $run = ($this->open)(['scope' => $scope])->assertCreated()->json('data');
+        ($this->approve)($run['id'])->assertOk();
+        ($this->pay)($run['id'])->assertOk();
+    }
+
+    foreach ([[$helper, $staffEmployee['id'], 10000], [$staff, $helperEmployee['id'], 25000]] as [$user, $otherId, $amount]) {
+        $this->postJson('/api/v1/login', [
+            'email' => $user->email,
+            'password' => 'password',
+            'device_name' => 'Payroll test handset',
+        ])->assertCreated()->assertJsonPath('data.has_fleet_trips', false);
+        $this->actingAs($user)->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.has_fleet_trips', false);
+        $this->actingAs($user)->getJson('/api/v1/me/driver-pay?month=2026-09&employee_id='.$otherId)
+            ->assertOk()
+            ->assertJsonCount(0, 'data.cutoffs')
+            ->assertJsonCount(1, 'data.payslips')
+            ->assertJsonPath('data.payslips.0.status', 'paid')
+            ->assertJsonCount(1, 'data.loans')
+            ->assertJsonPath('data.loans.0.amount_cents', $amount);
+    }
 });
 
 describe('a payslip never pays less than nothing', function (): void {

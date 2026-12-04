@@ -7,11 +7,13 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Notification\Models\NotificationItem;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Trip\Models\Trip;
+use App\Domain\Trip\Services\OdometerReader;
 use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\Demo\FleetSeeder;
 use Database\Seeders\NavigationSeeder;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function (): void {
@@ -127,6 +129,7 @@ describe('the driver starts the run', function (): void {
     it('rolls back the dispatch when the odometer photo cannot be saved', function (): void {
         $id = ($this->waiting)();
         $this->passPreTripCheck($id);
+        $this->fakeOdometerReader();
         $disk = Mockery::mock(FilesystemAdapter::class);
         $disk->shouldReceive('putFileAs')->once()->andReturn(false);
         Storage::shouldReceive('disk')->once()->with('local')->andReturn($disk);
@@ -249,10 +252,50 @@ describe('the driver starts the run', function (): void {
         expect(Trip::findOrFail($id)->status)->toBe(StatusValue::InTransit);
 
         $this->actingAs($this->marco)
-            ->postJson('/api/v1/trips/current/deliver', ['receiver_name' => 'L. Tan'])
+            ->deliverFleetTrip(['receiver_name' => 'L. Tan'])
             ->assertOk();
 
         expect(Trip::findOrFail($id)->status)->toBe(StatusValue::Delivered);
+    });
+
+    it('reads separate starting and ending photos before advancing the trip', function (): void {
+        $id = ($this->waiting)();
+        Storage::fake('local');
+        config(['services.odometer.key' => 'fixture-token']);
+        $response = fn (?int $km) => ['choices' => [['message' => ['content' => json_encode(['kilometers' => $km])]]]];
+        Http::preventStrayRequests();
+        Http::fake([OdometerReader::ENDPOINT => Http::sequence()
+            ->push($response(null))
+            ->push($response(123456))
+            ->push($response(123400))
+            ->push($response(123589))]);
+
+        $driver = $this->actingAs($this->marco);
+        $start = fn () => $driver->post("/api/v1/trips/{$id}/start", [
+            'odometer_photo' => UploadedFile::fake()->image('starting.jpg'),
+        ], ['Accept' => 'application/json']);
+
+        $start()->assertUnprocessable()->assertJsonValidationErrors('odometer_photo');
+        expect(Trip::findOrFail($id)->status)->toBe(StatusValue::Assigned);
+        $start()->assertOk()->assertJsonPath('data.start_odometer_km', 123456);
+        $driver->getJson('/api/v1/trips/current')->assertOk()->assertJsonPath('data.start_odometer_km', 123456);
+
+        $body = ['trip_id' => $id, 'receiver_name' => 'L. Tan'];
+        $driver->postJson('/api/v1/trips/current/deliver', $body)
+            ->assertUnprocessable()->assertJsonValidationErrors('end_odometer_photo');
+        $driver->deliverFleetTrip([...$body, 'end_odometer_photo' => UploadedFile::fake()->image('starting.jpg')])
+            ->assertUnprocessable()->assertJsonValidationErrors('end_odometer_photo');
+        $driver->deliverFleetTrip($body)->assertUnprocessable()->assertJsonValidationErrors('end_odometer_photo');
+        $trip = Trip::findOrFail($id);
+        expect($trip->status)->toBe(StatusValue::InTransit)->and($trip->end_odometer_km)->toBeNull();
+        expect(Storage::disk('local')->allFiles('trip-odometers/'.$id))->toHaveCount(1);
+
+        $driver->deliverFleetTrip($body)->assertOk()
+            ->assertJsonPath('data.status', StatusValue::Delivered->value)
+            ->assertJsonPath('data.start_odometer_km', 123456)
+            ->assertJsonPath('data.end_odometer_km', 123589);
+        Storage::disk('local')->assertExists($trip->refresh()->end_odometer_photo_path);
+        Http::assertSentCount(4);
     });
 });
 

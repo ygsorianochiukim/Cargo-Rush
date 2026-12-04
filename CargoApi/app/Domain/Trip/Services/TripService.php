@@ -53,6 +53,7 @@ class TripService
         private readonly TaxService $tax,
         private readonly PaymentService $payments,
         private readonly TripCostPostingService $costs,
+        private readonly OdometerReader $odometers,
     ) {}
 
     /** @param array<string, mixed> $filters */
@@ -759,36 +760,21 @@ class TripService
 
     public function startForDriver(string $driverId, Trip $trip, ?string $location, UploadedFile $odometerPhoto): Trip
     {
+        $this->ensureDriverCanStart($trip, $driverId);
+        $km = $this->odometers->read($odometerPhoto, 'odometer_photo');
         $photoPath = null;
 
         try {
-            return DB::transaction(function () use ($driverId, $trip, $location, $odometerPhoto, &$photoPath): Trip {
+            return DB::transaction(function () use ($driverId, $trip, $location, $odometerPhoto, $km, &$photoPath): Trip {
                 // Serialize starts for the same driver, even when they target different trips.
                 Driver::query()->lockForUpdate()->findOrFail($driverId);
                 $trip = Trip::query()->lockForUpdate()->findOrFail($trip->id);
-
-                abort_unless($trip->driver_id === $driverId, 403, 'That run is not assigned to you.');
-                $due = $trip->status === StatusValue::Scheduled && $trip->scheduled_at?->lte(now());
-                abort_unless(
-                    $trip->status === StatusValue::Assigned || $due,
-                    422,
-                    $trip->status === StatusValue::Pending
-                        ? 'That request has not been confirmed by the office yet.'
-                        : ($trip->status === StatusValue::Scheduled
-                            ? 'This run can start at its scheduled time.'
-                            : "Only confirmed work can be started. This run is {$trip->status->value}."),
-                );
-
-                abort_if(
-                    $this->currentForDriver($driverId) !== null,
-                    422,
-                    'Finish the run you are on before starting another.',
-                );
+                $this->ensureDriverCanStart($trip, $driverId);
 
                 $dispatch = $this->dispatch($trip, $location ?? $trip->pickup_place ?? $trip->origin);
-                $photoPath = $odometerPhoto->store('trip-odometers/'.$trip->id, 'local');
-                abort_if($photoPath === false, 503, 'The odometer photo could not be saved. Please try again.');
+                $photoPath = $this->storeOdometerPhoto($trip, $odometerPhoto);
                 $dispatch->update(['odometer_photo_path' => $photoPath]);
+                $trip->update(['start_odometer_km' => $km, 'end_odometer_km' => null, 'end_odometer_photo_path' => null]);
 
                 return $trip->refresh();
             });
@@ -801,7 +787,24 @@ class TripService
         }
     }
 
-    public function deliverForDriver(string $driverId, ProofData $proof): Trip
+    private function ensureDriverCanStart(Trip $trip, string $driverId): void
+    {
+        abort_unless($trip->driver_id === $driverId, 403, 'That run is not assigned to you.');
+        $due = $trip->status === StatusValue::Scheduled && $trip->scheduled_at?->lte(now());
+        abort_unless(
+            $trip->status === StatusValue::Assigned || $due,
+            422,
+            $trip->status === StatusValue::Pending
+                ? 'That request has not been confirmed by the office yet.'
+                : ($trip->status === StatusValue::Scheduled
+                    ? 'This run can start at its scheduled time.'
+                    : "Only confirmed work can be started. This run is {$trip->status->value}."),
+        );
+        abort_if($this->currentForDriver($driverId) !== null, 422, 'Finish the run you are on before starting another.');
+        PricingService::mustBePriced($trip);
+    }
+
+    public function deliverForDriver(string $driverId, ProofData $proof, ?UploadedFile $odometerPhoto, ?string $tripId): Trip
     {
         $trip = $this->currentForDriver($driverId);
 
@@ -811,7 +814,60 @@ class TripService
             'You have no trip in transit. A trip has to be dispatched before it can be delivered.',
         );
 
-        return $this->complete($trip, $proof);
+        abort_unless($tripId === null || $tripId === $trip->id, 422, 'This is no longer your current trip. Refresh Trips and try again.');
+        PricingService::mustBePriced($trip);
+
+        $field = 'end_odometer_photo';
+        $startPhoto = $trip->dispatchRecord?->odometer_photo_path;
+        if ($odometerPhoto === null && ($trip->start_odometer_km !== null || $startPhoto !== null)) {
+            throw ValidationException::withMessages([$field => 'Add a photo of the ending odometer before confirming delivery.']);
+        }
+        if ($odometerPhoto !== null && $startPhoto !== null) {
+            $original = Storage::disk('local')->get($startPhoto);
+            if ($original !== null && $original === $odometerPhoto->get()) {
+                throw ValidationException::withMessages([$field => 'Take a new photo of the odometer at delivery.']);
+            }
+        }
+
+        $km = $odometerPhoto === null ? null : $this->odometers->read($odometerPhoto, $field);
+        $photoPath = null;
+
+        try {
+            return DB::transaction(function () use ($trip, $driverId, $proof, $odometerPhoto, $km, $field, &$photoPath): Trip {
+                Driver::query()->lockForUpdate()->findOrFail($driverId);
+                $fresh = Trip::query()->lockForUpdate()->findOrFail($trip->id);
+                abort_unless(
+                    $fresh->driver_id === $driverId && $fresh->status === StatusValue::InTransit
+                        && $fresh->start_odometer_km === $trip->start_odometer_km,
+                    422,
+                    'This trip changed while you were submitting. Refresh Trips and try again.',
+                );
+
+                if ($odometerPhoto !== null) {
+                    if ($fresh->start_odometer_km !== null && $km < $fresh->start_odometer_km) {
+                        throw ValidationException::withMessages([$field => 'The ending odometer is lower than the starting reading. Check the display and take another photo.']);
+                    }
+                    $photoPath = $this->storeOdometerPhoto($fresh, $odometerPhoto);
+                    $fresh->update(['end_odometer_km' => $km, 'end_odometer_photo_path' => $photoPath]);
+                }
+
+                return $this->complete($fresh, $proof);
+            });
+        } catch (Throwable $exception) {
+            if ($photoPath !== null) {
+                Storage::disk('local')->delete($photoPath);
+            }
+
+            throw $exception;
+        }
+    }
+
+    private function storeOdometerPhoto(Trip $trip, UploadedFile $photo): string
+    {
+        $path = $photo->store('trip-odometers/'.$trip->id, 'local');
+        abort_if($path === false, 503, 'The odometer photo could not be saved. Please try again.');
+
+        return $path;
     }
 
     public function currentForDriver(string $driverId): ?Trip

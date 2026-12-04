@@ -17,19 +17,23 @@ class DriverPayController extends ApiController
     public function __invoke(Request $request, DriverPayService $pay): JsonResponse
     {
         $user = $request->user();
-        abort_unless($user->systemRole() === Role::Driver, 403);
+        $role = $user->systemRole();
+        abort_if(in_array($role, [Role::Customer, Role::Trucker, Role::TruckerDriver], true), 403);
 
         $validated = $request->validate(['month' => ['sometimes', 'date_format:Y-m']]);
         $month = isset($validated['month']) ? Carbon::parse($validated['month'].'-01') : now()->startOfMonth();
 
-        $employees = Employee::query()->where(function ($employees) use ($user): void {
-            $employees->where('user_id', $user->id)
-                ->orWhere(fn ($legacy) => $legacy->whereNull('user_id')
+        $employees = Employee::query()->where(function ($employees) use ($user, $role): void {
+            $employees->where('user_id', $user->id);
+            if ($role === Role::Driver) {
+                $employees->orWhere(fn ($legacy) => $legacy->whereNull('user_id')
                     ->whereHas('driver', fn ($driver) => $driver->where('user_id', $user->id)));
+            }
         })->limit(2)->get();
 
+        abort_if($role !== Role::Driver && $employees->isEmpty(), 403, 'Ask the office to link your employee payroll record.');
         abort_unless($employees->count() === 1, 404, 'Ask the office to link your employee payroll record.');
 
-        return $this->payload($pay->forMonth($employees->first(), $month));
+        return $this->payload($pay->forMonth($employees->first(), $month, $user->hasFleetTrips()));
     }
 }

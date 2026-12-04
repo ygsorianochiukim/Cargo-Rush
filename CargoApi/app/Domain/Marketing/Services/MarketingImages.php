@@ -13,6 +13,7 @@ use Dompdf\FontMetrics;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use League\Flysystem\FilesystemException;
 use Symfony\Component\Process\ExecutableFinder;
 
 class MarketingImages
@@ -30,7 +31,13 @@ class MarketingImages
     {
         $bytes = $this->render($company, $draft);
         $path = "marketing/{$company->id}/{$plan->id}/day-{$draft->plan_day}.jpg";
-        abort_unless(Storage::disk('local')->put($path, $bytes), 502, 'The post graphic could not be saved. Retry the plan.');
+        try {
+            $saved = Storage::disk('local')->put($path, $bytes);
+        } catch (FilesystemException $error) {
+            report($error);
+            $saved = false;
+        }
+        abort_unless($saved, 502, 'The worker could not save the post graphic. Check private storage permissions before retrying.');
         $draft->forceFill(['image_path' => $path])->save();
     }
 

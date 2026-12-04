@@ -40,7 +40,7 @@ beforeEach(function (): void {
         $this->passPreTripCheck($id);
         $this->actingAs($this->marco)->startFleetTrip($id)->assertOk();
         $this->actingAs($this->marco)
-            ->postJson('/api/v1/trips/current/deliver', ['receiver_name' => $receiver])
+            ->deliverFleetTrip(['receiver_name' => $receiver])
             ->assertOk();
 
         return $id;

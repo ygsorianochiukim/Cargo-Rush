@@ -79,6 +79,13 @@ class User extends Authenticatable
         return $this->hasOne(Driver::class);
     }
 
+    public function hasFleetTrips(): bool
+    {
+        return $this->systemRole() === Role::Driver
+            && $this->driver !== null
+            && ! $this->driver->isHelper();
+    }
+
     public function employee(): HasOne
     {
         return $this->hasOne(Employee::class);
