@@ -86,7 +86,7 @@ class MarketingDiscord
 
         $name = 'day-'.$draft->plan_day.'.jpg';
         $buttons = [];
-        foreach (['confirm' => ['Confirm', 3], 'reject' => ['Reject', 4], 'retry' => ['Retry this day', 2]] as $action => [$label, $style]) {
+        foreach (['confirm' => ['Confirm', 3], 'post_now' => ['Post now', 1], 'reject' => ['Reject', 4], 'retry' => ['Retry this day', 2]] as $action => [$label, $style]) {
             $buttons[] = ['type' => 2, 'style' => $style, 'label' => $label,
                 'custom_id' => "marketing:{$draft->id}:{$draft->review_revision}:{$action}"];
         }

@@ -148,10 +148,10 @@ export class CargoClient {
     });
   }
 
-  reviewMarketingPost(id: string, input: object): Promise<unknown> {
-    return this.fetch("assistant/marketing/" + id + "/review", {}, {
+  async reviewMarketingPost(id: string, input: object): Promise<{ data?: { status?: string } }> {
+    return await this.fetch("assistant/marketing/" + id + "/review", {}, {
       method: "POST", body: JSON.stringify(input), headers: { "Content-Type": "application/json" },
-    });
+    }) as { data?: { status?: string } };
   }
 
   receiptEditLink(id: string, input: object): Promise<unknown> {

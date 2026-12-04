@@ -4,19 +4,21 @@ import { CargoApiError, type CargoClient } from "./cargo.js";
 
 export async function reviewMarketingPost(interaction: Interaction, cargo: CargoClient): Promise<void> {
   if (!interaction.isButton() || !interaction.inGuild() || interaction.message.author.id !== interaction.client.user.id) return;
-  const match = /^marketing:([0-9A-HJKMNP-TV-Z]{26}):(\d+):(confirm|reject|retry)$/i.exec(interaction.customId);
+  const match = /^marketing:([0-9A-HJKMNP-TV-Z]{26}):(\d+):(confirm|post_now|reject|retry)$/i.exec(interaction.customId);
   if (!match) return;
 
   const [, id, revision, action] = match;
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  let status: string | undefined;
   try {
-    await cargo.reviewMarketingPost(id!, {
+    const result = await cargo.reviewMarketingPost(id!, {
       reviewer_id: interaction.user.id,
       channel_id: interaction.channelId,
       message_id: interaction.message.id,
       revision: Number(revision),
       action,
     });
+    status = result.data?.status;
   } catch (error) {
     const content = error instanceof CargoApiError && error.status === 403
       ? "Only the configured reviewer can act on posts in this channel."
@@ -27,9 +29,13 @@ export async function reviewMarketingPost(interaction: Interaction, cargo: Cargo
     return;
   }
 
-  if (action === "confirm") {
+  if (action === "confirm" || action === "post_now") {
     await interaction.message.edit({ components: [] }).catch(() => undefined);
-    await interaction.editReply("Confirmed. This post is scheduled for the date and time above.");
+    const message = action === "confirm" ? "Confirmed. This post is scheduled for the date and time above."
+      : status === "published" ? "Published to the configured Facebook test Page."
+      : status === "publish_failed" ? "Facebook did not confirm delivery. Check the Page and Cargo Rush before retrying."
+      : "Queued for immediate posting to the configured Facebook test Page.";
+    await interaction.editReply(message);
   } else if (action === "reject") {
     const retry = new ButtonBuilder().setCustomId(`marketing:${id}:${revision}:retry`)
       .setLabel("Retry this day").setStyle(ButtonStyle.Secondary);

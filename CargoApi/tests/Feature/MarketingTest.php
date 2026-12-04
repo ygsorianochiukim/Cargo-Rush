@@ -198,7 +198,7 @@ it('generates five illustrated posts, sends the Discord review, and approves onl
     $this->putJson($path.'/approval', ['draft_ids' => [$ids[0], $ids[1]]])->assertConflict();
 });
 
-it('reviews individual Discord days and publishes only the confirmed day at its scheduled time', function (): void {
+it('reviews individual Discord days and publishes them immediately or at their scheduled time', function (): void {
     Storage::fake('local');
     $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 4)->setTime(18, 0));
     $channel = '123456789012345678';
@@ -209,7 +209,7 @@ it('reviews individual Discord days and publishes only the confirmed day at its 
     $this->putJson('/api/v1/marketing/brand', $this->brand)->assertOk();
     $this->putJson('/api/v1/marketing/plans/channel', ['channel_id' => $channel])->assertOk();
 
-    $ideas = array_map(fn (int $day): array => [...$this->draftContent, 'topic' => 'Idea '.$day], range(1, 5));
+    $ideas = array_map(fn (int $day): array => [...$this->draftContent, 'topic' => 'Idea '.$day, 'caption' => 'Caption for day '.$day], range(1, 5));
     $response = fn (array $drafts): array => ['choices' => [['message' => ['content' => json_encode(['drafts' => $drafts])]]]];
     $discordUrl = 'https://discord.com/api/v10/channels/'.$channel.'/messages';
     $graph = 'https://graph.facebook.com/v27.0';
@@ -224,8 +224,8 @@ it('reviews individual Discord days and publishes only the confirmed day at its 
         'https://api.openai.com/v1/chat/completions' => Http::sequence()->push($response($ideas))
             ->push($response([[...$this->draftContent, 'topic' => 'Replacement for day 2']])),
         $discordUrl => $messages,
-        $graph.'/me*' => Http::sequence()->push(['id' => '9999999999'])->push(['id' => $page])->push(['id' => $page]),
-        $graph.'/'.$page.'/photos' => Http::response(['post_id' => $page.'_123']),
+        $graph.'/me*' => Http::sequence()->push(['id' => '9999999999'])->push(['id' => $page])->push(['id' => $page])->push(['id' => $page]),
+        $graph.'/'.$page.'/photos' => Http::sequence()->push(['post_id' => $page.'_456'])->push(['post_id' => $page.'_123']),
     ]);
 
     $publishingPath = '/api/v1/marketing/plans/publishing';
@@ -249,11 +249,12 @@ it('reviews individual Discord days and publishes only the confirmed day at its 
     $drafts = $this->postJson('/api/v1/marketing/plans', ['brief' => 'December deliveries'])->assertAccepted()
         ->assertJsonPath('data.discord_status', 'sent')->assertJsonCount(5, 'data.drafts')
         ->json('data.drafts');
-    [$first, $second] = MarketingDraft::query()->orderBy('plan_day')->get()->all();
+    [$first, $second, $third] = MarketingDraft::query()->orderBy('plan_day')->get()->all();
     expect($first->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-05 08:30')
         ->and($second->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-06 08:30');
     Http::assertSent(fn (Request $request): bool => $request->url() === $discordUrl
         && str_contains($request->body(), "marketing:{$first->id}:1:confirm")
+        && str_contains($request->body(), "marketing:{$first->id}:1:post_now")
         && str_contains($request->body(), "marketing:{$first->id}:1:reject")
         && str_contains($request->body(), "marketing:{$first->id}:1:retry"));
     $this->postJson('/api/v1/assistant/marketing/'.$first->id.'/review')->assertForbidden();
@@ -273,6 +274,7 @@ it('reviews individual Discord days and publishes only the confirmed day at its 
         ], ...$overrides],
     );
     $review($first, 'confirm', ['reviewer_id' => '333333333333333333'])->assertForbidden();
+    $review($third, 'post_now', ['reviewer_id' => '333333333333333333'])->assertForbidden();
     $review($first, 'confirm', ['message_id' => $second->discord_review_message_id])->assertConflict();
     $review($first, 'confirm')->assertOk()->assertJsonPath('data.status', 'scheduled');
     $review($first, 'confirm')->assertConflict();
@@ -288,6 +290,12 @@ it('reviews individual Discord days and publishes only the confirmed day at its 
 
     PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
     Http::assertNotSent(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos');
+    $review($third, 'post_now')->assertOk()->assertJsonPath('data.status', 'published');
+    $review($third, 'post_now')->assertConflict();
+    expect($third->refresh()->facebook_post_id)->toBe($page.'_456')
+        ->and($first->refresh()->review_status)->toBe('scheduled');
+    Http::assertSent(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos'
+        && str_contains($request->body(), 'Caption for day 3'));
     $this->travelTo($first->publish_at);
     PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
     PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
@@ -295,7 +303,7 @@ it('reviews individual Discord days and publishes only the confirmed day at its 
     expect($first->refresh()->facebook_post_id)->toBe($page.'_123')
         ->and($first->review_status)->toBe('published')
         ->and($second->refresh()->review_status)->toBe('pending')
-        ->and(Http::recorded(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos'))->toHaveCount(1);
+        ->and(Http::recorded(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos'))->toHaveCount(2);
 });
 
 it('saves, previews, replaces and removes an image on a marketing draft', function (): void {

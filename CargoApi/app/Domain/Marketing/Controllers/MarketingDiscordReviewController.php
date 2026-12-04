@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Marketing\Controllers;
 
 use App\Domain\Assistant\Services\AssistantService;
+use App\Domain\Marketing\Jobs\PublishMarketingDraft;
 use App\Domain\Marketing\Jobs\ReviseMarketingDraft;
 use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Marketing\Models\MarketingProfile;
@@ -28,7 +29,7 @@ class MarketingDiscordReviewController extends ApiController
             'channel_id' => $idRule,
             'message_id' => $idRule,
             'revision' => ['required', 'integer', 'min:1'],
-            'action' => ['required', 'in:confirm,reject,retry'],
+            'action' => ['required', 'in:confirm,post_now,reject,retry'],
         ]);
         $settings = $facebook->configurationFor($request->user()->company_id);
         abort_unless($input['reviewer_id'] === $settings['reviewer_id']
@@ -45,17 +46,29 @@ class MarketingDiscordReviewController extends ApiController
             $previous = $post->review_status;
             abort_unless($previous === 'pending' || ($previous === 'rejected' && $input['action'] === 'retry'),
                 409, 'This post has already been reviewed or is being regenerated.');
-            abort_if($input['action'] !== 'reject' && $post->publish_at->lte(now()), 409, 'The scheduled time for this day has passed.');
-            $post->update(['review_status' => match ($input['action']) {
-                'confirm' => 'scheduled',
-                'reject' => 'rejected',
-                'retry' => 'retrying',
-            }]);
+            abort_if(in_array($input['action'], ['confirm', 'retry'], true) && $post->publish_at->lte(now()), 409, 'The scheduled time for this day has passed.');
+            $post->update([
+                'review_status' => match ($input['action']) {
+                    'confirm', 'post_now' => 'scheduled',
+                    'reject' => 'rejected',
+                    'retry' => 'retrying',
+                },
+                ...($input['action'] === 'post_now' ? ['publish_at' => now()] : []),
+            ]);
 
             return [$post, $previous];
         });
 
-        if ($post->review_status === 'retrying') {
+        if ($input['action'] === 'post_now') {
+            try {
+                PublishMarketingDraft::dispatch($post->company_id, $post->id);
+            } catch (Throwable $error) {
+                // The scheduler can pick up a due post if dispatch is temporarily unavailable.
+                report($error);
+            }
+
+            $post->refresh();
+        } elseif ($post->review_status === 'retrying') {
             try {
                 ReviseMarketingDraft::dispatch($post->company_id, $post->id, $post->review_revision, $previous);
             } catch (Throwable $error) {
