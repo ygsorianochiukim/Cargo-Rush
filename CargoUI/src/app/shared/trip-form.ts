@@ -17,9 +17,9 @@ import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
 import { Customer } from '../models/customer/customer.model';
 import { Driver } from '../models/driver/driver.model';
 import { CustomerService } from '../services/customer/customer.service';
-import { PricingZone, QuoteBreakdown, QuoteRequest } from '../models/pricing/pricing.model';
+import { PricingZone, QuoteBreakdown, QuoteRequest, TruckCategory } from '../models/pricing/pricing.model';
 import { IdentityService } from '../services/identity/identity.service';
-import { PricingService } from '../services/pricing/pricing.service';
+import { PricingService, RateCardService } from '../services/pricing/pricing.service';
 import { fmt } from './format';
 import { StatusValue } from '../models/shared/status.model';
 import { DeliveryStop, TRIP_TYPE_LABELS, Trip, TripPayload, TripPaymentStatus, TripType } from '../models/trip/trip.model';
@@ -306,6 +306,33 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             (picked)="form.controls.vehicle_id.markAsDirty(); form.controls.vehicle_id.setValue($event)" />
         </app-field>
 
+        @if (canViewPricing()) {
+          <app-field
+            label="Class of truck"
+            [hint]="tripType() === 'stock_transfer' ? 'Stock transfer pricing uses the truck size.' : 'Choose the class to use for this trip’s rate.'"
+          >
+            <select formControlName="truck_category_id" aria-label="Class of truck" [class]="inputClass">
+              <option value="">{{ chosenVehicle()?.truck_category_name ? 'Vehicle class · ' + chosenVehicle()?.truck_category_name : 'Use vehicle class' }}</option>
+              @if (savedTruckClassOption(); as category) {
+                <option [value]="category.id">{{ category.name }}</option>
+              }
+              @for (category of truckClasses(); track category.id) {
+                <option [value]="category.id">{{ category.name }}</option>
+              }
+            </select>
+            @if (currentPreview(); as rate) {
+              @if (rate.cents !== null) {
+                <p class="mt-1 text-[13px] text-cr-ink-muted">
+                  Rate preview <span class="cr-num font-semibold text-cr-ink">{{ money(rate.cents, rate.currency) }}</span>
+                </p>
+              }
+            }
+            @if (truckClassLoadFailed()) {
+              <p role="status" class="mt-1 text-xs text-cr-red">Could not load truck classes. Reopen the trip to retry.</p>
+            }
+          </app-field>
+        }
+
         @if (assignedDriver(); as assigned) {
           <app-field
             label="Driver"
@@ -476,7 +503,9 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
 
           @if (canViewPricing()) {
           <div class="mt-2 flex flex-wrap items-center gap-2 text-[13px]" role="status">
-            <span class="text-cr-ink-muted">{{ tripType() === 'stock_transfer' ? 'Stock transfer rate' : 'Zone price' }}</span>
+            <span class="text-cr-ink-muted">
+              {{ tripType() === 'stock_transfer' ? 'Stock transfer rate' : (pricingClassName() ? pricingClassName() + ' rate' : 'Zone price') }}
+            </span>
             @if (currentPreview(); as q) {
               @if (q.cents !== null) {
                 <span class="cr-num font-semibold" [class.line-through]="customTyped()" [class.text-cr-ink-muted]="customTyped()">
@@ -495,9 +524,9 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 </span>
               }
             } @else {
-              @if (tripType() !== 'stock_transfer') {
-                <span class="text-[12px] text-cr-ink-muted">Choose a zone or enter the distance for a price preview.</span>
-              }
+              <span class="text-[12px] text-cr-ink-muted">
+                {{ previewFailed() ? 'Could not load the rate preview.' : 'Calculating rate…' }}
+              </span>
             }
           </div>
           }
@@ -686,6 +715,7 @@ export class TripForm {
   private readonly fb = inject(FormBuilder);
   private readonly identity = inject(IdentityService);
   private readonly pricingApi = inject(PricingService);
+  private readonly rateCardApi = inject(RateCardService);
   private readonly customersApi = inject(CustomerService);
   private readonly storesApi = inject(DeliveryStoreService);
 
@@ -722,6 +752,9 @@ export class TripForm {
   private readonly crew = signal<Driver[]>([]);
   protected readonly zones = signal<PricingZone[]>([]);
   protected readonly zoneLoadFailed = signal(false);
+  private readonly truckCategoryDirectory = signal<TruckCategory[]>([]);
+  protected readonly truckClassLoadFailed = signal(false);
+  protected readonly truckClasses = computed(() => this.truckCategoryDirectory().filter((category) => category.status === 'active'));
   protected readonly savedZoneOption = computed(() => {
     const trip = this.trip();
     const id = trip?.zone_pinned ? trip.pricing_zone_id : null;
@@ -807,6 +840,7 @@ export class TripForm {
     destination: ['', Validators.required],
     weight_kg: [0, [Validators.required, Validators.min(1)]],
     vehicle_id: ['', Validators.required],
+    truck_category_id: [''],
     driver_id: ['', Validators.required],
     scheduled_at: ['', Validators.required],
     status: ['scheduled' as StatusValue],
@@ -879,6 +913,10 @@ export class TripForm {
     const quote = this.preview();
     return quote && quote.request === this.quoteRequest() ? quote.breakdown : null;
   });
+  protected readonly previewFailed = computed(() => {
+    const result = this.preview();
+    return result !== null && result.request === this.quoteRequest() && result.breakdown === null;
+  });
 
   protected readonly crewDefaults = computed(() => {
     const defaults = this.editing() ? null : this.currentPreview()?.crew_defaults;
@@ -909,7 +947,7 @@ export class TripForm {
 
   protected readonly pricePlaceholder = computed(() => this.ratePlaceholder(this.currentPreview()?.cents));
 
-  private readonly preview = signal<{ request: QuoteRequest; breakdown: QuoteBreakdown } | null>(null);
+  private readonly preview = signal<{ request: QuoteRequest; breakdown: QuoteBreakdown | null } | null>(null);
 
   private readonly weight = toSignal(this.form.controls.weight_kg.valueChanges, {
     initialValue: this.form.controls.weight_kg.value,
@@ -918,10 +956,19 @@ export class TripForm {
   protected readonly vehicleId = toSignal(this.form.controls.vehicle_id.valueChanges, {
     initialValue: this.form.controls.vehicle_id.value,
   });
+  private readonly truckCategoryId = toSignal(this.form.controls.truck_category_id.valueChanges, {
+    initialValue: this.form.controls.truck_category_id.value,
+  });
+  protected readonly savedTruckClassOption = computed(() => {
+    const id = this.truckCategoryId();
+    return id && !this.truckClasses().some((category) => category.id === id)
+      ? { id, name: this.categoryName(id) ?? 'Saved truck class' }
+      : null;
+  });
 
   protected readonly swapping = signal(false);
 
-  private readonly chosenVehicle = computed(() => {
+  protected readonly chosenVehicle = computed(() => {
     const id = this.vehicleId();
 
     return id ? (this.vehicles().find((v) => v.id === id) ?? null) : null;
@@ -966,16 +1013,22 @@ export class TripForm {
   private readonly truckClass = computed(() => {
     const vehicle = this.chosenVehicle();
     const trip = this.trip();
-
-    if (vehicle) {
-      return {
-        category: vehicle.truck_category_id ?? trip?.truck_category_id ?? null,
-        size: vehicle.truck_size_id ?? null,
-      };
-    }
-
-    return { category: trip?.truck_category_id ?? null, size: trip?.truck_size_id ?? null };
+    const saved = trip?.vehicle_id === this.vehicleId() ? trip : null;
+    return {
+      category: this.truckCategoryId() || (vehicle ? vehicle.truck_category_id ?? null : saved?.truck_category_id ?? null),
+      size: vehicle ? vehicle.truck_size_id ?? null : saved?.truck_size_id ?? null,
+    };
   });
+
+  protected readonly pricingClassName = computed(() => this.categoryName(this.truckClass().category));
+
+  private categoryName(id: string | null): string | null {
+    if (id === null) return null;
+
+    const vehicle = this.chosenVehicle();
+    return this.truckCategoryDirectory().find((category) => category.id === id)?.name
+      ?? (vehicle?.truck_category_id === id ? vehicle.truck_category_name ?? null : null);
+  }
 
   private readonly quoteRequest = computed<QuoteRequest | null>(() => {
     if (!this.open() || !this.canViewPricing()) return null;
@@ -1074,8 +1127,15 @@ export class TripForm {
 
     this.form.controls.vehicle_id.valueChanges
       .pipe(takeUntilDestroyed())
-      .subscribe(() => {
-        if (!this.resetting) this.applyVehicleDriver();
+      .subscribe((id) => {
+        if (this.resetting) return;
+
+        const category = this.form.controls.truck_category_id;
+        if (category.pristine) {
+          const trip = this.trip();
+          category.setValue(id === trip?.vehicle_id ? trip.truck_category_id ?? '' : '');
+        }
+        this.applyVehicleDriver();
       });
 
     this.customersApi
@@ -1102,6 +1162,21 @@ export class TripForm {
         });
     }
 
+    toObservable(this.open)
+      .pipe(
+        switchMap((open) => {
+          if (!open || !this.canViewPricing()) return of(null);
+
+          this.truckClassLoadFailed.set(false);
+          return this.rateCardApi.truckCategories().pipe(catchError(() => {
+            this.truckClassLoadFailed.set(true);
+            return of(null);
+          }));
+        }),
+        takeUntilDestroyed(),
+      )
+      .subscribe((result) => { if (result) this.truckCategoryDirectory.set(result.data); });
+
     toObservable(this.quoteRequest)
       .pipe(
         debounceTime(300),
@@ -1110,7 +1185,7 @@ export class TripForm {
 
           return this.pricingApi
             .quote(request)
-            .pipe(map((breakdown) => ({ request, breakdown })), catchError(() => of(null)));
+            .pipe(map((breakdown) => ({ request, breakdown })), catchError(() => of({ request, breakdown: null })));
         }),
         takeUntilDestroyed(),
       )
@@ -1169,6 +1244,7 @@ export class TripForm {
       destination: t?.destination ?? '',
       weight_kg: t?.weight_kg ?? 0,
       vehicle_id: t?.vehicle_id ?? '',
+      truck_category_id: t?.truck_category_id ?? '',
       driver_id: t?.driver_id ?? '',
       scheduled_at: t ? t.scheduled_at.slice(0, 16) : '',
       status: t?.status ?? 'scheduled',
@@ -1449,6 +1525,9 @@ export class TripForm {
       driver_id: raw.driver_id || null,
       helper_ids: this.helpers().filter((id) => id !== raw.driver_id),
       vehicle_id: raw.vehicle_id || null,
+      ...(this.canViewPricing() && (this.form.controls.truck_category_id.dirty
+        || (existing && existing.vehicle_id !== raw.vehicle_id && this.chosenVehicle() !== null))
+        ? { truck_category_id: this.truckClass().category } : {}),
       status: raw.status,
       trip_type: raw.trip_type,
       ...(raw.trip_type === 'special' && (!existing || this.form.controls.warehouse_name.dirty)

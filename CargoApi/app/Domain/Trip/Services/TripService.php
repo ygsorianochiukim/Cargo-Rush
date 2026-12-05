@@ -111,7 +111,7 @@ class TripService
                 $this->fillDriverFromVehicle($updated, $data);
                 $this->fillHelpers($updated, $data);
                 $this->fillDistance($updated, $data);
-                $this->fillTruckSize($updated, $data);
+                $this->fillTruckSize($updated, $data, $before->vehicle_id);
                 $this->fillZonePin($updated, $data);
                 $this->fillPrice($updated, $data);
                 $this->mustBePricedToGoOut($updated);
@@ -227,11 +227,12 @@ class TripService
         );
 
         $confirmed = DB::transaction(function () use ($trip, $data): Trip {
+            $previousVehicleId = $trip->vehicle_id;
             $updated = $this->trips->update($trip, $data);
             $this->fillDriverFromVehicle($updated, $data);
             $this->fillHelpers($updated, $data);
             $this->fillDistance($updated, $data);
-            $this->fillTruckSize($updated, $data);
+            $this->fillTruckSize($updated, $data, $previousVehicleId);
             $this->fillZonePin($updated, $data);
             $this->fillPrice($updated, $data);
 
@@ -330,7 +331,7 @@ class TripService
         }
     }
 
-    private function fillTruckSize(Trip $trip, TripData $data): void
+    private function fillTruckSize(Trip $trip, TripData $data, ?string $previousVehicleId = null): void
     {
         if ($this->frozen($trip) || ! $data->wasGiven('vehicle_id')) {
             return;
@@ -340,7 +341,8 @@ class TripService
             ? null
             : Vehicle::query()->whereKey($trip->vehicle_id)->first(['truck_category_id', 'truck_size_id']);
 
-        if (! $data->wasGiven('truck_category_id') && $vehicle?->truck_category_id !== null) {
+        if (! $data->wasGiven('truck_category_id') && $vehicle?->truck_category_id !== null
+            && ($trip->vehicle_id !== $previousVehicleId || $trip->truck_category_id === null)) {
             $trip->truck_category_id = $vehicle->truck_category_id;
         }
 
