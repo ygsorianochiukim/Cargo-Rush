@@ -79,7 +79,7 @@ it('searches Google Places on demand without storing the results', function (): 
     Http::assertNothingSent();
     config(['services.marketing.google_places_key' => 'test-places-key']);
     $this->getJson($path)->assertOk()
-        ->assertJsonPath('data.search_providers', ['brave' => false, 'google' => true]);
+        ->assertJsonPath('data.search_providers', ['brave' => false, 'google' => true, 'directory' => true]);
     $this->postJson($path.'/search', [...$criteria, 'provider' => 'other'])->assertUnprocessable();
     $this->postJson($path.'/search', $query)->assertOk()
         ->assertHeader('Cache-Control', 'no-store, private')
@@ -160,6 +160,102 @@ it('researches public business inboxes and only sends one reviewed message per p
     config(['services.marketing.outreach_company_id' => 'another-company']);
     $this->getJson($path)->assertOk()->assertJsonPath('data.enabled', false)->assertJsonCount(0, 'data.prospects');
     $this->postJson($path.'/search', $criteria)->assertForbidden();
+});
+
+it('looks up free listings and annotates saved outreach by company domain', function (): void {
+    $this->company->forceFill(['name' => 'Cargo Rush'])->saveOrFail();
+    config(['services.marketing.outreach_company_id' => $this->company->id]);
+    $path = '/api/v1/marketing/prospects';
+    $criteria = ['sector' => 'Wholesale distributors', 'region' => 'Northern Mindanao'];
+    $saved = $this->postJson($path, [
+        ...$criteria, 'source_url' => 'https://www.example.com/contact',
+        'name' => 'Saved wholesale', 'email' => 'sales@example.com',
+    ])->assertCreated()->json('data');
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://nominatim.openstreetmap.org/search*' => Http::response([
+            ['category' => 'boundary', 'boundingbox' => ['7.3', '9.6', '123.5', '125.9']],
+        ]),
+        'https://overpass.private.coffee/api/interpreter' => Http::sequence()->push(['elements' => [
+            ['type' => 'node', 'id' => 36, 'tags' => [
+                'name' => 'Example Wholesale', 'contact:website' => 'https://example.com/',
+                'contact:email' => 'person@example.com; sales@example.com', 'contact:phone' => '+63 88 555 0101',
+                'addr:city' => 'Cagayan de Oro',
+            ]],
+            ['type' => 'way', 'id' => 37, 'tags' => ['name' => 'Wholesale warehouse']],
+        ]])->pushStatus(502),
+        'https://photon.komoot.io/api/*' => Http::response(['features' => [
+            ['properties' => [
+                'name' => 'Fallback store', 'osm_type' => 'N', 'osm_id' => 38,
+                'osm_key' => 'shop', 'countrycode' => 'PH', 'city' => 'Cagayan de Oro',
+            ]],
+        ]]),
+    ]);
+    $search = [...$criteria, 'provider' => 'directory'];
+    $this->postJson($path.'/search', $search)->assertOk()->assertJsonCount(2, 'data')
+        ->assertJsonPath('data.0.email', 'sales@example.com')
+        ->assertJsonPath('data.0.phone', '+63 88 555 0101')
+        ->assertJsonPath('data.0.address', 'Cagayan de Oro')
+        ->assertJsonPath('data.0.outreach.id', $saved['id'])
+        ->assertJsonPath('data.0.outreach.status', 'draft')
+        ->assertJsonPath('data.1.listing_url', 'https://www.openstreetmap.org/way/37')
+        ->assertJsonPath('data.1.source_url', null);
+    $this->postJson($path.'/search', $search)->assertOk();
+    Http::assertSent(fn (Request $request) => $request->url() === 'https://overpass.private.coffee/api/interpreter'
+        && str_contains($request['data'], '["shop"="wholesale"]')
+        && str_contains($request['data'], '(7.300000,123.500000,9.600000,125.900000)'));
+    Http::assertSentCount(2);
+    $this->postJson($path.'/search', [...$search, 'sector' => 'Factories'])->assertOk()
+        ->assertJsonPath('data.0.name', 'Fallback store')
+        ->assertJsonPath('data.0.address', 'Cagayan de Oro')
+        ->assertJsonPath('data.0.source_url', null);
+    Http::assertSentCount(4);
+    $this->getJson($path)->assertOk()->assertJsonCount(1, 'data.prospects');
+});
+
+it('records matching Gmail outreach and blocks a second send', function (): void {
+    $this->company->forceFill(['name' => 'Cargo Rush'])->saveOrFail();
+    config([
+        'services.marketing.outreach_company_id' => $this->company->id,
+        'services.marketing.outreach_mailer' => 'smtp',
+        'services.marketing.gmail_sent_client_id' => 'client',
+        'services.marketing.gmail_sent_client_secret' => 'secret',
+        'services.marketing.gmail_sent_refresh_token' => 'refresh',
+    ]);
+    $path = '/api/v1/marketing/prospects';
+    $draft = $this->postJson($path, [
+        'sector' => 'Wholesale', 'region' => 'Mindanao', 'source_url' => 'https://example.com/contact',
+        'name' => 'Example Wholesale', 'email' => 'sales@example.com',
+    ])->assertCreated()->json('data');
+    $prospect = $path.'/'.$draft['id'];
+    $date = now()->subDay()->startOfSecond();
+    $gmail = 'https://gmail.googleapis.com/gmail/v1/users/me';
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://oauth2.googleapis.com/token' => Http::response(['access_token' => 'temporary-token']),
+        $gmail.'/profile*' => Http::response(['emailAddress' => 'cargorush.ssrvices@gmail.com']),
+        $gmail.'/messages?*' => Http::sequence()->push(['messages' => [['id' => '123']]])->push(['messages' => [['id' => '456']]]),
+        $gmail.'/messages/123*' => Http::response([
+            'internalDate' => (string) $date->getTimestampMs(),
+            'payload' => ['headers' => [['name' => 'To', 'value' => 'Other <presales@example.com>']]],
+        ]),
+        $gmail.'/messages/456*' => Http::response([
+            'internalDate' => (string) $date->getTimestampMs(),
+            'payload' => ['headers' => [['name' => 'To', 'value' => 'Sales <SALES@example.com>']]],
+        ]),
+    ]);
+    Mail::shouldReceive('mailer')->never();
+    $this->postJson($prospect.'/check-sent')->assertOk()->assertJsonPath('data.found', false)
+        ->assertJsonPath('data.prospect.status', 'draft');
+    $this->postJson($prospect.'/send', [
+        'approved' => true, 'email' => 'sales@example.com', 'subject' => 'A freight quote', 'body' => 'Can we quote a shipment?',
+    ])->assertConflict();
+    $this->postJson($prospect.'/check-sent')->assertOk()->assertJsonPath('data.found', true)
+        ->assertJsonPath('data.prospect.status', 'sent')
+        ->assertJsonPath('data.prospect.sent_at', $date->toISOString());
+    Http::assertSent(fn (Request $request) => str_starts_with($request->url(), $gmail.'/messages?')
+        && str_contains($request->url(), 'labelIds=SENT') && str_contains($request->url(), 'q=to%3Asales%40example.com'));
+    Http::assertSentCount(8);
 });
 
 it('reports website activity and the lead pipeline by Philippine day', function (): void {
