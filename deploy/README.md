@@ -394,7 +394,16 @@ settings. The latest lead timestamp confirms when a submission was received.
 ## Marketing prospecting
 
 Set `MARKETING_OUTREACH_COMPANY_ID` to the Cargo Rush company that should own
-outreach. Marketing → Prospecting supports two search providers.
+outreach. Marketing → Prospecting offers a free OpenStreetMap directory search.
+It queries public listings on demand by business type and Philippine area and
+shows addresses, websites, public phone numbers, and eligible company inboxes
+where listed. Coverage depends on the directory. Searches are cached and the
+screen credits OpenStreetMap. If Overpass is unavailable or returns no listings,
+Photon can still look up names and addresses. To use dedicated instances, set
+`MARKETING_OSM_GEOCODER_URL`, `MARKETING_OSM_OVERPASS_URL`, or
+`MARKETING_OSM_PHOTON_URL` to their endpoints.
+
+Optional in-app providers are available when configured.
 
 - **Google Places** searches by business type and Philippine city or region.
   Enable [Places API (New) in a billing-enabled Google Cloud project](https://developers.google.com/maps/documentation/places/web-service/get-api-key).
@@ -408,6 +417,20 @@ outreach. Marketing → Prospecting supports two search providers.
 - **Brave Search** uses the server-side `MARKETING_BRAVE_SEARCH_KEY` to find
   official pages and published company inboxes. Use a search plan that supports
   your use of the results.
+
+Search results with a company website show the matching tenant's prospect
+status and sent date. Once saved, Prospecting records an accepted portal send and
+blocks a second send to that company domain.
+
+To also check messages sent directly from Gmail, authorize the Cargo Rush
+outreach mailbox using [Gmail's read-only OAuth scope](https://developers.google.com/workspace/gmail/api/auth/scopes).
+Store the OAuth client ID, client secret and offline refresh token as
+`MARKETING_GMAIL_SENT_CLIENT_ID`, `MARKETING_GMAIL_SENT_CLIENT_SECRET`, and
+`MARKETING_GMAIL_SENT_REFRESH_TOKEN` in the server environment and rebuild the
+config cache. The app checks Gmail Sent for the saved recipient address and
+records a confirmed match. A send from Prospecting rechecks the approved
+recipient when Gmail is connected. The check reads recipient headers and dates
+from the connected mailbox.
 
 Set `MARKETING_OUTREACH_MAILER` to the name of a configured delivery mailer,
 such as `smtp`, after verifying its sender configuration. A reviewer confirms

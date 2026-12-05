@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { finalize, map } from 'rxjs';
 
@@ -21,6 +22,16 @@ interface Candidate extends BusinessContact {
   excerpt?: string;
 }
 
+interface SearchListing extends Omit<Candidate, 'domain' | 'source_url'> {
+  id?: string;
+  domain: string | null;
+  source_url: string | null;
+  phone?: string;
+  address?: string;
+  listing_url?: string;
+  outreach?: Outreach | null;
+}
+
 interface GooglePlace {
   id: string;
   name: string;
@@ -33,28 +44,33 @@ interface GooglePlace {
 type SearchProvider = 'google' | 'brave';
 type SearchResults =
   | { provider: 'google'; companies: GooglePlace[] }
-  | { provider: 'brave'; companies: Candidate[]; criteria: Criteria };
+  | { provider: 'brave' | 'directory'; companies: SearchListing[]; criteria: Criteria };
 
 type ProspectStatus = 'draft' | 'sending' | 'sent' | 'delivery_unknown' | 'suppressed';
 
-interface Prospect extends Candidate, Criteria {
+interface Outreach {
   id: string;
+  status: ProspectStatus;
+  sent_at: string | null;
+}
+
+interface Prospect extends Candidate, Criteria, Outreach {
   subject: string;
   body: string;
-  status: ProspectStatus;
 }
 
 interface ProspectList {
   enabled: boolean;
   search_ready: boolean;
-  search_providers?: Record<SearchProvider, boolean>;
+  search_providers?: Partial<Record<SearchProvider | 'directory', boolean>>;
+  mailbox_ready?: boolean;
   email_ready: boolean;
   prospects: Prospect[];
 }
 
 @Component({
   selector: 'app-marketing-prospects',
-  imports: [Card, FormsModule],
+  imports: [Card, DatePipe, FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './prospects.page.html',
 })
@@ -87,6 +103,7 @@ export class ProspectsPage {
   protected readonly selected = signal<Prospect | null>(null);
   protected readonly busy = signal(false);
   protected readonly searching = signal(false);
+  protected readonly checkingSent = signal(false);
   protected readonly loading = signal(false);
   protected readonly page = signal(1);
   protected readonly lastPage = signal(1);
@@ -95,7 +112,7 @@ export class ProspectsPage {
   protected readonly statusLabel: Record<ProspectStatus, string> = {
     draft: 'Needs review',
     sending: 'Sending',
-    sent: 'Sent',
+    sent: 'Already emailed',
     delivery_unknown: 'Delivery unconfirmed',
     suppressed: 'Do not contact',
   };
@@ -138,12 +155,14 @@ export class ProspectsPage {
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
   }
 
-  protected search(): void {
+  protected search(directory = false): void {
     const criteria = this.currentCriteria();
-    const provider = this.provider();
+    const provider = directory ? 'directory' : this.provider();
     if (
       this.searching() ||
-      !this.searchProviders()[provider] ||
+      !(provider === 'directory'
+        ? this.list()?.search_providers?.directory
+        : this.searchProviders()[provider]) ||
       criteria.sector.length < 2 ||
       criteria.region.length < 2
     )
@@ -160,13 +179,21 @@ export class ProspectsPage {
             .post<GooglePlace[]>(path, params)
             .pipe(map((companies): SearchResults => ({ provider, companies })))
         : this.api
-            .post<Candidate[]>(path, params)
+            .post<SearchListing[]>(path, params)
             .pipe(map((companies): SearchResults => ({ provider, companies, criteria })));
 
     request.pipe(finalize(() => this.searching.set(false))).subscribe({
       next: (result) => this.result.set(result),
       error: (error) => this.fail(error, 'Business search failed.'),
     });
+  }
+
+  protected saveListing(listing: SearchListing, criteria: Criteria): void {
+    if (!listing.source_url) return;
+    this.saveProspect(
+      { name: listing.name, email: listing.email, source_url: listing.source_url },
+      criteria,
+    );
   }
 
   protected saveVerifiedProspect(): void {
@@ -186,7 +213,7 @@ export class ProspectsPage {
   }
 
   protected saveProspect(contact: BusinessContact, criteria: Criteria, onSaved?: () => void): void {
-    if (this.busy()) return;
+    if (this.busy() || this.checkingSent()) return;
     this.clearFeedback();
     this.busy.set(true);
     this.api
@@ -200,9 +227,13 @@ export class ProspectsPage {
       .subscribe({
         next: (prospect) => {
           onSaved?.();
-          this.select(prospect);
+          this.openProspect(prospect);
           this.load(1);
-          this.notice.set('Prospect saved for outreach review.');
+          this.notice.set(
+            prospect.sent_at
+              ? 'This business already has a sent email on record.'
+              : 'Prospect saved for outreach review.',
+          );
         },
         error: (error) => this.fail(error, 'The prospect could not be saved.'),
       });
@@ -214,11 +245,58 @@ export class ProspectsPage {
     this.subject = prospect.subject;
     this.body = prospect.body;
     this.approved = false;
+    const result = this.result();
+    if (result && result.provider !== 'google') {
+      const { id, status, sent_at } = prospect;
+      this.result.set({
+        ...result,
+        companies: result.companies.map((entry) =>
+          entry.domain === prospect.domain
+            ? { ...entry, outreach: { id, status, sent_at } }
+            : entry,
+        ),
+      });
+    }
+  }
+
+  protected openProspect(prospect: Prospect): void {
+    this.select(prospect);
+    if (this.list()?.mailbox_ready && prospect.status === 'draft' && prospect.email) {
+      this.checkSent();
+    }
+  }
+
+  protected checkSent(): void {
+    const prospect = this.selected();
+    if (!prospect?.email || this.checkingSent()) return;
+    this.checkingSent.set(true);
+    this.api
+      .post<{ found: boolean; prospect: Prospect }>(
+        `marketing/prospects/${prospect.id}/check-sent`,
+        {},
+      )
+      .pipe(finalize(() => this.checkingSent.set(false)))
+      .subscribe({
+        next: ({ found, prospect: current }) => {
+          if (found) {
+            this.select(current);
+            this.load(this.page());
+          }
+          this.notice.set(
+            found && current.sent_at
+              ? 'Gmail shows a previous email to this inbox. Another send is blocked.'
+              : found
+                ? 'Gmail shows a previous email to this inbox.'
+                : 'No sent message to this exact inbox was found in Gmail.',
+          );
+        },
+        error: (error) => this.fail(error, 'Gmail Sent could not be checked.'),
+      });
   }
 
   protected submit(action: 'save' | 'send' | 'suppress'): void {
     const prospect = this.selected();
-    if (!prospect) return;
+    if (!prospect || this.checkingSent()) return;
     this.clearFeedback();
     this.busy.set(true);
     const path = `marketing/prospects/${prospect.id}`;
@@ -246,6 +324,9 @@ export class ProspectsPage {
             suppress: 'This business is marked do not contact.',
           }[action],
         );
+        if (action === 'save' && this.list()?.mailbox_ready && updated.email) {
+          this.checkSent();
+        }
       },
       error: (error) => {
         this.fail(error, 'The prospect could not be updated.');

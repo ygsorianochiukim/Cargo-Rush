@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Domain\Marketing\Controllers;
 
 use App\Domain\Marketing\Models\MarketingProspect;
+use App\Domain\Marketing\Services\GmailSentHistory;
 use App\Domain\Marketing\Services\GooglePlacesProspecting;
 use App\Domain\Marketing\Services\MarketingContact;
 use App\Domain\Marketing\Services\MarketingProspecting;
+use App\Domain\Marketing\Services\OpenBusinessDirectory;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -24,7 +26,7 @@ use Throwable;
 
 class MarketingProspectController extends ApiController
 {
-    public function index(Request $request, Tenant $tenant): JsonResponse
+    public function index(Request $request, Tenant $tenant, GmailSentHistory $gmail): JsonResponse
     {
         $enabled = $this->enabled($tenant);
         $braveReady = $enabled && filled(config('services.marketing.brave_search_key'));
@@ -36,26 +38,40 @@ class MarketingProspectController extends ApiController
             'search_providers' => [
                 'brave' => $braveReady,
                 'google' => $enabled && filled(config('services.marketing.google_places_key')),
+                'directory' => $enabled,
             ],
+            'mailbox_ready' => $enabled && $gmail->enabled(),
             'email_ready' => $enabled && $this->mailer() !== null,
             'prospects' => $page?->items() ?? [],
         ], ['page' => $page?->currentPage() ?? 1, 'last_page' => $page?->lastPage() ?? 1]);
     }
 
-    public function search(Request $request, Tenant $tenant, MarketingProspecting $agent, GooglePlacesProspecting $google): JsonResponse
+    public function search(Request $request, Tenant $tenant, MarketingProspecting $agent, GooglePlacesProspecting $google, OpenBusinessDirectory $directory): JsonResponse
     {
         abort_unless($this->enabled($tenant), 403);
         $input = $request->validate([
             ...$this->criteriaRules(),
-            'provider' => ['sometimes', 'required', Rule::in(['brave', 'google'])],
+            'provider' => ['sometimes', 'required', Rule::in(['brave', 'google', 'directory'])],
         ]);
 
-        if (($input['provider'] ?? 'brave') === 'google') {
+        $provider = $input['provider'] ?? 'brave';
+        if ($provider === 'google') {
             return $this->payload($google->search($input['sector'], $input['region']))
                 ->header('Cache-Control', 'private, no-store');
         }
 
-        return $this->payload($agent->search($input['sector'], $input['region']));
+        $results = $provider === 'directory'
+            ? $directory->search($input['sector'], $input['region'])
+            : $agent->search($input['sector'], $input['region']);
+        $saved = MarketingProspect::query()
+            ->whereIn('domain', array_values(array_unique(array_filter(array_column($results, 'domain')))))
+            ->get(['id', 'domain', 'status', 'sent_at'])->keyBy('domain');
+
+        return $this->payload(array_map(function (array $listing) use ($saved): array {
+            $prospect = $listing['domain'] ? $saved->get($listing['domain']) : null;
+
+            return [...$listing, 'outreach' => $prospect?->only(['id', 'status', 'sent_at'])];
+        }, $results));
     }
 
     public function store(Request $request, Tenant $tenant, MarketingProspecting $agent): JsonResponse
@@ -106,13 +122,27 @@ class MarketingProspectController extends ApiController
         return $this->payload($prospect->refresh()->toArray());
     }
 
-    public function send(Request $request, Tenant $tenant, MarketingProspect $prospect, MarketingProspecting $agent): JsonResponse
+    public function checkSent(Tenant $tenant, MarketingProspect $prospect, GmailSentHistory $gmail): JsonResponse
+    {
+        abort_unless($this->enabled($tenant), 403);
+        abort_unless($gmail->enabled(), 503, 'Connect the Cargo Rush Gmail mailbox to check messages sent outside Prospecting.');
+        abort_if($prospect->email === null, 422, 'Save a published company inbox before checking Gmail Sent.');
+        $found = $prospect->sent_at !== null || $this->checkMailbox($tenant, $prospect, $prospect->email, $gmail);
+
+        return $this->payload(['found' => $found, 'prospect' => $prospect->refresh()->toArray()]);
+    }
+
+    public function send(Request $request, Tenant $tenant, MarketingProspect $prospect, MarketingProspecting $agent, GmailSentHistory $gmail): JsonResponse
     {
         abort_unless($this->enabled($tenant), 403);
         $mailer = $this->mailer();
         abort_if($mailer === null, 503, 'Outreach needs a configured delivery mailer.');
         $request->validate(['approved' => ['required', 'accepted'], 'email' => ['required']]);
         $message = $this->message($request, $prospect, $agent);
+        abort_unless($prospect->status === 'draft', 409, 'This prospect has already been processed or another send is in progress.');
+        if ($gmail->enabled() && $this->checkMailbox($tenant, $prospect, $message['email'], $gmail)) {
+            abort(409, 'Gmail Sent already contains a message to this company inbox.');
+        }
         $claimed = Cache::lock('marketing-outreach:'.$tenant->id(), 10)->get(function () use ($prospect, $message): bool {
             $attempts = MarketingProspect::query()->where('attempted_at', '>=', now()->subDay())->count();
             abort_if($attempts >= 20, 429, 'The company reached its daily outreach limit.');
@@ -146,6 +176,21 @@ class MarketingProspectController extends ApiController
     {
         return $tenant->id() !== null && $tenant->id() === config('services.marketing.outreach_company_id')
             && MarketingContact::forCompany($tenant->company()) !== null;
+    }
+
+    private function checkMailbox(Tenant $tenant, MarketingProspect $prospect, string $email, GmailSentHistory $gmail): bool
+    {
+        $contact = MarketingContact::forCompany($tenant->company());
+        $sentAt = $gmail->lastSentTo($email, $contact['email']);
+        if ($sentAt === null) {
+            return false;
+        }
+
+        MarketingProspect::query()->whereKey($prospect->id)->whereNull('sent_at')
+            ->whereIn('status', ['draft', 'delivery_unknown'])
+            ->update(['email' => $email, 'status' => 'sent', 'sent_at' => $sentAt]);
+
+        return true;
     }
 
     private function mailer(): ?string
