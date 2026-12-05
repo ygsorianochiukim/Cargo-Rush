@@ -18,9 +18,14 @@ use App\Domain\Tenancy\Support\Tenant;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Mail\Mailer;
+use Illuminate\Mail\Message;
+use Illuminate\Mail\SentMessage;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Mime\Email;
 
 beforeEach(function (): void {
     $this->seed(PermissionSeeder::class);
@@ -44,6 +49,58 @@ beforeEach(function (): void {
         'cta' => 'Ask us for a quote.',
         'visual_brief' => 'Film a truck being loaded.',
     ];
+});
+
+it('researches public business inboxes and only sends one reviewed message per prospect', function (): void {
+    $this->company->forceFill(['name' => 'Cargo Rush'])->saveOrFail();
+    config([
+        'services.marketing.outreach_company_id' => $this->company->id,
+        'services.marketing.brave_search_key' => 'test-search-key',
+        'services.marketing.outreach_mailer' => 'smtp',
+    ]);
+    Http::preventStrayRequests();
+    Http::fake(['https://api.search.brave.com/res/v1/web/search*' => Http::response(['web' => ['results' => [
+        ['url' => 'https://www.acme-example.com/contact', 'title' => '<strong>Acme Distribution</strong>',
+            'description' => 'Reach jane@acme-example.com or sales@acme-example.com.'],
+        ['url' => 'https://www.acme-example.com/about', 'title' => 'Acme home'],
+        ['url' => 'https://www.linkedin.com/company/acme', 'title' => 'Acme on LinkedIn'],
+        ['url' => 'https://others.example.com/', 'title' => 'Other distributor', 'description' => 'Email outside@example.net'],
+    ]]])]);
+    $path = '/api/v1/marketing/prospects';
+    $criteria = ['sector' => 'Distribution', 'region' => 'Mindanao'];
+    $search = $this->postJson($path.'/search', $criteria)->assertOk()
+        ->assertJsonCount(2, 'data')->assertJsonPath('data.0.email', 'sales@acme-example.com')
+        ->assertJsonPath('data.1.email', null)->assertDontSee('test-search-key')->json('data.0');
+    Http::assertSent(fn (Request $request) => $request->hasHeader('X-Subscription-Token', 'test-search-key'));
+    $candidate = [...$criteria, 'source_url' => $search['source_url'], 'name' => $search['name'], 'email' => $search['email']];
+    $this->postJson($path, [...$candidate, 'email' => 'jane@acme-example.com'])->assertUnprocessable();
+    $row = $this->postJson($path, $candidate)->assertCreated()->assertJsonPath('data.status', 'draft')->json('data');
+    $this->postJson($path, $candidate)->assertOk()->assertJsonPath('data.id', $row['id']);
+    $prospectPath = $path.'/'.$row['id'];
+    $draft = ['email' => 'sales@acme-example.com', 'subject' => 'A Mindanao freight quote', 'body' => 'Hello, can we quote your next shipment?'];
+    $this->patchJson($prospectPath, $draft)->assertOk()->assertJsonPath('data.subject', $draft['subject']);
+    $this->postJson($prospectPath.'/send', $draft)->assertUnprocessable();
+    $mailer = Mockery::mock(Mailer::class);
+    Mail::shouldReceive('mailer')->once()->with('smtp')->andReturn($mailer);
+    $mailer->shouldReceive('raw')->once()->withArgs(function (string $body, Closure $callback) use ($draft): bool {
+        $email = new Email;
+        $callback(new Message($email));
+
+        return str_contains($body, $draft['body'])
+            && str_contains($body, 'unsubscribe')
+            && str_contains($body, 'https://www.cargorush-logistics.com/')
+            && $email->getTo()[0]->getAddress() === $draft['email']
+            && $email->getReplyTo()[0]->getAddress() === 'cargorush.ssrvices@gmail.com'
+            && $email->getSubject() === $draft['subject'];
+    })->andReturn(Mockery::mock(SentMessage::class));
+    $approved = [...$draft, 'approved' => true];
+    $this->postJson($prospectPath.'/send', $approved)->assertOk()->assertJsonPath('data.status', 'sent');
+    $this->postJson($prospectPath.'/send', $approved)->assertConflict();
+    $this->postJson($prospectPath.'/suppress')->assertOk()->assertJsonPath('data.status', 'suppressed');
+    $this->getJson($path)->assertOk()->assertJsonPath('data.prospects.0.status', 'suppressed');
+    config(['services.marketing.outreach_company_id' => 'another-company']);
+    $this->getJson($path)->assertOk()->assertJsonPath('data.enabled', false)->assertJsonCount(0, 'data.prospects');
+    $this->postJson($path.'/search', $criteria)->assertForbidden();
 });
 
 it('reports website activity and the lead pipeline by Philippine day', function (): void {
