@@ -1,0 +1,327 @@
+<div class="mb-4 flex flex-wrap items-center justify-end gap-3">
+  <div class="mr-auto">
+    @if (monitor().checkedAt; as checkedAt) {
+      <app-lead-monitor-status
+        [checkedAt]="checkedAt"
+        [failed]="monitor().failed"
+        (refresh)="reload()"
+      />
+    }
+    @if (notice(); as message) {
+      <p role="status" class="text-sm text-cr-success">{{ message }}</p>
+    }
+  </div>
+  <button
+    type="button"
+    class="rounded-control bg-cr-blue px-4 py-2 font-semibold text-cr-surface hover:bg-cr-blue-hover"
+    (click)="openEditor()"
+  >
+    Add lead
+  </button>
+</div>
+
+<app-card>
+  <div class="mb-4 flex flex-wrap items-end gap-3">
+    <form
+      class="flex items-end gap-2"
+      role="search"
+      (ngSubmit)="updateFilters({ search: search.value.trim() })"
+    >
+      <app-field label="Search leads">
+        <input
+          #search
+          type="search"
+          maxlength="120"
+          placeholder="Name, contact, or reference"
+          [class]="selectClass"
+          [value]="filters().search"
+        />
+      </app-field>
+      <button
+        type="submit"
+        class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+      >
+        Search
+      </button>
+    </form>
+    <app-field label="Channel">
+      <select
+        [class]="selectClass"
+        [ngModel]="filters().channel"
+        (ngModelChange)="updateFilters({ channel: $event })"
+      >
+        <option value="">All channels</option>
+        <option value="website">Website</option>
+        <option value="messenger">Messenger</option>
+        <option value="manual">Manual</option>
+      </select>
+    </app-field>
+    <app-field label="Status">
+      <select
+        [class]="selectClass"
+        [ngModel]="filters().status"
+        (ngModelChange)="updateFilters({ status: $event })"
+      >
+        <option value="">All statuses</option>
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ statusOptions[status].label }}</option>
+        }
+      </select>
+    </app-field>
+    <app-field label="Attribution">
+      <select
+        [class]="selectClass"
+        [ngModel]="filters().attribution"
+        (ngModelChange)="updateFilters({ attribution: $event, draft: '' })"
+      >
+        <option value="">All leads</option>
+        <option value="attributed">With a source post</option>
+        <option value="unattributed">Without a source post</option>
+      </select>
+    </app-field>
+    @if (filters().draft) {
+      <button
+        type="button"
+        class="rounded-control bg-cr-tint px-3 py-2 font-medium text-cr-blue"
+        (click)="updateFilters({ draft: '' })"
+      >
+        Clear source post filter
+      </button>
+    }
+  </div>
+
+  @if (result(); as state) {
+    @switch (state.status) {
+      @case ('loading') {
+        <p role="status" class="text-cr-ink-muted">Loading leads…</p>
+      }
+      @case ('error') {
+        <p role="alert" class="text-cr-red">The leads could not be loaded.</p>
+        <button type="button" class="mt-2 font-semibold text-cr-blue underline" (click)="reload()">
+          Try again
+        </button>
+      }
+      @case ('ready') {
+        <p role="status" class="mb-3 text-sm text-cr-ink-muted">
+          {{ state.total | number }} {{ state.total === 1 ? 'lead' : 'leads' }}
+        </p>
+        @if (state.rows.length) {
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[52rem] text-left text-sm">
+              <thead class="border-b border-cr-line">
+                <tr>
+                  <th scope="col" class="cr-th px-4 py-2.5">Contact</th>
+                  <th scope="col" class="cr-th px-4 py-2.5">Channel</th>
+                  <th scope="col" class="cr-th px-4 py-2.5">Reference</th>
+                  <th scope="col" class="cr-th px-4 py-2.5">Status</th>
+                  <th scope="col" class="cr-th px-4 py-2.5">Source post</th>
+                  <th scope="col" class="cr-th px-4 py-2.5">Received (Manila)</th>
+                  <th scope="col" class="px-4 py-2.5"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-cr-line">
+                @for (lead of state.rows; track lead.id) {
+                  <tr class="transition-colors hover:bg-cr-tint">
+                    <td class="px-4 py-3 break-words">
+                      <p class="font-semibold">{{ lead.contact_name || '—' }}</p>
+                      @if (lead.email || lead.phone) {
+                        <p class="text-xs text-cr-ink-muted">{{ lead.email || lead.phone }}</p>
+                      }
+                    </td>
+                    <td class="px-4 py-3">
+                      {{ channelLabels[lead.channel] }}
+                    </td>
+                    <td class="cr-num px-4 py-3 break-words font-semibold">
+                      {{ lead.reference || '—' }}
+                    </td>
+                    <td class="px-4 py-3">
+                      <span
+                        class="inline-block rounded-control px-2 py-1 text-xs font-semibold"
+                        [class]="statusOptions[lead.status].style"
+                      >
+                        {{ statusOptions[lead.status].label }}
+                      </span>
+                    </td>
+                    <td class="px-4 py-3 break-words">
+                      @if (lead.source; as source) {
+                        @if (source.plan_id; as plan) {
+                          <a
+                            routerLink="/marketing/plans"
+                            [queryParams]="{ plan }"
+                            class="font-medium text-cr-blue hover:underline"
+                            >{{ source.topic }}</a
+                          >
+                        } @else {
+                          {{ source.topic }}
+                        }
+                      } @else {
+                        <span class="text-cr-ink-muted">Unattributed</span>
+                      }
+                    </td>
+                    <td class="cr-num px-4 py-3 whitespace-nowrap text-cr-ink-muted">
+                      {{ lead.created_at | date: 'MMM d, y, h:mm a' : '+0800' }}
+                    </td>
+                    <td class="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        class="font-semibold text-cr-blue hover:underline"
+                        [attr.aria-label]="
+                          'Edit lead ' + (lead.contact_name || lead.reference || lead.id)
+                        "
+                        (click)="openEditor(lead)"
+                      >
+                        Edit
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="rounded-control bg-cr-tint px-3 py-4 text-cr-ink-muted">
+            {{ state.total ? 'There are no leads on this page.' : 'No leads match these filters.' }}
+          </p>
+        }
+        @if (state.lastPage > 1 || state.page > 1) {
+          <nav
+            aria-label="Lead pages"
+            class="mt-4 flex flex-wrap items-center justify-between gap-2"
+          >
+            <button
+              type="button"
+              [class]="pageButton"
+              [disabled]="state.page <= 1"
+              (click)="
+                updateFilters({
+                  page: state.page > state.lastPage ? state.lastPage : state.page - 1,
+                })
+              "
+            >
+              Previous
+            </button>
+            <span class="text-sm text-cr-ink-muted"
+              >Page {{ state.page }} of {{ state.lastPage }}</span
+            >
+            <button
+              type="button"
+              [class]="pageButton"
+              [disabled]="state.page >= state.lastPage"
+              (click)="updateFilters({ page: state.page + 1 })"
+            >
+              Next
+            </button>
+          </nav>
+        }
+      }
+    }
+  }
+</app-card>
+
+<dialog
+  #leadEditor
+  aria-labelledby="lead-editor-title"
+  (cancel)="preventCloseWhileSaving($event)"
+  class="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-panel bg-cr-surface p-0 text-cr-ink shadow-panel backdrop:bg-cr-shell/50"
+>
+  <header class="flex items-center justify-between gap-3 border-b border-cr-line px-5 py-4">
+    <h2 id="lead-editor-title" class="text-lg font-semibold">
+      {{ selected() ? 'Edit lead' : 'Add lead' }}
+    </h2>
+    <button
+      type="button"
+      [disabled]="saving()"
+      class="text-sm font-semibold text-cr-blue hover:underline"
+      (click)="closeEditor()"
+    >
+      Close
+    </button>
+  </header>
+  <form
+    #leadForm="ngForm"
+    class="grid gap-4 p-5 sm:grid-cols-2"
+    (ngSubmit)="leadForm.valid && save()"
+  >
+    <app-field label="Contact name" [required]="!selected() || selected()?.channel === 'manual'">
+      <input
+        type="text"
+        name="contact_name"
+        autocomplete="name"
+        maxlength="120"
+        [class]="selectClass"
+        [required]="!selected() || selected()?.channel === 'manual'"
+        [ngModel]="form().contact_name"
+        (ngModelChange)="changeField('contact_name', $event)"
+      />
+    </app-field>
+    <app-field label="Status">
+      <select
+        name="status"
+        [class]="selectClass"
+        [ngModel]="form().status"
+        (ngModelChange)="changeField('status', $event)"
+      >
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ statusOptions[status].label }}</option>
+        }
+      </select>
+    </app-field>
+    <app-field label="Email">
+      <input
+        type="email"
+        email
+        name="email"
+        autocomplete="email"
+        maxlength="254"
+        [class]="selectClass"
+        [ngModel]="form().email"
+        (ngModelChange)="changeField('email', $event)"
+      />
+    </app-field>
+    <app-field label="Phone">
+      <input
+        type="tel"
+        name="phone"
+        autocomplete="tel"
+        maxlength="40"
+        [class]="selectClass"
+        [ngModel]="form().phone"
+        (ngModelChange)="changeField('phone', $event)"
+      />
+    </app-field>
+    @if (!selected() || selected()?.channel === 'manual') {
+      <app-field label="Reference" class="sm:col-span-2">
+        <input
+          type="text"
+          name="reference"
+          maxlength="100"
+          [class]="selectClass"
+          [ngModel]="form().reference"
+          (ngModelChange)="changeField('reference', $event)"
+        />
+      </app-field>
+    }
+    <app-field label="Follow-up notes" class="sm:col-span-2">
+      <textarea
+        name="notes"
+        rows="4"
+        maxlength="2000"
+        [class]="selectClass"
+        [ngModel]="form().notes"
+        (ngModelChange)="changeField('notes', $event)"
+      ></textarea>
+    </app-field>
+    @if (saveError(); as message) {
+      <p role="alert" class="text-sm text-cr-red sm:col-span-2">{{ message }}</p>
+    }
+    <div class="flex justify-end sm:col-span-2">
+      <button
+        type="submit"
+        [disabled]="saving() || leadForm.invalid"
+        class="rounded-control bg-cr-blue px-4 py-2 font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-60"
+      >
+        {{ saving() ? 'Saving…' : 'Save lead' }}
+      </button>
+    </div>
+  </form>
+</dialog>

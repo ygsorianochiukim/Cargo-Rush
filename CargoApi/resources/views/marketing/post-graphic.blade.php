@@ -58,10 +58,23 @@
         .route .accent { top: 453pt; left: 0; width: 810pt; height: 4pt; background: #46a6fd; }
         .route .cta { bottom: 27pt; left: 57pt; width: 646pt; padding: 9pt 14pt; background: #ad2c28; font-size: 17pt; }
         .route .diagonal { top: 404pt; right: 42pt; width: 58pt; height: 52pt; background: #ee4d43; }
+
+        .with-contact.hero .cta { bottom: 109pt; }
+        .with-contact.dispatch .cta { bottom: 110pt; }
+        .with-contact.route .topic { top: 470pt; }
+        .with-contact.route .headline { top: 501pt; }
+        .with-contact.route .cta { bottom: 103pt; font-size: 16pt; }
+        .contact {
+            position: absolute; bottom: 0; left: 0; width: 696pt;
+            padding: 9pt 57pt 11pt; background: #07182e; color: #fff;
+            border-top: 4pt solid #46a6fd; font-size: 14pt; line-height: 1.35;
+        }
+        .contact p { margin: 0; }
+        .contact .website { color: #a8d7ff; font-size: 16pt; font-weight: bold; }
     </style>
 </head>
 <body>
-    <main class="sheet {{ $layout }} {{ $scene }}">
+    <main @class(['sheet', $layout, $scene, 'with-contact' => $contact !== null])>
         <img class="photo" src="{{ $photo }}" alt="">
         <div class="scrim"></div>
         <div class="diagonal"></div>
@@ -82,6 +95,13 @@
             @endforeach
         </div>
         <p class="cta">{{ $cta }}</p>
+        @if ($contact)
+            <footer class="contact">
+                <p>{{ $contact['email'] }} &nbsp;·&nbsp; {{ $contact['mobile'] }}</p>
+                <p>{{ $contact['address'] }}</p>
+                <p class="website">{{ $contact['website'] }}</p>
+            </footer>
+        @endif
     </main>
 </body>
 </html>

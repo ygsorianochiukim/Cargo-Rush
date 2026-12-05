@@ -45,7 +45,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: CargoUI/package-lock.json
+          cache-dependency-path: |
+            CargoUI/package-lock.json
+            CargoMarketing/package-lock.json
 
       # --no-dev is the point: Pest, Pint, Faker and Pail have no business on a
       # server. --optimize-autoloader builds a classmap so PHP is not stat-ing
@@ -76,9 +78,17 @@ jobs:
         run: |
           npm ci
           echo "Building CargoUI with the '$NG_CONFIG' configuration"
-          npx ng build --configuration "$NG_CONFIG"
+          npm run build -- --configuration "$NG_CONFIG"
           grep -rho 'https://[a-z0-9.-]*' dist/CargoUI/browser/*.js \
             | sort -u | grep -i 'cargorush-logistics' || true
+
+      - name: Build CargoMarketing
+        working-directory: CargoMarketing
+        env:
+          NG_CONFIG: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+        run: |
+          npm ci
+          npm run build -- --configuration "$NG_CONFIG"
 
       # The Discord assistant ships with its own Node runtime: the official
       # linux-x64 build, which targets an old glibc and so runs on any current
@@ -105,7 +115,7 @@ jobs:
       - name: Assemble release payload
         run: |
           set -euo pipefail
-          mkdir -p release/CargoApi release/CargoUI release/bin release/discord-bot
+          mkdir -p release/CargoApi release/CargoUI release/CargoMarketing release/bin release/discord-bot
 
           rsync -a \
             --exclude='.git' \
@@ -126,6 +136,7 @@ jobs:
                    release/skel/storage/logs
 
           cp -r CargoUI/dist/CargoUI/browser release/CargoUI/browser
+          cp -r CargoMarketing/dist/CargoMarketing/browser release/CargoMarketing/browser
 
           cp -r discord-bot/dist discord-bot/node_modules discord-bot/bin discord-bot/package.json release/discord-bot/
 
@@ -209,10 +220,9 @@ jobs:
       # changing one is an edit in Settings -> Environments and a re-run, not
       # an SSH session.
       #
-      # The four host keys are derived from API_URL / APP_URL, the same two
-      # values the smoke test checks, so the API's CORS and cookie settings
-      # cannot drift from the hosts CI is actually testing. Note the naming:
-      # the workflow's APP_URL is the SPA; Laravel's APP_URL is the API.
+      # Derive the API's CORS and cookie settings from the same origins the
+      # smoke test checks. The workflow's APP_URL is CargoUI; Laravel's
+      # APP_URL is the API.
       #
       # ENV_OVERRIDES is an optional secret of KEY=VALUE lines, applied last,
       # so it can set anything — including overriding the derived keys.
@@ -220,6 +230,7 @@ jobs:
         env:
           APP_URL: ${{ vars.APP_URL }}
           API_URL: ${{ vars.API_URL }}
+          MARKETING_URL: ${{ vars.MARKETING_URL }}
           MARKETING_FACEBOOK_TEST_PAGE_TOKEN: ${{ secrets.MARKETING_FACEBOOK_TEST_PAGE_TOKEN }}
           MARKETING_DISCORD_REVIEWER_ID: ${{ vars.MARKETING_DISCORD_REVIEWER_ID }}
           ENV_OVERRIDES: ${{ secrets.ENV_OVERRIDES }}
@@ -227,25 +238,51 @@ jobs:
           set -euo pipefail
           api_host="${API_URL#*://}"; api_host="${api_host%%/*}"
           spa_host="${APP_URL#*://}"; spa_host="${spa_host%%/*}"
+          marketing_origin="${MARKETING_URL%/}"
+          marketing_host="${marketing_origin#https://}"
+          origins_regex='^https://[a-z0-9A-Z.-]+(:[0-9]+)?$'
+          if [[ ! "${APP_URL%/}" =~ $origins_regex ]]; then
+            echo "::error::APP_URL must be an HTTPS origin."
+            exit 1
+          fi
+          if [[ -n "$marketing_origin" ]] && {
+            [[ ! "$marketing_origin" =~ $origins_regex ]] ||
+            [[ "${marketing_host%%:*}" == "${api_host%%:*}" || "${marketing_host%%:*}" == "${spa_host%%:*}" ]];
+          }; then
+            echo "::error::MARKETING_URL must be a distinct HTTPS origin."
+            exit 1
+          fi
 
-          # The deepest domain both hosts share, as provision.sh computes it.
-          # Same host for both means no sharing is needed: host-only cookie.
+          # Find the parent domain the API and enabled SPAs share.
+          stateful="$spa_host"
           session_domain=null
-          if [ "$api_host" != "$spa_host" ]; then
-            IFS='.' read -ra a <<< "$api_host"
-            IFS='.' read -ra b <<< "$spa_host"
-            i=$(( ${#a[@]} - 1 )); j=$(( ${#b[@]} - 1 )); common=""
-            while [ "$i" -ge 0 ] && [ "$j" -ge 0 ] && [ "${a[$i]}" = "${b[$j]}" ]; do
-              common="${a[$i]}${common:+.}$common"; i=$((i - 1)); j=$((j - 1))
+          if [ -n "$marketing_host" ]; then
+            stateful="$stateful,$marketing_host"
+          fi
+          if [ "${api_host%%:*}" != "${spa_host%%:*}" ] || [ -n "$marketing_host" ]; then
+            common="${api_host%%:*}"
+            for host in "$spa_host" ${marketing_host:+"$marketing_host"}; do
+              IFS='.' read -ra a <<< "${common,,}"
+              b_host="${host%%:*}"
+              IFS='.' read -ra b <<< "${b_host,,}"
+              i=$(( ${#a[@]} - 1 )); j=$(( ${#b[@]} - 1 )); common=""
+              while [ "$i" -ge 0 ] && [ "$j" -ge 0 ] && [ "${a[$i]}" = "${b[$j]}" ]; do
+                common="${a[$i]}${common:+.}$common"; i=$((i - 1)); j=$((j - 1))
+              done
             done
-            [ -n "$common" ] && session_domain=".$common"
+            if [[ "$common" != *.* ]]; then
+              echo "::error::The Cargo web hosts must share a parent domain for session cookies."
+              exit 1
+            fi
+            session_domain=".$common"
           fi
 
           umask 077
           {
             echo "APP_URL=${API_URL%/}"
             echo "FRONTEND_URL=${APP_URL%/}"
-            echo "SANCTUM_STATEFUL_DOMAINS=$spa_host"
+            echo "MARKETING_URL=$marketing_origin"
+            echo "SANCTUM_STATEFUL_DOMAINS=$stateful"
             echo "SESSION_DOMAIN=$session_domain"
             if [ -n "$MARKETING_FACEBOOK_TEST_PAGE_TOKEN" ]; then
               printf 'MARKETING_FACEBOOK_TEST_PAGE_TOKEN=%s\n' "$MARKETING_FACEBOOK_TEST_PAGE_TOKEN"
@@ -283,6 +320,8 @@ jobs:
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
           RELEASE: ${{ github.run_number }}-${{ github.sha }}
           DISCORD_BOT: ${{ vars.DISCORD_BOT || 'off' }}
+          APP_URL: ${{ vars.APP_URL }}
+          MARKETING_URL: ${{ vars.MARKETING_URL }}
         run: |
           set -euo pipefail
           # `-o Port=`, not `-p`. ssh spells the port `-p`, but scp spells it
@@ -300,18 +339,24 @@ jobs:
             set -euo pipefail
             cd '$DEPLOY_PATH/releases/$RELEASE'
             tar -xzf release.tar.gz && rm release.tar.gz
+            sed -i -E 's|name=\"cargo-marketing-origin\" content(=\"\")?>|name=\"cargo-marketing-origin\" content=\"${MARKETING_URL%/}\">|' CargoUI/browser/index.html
+            sed -i -E 's|name=\"cargo-app-origin\" content(=\"\")?>|name=\"cargo-app-origin\" content=\"${APP_URL%/}\">|' CargoMarketing/browser/index.html
+            grep -Fq 'name=\"cargo-marketing-origin\" content=\"${MARKETING_URL%/}\"' CargoUI/browser/index.html
+            grep -Fq 'name=\"cargo-app-origin\" content=\"${APP_URL%/}\"' CargoMarketing/browser/index.html
             DISCORD_BOT='$DISCORD_BOT' bin/release.sh '$DEPLOY_PATH' '$RELEASE'
           "
 
-      # Two hosts, so two checks — plus the one thing that is only true when
-      # they are wired to each other.
       - name: Smoke test
         env:
           APP_URL: ${{ vars.APP_URL }}
           API_URL: ${{ vars.API_URL }}
+          MARKETING_URL: ${{ vars.MARKETING_URL }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
+          APP_URL="${APP_URL%/}"
+          API_URL="${API_URL%/}"
+          MARKETING_URL="${MARKETING_URL%/}"
 
           # Laravel's health endpoint, registered by `health: '/up'` in
           # bootstrap/app.php. A 200 means PHP booted and read its config cache.
@@ -329,15 +374,23 @@ jobs:
             *)             fail "$APP_URL/ did not return the Angular shell" ;;
           esac
 
-          # The part that a per-host check cannot see: CORS. The SPA is a
-          # different origin, so if FRONTEND_URL in shared/.env does not name
-          # it exactly, every authenticated request fails in the browser while
-          # both hosts look perfectly healthy on their own.
-          origin=$(curl -sS -o /dev/null -D - \
-                     -H "Origin: $APP_URL" \
+          # Verify that credentialed browser requests can reach the API.
+          check_cors() {
+            local spa_origin="$1" origin
+            origin=$(curl -sS -o /dev/null -D - \
+                     -H "Origin: $spa_origin" \
                      -H "Access-Control-Request-Method: POST" \
                      -X OPTIONS "$API_URL/sanctum/csrf-cookie" \
                    | tr -d '\r' | awk -F': ' 'tolower($1)=="access-control-allow-origin"{print $2}')
-          echo "CORS Access-Control-Allow-Origin -> ${origin:-<none>}"
-          [ "$origin" = "$APP_URL" ] \
-            || fail "API does not allow origin $APP_URL (got '${origin:-none}') — check FRONTEND_URL in shared/.env"
+            echo "CORS $spa_origin -> ${origin:-<none>}"
+            [ "$origin" = "$spa_origin" ] || fail "API does not allow origin $spa_origin"
+          }
+          check_cors "$APP_URL"
+
+          if [ -n "$MARKETING_URL" ]; then
+            [[ "$body" == *"name=\"cargo-marketing-origin\" content=\"$MARKETING_URL\""* ]] || fail "CargoUI is missing the marketing origin"
+            marketing_body=$(curl -fsS --retry 3 --retry-delay 5 "$MARKETING_URL/marketing")
+            [[ "$marketing_body" == *"<app-marketing-root"* ]] || fail "Marketing did not return its Angular shell"
+            [[ "$marketing_body" == *"name=\"cargo-app-origin\" content=\"$APP_URL\""* ]] || fail "Marketing is missing the back-office origin"
+            check_cors "$MARKETING_URL"
+          fi

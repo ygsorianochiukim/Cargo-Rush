@@ -30,10 +30,12 @@ class MarketingDiscord
 
     public function send(MarketingPlan $plan, string $token): void
     {
-        $reviewUrl = rtrim(config('app.frontend_url'), '/').'/marketing?plan='.$plan->id;
+        $reviewUrl = $this->reviewUrl($plan);
         if ($plan->first_publish_at !== null) {
             foreach ($plan->drafts as $draft) {
-                $this->sendDraft($plan, $draft, $token);
+                if ($draft->review_status === 'pending') {
+                    $this->sendDraft($plan, $draft, $token);
+                }
             }
 
             return;
@@ -41,6 +43,7 @@ class MarketingDiscord
         $embeds = [];
         $attachments = [];
         $request = $this->request($token);
+        $contact = MarketingContact::forCompany($plan->company);
 
         foreach ($plan->drafts as $draft) {
             $name = 'day-'.$draft->plan_day.'.jpg';
@@ -62,7 +65,8 @@ class MarketingDiscord
 
         $response = $request->post('https://discord.com/api/v10/channels/'.$plan->discord_channel_id.'/messages', [
             'payload_json' => json_encode([
-                'content' => "Five-day Facebook plan. Review the five image drafts and approve two or three in Cargo Rush.\n".$reviewUrl,
+                'content' => "Five-day Facebook plan. Review the five image drafts and approve two or three in Cargo Rush.\n".$reviewUrl
+                    .($contact === null ? '' : "\n\n".$contact['caption']),
                 'embeds' => $embeds,
                 'attachments' => $attachments,
                 'allowed_mentions' => ['parse' => []],
@@ -92,14 +96,21 @@ class MarketingDiscord
         }
 
         $date = $draft->publish_at->setTimezone('Asia/Manila')->format('F j, Y, g:i A');
-        $url = rtrim(config('app.frontend_url'), '/').'/marketing?plan='.$plan->id;
+        $url = $this->reviewUrl($plan);
+        $contact = MarketingContact::forCompany($plan->company);
+        $replacement = $draft->replaces_draft_id !== null ? 'Replacement draft · ' : '';
         $response = $this->request($token)->timeout(10)->attach('files[0]', $image, $name, ['Content-Type' => 'image/jpeg'])
             ->post('https://discord.com/api/v10/channels/'.$plan->discord_channel_id.'/messages', [
                 'payload_json' => json_encode([
-                    'content' => "Facebook test Page · {$date} Manila time\n".$url,
+                    'content' => "{$replacement}Facebook test Page · {$date} Manila time\n".$url,
                     'embeds' => [[
                         'title' => 'Day '.$draft->plan_day.' · '.Str::limit($draft->topic, 100),
-                        'description' => implode("\n\n", [$draft->content['hook'], $draft->content['caption'], $draft->content['cta']]),
+                        'description' => implode("\n\n", [
+                            $draft->content['hook'],
+                            $draft->content['caption'],
+                            $draft->content['cta'],
+                            ...($contact === null ? [] : [$contact['caption']]),
+                        ]),
                         'image' => ['url' => 'attachment://'.$name],
                     ]],
                     'components' => [['type' => 1, 'components' => $buttons]],
@@ -117,6 +128,13 @@ class MarketingDiscord
         $draft->forceFill(['discord_review_message_id' => $id])->saveOrFail();
     }
 
+    private function reviewUrl(MarketingPlan $plan): string
+    {
+        $origin = config('app.marketing_url') ?: config('app.frontend_url');
+
+        return rtrim($origin, '/').'/marketing?plan='.$plan->id;
+    }
+
     private function request(string $token): PendingRequest
     {
         return Http::withToken($token, 'Bot')->withoutRedirecting()->connectTimeout(5)->timeout(25);
@@ -126,7 +144,7 @@ class MarketingDiscord
     {
         if (! $response->successful()) {
             $message = $response->status() === 401
-                ? 'Discord rejected the bot token. Update it in Assistant Settings, then retry delivery.'
+                ? 'Discord rejected the bot token. Update it in Marketing Publishing settings, then retry delivery.'
                 : match ((int) $response->json('code')) {
                     10003 => 'Discord could not find the review channel. Check the saved channel ID.',
                     50001 => 'The bot cannot access this Discord channel. Grant it View Channel and retry.',

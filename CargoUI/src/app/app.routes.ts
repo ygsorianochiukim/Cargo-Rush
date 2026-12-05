@@ -404,7 +404,7 @@ export const routes: Routes = [
         canActivate: [companyManagerGuard],
         title: 'Marketing · Cargo Rush',
         data: { title: 'Marketing' },
-        loadComponent: () => import('./pages/marketing/marketing.page').then((m) => m.MarketingPage),
+        loadComponent: () => import('./pages/marketing-link.page').then((m) => m.MarketingLinkPage),
       },
       {
         path: 'automation',

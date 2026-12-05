@@ -1,0 +1,65 @@
+<a
+  href="#cr-main"
+  class="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-control focus:bg-cr-surface focus:px-4 focus:py-2 focus:font-semibold focus:text-cr-blue"
+  >Skip to content</a
+>
+
+<div class="flex h-full gap-4 bg-cr-tint p-4">
+  @if (overlay()) {
+    <dialog
+      #drawer
+      id="cr-navigation"
+      aria-label="Marketing navigation"
+      (close)="drawerOpen.set(false)"
+      class="fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent p-4 backdrop:bg-cr-shell/50"
+    >
+      <div class="absolute inset-0" (click)="closeDrawer()" aria-hidden="true"></div>
+      <div class="relative h-full w-60 max-w-[calc(100%-2.5rem)]">
+        <app-sidebar (navigate)="closeDrawer()" />
+        <button
+          type="button"
+          aria-label="Close navigation"
+          (click)="closeDrawer()"
+          class="absolute top-0 left-full ml-2 flex h-8 w-8 items-center justify-center rounded-control bg-cr-surface hover:text-cr-blue"
+        >
+          <app-icon name="close" [size]="18" />
+        </button>
+      </div>
+    </dialog>
+  } @else {
+    <div
+      id="cr-navigation"
+      class="flex-none transition-[width] duration-200 motion-reduce:transition-none"
+      [style.width.px]="collapsed() ? 72 : 240"
+    >
+      <app-sidebar [collapsed]="collapsed()" />
+    </div>
+  }
+
+  <main id="cr-main" tabindex="-1" class="flex min-w-0 flex-1 flex-col overflow-hidden">
+    <header class="flex flex-none items-center gap-3 px-2 pt-1 pb-5">
+      <button
+        type="button"
+        class="flex h-10 w-10 flex-none items-center justify-center rounded-control bg-cr-surface transition-colors hover:text-cr-blue"
+        (click)="toggleNavigation()"
+        [attr.aria-label]="navigationLabel()"
+        [attr.title]="navigationLabel()"
+        [attr.aria-expanded]="navigationExpanded()"
+        aria-controls="cr-navigation"
+      >
+        <app-icon [name]="overlay() ? 'menu' : 'sidebar'" [size]="20" />
+      </button>
+      <h1 class="cr-page-title min-w-0 truncate" [attr.title]="title()">{{ title() }}</h1>
+    </header>
+
+    <div #canvas class="cr-scroll min-h-0 flex-1 px-2 pb-2">
+      @if (identity.can('company.manage')) {
+        <router-outlet />
+      } @else {
+        <p role="status" class="rounded-card bg-cr-surface p-4 shadow-card">
+          Your account needs the company management permission to access Marketing.
+        </p>
+      }
+    </div>
+  </main>
+</div>

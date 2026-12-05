@@ -16,6 +16,8 @@ class MarketingFacebook
 {
     private const GRAPH = 'https://graph.facebook.com/v27.0';
 
+    public function __construct(private readonly MarketingLeadTracking $leads) {}
+
     /** @return array{page_id: ?string, token: ?string, reviewer_id: ?string, publish_time: string} */
     public function configurationFor(?string $companyId): array
     {
@@ -65,9 +67,16 @@ class MarketingFacebook
         if ($image === null) {
             throw new RuntimeException('The approved marketing graphic is missing.');
         }
+        $contact = MarketingContact::forCompany($draft->company);
         $response = $this->client($settings['token'])->attach('source', $image, 'cargorush.jpg', ['Content-Type' => 'image/jpeg'])
             ->post(self::GRAPH.'/'.$page.'/photos', [
-                'caption' => implode("\n\n", [$draft->content['hook'], $draft->content['caption'], $draft->content['cta']]),
+                'caption' => implode("\n\n", [
+                    $draft->content['hook'],
+                    $draft->content['caption'],
+                    $draft->content['cta'],
+                    ...($contact === null ? [] : [$contact['caption']]),
+                    ...$this->leads->links($draft, $page),
+                ]),
                 'published' => 'true',
             ]);
         $id = $response->json('post_id') ?? $response->json('id');

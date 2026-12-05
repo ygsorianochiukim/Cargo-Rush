@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -9,21 +9,29 @@ import { Observable, exhaustMap, timer } from 'rxjs';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
+import { MarketingConnections } from './marketing-connections';
+import { MarketingContact, PostContact, postCaption } from './post-contact';
 
 interface PlanDraft {
   id: string;
-  plan_day: number;
+  plan_day: number | null;
+  posted_now_day?: number | null;
+  replaces_draft_id?: string | null;
+  has_image: boolean;
   topic: string;
   content: { hook: string; caption: string; cta: string };
   trend: { topic: string; source: string; url?: string } | null;
   review_revision?: number;
-  review_status?: 'pending' | 'rejected' | 'retrying' | 'scheduled' | 'publishing' | 'published' | 'publish_failed' | 'missed' | null;
+  review_status?: 'pending' | 'rejected' | 'retrying' | 'replacement_queued' | 'replacement_failed' | 'scheduled' | 'publishing' | 'published' | 'publish_failed' | 'missed' | null;
   publish_at?: string | null;
+  website_leads_count?: number;
+  messenger_leads_count?: number;
 }
 
 interface Plan {
   id: string;
   brief: string | null;
+  daily_topics?: (string | null)[] | null;
   status: 'queued' | 'generating' | 'ready' | 'failed';
   discord_status: 'pending' | 'sending' | 'sent' | 'failed';
   approved_ids: string[] | null;
@@ -34,6 +42,8 @@ interface Plan {
 }
 
 interface Settings {
+  contact?: MarketingContact | null;
+  brand_saved: boolean;
   channel_id: string | null;
   text_configured: boolean;
   renderer_available: boolean;
@@ -53,24 +63,33 @@ interface PublishingSettings {
 @Component({
   selector: 'app-marketing-plans',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, Field, FormsModule, RouterLink],
+  imports: [Card, DatePipe, Field, FormsModule, MarketingConnections, PostContact, RouterLink],
   templateUrl: './marketing-plans.html',
 })
 export class MarketingPlans {
-  readonly brandSaved = input.required<boolean>();
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
+  protected readonly publishingOnly = this.route.snapshot.data['publishingOnly'] === true;
 
   protected readonly settings = signal<Settings | null>(null);
+  protected readonly contact = computed(() => this.settings()?.contact ?? null);
+  protected readonly brandSaved = computed(() => this.settings()?.brand_saved === true);
   protected readonly channel = signal('');
   protected readonly brief = signal('');
+  protected readonly dailyTopics = signal(['', '', '', '', '']);
+  protected readonly duplicateTopics = computed(() => {
+    const filled = this.dailyTopics().map((topic) => topic.trim().toLowerCase()).filter(Boolean);
+    return new Set(filled).size !== filled.length;
+  });
   protected readonly pageId = signal('');
   protected readonly reviewerId = signal('');
   protected readonly pageAccessToken = signal('');
   protected readonly publishTime = signal('09:00');
   protected readonly plans = signal<Plan[]>([]);
   protected readonly plan = signal<Plan | null>(null);
+  protected readonly scheduledDrafts = computed(() => (this.plan()?.drafts ?? []).filter((draft) => draft.plan_day !== null));
+  protected readonly earlyPosts = computed(() => (this.plan()?.drafts ?? []).filter((draft) => draft.posted_now_day != null));
   protected readonly selected = signal<string[]>([]);
   protected readonly images = signal<Record<string, string>>({});
   protected readonly imageErrors = signal<string[]>([]);
@@ -81,16 +100,18 @@ export class MarketingPlans {
   protected readonly primaryClass = 'rounded-control bg-cr-blue px-4 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50';
   protected readonly secondaryClass = 'rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue disabled:opacity-50';
   protected readonly statusLabels = { queued: 'Queued', generating: 'Generating', ready: 'Ready for review', failed: 'Generation failed' };
-  protected readonly canGenerate = computed(() => this.brandSaved() && this.settings()?.text_configured && this.settings()?.renderer_available
+  protected readonly canGenerate = computed(() => !this.duplicateTopics() && this.brandSaved() && this.settings()?.text_configured && this.settings()?.renderer_available
     && this.settings()?.discord_configured && !!this.settings()?.channel_id
     && !this.plans().some(({ status }) => status === 'queued' || status === 'generating'));
   protected readonly reviewLabels = {
     pending: 'Awaiting review', rejected: 'Rejected', retrying: 'Regenerating', scheduled: 'Scheduled',
+    replacement_queued: 'Replacement queued', replacement_failed: 'Could not generate replacement',
     publishing: 'Publishing', published: 'Published', publish_failed: 'Check Facebook delivery', missed: 'Missed posting date',
   };
   private readonly imageKey = computed(() => {
     const plan = this.plan();
-    return plan?.status === 'ready' ? plan.drafts?.map((draft) => `${draft.id}:${draft.review_revision ?? 1}`).join(',') : null;
+    return plan?.status === 'ready' ? this.scheduledDrafts().filter((draft) => draft.has_image)
+      .map((draft) => `${draft.id}:${draft.review_revision ?? 1}`).join(',') : null;
   });
   private readonly pollingId = computed(() => {
     const plan = this.plan();
@@ -99,16 +120,7 @@ export class MarketingPlans {
   });
 
   constructor() {
-    this.request(this.api.get<Settings>('marketing/plans'), (settings) => {
-      this.settings.set(settings);
-      this.channel.set(settings.channel_id ?? '');
-      this.pageId.set(settings.publishing.page_id ?? '');
-      this.reviewerId.set(settings.publishing.reviewer_id ?? '');
-      this.publishTime.set(settings.publishing.publish_time);
-      this.plans.set(settings.plans);
-      const id = this.route.snapshot.queryParamMap.get('plan') ?? settings.plans[0]?.id;
-      if (id) this.open(id);
-    });
+    this.loadSettings();
     effect((cleanup) => {
       const id = this.pollingId();
       if (!id) return;
@@ -124,7 +136,7 @@ export class MarketingPlans {
       this.images.set({});
       this.imageErrors.set([]);
       const urls: string[] = [];
-      const requests = (key ? untracked(this.plan)?.drafts ?? [] : []).map((draft) =>
+      const requests = (key ? untracked(this.scheduledDrafts).filter((draft) => draft.has_image) : []).map((draft) =>
         this.api.blob(`marketing/drafts/${draft.id}/image`).subscribe({
           next: (image) => {
             const url = URL.createObjectURL(image);
@@ -137,6 +149,21 @@ export class MarketingPlans {
         requests.forEach((request) => request.unsubscribe());
         urls.forEach((url) => URL.revokeObjectURL(url));
       });
+    });
+  }
+
+  protected loadSettings(): void {
+    this.request(this.api.get<Settings>('marketing/plans'), (settings) => {
+      this.settings.set(settings);
+      this.channel.set(settings.channel_id ?? '');
+      this.pageId.set(settings.publishing.page_id ?? '');
+      this.reviewerId.set(settings.publishing.reviewer_id ?? '');
+      this.publishTime.set(settings.publishing.publish_time);
+      this.plans.set(settings.plans);
+      if (!this.publishingOnly) {
+        const id = this.route.snapshot.queryParamMap.get('plan') ?? settings.plans[0]?.id;
+        if (id) this.open(id);
+      }
     });
   }
 
@@ -169,10 +196,18 @@ export class MarketingPlans {
     });
   }
 
+  protected setDailyTopic(index: number, value: string): void {
+    this.dailyTopics.update((topics) => topics.map((topic, i) => i === index ? value : topic));
+  }
+
   protected generate(): void {
     if (this.busy() || !this.canGenerate()) return;
     this.selected.set([]);
-    this.request(this.api.post<Plan>('marketing/plans', { brief: this.brief().trim() || null }), (plan) => this.store(plan));
+    const topics = this.dailyTopics().map((topic) => topic.trim() || null);
+    this.request(this.api.post<Plan>('marketing/plans', {
+      brief: this.brief().trim() || null,
+      ...(topics.some(Boolean) ? { daily_topics: topics } : {}),
+    }), (plan) => this.store(plan));
   }
 
   protected toggle(id: string): void {
@@ -202,9 +237,13 @@ export class MarketingPlans {
     this.request(this.api.post<Plan>(`marketing/plans/${plan.id}/retry`, {}), (updated) => this.store(updated));
   }
 
+  protected retryReplacement(draft: PlanDraft): void {
+    this.request(this.api.post<Plan>(`marketing/drafts/${draft.id}/replacement-retry`, {}), (plan) => this.store(plan));
+  }
+
   protected async copy(draft: PlanDraft): Promise<void> {
     try {
-      await navigator.clipboard.writeText([draft.content.hook, draft.content.caption, draft.content.cta].join('\n\n'));
+      await navigator.clipboard.writeText(postCaption(draft.content, this.contact()));
       this.notice.set(`Day ${draft.plan_day} caption copied.`);
     } catch {
       this.error.set('Clipboard unavailable. Select and copy the text from the post.');
