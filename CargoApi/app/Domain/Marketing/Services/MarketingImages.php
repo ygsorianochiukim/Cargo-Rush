@@ -36,7 +36,9 @@ class MarketingImages
     {
         $bytes = $this->render($company, $draft);
         $suffix = $draft->review_revision > 1 ? '-v'.$draft->review_revision : '';
-        $path = "marketing/{$company->id}/{$plan->id}/day-{$draft->plan_day}{$suffix}.jpg";
+        $replacement = $draft->replaces_draft_id === null ? '' : '-'.$draft->id;
+        $contact = MarketingContact::forCompany($company) === null ? '' : '-contact';
+        $path = "marketing/{$company->id}/{$plan->id}/day-{$draft->plan_day}{$replacement}{$suffix}{$contact}.jpg";
         try {
             $saved = Storage::disk('local')->put($path, $bytes);
         } catch (FilesystemException $error) {
@@ -48,16 +50,25 @@ class MarketingImages
         return $path;
     }
 
+    public function ensureContactFooter(Company $company, MarketingPlan $plan, MarketingDraft $draft): void
+    {
+        if ($draft->image_path !== null && ! str_ends_with($draft->image_path, '-contact.jpg')
+            && MarketingContact::forCompany($company) !== null) {
+            $this->generate($company, $plan, $draft);
+        }
+    }
+
     public function render(Company $company, MarketingDraft $draft): string
     {
         $converter = $this->converter();
         abort_if($converter === null, 502, 'The marketing graphics renderer is unavailable. Install Poppler on the queue worker.');
 
         $day = max(1, $draft->plan_day) - 1;
+        $contact = MarketingContact::forCompany($company);
         $layout = ['hero', 'dispatch', 'route', 'hero', 'dispatch'][$day % 5];
         [$headlineWidth, $maxLines, $maxSize] = match ($layout) {
             'dispatch' => [286, 6, 49],
-            'route' => [676, 3, 55],
+            'route' => [676, 3, $contact === null ? 55 : 43],
             default => [688, 3, 60],
         };
         $pdf = Pdf::setOptions(['isRemoteEnabled' => false, 'isJavascriptEnabled' => false], true);
@@ -94,6 +105,7 @@ class MarketingImages
             'size' => $size,
             'cta' => Str::limit(Str::squish($draft->content['cta']), 105),
             'photo' => 'data:image/jpeg;base64,'.base64_encode($photoBytes),
+            'contact' => $contact,
         ])->setPaper([0, 0, 810, 810])->output();
 
         $result = Process::timeout(20)->input($pdf)

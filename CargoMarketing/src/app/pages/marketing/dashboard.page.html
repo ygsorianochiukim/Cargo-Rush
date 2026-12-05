@@ -1,0 +1,155 @@
+@if (overview(); as data) {
+  @if (monitor().checkedAt; as checkedAt) {
+    <app-lead-monitor-status
+      class="mb-4 block"
+      [checkedAt]="checkedAt"
+      [failed]="monitor().failed"
+      (refresh)="load()"
+    />
+  }
+  <section aria-label="Lead metrics" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    @for (metric of metrics(); track metric.label) {
+      <a
+        routerLink="/marketing/leads"
+        [queryParams]="metric.query"
+        class="block rounded-card bg-cr-surface p-4 shadow-card ring-1 ring-cr-line/60 transition-shadow hover:shadow-panel"
+      >
+        <p class="cr-meta">{{ metric.label }}</p>
+        <p class="cr-num mt-2 text-[28px] leading-none font-semibold">
+          {{ metric.value | number }}
+        </p>
+        <p class="mt-1 text-xs text-cr-ink-muted">All time</p>
+      </a>
+    }
+  </section>
+
+  @if (data.lead_intake; as intake) {
+    <app-card heading="Automatic lead intake" icon="inbox" class="mt-4">
+      <ul class="grid gap-4 sm:grid-cols-2">
+        @for (channel of intakeChannels; track channel.key) {
+          @let state = intake[channel.key];
+          <li class="rounded-control border border-cr-line px-3 py-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <a
+                routerLink="/marketing/leads"
+                [queryParams]="{ channel: channel.key }"
+                class="font-semibold text-cr-blue hover:underline"
+                >{{ channel.label }}</a
+              >
+              <span
+                class="rounded-control px-2 py-1 text-xs font-semibold"
+                [class]="
+                  state.configured
+                    ? 'bg-cr-success-bg text-cr-success'
+                    : 'bg-cr-warning-bg text-cr-warning'
+                "
+              >
+                {{ state.configured ? 'Configured' : 'Setup needed' }}
+              </span>
+            </div>
+            <p class="mt-1 text-xs text-cr-ink-muted">
+              @if (state.last_received_at; as receivedAt) {
+                Latest lead: {{ receivedAt | date: 'MMM d, y, h:mm a' : '+0800' }} PHT
+              } @else {
+                No leads received yet
+              }
+            </p>
+          </li>
+        }
+      </ul>
+    </app-card>
+  }
+
+  <div class="mt-4 grid items-start gap-4 xl:grid-cols-3">
+    <app-card
+      heading="Recent campaign plans"
+      icon="clipboard"
+      class="xl:col-span-2"
+      [padded]="false"
+    >
+      <a
+        card-actions
+        routerLink="/marketing/plans"
+        class="ml-auto text-sm font-semibold text-cr-blue hover:underline"
+        >View all</a
+      >
+      <ul class="divide-y divide-cr-line">
+        @for (plan of data.recent_plans; track plan.id) {
+          <li>
+            <a
+              routerLink="/marketing/plans"
+              [queryParams]="{ plan: plan.id }"
+              class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px] transition-colors hover:bg-cr-tint"
+            >
+              <span class="min-w-0 break-words font-semibold text-cr-blue">{{
+                plan.brief || 'Five-day plan'
+              }}</span>
+              <span class="shrink-0 text-cr-ink-muted"
+                >{{ statusLabels[plan.status] }} ·
+                {{ plan.created_at | date: 'MMM d, y' : '+0800' }}</span
+              >
+            </a>
+          </li>
+        } @empty {
+          <li class="p-4 text-sm text-cr-ink-muted">
+            No campaign plans yet.
+            <a routerLink="/marketing/plans" class="font-semibold text-cr-blue underline"
+              >Create a plan</a
+            >.
+          </li>
+        }
+      </ul>
+    </app-card>
+
+    <app-card heading="Content and publishing" icon="calendar">
+      <dl class="divide-y divide-cr-line text-[13px]">
+        <div class="flex items-center justify-between gap-3 py-2 first:pt-0">
+          <dt>
+            <a routerLink="/marketing/plans" class="font-medium text-cr-blue hover:underline"
+              >Campaign plans</a
+            >
+          </dt>
+          <dd class="cr-num font-semibold">{{ data.plans | number }}</dd>
+        </div>
+        <div class="flex items-center justify-between gap-3 py-2">
+          <dt>
+            <a routerLink="/marketing/posts" class="font-medium text-cr-blue hover:underline"
+              >Single-post drafts</a
+            >
+          </dt>
+          <dd class="cr-num font-semibold">{{ data.single_drafts | number }}</dd>
+        </div>
+        <div class="flex items-center justify-between gap-3 py-2">
+          <dt>Scheduled posts</dt>
+          <dd class="cr-num font-semibold">{{ data.scheduled_posts | number }}</dd>
+        </div>
+        <div class="flex items-center justify-between gap-3 py-2 last:pb-0">
+          <dt>Published posts</dt>
+          <dd class="cr-num font-semibold">{{ data.published_posts | number }}</dd>
+        </div>
+      </dl>
+    </app-card>
+  </div>
+} @else if (monitor().failed) {
+  <p role="alert" class="text-cr-red">The marketing dashboard could not be loaded.</p>
+  <button type="button" class="mt-2 font-semibold text-cr-blue underline" (click)="load()">
+    Try again
+  </button>
+} @else {
+  <section
+    aria-label="Loading dashboard"
+    role="status"
+    class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+  >
+    @for (tile of [1, 2, 3, 4]; track tile) {
+      <div
+        aria-hidden="true"
+        class="rounded-card bg-cr-surface p-4 shadow-card ring-1 ring-cr-line/60"
+      >
+        <div class="cr-skeleton h-2 w-24"></div>
+        <div class="cr-skeleton mt-3 h-7 w-20"></div>
+        <div class="cr-skeleton mt-2 h-2 w-28"></div>
+      </div>
+    }
+  </section>
+}

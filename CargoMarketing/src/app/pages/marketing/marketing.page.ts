@@ -3,13 +3,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable, finalize } from 'rxjs';
 
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
-import { MarketingPlans } from './marketing-plans';
+import { MarketingContact, PostContact, postCaption } from './post-contact';
 
 interface Brand {
   mission: string;
@@ -37,7 +37,8 @@ interface Draft {
   has_image: boolean;
 }
 
-interface MarketingDashboard {
+interface MarketingWorkspace {
+  contact?: MarketingContact | null;
   brand: Brand | null;
   ai_configured: boolean;
   drafts: Draft[];
@@ -46,13 +47,14 @@ interface MarketingDashboard {
 @Component({
   selector: 'app-marketing-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, Field, FormsModule, MarketingPlans, RouterLink],
+  imports: [Card, DatePipe, Field, FormsModule, PostContact, RouterLink],
   templateUrl: './marketing.page.html',
 })
 export class MarketingPage {
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
-  protected readonly tab = signal<'plans' | 'posts'>('plans');
+  protected readonly brandOnly = inject(ActivatedRoute).snapshot.data['brandOnly'] === true;
+  protected readonly contact = signal<MarketingContact | null>(null);
 
   protected readonly savedBrand = signal<Brand | null>(null);
   protected readonly brand = signal<Brand>({ mission: '', vision: '', voice: '', audience: '', guidelines: null });
@@ -135,14 +137,24 @@ export class MarketingPage {
   }
 
   protected load(): void {
-    this.request('load', this.api.get<MarketingDashboard>('marketing'), ({ brand, ai_configured, drafts }) => {
+    this.request('load', this.api.get<MarketingWorkspace>('marketing'), ({ brand, ai_configured, drafts, contact }) => {
       if (brand) this.brand.set(brand);
       this.savedBrand.set(brand);
       this.configured.set(ai_configured);
+      this.contact.set(contact ?? null);
       this.drafts.set(drafts);
-      this.select(drafts[0] ?? null);
+      if (!this.brandOnly) this.select(drafts[0] ?? null);
       this.loaded.set(true);
     });
+  }
+
+  protected async copyCaption(content: Content): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(postCaption(content, this.contact()));
+      this.notice.set('Caption copied.');
+    } catch {
+      this.error.set('Could not copy the caption. Select and copy the text from the preview.');
+    }
   }
 
   protected changeBrand(key: keyof Brand, value: string): void {

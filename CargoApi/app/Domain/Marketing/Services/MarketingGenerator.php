@@ -40,12 +40,13 @@ class MarketingGenerator
 
     /**
      * @param  array<string, mixed>  $brand
+     * @param  list<string|null>  $dailyTopics  One per draft, in order, with null for an open topic.
      * @return list<array{content: array, trend: array|null}>
      */
-    public function generate(?AssistantSetting $settings, string $company, array $brand, string $topic, bool $useTrends, bool $plan = false, bool $revision = false): array
+    public function generate(?AssistantSetting $settings, string $company, array $brand, string $topic, bool $useTrends, bool $plan = false, bool $revision = false, array $dailyTopics = []): array
     {
         if ($settings === null || ! $this->configured($settings)) {
-            throw ValidationException::withMessages(['generation' => 'Save an AI provider and API key in Assistant Settings first.']);
+            throw ValidationException::withMessages(['generation' => 'Save an AI provider and API key in Marketing Publishing settings first.']);
         }
 
         $trends = $useTrends ? $this->trends->current(includeLogistics: $plan) : [];
@@ -57,9 +58,14 @@ class MarketingGenerator
             $instruction = str_replace('exactly five distinct Facebook posts', 'exactly one replacement Facebook post', $instruction)
                 .' Take a different angle from the previous draft and avoid the other days’ topics.';
         }
+        if ($dailyTopics !== [] && $plan) {
+            $instruction .= ' The daily_topics list is ordered to match the drafts. Write each draft about its assigned topic when the entry is non-null. '
+                .'For null entries, choose a different topic from the other drafts and assigned topics. Use research only when relevant to the topic.';
+        }
         $input = [
             'brand' => ['company' => $company, ...$brand],
             'post_topic' => $topic,
+            ...($plan && $dailyTopics !== [] ? ['daily_topics' => $dailyTopics] : []),
             'philippines_search_topics' => array_column($trends, 'topic'),
             ...($plan ? ['research_signals' => array_map(static fn (array $signal): array => [
                 'topic' => $signal['topic'], 'source' => $signal['source'], 'published_at' => $signal['published_at'] ?? null,
@@ -90,10 +96,15 @@ PROMPT],
             abort(502, 'The AI provider could not be reached. Please try again.');
         }
 
-        abort_unless($response->successful(), 502, 'The AI provider rejected the request. Check the provider, key, model, and usage balance in Assistant Settings.');
+        abort_unless($response->successful(), 502, 'The AI provider rejected the request. Check the provider, key, model, and usage balance in Marketing Publishing settings.');
 
         $raw = $response->json('choices.0.message.content');
         $output = is_string($raw) ? json_decode($raw, true) : null;
+        foreach ($dailyTopics as $index => $assignedTopic) {
+            if ($plan && $assignedTopic !== null && is_array($output['drafts'][$index] ?? null)) {
+                $output['drafts'][$index]['topic'] = $assignedTopic;
+            }
+        }
         $rules = ['drafts' => ['required', 'array', 'list', 'size:'.$count]];
         foreach (self::contentRules() as $field => $fieldRules) {
             $rules['drafts.*.'.$field] = $fieldRules;

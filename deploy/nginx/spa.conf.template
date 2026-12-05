@@ -1,9 +1,11 @@
-# The Angular app. Static files and nothing else — no PHP reaches this host.
+# CargoUI or CargoMarketing, served as static Angular files.
 #
 # Placeholders filled in by deploy/scripts/provision.sh:
 #   __SPA_HOST__     app.cargorush-logistics.com
 #   __DEPLOY_PATH__  /var/www/cargo-rush/production
 #   __ENV_NAME__     production
+#   __SPA_DIRECTORY__ CargoUI or CargoMarketing
+#   __VHOST_ROLE__    spa or marketing
 #
 # No TLS here. Caddy terminates it at the edge and proxies to this port, so
 # this server block only ever sees plain HTTP from the host bridge.
@@ -13,12 +15,12 @@ server {
     listen __BIND_ADDR__:__SPA_PORT__;
     server_name __SPA_HOST__;
 
-    root __DEPLOY_PATH__/current/CargoUI/browser;
+    root __DEPLOY_PATH__/current/__SPA_DIRECTORY__/browser;
     index index.html;
     charset utf-8;
 
-    access_log /var/log/nginx/cargo-__ENV_NAME__-spa-access.log;
-    error_log  /var/log/nginx/cargo-__ENV_NAME__-spa-error.log;
+    access_log /var/log/nginx/cargo-__ENV_NAME__-__VHOST_ROLE__-access.log;
+    error_log  /var/log/nginx/cargo-__ENV_NAME__-__VHOST_ROLE__-error.log;
 
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header X-Content-Type-Options "nosniff" always;
@@ -43,6 +45,7 @@ server {
     # exists. Headers repeated because a location with its own add_header
     # drops the server-level ones.
     location = /index.html {
+        try_files $uri =404;
         add_header Cache-Control "no-store, must-revalidate";
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header X-Content-Type-Options "nosniff" always;

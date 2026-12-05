@@ -148,10 +148,10 @@ export class CargoClient {
     });
   }
 
-  async reviewMarketingPost(id: string, input: object): Promise<{ data?: { status?: string } }> {
+  async reviewMarketingPost(id: string, input: object): Promise<{ data?: { status?: string; replacement_planned?: boolean } }> {
     return await this.fetch("assistant/marketing/" + id + "/review", {}, {
       method: "POST", body: JSON.stringify(input), headers: { "Content-Type": "application/json" },
-    }) as { data?: { status?: string } };
+    }) as { data?: { status?: string; replacement_planned?: boolean } };
   }
 
   receiptEditLink(id: string, input: object): Promise<unknown> {

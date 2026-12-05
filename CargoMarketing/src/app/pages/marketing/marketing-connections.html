@@ -1,0 +1,130 @@
+<app-card heading="AI and Discord connection" icon="gauge">
+  @if (settings(); as current) {
+    <p class="mb-3 text-sm text-cr-ink-muted">
+      These credentials are shared with the Cargo Rush Discord assistant.
+    </p>
+    <form class="grid gap-3 sm:grid-cols-2" (ngSubmit)="save()">
+      <app-field label="AI provider">
+        <select
+          name="provider"
+          [class]="inputClass"
+          [ngModel]="provider()"
+          (ngModelChange)="provider.set($event); model.set('')"
+          [disabled]="busy()"
+        >
+          @for (option of current.providers; track option.value) {
+            <option [value]="option.value">{{ option.label }}</option>
+          }
+        </select>
+      </app-field>
+      <app-field label="Model" hint="Leave blank to use the provider default.">
+        <input
+          name="model"
+          maxlength="80"
+          [class]="inputClass"
+          [ngModel]="model()"
+          (ngModelChange)="model.set($event)"
+          [disabled]="busy()"
+        />
+      </app-field>
+      <app-field
+        label="AI API key"
+        [hint]="
+          current.has_key
+            ? 'A key is saved. Leave blank to keep it.'
+            : 'Required to generate posts.'
+        "
+      >
+        <input
+          name="api-key"
+          type="password"
+          autocomplete="new-password"
+          maxlength="500"
+          [class]="inputClass"
+          [ngModel]="apiKey()"
+          (ngModelChange)="apiKey.set($event)"
+          [disabled]="busy()"
+        />
+      </app-field>
+      <app-field
+        label="Discord bot token"
+        [hint]="
+          current.has_discord_token
+            ? 'A token is saved. Leave blank to keep it.'
+            : 'Copy the bot token from the Discord Developer Portal.'
+        "
+      >
+        <input
+          name="discord-token"
+          type="password"
+          autocomplete="new-password"
+          maxlength="200"
+          [class]="inputClass"
+          [ngModel]="discordToken()"
+          (ngModelChange)="discordToken.set($event)"
+          [disabled]="busy()"
+        />
+      </app-field>
+      <button
+        type="submit"
+        [disabled]="busy()"
+        class="justify-self-start rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-60"
+      >
+        Save connection settings
+      </button>
+    </form>
+    <div class="mt-4 flex flex-wrap items-center gap-3 border-t border-cr-line pt-3">
+      <p class="text-sm text-cr-ink-muted">
+        @if (current.discord_status?.state === 'online') {
+          Bot online{{ current.discord_status?.tag ? ' · ' + current.discord_status?.tag : '' }}
+        } @else if (current.token.issued) {
+          Bot paired. Waiting for it to connect.
+        } @else {
+          Bot pairing required.
+        }
+      </p>
+      <button
+        type="button"
+        class="text-sm font-semibold text-cr-blue hover:underline"
+        [disabled]="busy()"
+        (click)="load()"
+      >
+        Refresh connection
+      </button>
+    </div>
+    @for (pairing of current.pairings; track pairing.id) {
+      <div
+        class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-control bg-cr-tint p-3"
+      >
+        <p class="text-sm">
+          Pairing code <strong>{{ pairing.code }}</strong
+          >. Match it with the code shown by your bot.
+        </p>
+        <button
+          type="button"
+          [disabled]="busy()"
+          (click)="approvePairing(pairing.id)"
+          class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-60"
+        >
+          Approve pairing
+        </button>
+      </div>
+    }
+  } @else if (busy()) {
+    <p role="status" class="text-sm text-cr-ink-muted">Loading connection settings…</p>
+  } @else {
+    <button
+      type="button"
+      class="text-sm font-semibold text-cr-blue hover:underline"
+      (click)="load()"
+    >
+      Try again
+    </button>
+  }
+  @if (notice()) {
+    <p role="status" class="mt-3 text-sm text-cr-success">{{ notice() }}</p>
+  }
+  @if (error()) {
+    <p role="alert" class="mt-3 text-sm text-cr-red">{{ error() }}</p>
+  }
+</app-card>

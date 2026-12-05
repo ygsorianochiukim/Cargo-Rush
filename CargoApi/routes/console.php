@@ -1,6 +1,7 @@
 <?php
 
 use App\Domain\Marketing\Jobs\PublishMarketingDraft;
+use App\Domain\Marketing\Jobs\ReviseMarketingDraft;
 use App\Domain\Marketing\Models\MarketingDraft;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -63,3 +64,12 @@ Schedule::call(function (): void {
             }
         });
 })->name('marketing-facebook-publication')->everyMinute()->withoutOverlapping();
+
+Schedule::call(function (): void {
+    MarketingDraft::acrossCompanies()->where('review_status', 'replacement_queued')
+        ->select(['id', 'company_id', 'review_revision'])->chunkById(100, function ($drafts): void {
+            foreach ($drafts as $draft) {
+                ReviseMarketingDraft::dispatch($draft->company_id, $draft->id, $draft->review_revision, 'replacement_queued');
+            }
+        });
+})->name('marketing-post-now-replacements')->everyMinute()->withoutOverlapping();

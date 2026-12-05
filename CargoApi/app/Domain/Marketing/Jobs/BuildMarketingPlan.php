@@ -68,7 +68,8 @@ class BuildMarketingPlan implements ShouldQueue
                 }
                 if (! $plan->drafts()->exists()) {
                     $drafts = $generator->generate($settings, $company->name, $plan->brand,
-                        $plan->brief ?? 'Suggest five relevant Facebook topics for our logistics business.', true, plan: true);
+                        $plan->brief ?? 'Create a five-day Facebook plan for our logistics business.',
+                        true, plan: true, dailyTopics: $plan->daily_topics ?? []);
                     DB::transaction(function () use ($plan, $drafts): void {
                         foreach ($drafts as $index => $draft) {
                             $plan->drafts()->create([
