@@ -17,7 +17,7 @@
     <div class="grid items-start gap-4 xl:grid-cols-2">
       <div class="space-y-4">
         <app-card heading="Find potential customers" icon="search">
-          <form class="grid gap-3 sm:grid-cols-2" (submit)="$event.preventDefault()">
+          <form class="grid gap-3 sm:grid-cols-2" (ngSubmit)="search(true)">
             <label class="text-sm font-medium">
               Business type
               <input
@@ -41,23 +41,32 @@
               />
             </label>
             <div class="space-y-2 sm:col-span-2">
-              @if (sector.trim().length >= 2 && region.trim().length >= 2) {
-                <a
-                  [href]="mapsSearchUrl()"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  [class]="actionClass"
-                  class="inline-block bg-cr-blue text-white"
-                  >Search free on Google Maps</a
-                >
-              } @else {
-                <button type="button" [class]="actionClass" class="bg-cr-blue text-white" disabled>
-                  Search free on Google Maps
-                </button>
-              }
+              <div class="flex flex-wrap gap-2">
+                @if (data.search_providers?.directory) {
+                  <button
+                    type="submit"
+                    [class]="actionClass"
+                    class="bg-cr-blue text-white"
+                    [disabled]="searching() || sector.trim().length < 2 || region.trim().length < 2"
+                  >
+                    {{ searching() ? 'Searching…' : 'Find businesses for free' }}
+                  </button>
+                }
+                @if (sector.trim().length >= 2 && region.trim().length >= 2) {
+                  <a
+                    [href]="mapsSearchUrl()"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    [class]="actionClass"
+                    class="inline-block border border-cr-line text-cr-blue"
+                  >
+                    Search free on Google Maps
+                  </a>
+                }
+              </div>
               <p class="text-xs text-cr-ink-muted">
-                Opens Google Maps in a new tab. Verify contact details on the company’s website,
-                then add the prospect below.
+                The free directory shows public listings and contact details when available. Verify
+                the company inbox before outreach.
               </p>
             </div>
             @if (searchProviders(); as providers) {
@@ -175,30 +184,69 @@
           } @else {
             <app-card heading="Search results" icon="clipboard">
               <ul class="divide-y divide-cr-line">
-                @for (company of results.companies; track company.domain) {
+                @for (company of results.companies; track company.domain ?? company.id) {
                   <li class="py-3 first:pt-0 last:pb-0">
                     <div class="flex items-start justify-between gap-3">
                       <div class="min-w-0">
-                        <a
-                          [href]="company.source_url"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="break-words font-semibold text-cr-blue hover:underline"
-                          >{{ company.name }}</a
-                        >
+                        @if (company.source_url) {
+                          <a
+                            [href]="company.source_url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="break-words font-semibold text-cr-blue hover:underline"
+                            >{{ company.name }}</a
+                          >
+                        } @else {
+                          <p class="break-words font-semibold">{{ company.name }}</p>
+                        }
                         <p class="break-all text-xs text-cr-ink-muted">
-                          {{ company.domain }} · {{ company.email || 'Business email not found' }}
+                          {{ company.domain || 'Website not listed' }} ·
+                          {{ company.email || 'Business email not found' }}
                         </p>
+                        @if (company.address || company.phone) {
+                          <p class="mt-1 break-words text-xs text-cr-ink-muted">
+                            {{ company.address }}
+                            @if (company.address && company.phone) {
+                              ·
+                            }
+                            {{ company.phone }}
+                          </p>
+                        }
+                        @if (company.listing_url) {
+                          <a
+                            [href]="company.listing_url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="mt-1 inline-block text-xs text-cr-blue underline"
+                            >View listing</a
+                          >
+                        }
                       </div>
-                      <button
-                        type="button"
-                        [class]="actionClass"
-                        class="shrink-0 border border-cr-line text-cr-blue"
-                        [disabled]="busy()"
-                        (click)="saveProspect(company, results.criteria)"
-                      >
-                        Save prospect
-                      </button>
+                      <div class="flex shrink-0 flex-col items-end gap-1">
+                        @if (company.outreach; as outreach) {
+                          <span class="text-xs font-medium text-cr-ink-muted">{{
+                            statusLabel[outreach.status]
+                          }}</span>
+                          @if (outreach.sent_at) {
+                            <span class="text-xs text-cr-ink-muted"
+                              >Emailed {{ outreach.sent_at | date: 'mediumDate' }}</span
+                            >
+                          }
+                        } @else if (company.domain) {
+                          <span class="text-xs text-cr-ink-muted">No portal email recorded</span>
+                        }
+                        @if (company.source_url) {
+                          <button
+                            type="button"
+                            [class]="actionClass"
+                            class="border border-cr-line text-cr-blue"
+                            [disabled]="busy() || checkingSent()"
+                            (click)="saveListing(company, results.criteria)"
+                          >
+                            {{ company.outreach ? 'Open prospect' : 'Save prospect' }}
+                          </button>
+                        }
+                      </div>
                     </div>
                     @if (company.excerpt) {
                       <p class="mt-1 text-sm text-cr-ink-muted">{{ company.excerpt }}</p>
@@ -206,10 +254,23 @@
                   </li>
                 } @empty {
                   <li class="text-sm text-cr-ink-muted">
-                    No business websites matched this search.
+                    No listings matched. Try a nearby city or a broader business type.
                   </li>
                 }
               </ul>
+              @if (results.provider === 'directory') {
+                <p class="mt-3 border-t border-cr-line pt-2 text-xs text-cr-ink-muted">
+                  Data ©
+                  <a
+                    href="https://www.openstreetmap.org/copyright"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="underline"
+                    >OpenStreetMap contributors</a
+                  >
+                  (ODbL).
+                </p>
+              }
             </app-card>
           }
         }
@@ -285,16 +346,19 @@
                   type="button"
                   class="flex w-full items-center justify-between gap-3 rounded-control px-2 py-2.5 text-left text-sm hover:bg-cr-tint"
                   [class.bg-cr-tint]="selected()?.id === prospect.id"
-                  [disabled]="busy()"
-                  (click)="select(prospect)"
+                  [disabled]="busy() || checkingSent()"
+                  (click)="openProspect(prospect)"
                 >
                   <span class="min-w-0">
                     <strong class="block truncate text-cr-blue">{{ prospect.name }}</strong>
                     <span class="text-xs text-cr-ink-muted">{{ prospect.domain }}</span>
                   </span>
-                  <span class="shrink-0 text-xs text-cr-ink-muted">{{
-                    statusLabel[prospect.status]
-                  }}</span>
+                  <span class="shrink-0 text-right text-xs text-cr-ink-muted">
+                    {{ statusLabel[prospect.status] }}
+                    @if (prospect.sent_at) {
+                      <span class="block">Emailed {{ prospect.sent_at | date: 'mediumDate' }}</span>
+                    }
+                  </span>
                 </button>
               </li>
             } @empty {
@@ -342,6 +406,34 @@
               }}</span>
             </div>
             <div class="space-y-3">
+              @if (prospect.sent_at) {
+                <p class="text-sm text-cr-ink-muted">
+                  Email recorded on {{ prospect.sent_at | date: 'medium' }}.
+                </p>
+              } @else if (prospect.status === 'draft') {
+                <p class="text-sm text-cr-ink-muted">No sent email is recorded in Prospecting.</p>
+                @if (!data.mailbox_ready) {
+                  <p class="text-xs text-cr-ink-muted">
+                    Connect Gmail to check messages sent outside Prospecting.
+                  </p>
+                }
+              }
+              @if (
+                data.mailbox_ready &&
+                prospect.email &&
+                !prospect.sent_at &&
+                (prospect.status === 'draft' || prospect.status === 'delivery_unknown')
+              ) {
+                <button
+                  type="button"
+                  [class]="actionClass"
+                  class="border border-cr-line text-cr-blue"
+                  [disabled]="busy() || checkingSent()"
+                  (click)="checkSent()"
+                >
+                  {{ checkingSent() ? 'Checking Gmail Sent…' : 'Check Gmail Sent' }}
+                </button>
+              }
               <label class="block text-sm font-medium">
                 Published company inbox
                 <input
@@ -394,7 +486,7 @@
                     type="button"
                     [class]="actionClass"
                     class="border border-cr-line text-cr-blue"
-                    [disabled]="busy() || !subject.trim() || !body.trim()"
+                    [disabled]="busy() || checkingSent() || !subject.trim() || !body.trim()"
                     (click)="submit('save')"
                   >
                     Save draft
@@ -405,6 +497,7 @@
                     class="bg-cr-blue text-white"
                     [disabled]="
                       busy() ||
+                      checkingSent() ||
                       !data.email_ready ||
                       !approved ||
                       !email.trim() ||
@@ -421,7 +514,7 @@
                     type="button"
                     [class]="actionClass"
                     class="text-cr-red"
-                    [disabled]="busy()"
+                    [disabled]="busy() || checkingSent()"
                     (click)="submit('suppress')"
                   >
                     Do not contact

@@ -1262,6 +1262,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('prospects', [MarketingProspectController::class, 'store']);
             Route::patch('prospects/{prospect}', [MarketingProspectController::class, 'update'])->whereUlid('prospect');
             Route::post('prospects/{prospect}/suppress', [MarketingProspectController::class, 'suppress'])->whereUlid('prospect');
+            Route::post('prospects/{prospect}/check-sent', [MarketingProspectController::class, 'checkSent'])
+                ->whereUlid('prospect')->middleware('throttle:12,1,marketing-prospect-mailbox');
             Route::post('prospects/{prospect}/send', [MarketingProspectController::class, 'send'])
                 ->whereUlid('prospect')->middleware('throttle:5,1,marketing-outreach');
             Route::get('leads', [MarketingLeadController::class, 'all']);
