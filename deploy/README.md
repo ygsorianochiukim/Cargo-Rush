@@ -415,6 +415,27 @@ the recipient and message before sending. The portal sends one email per saved
 business, with at most 20 attempts per rolling day. Replies go to the Cargo Rush
 inbox. Mark opt-out requests **Do not contact** in Prospecting.
 
+## eMart employee store
+
+Deploy the Laravel API and CargoUI together to install the catalog and add
+**People → eMart** for payroll managers. Release a new mobile build with
+`expo-camera` for barcode scanning. Employees need an active employee record
+linked to their Cargo Rush login. Office staff see **eMart** in the tab bar,
+and fleet drivers can open it from **More**.
+
+Add products with their package barcode, price, and opening stock. Payroll
+checkout is off by default. Review the arrangement under
+[DOLE Department Order 195-18](https://www.dole.gov.ph/wp-content/uploads/2019/01/DO-195-18-Rule-Amending-Section-10-of-Rule-VIII-of-the-Implementing-Rules-and-Regulations-of-the-Labor-Code-on-Wage-Reduction.pdf)
+before enabling it. For an approved company, put its company ID in
+`EMART_PAYROLL_COMPANY_IDS` in the API's shared environment and rebuild the
+Laravel config cache. Separate multiple company IDs with commas.
+
+The employee authorizes each purchase at checkout. Checkout locks inventory and
+records one receipt in the existing employee store ledger. The payroll cutoff
+takes up to 50% of pay after other deductions, rounds the cap down to the
+nearest cent, and carries the unpaid balance forward. Payroll managers can
+review the receipt or record a direct repayment in the employee's store tab.
+
 ## Day-to-day
 
 **Ship to staging** — merge into `staging`, or push to it.

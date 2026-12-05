@@ -21,6 +21,7 @@ class StoreCredit extends Model
     protected $fillable = [
         'employee_id', 'kind', 'amount_cents', 'description',
         'outlet', 'charged_on', 'pay_run_line_id', 'recorded_by', 'notes',
+        'emart_checkout_key', 'emart_receipt',
     ];
 
     protected function casts(): array
@@ -29,6 +30,7 @@ class StoreCredit extends Model
             'kind' => StoreCreditKind::class,
             'amount_cents' => 'integer',
             'charged_on' => 'date',
+            'emart_receipt' => 'array',
         ];
     }
 

@@ -340,6 +340,12 @@ export const routes: Routes = [
           import('./pages/performance/performance.page').then((m) => m.PerformancePage),
       },
       {
+        path: 'emart',
+        title: 'eMart · Cargo Rush',
+        data: { title: 'eMart' },
+        loadComponent: () => import('./pages/emart/emart.page').then((m) => m.EmartPage),
+      },
+      {
         path: 'payroll',
         title: 'Office Payroll · Cargo Rush',
         data: { title: 'Office Payroll', scope: 'office' },

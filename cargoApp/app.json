@@ -65,6 +65,13 @@
       ],
       "expo-secure-store",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Cargo Rush uses the camera to scan eMart product barcodes.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Cargo Rush reports your position while you are on a trip, so dispatch can see where the load is — and pins the pickup or drop-off you are standing in when you ask it to.",
@@ -76,7 +83,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Cargo Rush attaches a photo of the delivered load as proof of delivery.",
-          "cameraPermission": "Cargo Rush uses the camera to photograph the truck odometer before a trip and the load as proof of delivery."
+          "cameraPermission": "Cargo Rush uses the camera for delivery and odometer photos and to scan eMart product barcodes."
         }
       ]
     ],

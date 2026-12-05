@@ -29,6 +29,7 @@ const PAYROLL_TABS: TabDef[] = [
   { name: 'pay', key: 'pay-history', href: '/pay', label: 'Pay history', icon: 'clock' },
 ];
 const MORE_TAB: TabDef = { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' };
+const EMART_TAB: TabDef = { name: 'emart', key: 'emart', href: '/emart', label: 'eMart', icon: 'shipments' };
 
 const EMPLOYEE_TABS: TabDef[] = [PAYSLIP_TAB, ...PAYROLL_TABS, { ...MORE_TAB, hidden: true }];
 
@@ -98,7 +99,8 @@ export function AppLayout() {
 
   const [remoteItems, setRemoteItems] = useState<NavItem[]>([]);
   // The signed-in account determines routes. Navigation metadata can update labels, icons and badges.
-  const tabs = local.map((tab) => {
+  const available = me?.can_access_emart ? [...local, { ...EMART_TAB, hidden: fleetDriver }] : local;
+  const tabs = available.map((tab) => {
     const remote = remoteItems.find((item) => item.key === tab.key);
     return remote ? { ...tab, label: remote.label, icon: remote.icon, badge: remote.badge } : tab;
   });

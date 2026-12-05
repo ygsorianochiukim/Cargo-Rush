@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
+use App\Domain\Payroll\Models\EmartProduct;
+use App\Domain\Payroll\Models\PayRunLine;
 use App\Domain\Payroll\Models\StoreCredit;
+use App\Domain\Payroll\Services\EmartCheckout;
 use Database\Seeders\ChartOfAccountsSeeder;
 use Database\Seeders\Demo\FleetSeeder;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\PositionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 beforeEach(function (): void {
     $this->seed(NavigationSeeder::class);
@@ -114,7 +119,7 @@ describe('keeping the tab', function (): void {
 });
 
 describe('what a payslip takes off the tab', function (): void {
-    it('takes the whole balance when no cap is set', function (): void {
+    it('takes the whole balance when it is below half of take-home pay', function (): void {
         $employee = ($this->hire)();
         ($this->charge)($employee['id'], ['amount_cents' => 120_000])->assertCreated();
 
@@ -155,9 +160,86 @@ describe('what a payslip takes off the tab', function (): void {
         $line = ($this->open)()->assertCreated()->json('data.lines');
         $hers = collect($line)->firstWhere('employee_id', $employee['id']);
 
-        expect($hers['net_cents'])->toBe(0);
-        expect($hers['store_deduction_cents'])->toBeLessThan(5_000_000);
+        $payBeforeStore = $hers['net_cents'] + $hers['store_deduction_cents'];
+
+        expect($hers['store_deduction_cents'])->toBe(intdiv($payBeforeStore, 2))
+            ->and($hers['net_cents'])->toBeGreaterThan(0);
     });
+});
+
+it('records one authorized mobile purchase and carries excess into the next cutoff', function (): void {
+    $this->travelTo(Carbon::parse('2026-09-05 12:00:00', 'Asia/Manila'));
+    $employee = Employee::findOrFail(($this->hire)()['id']);
+    $buyer = User::create([
+        'company_id' => $employee->company_id, 'name' => 'Elena',
+        'email' => 'elena-emart@example.test', 'password' => 'password', 'role' => 'dispatcher',
+    ]);
+    $employee->update(['user_id' => $buyer->id]);
+    config(['emart.payroll_company_ids' => []]);
+    $products = '/api/v1/emart/products';
+    $product = $this->actingAs($this->admin)->postJson($products, [
+        'name' => 'Pantry pack', 'category' => 'Food', 'barcode' => '123456789012',
+        'price_cents' => 100_000, 'stock' => 15, 'active' => true,
+    ])->assertCreated()->json('data');
+    $otherCompany = $this->makeCompany('Other eMart Tenant');
+    $foreign = $this->asCompany($otherCompany, fn () => EmartProduct::create([
+        'name' => 'Hidden pack', 'category' => 'Food', 'barcode' => 'private-product',
+        'price_cents' => 1, 'stock' => 1, 'active' => true,
+    ]));
+    $path = '/api/v1/me/emart';
+    $request = [
+        'checkout_key' => (string) Str::uuid(),
+        'authorization_text' => EmartCheckout::AUTHORIZATION,
+        'authorized' => true,
+        'items' => [['product_id' => $product['id'], 'price_cents' => 100_000, 'quantity' => 10]],
+    ];
+
+    $this->actingAs($buyer)->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.can_access_emart', true);
+    $this->getJson($products)->assertForbidden();
+    $this->getJson($path.'/product?barcode=123456789012')->assertOk()
+        ->assertJsonPath('data.barcode', '0123456789012');
+    $this->getJson($path.'/product?barcode=private-product')->assertNotFound();
+    $this->postJson($path.'/checkout', $request)->assertForbidden();
+
+    config(['emart.payroll_company_ids' => [$employee->company_id]]);
+    $this->postJson($path.'/checkout', [...$request, 'authorized' => false])->assertUnprocessable();
+    $this->postJson($path.'/checkout', [...$request, 'items' => [
+        $request['items'][0], ['product_id' => $foreign->id, 'price_cents' => 1, 'quantity' => 1],
+    ]])->assertConflict();
+    $this->postJson($path.'/checkout', [...$request, 'items' => [
+        [...$request['items'][0], 'price_cents' => 1],
+    ]])->assertConflict();
+    $receipt = $this->postJson($path.'/checkout', $request)->assertCreated()
+        ->assertJsonPath('data.amount_cents', 1_000_000)->json('data');
+    $this->postJson($path.'/checkout', $request)->assertOk()->assertJsonPath('data.id', $receipt['id']);
+    $this->getJson($path)->assertOk()->assertJsonPath('data.balance_cents', 1_000_000)
+        ->assertJsonCount(1, 'data.receipts');
+    $this->getJson($path.'/product?barcode=123456789012')->assertOk()->assertJsonPath('data.stock', 5);
+    ($this->tab)($employee->id)->assertOk()
+        ->assertJsonPath('data.0.emart_receipt.authorized_by', 'Elena')
+        ->assertJsonPath('data.0.emart_receipt.authorization', EmartCheckout::AUTHORIZATION);
+    $this->actingAs($this->admin)->deleteJson('/api/v1/store-credits/'.$receipt['id'])->assertUnprocessable();
+
+    $run = ($this->open)()->assertCreated()->json('data');
+    $line = collect($run['lines'])->firstWhere('employee_id', $employee->id);
+    $firstDeduction = $line['store_deduction_cents'];
+    expect($firstDeduction)->toBe(intdiv($line['net_cents'] + $firstDeduction, 2))
+        ->toBeGreaterThan(0)->toBeLessThan(1_000_000);
+    PayRunLine::findOrFail($line['id'])->update([
+        'store_deduction_cents' => $firstDeduction + 1,
+        'deductions_cents' => $line['deductions_cents'] + 1,
+        'net_cents' => $line['net_cents'] - 1,
+    ]);
+    $this->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
+    $left = 1_000_000 - $firstDeduction;
+    ($this->tab)($employee->id)->assertOk()->assertJsonPath('meta.balance_cents', $left);
+
+    $next = ($this->open)([
+        'period_start' => '2026-09-16', 'period_end' => '2026-09-30', 'pay_date' => '2026-09-30',
+    ])->assertCreated()->json('data');
+    expect(collect($next['lines'])->firstWhere('employee_id', $employee->id)['store_deduction_cents'])->toBe($left);
+    $this->postJson("/api/v1/payroll/{$next['id']}/approve")->assertOk();
+    ($this->tab)($employee->id)->assertOk()->assertJsonPath('meta.balance_cents', 0);
 });
 
 describe('settling the tab', function (): void {

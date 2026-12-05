@@ -107,9 +107,9 @@ class StoreCreditService
         return array_map(static fn (int $cents): int => max(0, $cents), $available);
     }
 
-    public function deductionFor(Employee $employee, int $balanceCents): int
+    public function deductionFor(int $balanceCents, int $payBeforeStoreCents): int
     {
-        return max(0, $balanceCents);
+        return min(max(0, $balanceCents), intdiv(max(0, $payBeforeStoreCents), 2));
     }
 
     /** @param Collection<int, PayRunLine>|SupportCollection<int, PayRunLine> $lines */
@@ -149,11 +149,15 @@ class StoreCreditService
             'charged_on' => $attributes['charged_on'] ?? now()->toDateString(),
             'notes' => $attributes['notes'] ?? null,
             'recorded_by' => $userId,
+            'emart_checkout_key' => $attributes['emart_checkout_key'] ?? null,
+            'emart_receipt' => $attributes['emart_receipt'] ?? null,
         ])->refresh();
     }
 
     public function forget(StoreCredit $row): void
     {
+        abort_if($row->emart_checkout_key !== null, 422, 'This is an eMart receipt. Record any credit in the employee’s ledger.');
+
         abort_if(
             $row->isFromPayroll(),
             422,

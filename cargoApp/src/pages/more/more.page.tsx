@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DeliveryLog } from '@/models/delivery/delivery.model';
@@ -10,7 +11,7 @@ import { MyTrucksCard } from '@/components/my-trucks-card';
 import { ProofOfDeliverySheet } from '@/components/proof-of-delivery-sheet';
 import { Screen } from '@/components/screen';
 import { Icon } from '@/components/ui/icon';
-import { Card, EmptyState, SkeletonRows, StatusPill } from '@/components/ui/primitives';
+import { Card, EmptyState, PrimaryButton, SkeletonRows, StatusPill } from '@/components/ui/primitives';
 import { Sheet } from '@/components/ui/sheet';
 import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
 import { fmt } from '@/constants/format';
@@ -62,6 +63,9 @@ export function MorePage() {
 
   return (
     <Screen title={payrollOnly ? 'Account' : 'More'}>
+      {fleetDriver && me.data?.can_access_emart ? (
+        <PrimaryButton label="Open eMart" icon="shipments" onPress={() => router.push('/emart')} />
+      ) : null}
       {/* Profile */}
       <Card>
         {me.loading ? (

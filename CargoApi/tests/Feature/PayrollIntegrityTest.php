@@ -404,8 +404,8 @@ describe('a payslip never pays less than nothing', function (): void {
 
         $line = ($this->adjust)($run, ['other_deductions_cents' => 1_300_000])->assertOk()->json('data.lines.0');
 
-        expect($line['store_deduction_cents'])->toBe(27_130)
-            ->and($line['net_cents'])->toBe(0);
+        expect($line['store_deduction_cents'])->toBe(13_565)
+            ->and($line['net_cents'])->toBe(13_565);
 
         $line = ($this->adjust)($run, ['other_deductions_cents' => 0])->assertOk()->json('data.lines.0');
 
