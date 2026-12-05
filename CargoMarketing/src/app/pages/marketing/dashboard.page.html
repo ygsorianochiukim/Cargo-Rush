@@ -1,4 +1,24 @@
 @if (overview(); as data) {
+  <section
+    class="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-panel bg-[#102b48] px-5 py-5 text-white sm:px-6"
+  >
+    <div>
+      <h2 class="text-xl font-semibold tracking-tight">Marketing performance</h2>
+      <p class="mt-1 text-sm text-blue-100">Track demand, campaign reach, and new business.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a
+        routerLink="/marketing/analytics"
+        class="rounded-control border border-white/40 px-3.5 py-2 text-sm font-semibold hover:bg-white/10"
+        >View analytics</a
+      >
+      <a
+        routerLink="/marketing/prospects"
+        class="rounded-control bg-white px-3.5 py-2 text-sm font-semibold text-cr-blue hover:bg-blue-50"
+        >Find prospects</a
+      >
+    </div>
+  </section>
   @if (monitor().checkedAt; as checkedAt) {
     <app-lead-monitor-status
       class="mb-4 block"
@@ -7,21 +27,194 @@
       (refresh)="load()"
     />
   }
-  <section aria-label="Lead metrics" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-    @for (metric of metrics(); track metric.label) {
-      <a
-        routerLink="/marketing/leads"
-        [queryParams]="metric.query"
-        class="block rounded-card bg-cr-surface p-4 shadow-card ring-1 ring-cr-line/60 transition-shadow hover:shadow-panel"
-      >
-        <p class="cr-meta">{{ metric.label }}</p>
-        <p class="cr-num mt-2 text-[28px] leading-none font-semibold">
-          {{ metric.value | number }}
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <h2 class="font-semibold">Activity overview</h2>
+    <div
+      class="flex gap-1 rounded-control border border-cr-line bg-cr-surface p-1"
+      role="group"
+      aria-label="Dashboard date range"
+    >
+      @for (range of [7, 30, 90]; track range) {
+        <button
+          type="button"
+          class="rounded px-2.5 py-1.5 text-xs font-semibold"
+          [attr.aria-pressed]="days() === range"
+          [class]="days() === range ? 'bg-cr-blue text-white' : 'text-cr-blue hover:bg-cr-tint'"
+          (click)="days.set(range)"
+        >
+          {{ range }} days
+        </button>
+      }
+    </div>
+  </div>
+  @if (performance()?.data; as stats) {
+    <section aria-label="Activity totals" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <app-card>
+        <p class="text-xs font-semibold text-cr-ink-muted">Leads received</p>
+        <a
+          routerLink="/marketing/leads"
+          [queryParams]="{ days: stats.days }"
+          class="cr-num mt-1 block text-3xl font-semibold text-cr-blue hover:underline"
+          >{{ stats.lead_total | number }}</a
+        >
+        <p class="mt-1 text-xs text-cr-ink-muted">
+          @if (leadChange(); as change) {
+            {{ change > 0 ? '+' : '' }}{{ change | percent: '1.0-1' }} vs. prior
+            {{ stats.days }} days
+          } @else if (leadChange() === 0) {
+            No change from prior {{ stats.days }} days
+          } @else {
+            {{
+              stats.lead_total === 0 ? 'No leads in this period' : 'No leads in the previous period'
+            }}
+          }
         </p>
-        <p class="mt-1 text-xs text-cr-ink-muted">All time</p>
-      </a>
-    }
-  </section>
+      </app-card>
+      <app-card>
+        <p class="text-xs font-semibold text-cr-ink-muted">Leads won</p>
+        <a
+          routerLink="/marketing/leads"
+          [queryParams]="{ days: stats.days, status: 'won' }"
+          class="cr-num mt-1 block text-3xl font-semibold text-cr-blue hover:underline"
+          >{{ won() | number }}</a
+        >
+        <p class="mt-1 text-xs text-cr-ink-muted">From leads received this period</p>
+      </app-card>
+      <app-card>
+        <p class="text-xs font-semibold text-cr-ink-muted">Website page views</p>
+        <p class="cr-num mt-1 text-3xl font-semibold">
+          {{ stats.website.received_data ? (stats.website.views | number) : '—' }}
+        </p>
+        <p class="mt-1 text-xs text-cr-ink-muted">
+          {{ stats.website.received_data ? 'Public website activity' : 'Waiting for website data' }}
+        </p>
+      </app-card>
+      <app-card>
+        <p class="text-xs font-semibold text-cr-ink-muted">Scheduled posts</p>
+        <a
+          routerLink="/marketing/plans"
+          class="cr-num mt-1 block text-3xl font-semibold text-cr-blue hover:underline"
+          >{{ data.scheduled_posts | number }}</a
+        >
+        <p class="mt-1 text-xs text-cr-ink-muted">Posts in the publishing queue</p>
+      </app-card>
+    </section>
+
+    <div class="mt-4 grid items-start gap-4 xl:grid-cols-3">
+      <app-card heading="Daily activity" icon="trend" class="xl:col-span-2">
+        <div card-actions class="ml-auto flex gap-1" role="group" aria-label="Chart metric">
+          <button
+            type="button"
+            class="rounded-control px-2 py-1 text-xs font-medium text-cr-blue"
+            [class.bg-cr-tint]="chartMetric() === 'leads'"
+            [attr.aria-pressed]="chartMetric() === 'leads'"
+            (click)="chartMetric.set('leads')"
+          >
+            Leads
+          </button>
+          <button
+            type="button"
+            class="rounded-control px-2 py-1 text-xs font-medium text-cr-blue"
+            [class.bg-cr-tint]="chartMetric() === 'views'"
+            [attr.aria-pressed]="chartMetric() === 'views'"
+            (click)="chartMetric.set('views')"
+          >
+            Page views
+          </button>
+        </div>
+        @if (chartMetric() === 'views' && !stats.website.received_data) {
+          <div class="grid h-44 place-items-center text-sm text-cr-ink-muted">
+            Waiting for activity from the public website.
+          </div>
+        } @else {
+          <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
+            <div
+              class="cr-num flex h-44 flex-col justify-between text-right text-xs text-cr-ink-muted"
+              aria-hidden="true"
+            >
+              <span>{{ chartMax() | number }}</span
+              ><span>0</span>
+            </div>
+            <ul
+              class="flex h-44 items-end gap-px border-b border-cr-line bg-[linear-gradient(to_top,var(--color-cr-line)_1px,transparent_1px)] bg-[length:100%_25%]"
+              aria-label="Daily totals"
+            >
+              @for (day of stats.daily; track day.date) {
+                <li
+                  class="min-w-0 flex-1 rounded-t"
+                  [class.bg-cr-blue]="chartMetric() === 'leads'"
+                  [class.bg-cr-success]="chartMetric() === 'views'"
+                  [style.height.%]="(100 * day[chartMetric()]) / chartMax()"
+                  [attr.title]="(day.date | date: 'MMM d') + ': ' + day[chartMetric()]"
+                  [attr.aria-label]="(day.date | date: 'MMM d') + ': ' + day[chartMetric()]"
+                ></li>
+              }
+            </ul>
+            <div class="col-start-2 mt-2 flex justify-between text-xs text-cr-ink-muted">
+              <span>{{ stats.daily[0]?.date | date: 'MMM d' }}</span>
+              <span>{{ stats.daily[stats.daily.length - 1]?.date | date: 'MMM d' }} PHT</span>
+            </div>
+          </div>
+        }
+      </app-card>
+      <app-card heading="Leads by source" icon="inbox">
+        <ul class="space-y-4">
+          @for (source of chartSources(); track source.key) {
+            <li>
+              <a
+                routerLink="/marketing/leads"
+                [queryParams]="{ days: stats.days, channel: source.key }"
+                class="flex justify-between gap-2 text-sm hover:text-cr-blue"
+              >
+                <span>{{ sourceLabels[source.key] || source.key }}</span>
+                <strong class="cr-num">{{ source.total | number }}</strong>
+              </a>
+              <div class="mt-1.5 h-2 rounded-full bg-cr-tint" aria-hidden="true">
+                <div
+                  class="h-2 rounded-full bg-cr-blue"
+                  [style.width.%]="stats.lead_total ? (100 * source.total) / stats.lead_total : 0"
+                ></div>
+              </div>
+            </li>
+          }
+        </ul>
+      </app-card>
+    </div>
+  } @else {
+    <p class="rounded-card bg-cr-surface p-4 text-sm text-cr-ink-muted" role="status">
+      {{
+        performance()?.failed ? 'Activity charts could not be loaded.' : 'Loading activity charts…'
+      }}
+    </p>
+  }
+
+  @if (data.engagement) {
+    <app-card heading="Post performance" icon="trend" class="mt-4">
+      <a
+        card-actions
+        routerLink="/marketing/analytics"
+        class="ml-auto text-sm font-semibold text-cr-blue hover:underline"
+        >View analytics</a
+      >
+      <dl class="grid gap-3 sm:grid-cols-3">
+        @for (metric of engagementMetrics(); track metric.label) {
+          <div class="rounded-control border border-cr-line p-3">
+            <dt class="cr-meta">{{ metric.label }}</dt>
+            <dd class="cr-num mt-2 text-xl font-semibold">
+              {{ metric.value === null ? 'Unavailable' : (metric.value | number) }}
+            </dd>
+            <dd class="mt-1 text-xs text-cr-ink-muted">
+              {{ metric.posts }} of {{ data.published_posts }} published posts
+            </dd>
+          </div>
+        }
+      </dl>
+      <p class="mt-3 text-xs text-cr-ink-muted">
+        Campaign link clicks count browser-confirmed visits through tracked website, quote, and
+        Messenger links. Facebook totals sync automatically as Meta makes the data available.
+      </p>
+    </app-card>
+  }
 
   @if (data.lead_intake; as intake) {
     <app-card heading="Automatic lead intake" icon="inbox" class="mt-4">

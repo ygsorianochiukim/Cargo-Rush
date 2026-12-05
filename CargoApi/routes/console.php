@@ -2,6 +2,7 @@
 
 use App\Domain\Marketing\Jobs\PublishMarketingDraft;
 use App\Domain\Marketing\Jobs\ReviseMarketingDraft;
+use App\Domain\Marketing\Jobs\SyncMarketingInsights;
 use App\Domain\Marketing\Models\MarketingDraft;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -73,3 +74,13 @@ Schedule::call(function (): void {
             }
         });
 })->name('marketing-post-now-replacements')->everyMinute()->withoutOverlapping();
+
+Schedule::call(function (): void {
+    $drafts = MarketingDraft::acrossCompanies()->where('review_status', 'published')->whereNotNull('facebook_post_id')
+        ->where(fn ($query) => $query->whereNull('insights_checked_at')->orWhere('insights_checked_at', '<=', now()->subDay()))
+        ->orderBy('insights_checked_at')->orderBy('id')->limit(20)->get(['id', 'company_id']);
+
+    foreach ($drafts as $draft) {
+        SyncMarketingInsights::dispatch($draft->company_id, $draft->id);
+    }
+})->name('marketing-facebook-insights')->everyTenMinutes()->withoutOverlapping();

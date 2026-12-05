@@ -47,8 +47,10 @@ class MarketingController extends ApiController
         $messenger = $leadCounts->firstWhere('channel', 'messenger');
         $company = $tenant->id();
         $intakeCompany = $company !== null && $company === config('services.marketing.leads_company_id');
+        $engagement = MarketingDraft::publishedEngagement();
 
         return $this->payload([
+            'engagement' => $engagement,
             'leads' => [
                 'total' => (int) $leadCounts->sum('total'),
                 'website' => (int) $website?->total,
@@ -71,7 +73,7 @@ class MarketingController extends ApiController
             'plans' => MarketingPlan::query()->count(),
             'single_drafts' => MarketingDraft::query()->whereNull('marketing_plan_id')->count(),
             'scheduled_posts' => MarketingDraft::query()->where('review_status', 'scheduled')->count(),
-            'published_posts' => MarketingDraft::query()->where('review_status', 'published')->count(),
+            'published_posts' => $engagement['published_posts'],
             'recent_plans' => MarketingPlan::query()->latest()->latest('id')->limit(5)->get(),
         ]);
     }

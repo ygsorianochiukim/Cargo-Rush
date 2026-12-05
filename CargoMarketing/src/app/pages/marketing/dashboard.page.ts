@@ -1,8 +1,8 @@
-import { DatePipe, DecimalPipe, DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { DatePipe, DecimalPipe, DOCUMENT, PercentPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { Subject } from 'rxjs';
+import { Subject, switchMap } from 'rxjs';
 
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
@@ -14,8 +14,25 @@ interface LeadChannelIntake {
   last_received_at: string | null;
 }
 
+interface Performance {
+  days: number;
+  lead_total: number;
+  previous_lead_total: number;
+  stages: { key: string; total: number }[];
+  sources: { key: string; total: number }[];
+  daily: { date: string; leads: number; views: number }[];
+  website: { received_data: boolean; views: number };
+}
+
 interface MarketingOverview {
-  leads: { total: number; website: number; messenger: number; unattributed: number };
+  engagement?: {
+    campaign_link_clicks: number | null;
+    facebook_views: number | null;
+    facebook_clicks: number | null;
+    linked_posts: number;
+    view_posts: number;
+    click_posts: number;
+  };
   lead_intake?: { website: LeadChannelIntake; messenger: LeadChannelIntake };
   plans: number;
   single_drafts: number;
@@ -32,40 +49,73 @@ interface MarketingOverview {
 @Component({
   selector: 'app-marketing-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, DecimalPipe, LeadMonitorStatus, RouterLink],
+  imports: [Card, DatePipe, DecimalPipe, PercentPipe, LeadMonitorStatus, RouterLink],
   templateUrl: './dashboard.page.html',
 })
 export class DashboardPage {
   private readonly api = inject(ApiService);
+  private readonly document = inject(DOCUMENT);
   private readonly refresh = new Subject<void>();
+  protected readonly days = signal(30);
+  protected readonly chartMetric = signal<'leads' | 'views'>('leads');
+  protected readonly performance = toSignal(
+    toObservable(this.days).pipe(
+      switchMap((days) =>
+        monitorLeads(
+          this.document,
+          () => this.api.get<Performance>('marketing/analytics', { days }),
+          this.refresh,
+        ),
+      ),
+    ),
+  );
   protected readonly monitor = toSignal(
     monitorLeads(
-      inject(DOCUMENT),
+      this.document,
       () => this.api.get<MarketingOverview>('marketing/overview'),
       this.refresh,
     ),
     { requireSync: true },
   );
   protected readonly overview = computed(() => this.monitor().data);
-  protected readonly intakeChannels = [
-    { key: 'website', label: 'Website quotes' },
-    { key: 'messenger', label: 'Facebook Messenger' },
-  ] as const;
-  protected readonly metrics = computed(() => {
-    const leads = this.overview()?.leads;
-    return leads
+  protected readonly chartMax = computed(() =>
+    Math.max(1, ...(this.performance()?.data?.daily ?? []).map((day) => day[this.chartMetric()])),
+  );
+  protected readonly sourceLabels: Record<string, string> = {
+    website: 'Website forms',
+    messenger: 'Messenger',
+    manual: 'Manual',
+  };
+  protected readonly chartSources = computed(() =>
+    [...(this.performance()?.data?.sources ?? [])].sort((a, b) => b.total - a.total),
+  );
+  protected readonly leadChange = computed(() => {
+    const data = this.performance()?.data;
+    return data && data.previous_lead_total > 0
+      ? (data.lead_total - data.previous_lead_total) / data.previous_lead_total
+      : null;
+  });
+  protected readonly won = computed(
+    () => this.performance()?.data?.stages.find((stage) => stage.key === 'won')?.total ?? 0,
+  );
+  protected readonly engagementMetrics = computed(() => {
+    const data = this.overview()?.engagement;
+    return data
       ? [
-          { label: 'Total leads', value: leads.total, query: {} },
-          { label: 'Website quotes', value: leads.website, query: { channel: 'website' } },
-          { label: 'Messenger inquiries', value: leads.messenger, query: { channel: 'messenger' } },
+          { label: 'Facebook views', value: data.facebook_views, posts: data.view_posts },
+          { label: 'Facebook post clicks', value: data.facebook_clicks, posts: data.click_posts },
           {
-            label: 'Without a source post',
-            value: leads.unattributed,
-            query: { attribution: 'unattributed' },
+            label: 'Campaign link clicks',
+            value: data.campaign_link_clicks,
+            posts: data.linked_posts,
           },
         ]
       : [];
   });
+  protected readonly intakeChannels = [
+    { key: 'website', label: 'Website forms' },
+    { key: 'messenger', label: 'Facebook Messenger' },
+  ] as const;
   protected readonly statusLabels = {
     queued: 'Queued',
     generating: 'Generating',

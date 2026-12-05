@@ -51,10 +51,13 @@ use App\Domain\Identity\Models\Permission;
 use App\Domain\Incident\Controllers\DriverIncidentController;
 use App\Domain\Incident\Controllers\IncidentController;
 use App\Domain\Inspection\Controllers\InspectionController;
+use App\Domain\Marketing\Controllers\MarketingAnalyticsController;
+use App\Domain\Marketing\Controllers\MarketingClickController;
 use App\Domain\Marketing\Controllers\MarketingController;
 use App\Domain\Marketing\Controllers\MarketingDiscordReviewController;
 use App\Domain\Marketing\Controllers\MarketingLeadController;
 use App\Domain\Marketing\Controllers\MarketingPlanController;
+use App\Domain\Marketing\Controllers\MarketingProspectController;
 use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
 use App\Domain\Payroll\Controllers\CrewPayReportController;
@@ -98,6 +101,11 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('v1')->group(function (): void {
+    Route::get('marketing/click/{id}/{link}', MarketingClickController::class)
+        ->whereUlid('id')->whereIn('link', ['website', 'quote', 'messenger'])
+        ->middleware(['signed:relative', 'throttle:240,1'])->name('marketing.click');
+    Route::post('marketing/webhooks/website-activity', [MarketingLeadController::class, 'websiteActivity'])
+        ->middleware('throttle:600,1,marketing-website');
     Route::prefix('marketing/webhooks')->middleware('throttle:240,1')->group(function (): void {
         Route::post('quote', [MarketingLeadController::class, 'quote']);
         Route::get('messenger', [MarketingLeadController::class, 'verifyMessenger']);
@@ -1238,6 +1246,14 @@ Route::prefix('v1')->group(function (): void {
         Route::prefix('marketing')->middleware('permission:company.manage')->group(function (): void {
             Route::get('/', [MarketingController::class, 'index']);
             Route::get('overview', [MarketingController::class, 'overview']);
+            Route::get('analytics', MarketingAnalyticsController::class);
+            Route::get('prospects', [MarketingProspectController::class, 'index']);
+            Route::post('prospects/search', [MarketingProspectController::class, 'search'])->middleware('throttle:6,1,marketing-prospect-search');
+            Route::post('prospects', [MarketingProspectController::class, 'store']);
+            Route::patch('prospects/{prospect}', [MarketingProspectController::class, 'update'])->whereUlid('prospect');
+            Route::post('prospects/{prospect}/suppress', [MarketingProspectController::class, 'suppress'])->whereUlid('prospect');
+            Route::post('prospects/{prospect}/send', [MarketingProspectController::class, 'send'])
+                ->whereUlid('prospect')->middleware('throttle:5,1,marketing-outreach');
             Route::get('leads', [MarketingLeadController::class, 'all']);
             Route::post('leads', [MarketingLeadController::class, 'store']);
             Route::patch('leads/{lead}', [MarketingLeadController::class, 'update'])->whereUlid('lead');
