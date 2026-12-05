@@ -48,6 +48,7 @@ export class Sidebar {
 
   protected readonly navigation = [
     { path: '/marketing', label: 'Dashboard', icon: 'dashboard' },
+    { path: '/marketing/analytics', label: 'Analytics', icon: 'trend' },
     { path: '/marketing/leads', label: 'Leads', icon: 'inbox' },
     { path: '/marketing/plans', label: 'Campaign plans', icon: 'calendar' },
     { path: '/marketing/posts', label: 'Single posts', icon: 'clipboard' },

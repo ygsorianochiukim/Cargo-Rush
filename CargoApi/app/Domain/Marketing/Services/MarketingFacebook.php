@@ -68,15 +68,22 @@ class MarketingFacebook
             throw new RuntimeException('The approved marketing graphic is missing.');
         }
         $contact = MarketingContact::forCompany($draft->company);
+        $destinations = $this->leads->destinations($draft, $page, forPublication: true);
+        $caption = [$draft->content['hook'], $draft->content['caption'], $draft->content['cta']];
+        if ($contact !== null) {
+            $caption[] = str_replace($contact['website'], $this->leads->clickUrl($draft, 'website'), $contact['caption']);
+        }
+        foreach (['quote' => 'Request a quote', 'messenger' => 'Message us'] as $link => $label) {
+            if (isset($destinations[$link])) {
+                $caption[] = $label.': '.$this->leads->clickUrl($draft, $link);
+            }
+        }
+        if ($destinations !== [] && $draft->campaign_link_clicks === null) {
+            $draft->forceFill(['campaign_link_clicks' => 0])->saveOrFail();
+        }
         $response = $this->client($settings['token'])->attach('source', $image, 'cargorush.jpg', ['Content-Type' => 'image/jpeg'])
             ->post(self::GRAPH.'/'.$page.'/photos', [
-                'caption' => implode("\n\n", [
-                    $draft->content['hook'],
-                    $draft->content['caption'],
-                    $draft->content['cta'],
-                    ...($contact === null ? [] : [$contact['caption']]),
-                    ...$this->leads->links($draft, $page),
-                ]),
+                'caption' => implode("\n\n", $caption),
                 'published' => 'true',
             ]);
         $id = $response->json('post_id') ?? $response->json('id');
@@ -85,6 +92,33 @@ class MarketingFacebook
         }
 
         return $id;
+    }
+
+    /** @return array<string, int> */
+    public function insights(MarketingDraft $draft): array
+    {
+        $settings = $this->configurationFor($draft->company_id);
+        if (! filled($settings['token']) || $settings['page_id'] === null
+            || $settings['page_id'] !== $draft->plan?->facebook_page_id) {
+            return [];
+        }
+
+        $values = [];
+        foreach (['facebook_views' => 'post_media_view', 'facebook_clicks' => 'post_clicks'] as $column => $metric) {
+            try {
+                $response = $this->client($settings['token'])->timeout(10)
+                    ->get(self::GRAPH.'/'.rawurlencode($draft->facebook_post_id).'/insights', ['metric' => $metric, 'period' => 'lifetime']);
+            } catch (ConnectionException) {
+                continue;
+            }
+
+            $value = $response->json('data.0.values.0.value');
+            if ($response->successful() && $response->json('data.0.name') === $metric && is_int($value) && $value >= 0) {
+                $values[$column] = $value;
+            }
+        }
+
+        return $values;
     }
 
     private function client(string $token): PendingRequest

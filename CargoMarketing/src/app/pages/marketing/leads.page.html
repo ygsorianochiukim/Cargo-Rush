@@ -79,6 +79,14 @@
         <option value="unattributed">Without a source post</option>
       </select>
     </app-field>
+    <app-field label="Received">
+      <select [class]="selectClass" [ngModel]="filters().days" (ngModelChange)="updateFilters({ days: $event })">
+        <option [ngValue]="null">All time</option>
+        @for (range of [7, 30, 90]; track range) {
+          <option [ngValue]="range">Last {{ range }} days</option>
+        }
+      </select>
+    </app-field>
     @if (filters().draft) {
       <button
         type="button"
@@ -129,7 +137,11 @@
                       }
                     </td>
                     <td class="px-4 py-3">
-                      {{ channelLabels[lead.channel] }}
+                      {{
+                        lead.website_form === 'contact'
+                          ? 'Website contact'
+                          : channelLabels[lead.channel]
+                      }}
                     </td>
                     <td class="cr-num px-4 py-3 break-words font-semibold">
                       {{ lead.reference || '—' }}

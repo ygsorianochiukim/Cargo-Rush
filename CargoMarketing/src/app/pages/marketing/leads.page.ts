@@ -37,6 +37,7 @@ interface Lead {
   channel: LeadChannel;
   reference: string | null;
   status: LeadStatus;
+  website_form?: 'quote' | 'contact' | null;
   contact_name: string | null;
   email: string | null;
   phone: string | null;
@@ -81,6 +82,7 @@ interface Filters {
   attribution: string;
   draft: string;
   page: number;
+  days: number | null;
   status: string;
   search: string;
 }
@@ -98,12 +100,14 @@ function readFilters(params: ParamMap): Filters {
   const attribution = params.get('attribution') ?? '';
   const draft = params.get('draft') ?? '';
   const page = Number(params.get('page'));
+  const days = Number(params.get('days'));
   const status = params.get('status') ?? '';
   return {
     channel: ['website', 'messenger', 'manual'].includes(channel) ? channel : '',
     attribution: ['attributed', 'unattributed'].includes(attribution) ? attribution : '',
     draft: /^[0-7][0-9a-hjkmnp-tv-z]{25}$/i.test(draft) ? draft : '',
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+    days: [7, 30, 90].includes(days) ? days : null,
     status: Object.hasOwn(LEAD_STATUSES, status) ? status : '',
     search: (params.get('search') ?? '').trim().slice(0, 120),
   };
@@ -145,7 +149,7 @@ export class LeadsPage {
   protected readonly monitor = toSignal(
     this.route.queryParamMap.pipe(
       map(readFilters),
-      switchMap(({ channel, attribution, draft, page, status, search }) =>
+      switchMap(({ channel, attribution, draft, page, days, status, search }) =>
         monitorLeads(
           this.document,
           () =>
@@ -157,6 +161,7 @@ export class LeadsPage {
                 status,
                 search,
                 page,
+                days: days ?? undefined,
                 per_page: 25,
               })
               .pipe(
@@ -184,7 +189,7 @@ export class LeadsPage {
   }
 
   protected updateFilters(patch: Partial<Filters>): void {
-    const { page, channel, attribution, draft, status, search } = {
+    const { page, channel, attribution, draft, days, status, search } = {
       ...this.filters(),
       page: 1,
       ...patch,
@@ -196,6 +201,7 @@ export class LeadsPage {
         attribution: attribution || null,
         draft: draft || null,
         status: status || null,
+        days,
         search: search || null,
         page: page > 1 ? page : null,
       },
