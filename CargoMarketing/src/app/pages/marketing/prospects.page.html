@@ -40,13 +40,27 @@
                 required
               />
             </label>
-            <div class="sm:col-span-2">
+            <label class="text-sm font-medium sm:col-span-2">
+              Search provider
+              <select
+                name="provider"
+                [ngModel]="provider()"
+                (ngModelChange)="chooseProvider($event)"
+                [class]="fieldClass"
+                class="mt-1"
+                [disabled]="searching()"
+              >
+                <option value="google">Google Places</option>
+                <option value="brave">Brave Search</option>
+              </select>
+            </label>
+            <div class="space-y-2 sm:col-span-2">
               <button
                 type="submit"
                 [class]="actionClass"
                 class="bg-cr-blue text-white"
                 [disabled]="
-                  !data.search_ready ||
+                  !searchReady() ||
                   searching() ||
                   sector.trim().length < 2 ||
                   region.trim().length < 2
@@ -54,52 +68,202 @@
               >
                 {{ searching() ? 'Searching…' : 'Search businesses' }}
               </button>
-              @if (!data.search_ready) {
-                <p class="mt-2 text-xs text-cr-ink-muted">
-                  Connect a Brave Search API key to enable web research.
+              @if (!searchReady()) {
+                <p class="text-xs text-cr-ink-muted">
+                  @if (provider() === 'google') {
+                    In-app search needs a Google Places API key.
+                  } @else {
+                    In-app search needs a Brave Search API key.
+                  }
                 </p>
+              }
+              @if (provider() === 'google') {
+                <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                  @if (sector.trim().length >= 2 && region.trim().length >= 2) {
+                    <a
+                      [href]="mapsSearchUrl()"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="font-semibold text-cr-blue underline"
+                      >Search on Google Maps</a
+                    >
+                  }
+                  <a
+                    href="/prospecting-terms.html"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-cr-ink-muted underline"
+                    >Terms of use and privacy</a
+                  >
+                </div>
               }
             </div>
           </form>
         </app-card>
-        @if (result(); as companies) {
-          <app-card heading="Search results" icon="clipboard">
-            <ul class="divide-y divide-cr-line">
-              @for (company of companies; track company.domain) {
-                <li class="py-3 first:pt-0 last:pb-0">
-                  <div class="flex items-start justify-between gap-3">
-                    <div class="min-w-0">
-                      <a
-                        [href]="company.source_url"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="break-words font-semibold text-cr-blue hover:underline"
-                        >{{ company.name }}</a
-                      >
-                      <p class="break-all text-xs text-cr-ink-muted">
-                        {{ company.domain }} · {{ company.email || 'Business email not found' }}
-                      </p>
+        @if (result(); as results) {
+          @if (results.provider === 'google') {
+            <app-card heading="Business listings" icon="clipboard">
+              <ul class="divide-y divide-cr-line">
+                @for (place of results.companies; track place.id) {
+                  <li class="py-3 first:pt-0">
+                    <p class="break-words font-semibold">{{ place.name }}</p>
+                    @if (place.address) {
+                      <p class="mt-0.5 text-sm text-cr-ink-muted">{{ place.address }}</p>
+                    }
+                    <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                      @if (place.website_url) {
+                        <a
+                          [href]="place.website_url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="font-semibold text-cr-blue underline"
+                          >Visit website</a
+                        >
+                      }
+                      @if (place.maps_url) {
+                        <a
+                          [href]="place.maps_url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="font-semibold text-cr-blue underline"
+                          >View on Google Maps</a
+                        >
+                      }
                     </div>
-                    <button
-                      type="button"
-                      [class]="actionClass"
-                      class="shrink-0 border border-cr-line text-cr-blue"
-                      [disabled]="busy()"
-                      (click)="saveProspect(company)"
-                    >
-                      Save prospect
-                    </button>
-                  </div>
-                  @if (company.excerpt) {
-                    <p class="mt-1 text-sm text-cr-ink-muted">{{ company.excerpt }}</p>
-                  }
-                </li>
-              } @empty {
-                <li class="text-sm text-cr-ink-muted">No business websites matched this search.</li>
-              }
-            </ul>
-          </app-card>
+                    @for (attribution of place.attributions; track $index) {
+                      <div class="mt-1 text-xs text-cr-ink-muted">
+                        @if (attribution.url) {
+                          <a
+                            [href]="attribution.url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="underline"
+                            >{{ attribution.name }}</a
+                          >
+                        } @else {
+                          {{ attribution.name }}
+                        }
+                      </div>
+                    }
+                  </li>
+                } @empty {
+                  <li class="pb-3 text-sm text-cr-ink-muted">
+                    No businesses matched. Try a nearby city or a broader business type.
+                  </li>
+                }
+              </ul>
+              <div class="border-t border-cr-line pt-2">
+                <span class="inline-block rounded bg-white px-2.5 pt-2.5 pb-1.5">
+                  <img
+                    src="/google-maps-attribution.png"
+                    alt="Google Maps"
+                    class="h-[18px] w-auto"
+                  />
+                </span>
+              </div>
+            </app-card>
+          } @else {
+            <app-card heading="Search results" icon="clipboard">
+              <ul class="divide-y divide-cr-line">
+                @for (company of results.companies; track company.domain) {
+                  <li class="py-3 first:pt-0 last:pb-0">
+                    <div class="flex items-start justify-between gap-3">
+                      <div class="min-w-0">
+                        <a
+                          [href]="company.source_url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="break-words font-semibold text-cr-blue hover:underline"
+                          >{{ company.name }}</a
+                        >
+                        <p class="break-all text-xs text-cr-ink-muted">
+                          {{ company.domain }} · {{ company.email || 'Business email not found' }}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        [class]="actionClass"
+                        class="shrink-0 border border-cr-line text-cr-blue"
+                        [disabled]="busy()"
+                        (click)="saveProspect(company, results.criteria)"
+                      >
+                        Save prospect
+                      </button>
+                    </div>
+                    @if (company.excerpt) {
+                      <p class="mt-1 text-sm text-cr-ink-muted">{{ company.excerpt }}</p>
+                    }
+                  </li>
+                } @empty {
+                  <li class="text-sm text-cr-ink-muted">
+                    No business websites matched this search.
+                  </li>
+                }
+              </ul>
+            </app-card>
+          }
         }
+        <app-card heading="Add a verified prospect" icon="customers">
+          <p class="mb-3 text-sm text-cr-ink-muted">
+            Enter details from the company’s own website. This prospect uses the business type and
+            target area above.
+          </p>
+          <form #verifiedForm="ngForm" class="grid gap-3" (ngSubmit)="saveVerifiedProspect()">
+            <label class="text-sm font-medium">
+              Company name
+              <input
+                name="verifiedName"
+                [(ngModel)]="verifiedName"
+                [class]="fieldClass"
+                class="mt-1"
+                maxlength="160"
+                required
+              />
+            </label>
+            <label class="text-sm font-medium">
+              Official contact page
+              <input
+                type="url"
+                name="verifiedUrl"
+                [(ngModel)]="verifiedUrl"
+                [class]="fieldClass"
+                class="mt-1"
+                placeholder="https://"
+                pattern="https://.+"
+                maxlength="1000"
+                required
+              />
+            </label>
+            <label class="text-sm font-medium">
+              Published company inbox (optional)
+              <input
+                type="email"
+                name="verifiedEmail"
+                [(ngModel)]="verifiedEmail"
+                [class]="fieldClass"
+                class="mt-1"
+                maxlength="254"
+                email
+              />
+            </label>
+            <div>
+              <button
+                type="submit"
+                [class]="actionClass"
+                class="bg-cr-blue text-white"
+                [disabled]="
+                  busy() ||
+                  verifiedForm.invalid ||
+                  !verifiedName.trim() ||
+                  sector.trim().length < 2 ||
+                  region.trim().length < 2
+                "
+              >
+                Save for outreach review
+              </button>
+            </div>
+          </form>
+        </app-card>
       </div>
 
       <div class="space-y-4">
@@ -125,7 +289,7 @@
               </li>
             } @empty {
               <li class="text-sm text-cr-ink-muted">
-                Save a business from your search results to start an outreach draft.
+                Save a verified business to start an outreach draft.
               </li>
             }
           </ul>

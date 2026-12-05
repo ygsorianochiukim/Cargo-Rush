@@ -46,6 +46,7 @@ return [
         'messenger_app_secret' => env('MARKETING_MESSENGER_APP_SECRET'),
         'messenger_verify_token' => env('MARKETING_MESSENGER_VERIFY_TOKEN'),
         'brave_search_key' => env('MARKETING_BRAVE_SEARCH_KEY'),
+        'google_places_key' => env('MARKETING_GOOGLE_PLACES_API_KEY'),
         'outreach_company_id' => env('MARKETING_OUTREACH_COMPANY_ID'),
         'outreach_mailer' => env('MARKETING_OUTREACH_MAILER'),
     ],

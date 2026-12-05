@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Marketing\Controllers;
 
 use App\Domain\Marketing\Models\MarketingProspect;
+use App\Domain\Marketing\Services\GooglePlacesProspecting;
 use App\Domain\Marketing\Services\MarketingContact;
 use App\Domain\Marketing\Services\MarketingProspecting;
 use App\Domain\Shared\Http\Controllers\ApiController;
@@ -16,6 +17,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Throwable;
@@ -25,20 +27,33 @@ class MarketingProspectController extends ApiController
     public function index(Request $request, Tenant $tenant): JsonResponse
     {
         $enabled = $this->enabled($tenant);
+        $braveReady = $enabled && filled(config('services.marketing.brave_search_key'));
         $page = $enabled ? MarketingProspect::query()->latest()->latest('id')->paginate($this->perPage($request)) : null;
 
         return $this->payload([
             'enabled' => $enabled,
-            'search_ready' => $enabled && filled(config('services.marketing.brave_search_key')),
+            'search_ready' => $braveReady,
+            'search_providers' => [
+                'brave' => $braveReady,
+                'google' => $enabled && filled(config('services.marketing.google_places_key')),
+            ],
             'email_ready' => $enabled && $this->mailer() !== null,
             'prospects' => $page?->items() ?? [],
         ], ['page' => $page?->currentPage() ?? 1, 'last_page' => $page?->lastPage() ?? 1]);
     }
 
-    public function search(Request $request, Tenant $tenant, MarketingProspecting $agent): JsonResponse
+    public function search(Request $request, Tenant $tenant, MarketingProspecting $agent, GooglePlacesProspecting $google): JsonResponse
     {
         abort_unless($this->enabled($tenant), 403);
-        $input = $request->validate($this->criteriaRules());
+        $input = $request->validate([
+            ...$this->criteriaRules(),
+            'provider' => ['sometimes', 'required', Rule::in(['brave', 'google'])],
+        ]);
+
+        if (($input['provider'] ?? 'brave') === 'google') {
+            return $this->payload($google->search($input['sector'], $input['region']))
+                ->header('Cache-Control', 'private, no-store');
+        }
 
         return $this->payload($agent->search($input['sector'], $input['region']));
     }
