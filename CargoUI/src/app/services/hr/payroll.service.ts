@@ -199,7 +199,6 @@ export class StoreCreditService {
       map((envelope) => ({
         rows: envelope.data,
         balance_cents: Number(envelope.meta?.['balance_cents'] ?? 0),
-        next_deduction_cents: Number(envelope.meta?.['next_deduction_cents'] ?? 0),
       })),
     );
   }

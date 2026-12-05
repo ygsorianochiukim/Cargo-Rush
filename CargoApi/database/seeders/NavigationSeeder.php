@@ -49,6 +49,7 @@ class NavigationSeeder extends Seeder
             ['ledger', 'General Ledger', 'gauge', '/ledger', 520, false, true, 'Accounting', 'accounting.view', null],
             ['accounts', 'Chart of Accounts', 'tag', '/accounts', 530, false, true, 'Accounting', 'accounting.view', null],
             ['payment-sources', 'Wallets & Cards', 'wallet', '/payment-sources', 540, false, true, 'Accounting', 'accounting.view', null],
+            ['emart', 'eMart', 'tag', '/emart', 550, false, true, 'Accounting', 'payroll.manage', null],
 
             ['employees', 'Employees', 'badge', '/employees', 600, false, true, 'People', 'hr.view', null],
             ['applicants', 'Applicants', 'inbox', '/applicants', 610, false, true, 'People', 'hr.view', 'applicants.open'],

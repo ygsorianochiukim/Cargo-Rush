@@ -43,24 +43,18 @@ import { TableView } from '../../shared/table-view';
         </p>
       }
 
-      <div class="grid grid-cols-2 gap-3">
+      <div>
         <div class="rounded-control border border-cr-line px-3 py-2.5">
           <p class="cr-meta">Outstanding</p>
           <p class="cr-num mt-0.5 text-[20px] leading-none font-semibold">
             {{ fmt.money(state()?.balance_cents ?? 0) }}
           </p>
         </div>
-        <div class="rounded-control border border-cr-line px-3 py-2.5">
-          <p class="cr-meta">Next payslip takes</p>
-          <p class="cr-num mt-0.5 text-[20px] leading-none font-semibold">
-            {{ fmt.money(state()?.next_deduction_cents ?? 0) }}
-          </p>
-        </div>
       </div>
 
       @if ((state()?.balance_cents ?? 0) > 0) {
         <p class="mt-2 text-[12px] text-cr-ink-muted">
-          The next payslip takes the whole balance, or as much of it as the payslip can bear.
+          Each cutoff can deduct up to half of pay after other deductions. The unpaid balance carries forward.
         </p>
       }
 
@@ -134,6 +128,18 @@ import { TableView } from '../../shared/table-view';
                         @if (row.from_payroll) {
                           <span class="text-cr-ink-muted"> · off a payslip</span>
                         }
+                        @if (row.emart_receipt; as receipt) {
+                          <details class="mt-1 text-xs text-cr-ink-muted">
+                            <summary class="cursor-pointer font-semibold text-cr-blue">View eMart receipt</summary>
+                            <ul class="mt-1 space-y-1">
+                              @for (item of receipt.items; track item.barcode) {
+                                <li>{{ item.quantity }} × {{ item.name }} · {{ fmt.money(item.price_cents) }} each</li>
+                              }
+                            </ul>
+                            <p class="mt-1">{{ receipt.authorization }}</p>
+                            <p class="mt-1">Authorized by {{ receipt.authorized_by }} on {{ fmt.date(receipt.authorized_at) }}.</p>
+                          </details>
+                        }
                       </td>
                       <td
                         class="cr-num py-2 pr-3 text-right whitespace-nowrap"
@@ -142,7 +148,7 @@ import { TableView } from '../../shared/table-view';
                         {{ row.kind === 'payment' ? '−' : '+' }}{{ fmt.money(row.amount_cents) }}
                       </td>
                       <td class="py-2 text-right">
-                        @if (!row.from_payroll) {
+                        @if (!row.from_payroll && !row.from_emart) {
                           <button
                             type="button"
                             aria-label="Remove line"

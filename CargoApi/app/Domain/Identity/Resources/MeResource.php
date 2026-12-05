@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Identity\Resources;
 
 use App\Domain\Identity\Models\User;
+use App\Domain\Payroll\Services\EmartCheckout;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use App\Domain\Tenancy\Services\LogoStore;
@@ -41,6 +42,7 @@ class MeResource extends ApiResource
 
             'driver_id' => $driver?->id,
             'has_fleet_trips' => $this->hasFleetTrips(),
+            'can_access_emart' => EmartCheckout::employeeFor($this->resource) !== null,
             'licence_no' => $driver?->licence_no,
             'licence_expiry' => $driver?->licence_expiry?->toDateString(),
             'available' => $driver === null ? null : $driver->status->value !== 'inactive',

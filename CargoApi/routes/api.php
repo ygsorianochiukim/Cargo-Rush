@@ -62,6 +62,7 @@ use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
 use App\Domain\Payroll\Controllers\CrewPayReportController;
 use App\Domain\Payroll\Controllers\DriverPayController;
+use App\Domain\Payroll\Controllers\EmartController;
 use App\Domain\Payroll\Controllers\PayComponentController;
 use App\Domain\Payroll\Controllers\PayrollController;
 use App\Domain\Payroll\Controllers\PayrollCutoffRequestController;
@@ -254,6 +255,15 @@ Route::prefix('v1')->group(function (): void {
         // The two endpoints that make the shell data-driven (section 7.2, 7.3).
         Route::get('me', MeController::class);
         Route::get('me/driver-pay', DriverPayController::class);
+        Route::get('me/emart', [EmartController::class, 'overview']);
+        Route::get('me/emart/product', [EmartController::class, 'lookup']);
+        Route::post('me/emart/checkout', [EmartController::class, 'checkout'])
+            ->middleware('throttle:20,1,emart-checkout');
+        Route::prefix('emart')->middleware('permission:payroll.manage')->group(function (): void {
+            Route::get('products', [EmartController::class, 'products']);
+            Route::post('products', [EmartController::class, 'createProduct']);
+            Route::patch('products/{product}', [EmartController::class, 'updateProduct']);
+        });
         Route::put('me/developer-access', [MeController::class, 'updateDeveloperAccess']);
         Route::get('navigation', NavigationController::class);
         Route::post('me/office-presence', OfficePresenceController::class);

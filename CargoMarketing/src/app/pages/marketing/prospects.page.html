@@ -17,7 +17,7 @@
     <div class="grid items-start gap-4 xl:grid-cols-2">
       <div class="space-y-4">
         <app-card heading="Find potential customers" icon="search">
-          <form class="grid gap-3 sm:grid-cols-2" (submit)="$event.preventDefault(); search()">
+          <form class="grid gap-3 sm:grid-cols-2" (submit)="$event.preventDefault()">
             <label class="text-sm font-medium">
               Business type
               <input
@@ -40,64 +40,74 @@
                 required
               />
             </label>
-            <label class="text-sm font-medium sm:col-span-2">
-              Search provider
-              <select
-                name="provider"
-                [ngModel]="provider()"
-                (ngModelChange)="chooseProvider($event)"
-                [class]="fieldClass"
-                class="mt-1"
-                [disabled]="searching()"
-              >
-                <option value="google">Google Places</option>
-                <option value="brave">Brave Search</option>
-              </select>
-            </label>
             <div class="space-y-2 sm:col-span-2">
-              <button
-                type="submit"
-                [class]="actionClass"
-                class="bg-cr-blue text-white"
-                [disabled]="
-                  !searchReady() ||
-                  searching() ||
-                  sector.trim().length < 2 ||
-                  region.trim().length < 2
-                "
-              >
-                {{ searching() ? 'Searching…' : 'Search businesses' }}
-              </button>
-              @if (!searchReady()) {
-                <p class="text-xs text-cr-ink-muted">
-                  @if (provider() === 'google') {
-                    In-app search needs a Google Places API key.
-                  } @else {
-                    In-app search needs a Brave Search API key.
-                  }
-                </p>
+              @if (sector.trim().length >= 2 && region.trim().length >= 2) {
+                <a
+                  [href]="mapsSearchUrl()"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  [class]="actionClass"
+                  class="inline-block bg-cr-blue text-white"
+                  >Search free on Google Maps</a
+                >
+              } @else {
+                <button type="button" [class]="actionClass" class="bg-cr-blue text-white" disabled>
+                  Search free on Google Maps
+                </button>
               }
-              @if (provider() === 'google') {
-                <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                  @if (sector.trim().length >= 2 && region.trim().length >= 2) {
+              <p class="text-xs text-cr-ink-muted">
+                Opens Google Maps in a new tab. Verify contact details on the company’s website,
+                then add the prospect below.
+              </p>
+            </div>
+            @if (searchProviders(); as providers) {
+              @if (providers.google || providers.brave) {
+                <details class="space-y-2 border-t border-cr-line pt-2 sm:col-span-2">
+                  <summary class="cursor-pointer text-sm font-medium text-cr-blue">
+                    In-app search
+                  </summary>
+                  <p class="text-xs text-cr-ink-muted">
+                    Connected providers may charge for searches.
+                  </p>
+                  <label class="block text-sm font-medium">
+                    Search provider
+                    <select
+                      name="provider"
+                      [ngModel]="provider()"
+                      (ngModelChange)="chooseProvider($event)"
+                      [class]="fieldClass"
+                      class="mt-1"
+                      [disabled]="searching()"
+                    >
+                      @if (providers.google) {
+                        <option value="google">Google Places</option>
+                      }
+                      @if (providers.brave) {
+                        <option value="brave">Brave Search</option>
+                      }
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    [class]="actionClass"
+                    class="border border-cr-line text-cr-blue"
+                    [disabled]="searching() || sector.trim().length < 2 || region.trim().length < 2"
+                    (click)="search()"
+                  >
+                    {{ searching() ? 'Searching…' : 'Search in Prospecting' }}
+                  </button>
+                  @if (provider() === 'google') {
                     <a
-                      [href]="mapsSearchUrl()"
+                      href="/prospecting-terms.html"
                       target="_blank"
                       rel="noopener noreferrer"
-                      class="font-semibold text-cr-blue underline"
-                      >Search on Google Maps</a
+                      class="block text-xs text-cr-ink-muted underline"
+                      >Terms of use and privacy</a
                     >
                   }
-                  <a
-                    href="/prospecting-terms.html"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="text-cr-ink-muted underline"
-                    >Terms of use and privacy</a
-                  >
-                </div>
+                </details>
               }
-            </div>
+            }
           </form>
         </app-card>
         @if (result(); as results) {

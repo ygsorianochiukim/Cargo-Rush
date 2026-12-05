@@ -72,17 +72,17 @@ export class ProspectsPage {
   protected readonly result = signal<SearchResults | null>(null);
   protected readonly list = signal<ProspectList | null>(null);
   private readonly providerPreference = signal<SearchProvider | null>(null);
-  protected readonly provider = computed(() => {
+  protected readonly searchProviders = computed(() => {
     const data = this.list();
-    return (
-      this.providerPreference() ??
-      (data?.search_providers?.google || !data?.search_ready ? 'google' : 'brave')
-    );
+    return {
+      google: data?.search_providers?.google ?? false,
+      brave: data?.search_providers?.brave ?? data?.search_ready ?? false,
+    };
   });
-  protected readonly searchReady = computed(() => {
-    const data = this.list();
-    const provider = this.provider();
-    return data?.search_providers?.[provider] ?? (provider === 'brave' && !!data?.search_ready);
+  protected readonly provider = computed(() => {
+    const preferred = this.providerPreference();
+    const available = this.searchProviders();
+    return preferred && available[preferred] ? preferred : available.google ? 'google' : 'brave';
   });
   protected readonly selected = signal<Prospect | null>(null);
   protected readonly busy = signal(false);
@@ -139,10 +139,16 @@ export class ProspectsPage {
   }
 
   protected search(): void {
-    if (this.searching() || !this.searchReady()) return;
-
     const criteria = this.currentCriteria();
     const provider = this.provider();
+    if (
+      this.searching() ||
+      !this.searchProviders()[provider] ||
+      criteria.sector.length < 2 ||
+      criteria.region.length < 2
+    )
+      return;
+
     const params = { ...criteria, provider };
     this.clearFeedback();
     this.searching.set(true);
