@@ -6,8 +6,12 @@ namespace App\Domain\Marketing\Controllers;
 
 use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Marketing\Jobs\BuildMarketingPlan;
+use App\Domain\Marketing\Jobs\ReviseMarketingDraft;
+use App\Domain\Marketing\Models\MarketingDraft;
+use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Marketing\Models\MarketingPlan;
 use App\Domain\Marketing\Models\MarketingProfile;
+use App\Domain\Marketing\Services\MarketingContact;
 use App\Domain\Marketing\Services\MarketingDiscord;
 use App\Domain\Marketing\Services\MarketingFacebook;
 use App\Domain\Marketing\Services\MarketingGenerator;
@@ -27,13 +31,17 @@ class MarketingPlanController extends ApiController
     {
         $settings = AssistantSetting::query()->first();
         $publishing = $facebook->configurationFor($tenant->id());
+        $profile = MarketingProfile::query()->first();
 
         return $this->payload([
-            'channel_id' => MarketingProfile::query()->value('discord_channel_id'),
+            'contact' => MarketingContact::forCompany($tenant->company()),
+            'channel_id' => $profile?->discord_channel_id,
+            'brand_saved' => filled($profile?->brand),
             'text_configured' => $generator->configured($settings),
             'renderer_available' => $images->available(),
             'discord_configured' => filled($settings?->discord_token),
             'publishing' => $this->publishingPayload($publishing, $facebook),
+            'unattributed_leads' => MarketingLead::query()->whereNull('marketing_draft_id')->count(),
             'plans' => MarketingPlan::query()->latest()->latest('id')->limit(10)->get(),
         ]);
     }
@@ -93,10 +101,14 @@ class MarketingPlanController extends ApiController
 
     public function store(Request $request, Tenant $tenant, MarketingGenerator $generator, MarketingImages $images, MarketingFacebook $facebook): JsonResponse
     {
-        $input = $request->validate(['brief' => ['nullable', 'string', 'max:500']]);
+        $input = $request->validate([
+            'brief' => ['nullable', 'string', 'max:500'],
+            'daily_topics' => ['nullable', 'array', 'list', 'size:'.MarketingPlan::DAYS],
+            'daily_topics.*' => ['nullable', 'string', 'max:250', 'distinct:ignore_case'],
+        ]);
         $settings = AssistantSetting::query()->first();
         if (! $generator->configured($settings)) {
-            throw ValidationException::withMessages(['generation' => 'Configure a text AI provider in Assistant Settings to generate the plan.']);
+            throw ValidationException::withMessages(['generation' => 'Configure a text AI provider in Marketing Publishing settings to generate the plan.']);
         }
         abort_unless($images->available(), 503, 'Install Poppler on the queue worker to render marketing graphics.');
         $publishing = $facebook->configurationFor($tenant->id());
@@ -112,6 +124,7 @@ class MarketingPlanController extends ApiController
 
             return MarketingPlan::query()->create([
                 'brief' => $input['brief'] ?? null,
+                'daily_topics' => $input['daily_topics'] ?? null,
                 'brand' => $profile->brand,
                 'discord_channel_id' => $profile->discord_channel_id,
                 'facebook_page_id' => $page,
@@ -127,7 +140,7 @@ class MarketingPlanController extends ApiController
         $channel = MarketingProfile::query()->value('discord_channel_id');
         $token = AssistantSetting::query()->first()?->discord_token;
         abort_if(blank($channel), 422, 'Save the Marketing channel ID first.');
-        abort_if(blank($token), 422, 'Save the Discord bot token in Assistant Settings first.');
+        abort_if(blank($token), 422, 'Save the Discord bot token in Marketing Publishing settings first.');
         $discord->checkChannel($channel, $token);
 
         return $this->payload(['accessible' => true]);
@@ -135,13 +148,16 @@ class MarketingPlanController extends ApiController
 
     public function show(MarketingPlan $plan): JsonResponse
     {
-        return $this->payload($plan->load('drafts')->toArray());
+        return $this->payload($plan->load(['drafts' => fn ($drafts) => $drafts->withCount([
+            'leads as website_leads_count' => fn ($leads) => $leads->where('channel', 'website'),
+            'leads as messenger_leads_count' => fn ($leads) => $leads->where('channel', 'messenger'),
+        ])])->toArray());
     }
 
     public function restart(MarketingPlan $plan, Tenant $tenant, MarketingGenerator $generator, MarketingImages $images): JsonResponse
     {
         $settings = AssistantSetting::query()->first();
-        abort_if(! $plan->drafts()->exists() && ! $generator->configured($settings), 422, 'Configure a text AI provider in Assistant Settings first.');
+        abort_if(! $plan->drafts()->exists() && ! $generator->configured($settings), 422, 'Configure a text AI provider in Marketing Publishing settings first.');
         abort_unless($images->available(), 503, 'Install Poppler on the queue worker to render marketing graphics.');
 
         DB::transaction(function () use ($plan): void {
@@ -214,5 +230,21 @@ class MarketingPlanController extends ApiController
         }
 
         return $this->payload($plan->refresh()->load('drafts')->toArray())->setStatusCode(202);
+    }
+
+    public function retryReplacement(MarketingDraft $draft): JsonResponse
+    {
+        abort_unless(MarketingDraft::query()->whereKey($draft->id)->whereNotNull('replaces_draft_id')
+            ->where('review_status', 'replacement_failed')->where('publish_at', '>', now())
+            ->update(['review_status' => 'replacement_queued']), 409,
+            'Only a failed replacement with a future scheduled slot can be retried.');
+
+        try {
+            ReviseMarketingDraft::dispatch($draft->company_id, $draft->id, $draft->review_revision, 'replacement_queued');
+        } catch (Throwable $error) {
+            report($error);
+        }
+
+        return $this->payload($draft->plan->load('drafts')->toArray())->setStatusCode(202);
     }
 }

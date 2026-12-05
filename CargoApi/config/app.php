@@ -71,6 +71,8 @@ return [
     */
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:4200'),
 
+    'marketing_url' => env('MARKETING_URL'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

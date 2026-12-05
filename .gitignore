@@ -1,6 +1,5 @@
-# Root-level ignores. Each sub-project (CargoApi, CargoUI, cargoApp) keeps its
-# own .gitignore for build output and dependencies — this file only covers what
-# lives at the repository root.
+# Root-level ignores. Subprojects keep their dependencies and build output
+# in their own directories.
 
 # Editors / OS
 .DS_Store
@@ -18,3 +17,4 @@ deploy/**/*.pem
 
 # Stray file from an interrupted npm run
 /npm
+/node_modules/

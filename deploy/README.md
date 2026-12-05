@@ -18,7 +18,7 @@ A push runs `.github/workflows/deploy.yml`:
 1. **test** — the full Pest suite and an Angular production build, the same job
    pull requests run. A failure here stops everything.
 2. **build** — installs Composer dependencies with `--no-dev`, builds CargoUI
-   with `--configuration production`, and tars the result. The VPS never needs
+   and CargoMarketing for the target environment, and tars the result. The VPS never needs
    Composer, Node, or a build toolchain.
 3. **deploy** — uploads the tarball into `releases/<run>-<sha>/`, then runs
    `bin/release.sh` on the server, which migrates, caches config, and flips the
@@ -36,12 +36,13 @@ Releases are kept for rollback; the five most recent survive pruning.
 ├── releases/
 │   ├── 41-a1b2c3d/
 │   │   ├── CargoApi/           .env and storage are symlinks into shared/
-│   │   └── CargoUI/browser/
+│   │   ├── CargoUI/browser/
+│   │   └── CargoMarketing/browser/
 │   └── 42-e4f5g6h/
 └── current -> releases/42-e4f5g6h
 ```
 
-### Two hosts per environment
+### Hosts per environment
 
 The API and the SPA are separate origins:
 
@@ -50,11 +51,12 @@ The API and the SPA are separate origins:
 | production | `api.cargorush-logistics.com` | `app.cargorush-logistics.com` |
 | staging | `staging.cargorush-logistics.com` | `staging-app.cargorush-logistics.com` |
 
-So there are two nginx vhosts per environment, from two templates:
+The API and CargoUI have their own nginx vhosts, from two templates:
 `api.conf.template` serves `CargoApi/public` through php-fpm,
 `spa.conf.template` serves `CargoUI/browser` as static files with an
 `index.html` fallback for the Angular router. Both point into the same
-`current` symlink.
+`current` symlink. The optional Marketing vhost serves
+`current/CargoMarketing/browser` from the same release.
 
 Three things make the cross-origin part work, and all three live in
 `shared/.env` rather than in nginx:
@@ -177,6 +179,7 @@ Variables, per environment — `staging` shown, production takes the other pair:
 | `DEPLOY_PATH` | `/var/www/cargo-rush/staging` |
 | `API_URL`     | `https://staging.cargorush-logistics.com` |
 | `APP_URL`     | `https://staging-app.cargorush-logistics.com` |
+| `MARKETING_URL` | Optional Marketing origin, for example `https://staging-marketing.cargorush-logistics.com` |
 | `SSH_PORT`    | Only if not 22 |
 | `DISCORD_BOT` | `on` to run the Discord assistant from this environment. Leave it unset (off) everywhere else |
 
@@ -191,16 +194,50 @@ sensitive, and GitHub redacts every secret's literal text from all log output
 things that would matter if they leaked, not for everything to do with
 deployment.
 
+## Enable the marketing subdomain
+
+Marketing uses the existing Cargo Rush accounts, company permissions, and
+CargoApi. Choose the Marketing hostname under the same parent domain as the
+API and CargoUI so the session and CSRF cookies work across all three hosts.
+
+1. Point the new DNS record at the existing edge proxy.
+2. Run `provision.sh` from an updated server checkout with the Marketing host
+   as its fourth argument. For the current production hosts, for example:
+
+   ```bash
+   sudo bash deploy/scripts/provision.sh production \
+     api.cargorush-logistics.com app.cargorush-logistics.com marketing.cargorush-logistics.com
+   ```
+
+   Add the Caddy route shown in the script output. The default Marketing
+   upstream ports are `3012` for production and `3022` for staging.
+
+   ```caddy
+   marketing.cargorush-logistics.com {
+       reverse_proxy <bridge-ip>:3012
+   }
+   ```
+
+3. Set `MARKETING_URL` to the new HTTPS origin in the matching GitHub
+   Environment. A push to `main` or `staging` then ships both UIs together and
+   checks the Marketing route and API CORS when that environment has a
+   Marketing URL. You can also rerun Deploy after changing the variable.
+
+The CargoUI Marketing link forwards to the new host and preserves plan IDs
+in existing links. New Discord review links go straight to the Marketing
+host. An environment with an empty `MARKETING_URL` shows a setup message on
+the CargoUI Marketing route.
+
 ### Changing `.env` without logging in
 
 `shared/.env` is the base, and `APP_KEY` and `DB_PASSWORD` stay there, but
 every deploy rewrites some keys in it from GitHub:
 
-- `APP_URL`, `FRONTEND_URL`, `SANCTUM_STATEFUL_DOMAINS` and `SESSION_DOMAIN`
-  are derived from the `API_URL` / `APP_URL` variables above. Moving to a new
-  domain is: edit those two variables, then re-run the deploy.
+- `APP_URL`, `FRONTEND_URL`, `MARKETING_URL`, `SANCTUM_STATEFUL_DOMAINS` and
+  `SESSION_DOMAIN` are derived from the `API_URL`, `APP_URL` and optional
+  `MARKETING_URL` GitHub variables. Edit the origins, then rerun the deploy.
 - **`ENV_OVERRIDES`** — an optional environment *secret* of `KEY=VALUE` lines,
-  one per line, applied last. Anything in it wins, including the four above:
+  one per line, applied last. It can override those keys:
 
   ```
   MAIL_MAILER=smtp
@@ -270,8 +307,9 @@ Watch it under Actions. The run ends with a `GET /up -> 200`.
 
 ## Facebook test Page publishing
 
-After deploying the API, web app and Discord bot, open **Marketing → Five-day
-plans → Facebook test Page publishing**. Save the test Page ID, Page access
+After deploying the API, Marketing app and Discord bot, open **Marketing → Publishing settings**.
+Set the AI and Discord connection, approve the bot pairing if needed, and save the Discord
+review channel. Under **Facebook test Page publishing**, save the test Page ID, Page access
 token and Discord reviewer user ID. CargoRush uses the signed-in company and
 defaults to 09:00 Manila time. The token is stored encrypted and can be replaced
 in the form. The Meta token needs the Page content creation task and
@@ -281,6 +319,49 @@ Generate a new plan to get the Discord review buttons. Its first posting slot
 is the next morning, and the Laravel scheduler and queue worker publish
 confirmed posts on their dates. Existing environment settings serve as a
 fallback for the configured company until its settings are saved in Marketing.
+
+**Post now** sends the current draft to Facebook immediately. Once Facebook confirms it,
+Marketing moves the post to **Published early** and generates fresh content for the original
+slot if that time is still in the future. The replacement gets its own Discord review and
+must be confirmed before it is scheduled. A failed replacement can be retried from the campaign plan.
+
+## Lead attribution
+
+Set `MARKETING_LEADS_COMPANY_ID` to the company that owns the marketing plans.
+The optional `MARKETING_QUOTE_URL` defaults to the CargoRush public quote form.
+
+**Website.** Have the quote form preserve the incoming `utm_content` through
+validation and submission. After the website successfully records a real quote,
+send its stable reference and attribution to the configured API. Use the same
+reference for retries. Send only the internal quote reference and campaign value.
+Configure the same server-only secret as `MARKETING_QUOTE_WEBHOOK_TOKEN` on both
+services once the form is ready.
+
+```http
+POST /api/v1/marketing/webhooks/quote
+Authorization: Bearer <website integration secret>
+Content-Type: application/json
+
+{"quote_reference":"QUOTE-123","utm_content":"<value from the quote URL>"}
+```
+
+**Messenger.** Set `MARKETING_MESSENGER_APP_SECRET` to the Meta App Secret and
+`MARKETING_MESSENGER_VERIFY_TOKEN` to the token you enter while verifying
+`/api/v1/marketing/webhooks/messenger` in Meta. Subscribe the publishing Page to
+`messages`, `messaging_postbacks` and `messaging_referrals`. If another Meta
+app already handles Page moderation, use a separate app for Messenger intake.
+The Page ID must match the company’s configured Facebook publishing Page.
+
+New Facebook posts include the tracking links for the enabled integrations.
+Marketing shows website quotes and Messenger contacts per post. An inbound
+message counts once per Messenger contact per attributed post, within 24 hours
+of the referral. Direct leads are counted under company leads without a source
+post.
+
+The Marketing dashboard shows which automatic lead channels are configured and
+when each last received a lead. The dashboard and Leads page refresh every
+30 seconds while visible. A channel marked Configured has the required CargoApi
+settings. The latest lead timestamp confirms when a submission was received.
 
 ## Day-to-day
 

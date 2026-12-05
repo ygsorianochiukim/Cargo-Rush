@@ -47,14 +47,17 @@ class MarketingDiscordReviewController extends ApiController
             abort_unless($previous === 'pending' || ($previous === 'rejected' && $input['action'] === 'retry'),
                 409, 'This post has already been reviewed or is being regenerated.');
             abort_if(in_array($input['action'], ['confirm', 'retry'], true) && $post->publish_at->lte(now()), 409, 'The scheduled time for this day has passed.');
-            $post->update([
+            $post->forceFill([
                 'review_status' => match ($input['action']) {
                     'confirm', 'post_now' => 'scheduled',
                     'reject' => 'rejected',
                     'retry' => 'retrying',
                 },
-                ...($input['action'] === 'post_now' ? ['publish_at' => now()] : []),
-            ]);
+                ...($input['action'] === 'post_now' ? [
+                    'original_publish_at' => $post->publish_at,
+                    'publish_at' => now(),
+                ] : []),
+            ])->saveOrFail();
 
             return [$post, $previous];
         });
@@ -77,6 +80,10 @@ class MarketingDiscordReviewController extends ApiController
             }
         }
 
-        return $this->payload(['status' => $post->review_status]);
+        return $this->payload([
+            'status' => $post->review_status,
+            'replacement_planned' => $input['action'] === 'post_now'
+                && $post->original_publish_at?->gt(now()) === true,
+        ]);
     }
 }

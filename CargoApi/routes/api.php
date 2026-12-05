@@ -53,6 +53,7 @@ use App\Domain\Incident\Controllers\IncidentController;
 use App\Domain\Inspection\Controllers\InspectionController;
 use App\Domain\Marketing\Controllers\MarketingController;
 use App\Domain\Marketing\Controllers\MarketingDiscordReviewController;
+use App\Domain\Marketing\Controllers\MarketingLeadController;
 use App\Domain\Marketing\Controllers\MarketingPlanController;
 use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
@@ -97,6 +98,11 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('v1')->group(function (): void {
+    Route::prefix('marketing/webhooks')->middleware('throttle:240,1')->group(function (): void {
+        Route::post('quote', [MarketingLeadController::class, 'quote']);
+        Route::get('messenger', [MarketingLeadController::class, 'verifyMessenger']);
+        Route::post('messenger', [MarketingLeadController::class, 'messenger']);
+    });
     Route::prefix('developer-ticket-runner')->middleware(BindTicketRunner::class)->group(function (): void {
         Route::post('claim', [TicketRunnerController::class, 'claim']);
         Route::get('pull-requests', [TicketRunnerController::class, 'pullRequests']);
@@ -1231,10 +1237,17 @@ Route::prefix('v1')->group(function (): void {
 
         Route::prefix('marketing')->middleware('permission:company.manage')->group(function (): void {
             Route::get('/', [MarketingController::class, 'index']);
+            Route::get('overview', [MarketingController::class, 'overview']);
+            Route::get('leads', [MarketingLeadController::class, 'all']);
+            Route::post('leads', [MarketingLeadController::class, 'store']);
+            Route::patch('leads/{lead}', [MarketingLeadController::class, 'update'])->whereUlid('lead');
             Route::put('brand', [MarketingController::class, 'updateBrand']);
             Route::post('drafts', [MarketingController::class, 'generate'])->middleware('throttle:marketing-generation');
             Route::put('drafts/{draft}', [MarketingController::class, 'updateDraft'])->whereUlid('draft');
             Route::get('drafts/{draft}/image', [MarketingController::class, 'draftImage'])->whereUlid('draft');
+            Route::get('drafts/{draft}/leads', [MarketingLeadController::class, 'index'])->whereUlid('draft');
+            Route::post('drafts/{draft}/replacement-retry', [MarketingPlanController::class, 'retryReplacement'])
+                ->whereUlid('draft')->middleware('throttle:marketing-generation');
             Route::get('plans', [MarketingPlanController::class, 'index']);
             Route::put('plans/channel', [MarketingPlanController::class, 'channel']);
             Route::put('plans/publishing', [MarketingPlanController::class, 'updatePublishing'])->middleware('throttle:10,1');

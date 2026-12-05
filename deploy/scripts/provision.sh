@@ -6,9 +6,8 @@
 #   sudo ./provision.sh staging    staging.cargorush-logistics.com  staging-app.cargorush-logistics.com
 #   sudo ./provision.sh production api.cargorush-logistics.com      app.cargorush-logistics.com
 #
-# Two hostnames per environment: the API and the SPA get a vhost each. They
-# may be the same name, in which case one vhost serves both and the session
-# cookie is scoped to that host alone.
+# The API and CargoUI get a vhost each, with an optional Marketing vhost.
+# A same-origin API and CargoUI can use one vhost.
 #
 # Targets Ubuntu. It installs nginx, PHP, MySQL and the two systemd units,
 # lays out the release directories, and leaves you with a server that a
@@ -24,9 +23,10 @@ set -euo pipefail
 ENV_NAME="${1:-}"
 API_HOST="${2:-}"
 SPA_HOST="${3:-}"
+MARKETING_HOST="${4:-}"
 
 if [ -z "$ENV_NAME" ] || [ -z "$API_HOST" ] || [ -z "$SPA_HOST" ]; then
-  echo "usage: sudo $0 <staging|production> <api-host> <spa-host>" >&2
+  echo "usage: sudo $0 <staging|production> <api-host> <spa-host> [marketing-host]" >&2
   exit 64
 fi
 
@@ -53,9 +53,11 @@ DB_USERNAME="cargo_${ENV_NAME}"
 if [ "$ENV_NAME" = production ]; then
   API_PORT="${API_PORT:-3010}"
   SPA_PORT="${SPA_PORT:-3011}"
+  MARKETING_PORT="${MARKETING_PORT:-3012}"
 else
   API_PORT="${API_PORT:-3020}"
   SPA_PORT="${SPA_PORT:-3021}"
+  MARKETING_PORT="${MARKETING_PORT:-3022}"
 fi
 
 BIND_ADDR="${BIND_ADDR:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)}"
@@ -102,6 +104,19 @@ else
       exit 78
       ;;
   esac
+fi
+if [ -n "$MARKETING_HOST" ]; then
+  if [[ "$MARKETING_HOST" == "$API_HOST" || "$MARKETING_HOST" == "$SPA_HOST" ||
+        ! "$MARKETING_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]; then
+    echo "Use a distinct hostname for Marketing." >&2
+    exit 78
+  fi
+  shared="$(common_domain_suffix "${SESSION_DOMAIN#.}" "$MARKETING_HOST")"
+  if [[ "$shared" != *.* ]]; then
+    echo "Marketing must share a parent domain with the API and CargoUI for session cookies." >&2
+    exit 78
+  fi
+  SESSION_DOMAIN=".$shared"
 fi
 SESSION_DOMAIN="${SESSION_DOMAIN_OVERRIDE:-$SESSION_DOMAIN}"
 
@@ -277,11 +292,19 @@ ENV_FILE="$DEPLOY_PATH/shared/.env"
 if [ -f "$ENV_FILE" ]; then
   warn "$ENV_FILE exists — not overwriting it"
 else
+  marketing_origin=""
+  stateful_domains="$SPA_HOST"
+  if [ -n "$MARKETING_HOST" ]; then
+    marketing_origin="https://$MARKETING_HOST"
+    stateful_domains="$stateful_domains,$MARKETING_HOST"
+  fi
   sed -e "s|__APP_ENV__|$APP_ENV|g" \
       -e "s|__APP_DEBUG__|$APP_DEBUG|g" \
       -e "s|__LOG_LEVEL__|$LOG_LEVEL|g" \
       -e "s|__API_HOST__|$API_HOST|g" \
       -e "s|__SPA_HOST__|$SPA_HOST|g" \
+      -e "s|__MARKETING_ORIGIN__|$marketing_origin|g" \
+      -e "s|__STATEFUL_DOMAINS__|$stateful_domains|g" \
       -e "s|__SESSION_DOMAIN__|$SESSION_DOMAIN|g" \
       -e "s|__DB_DATABASE__|$DB_DATABASE|g" \
       -e "s|__DB_USERNAME__|$DB_USERNAME|g" \
@@ -311,7 +334,7 @@ log "Installing the nginx vhosts"
 #
 # FORCE_NGINX=1 regenerates anyway, keeping a timestamped backup.
 install_vhost() {
-  local role="$1" host="$2" template="$3"
+  local role="$1" host="$2" template="$3" port="${4:-$SPA_PORT}" spa_directory="${5:-CargoUI}"
   local vhost="/etc/nginx/sites-available/cargo-$ENV_NAME-$role"
 
   if [ -f "$vhost" ] && [ "${FORCE_NGINX:-0}" != "1" ]; then
@@ -324,10 +347,12 @@ install_vhost() {
       warn "check the Caddy entry still points at $host"
     fi
     sed -e "s|__API_HOST__|$API_HOST|g" \
-        -e "s|__SPA_HOST__|$SPA_HOST|g" \
+        -e "s|__SPA_HOST__|$host|g" \
         -e "s|__BIND_ADDR__|$BIND_ADDR|g" \
         -e "s|__API_PORT__|$API_PORT|g" \
-        -e "s|__SPA_PORT__|$SPA_PORT|g" \
+        -e "s|__SPA_PORT__|$port|g" \
+        -e "s|__SPA_DIRECTORY__|$spa_directory|g" \
+        -e "s|__VHOST_ROLE__|$role|g" \
         -e "s|__DEPLOY_PATH__|$DEPLOY_PATH|g" \
         -e "s|__ENV_NAME__|$ENV_NAME|g" \
         -e "s|__PHP_VERSION__|$PHP_VERSION|g" \
@@ -347,6 +372,9 @@ if [ "$SPA_HOST" = "$API_HOST" ]; then
   warn "Serve them apart, or use the same-origin layout where one vhost does both."
 else
   install_vhost spa "$SPA_HOST" spa.conf.template
+fi
+if [ -n "$MARKETING_HOST" ]; then
+  install_vhost marketing "$MARKETING_HOST" spa.conf.template "$MARKETING_PORT" CargoMarketing
 fi
 
 rm -f /etc/nginx/sites-enabled/default
@@ -424,11 +452,14 @@ echo "  1. Add the CI public key so GitHub can log in:"
 echo "       echo 'ssh-ed25519 AAAA... cargo-rush-ci' \\"
 echo "         >> /home/$DEPLOY_USER/.ssh/authorized_keys"
 echo ""
-echo "  2. Point both names at this box in DNS, then route them to these"
+echo "  2. Point the hostnames at this box in DNS, then route them to these"
 echo "     ports at your edge proxy. nginx is listening on:"
 echo "       $API_HOST -> $BIND_ADDR:$API_PORT"
 if [ "$SPA_HOST" != "$API_HOST" ]; then
 echo "       $SPA_HOST -> $BIND_ADDR:$SPA_PORT"
+fi
+if [ -n "$MARKETING_HOST" ]; then
+echo "       $MARKETING_HOST -> $BIND_ADDR:$MARKETING_PORT"
 fi
 echo ""
 echo "     For the Caddy on this box, that is:"
@@ -440,6 +471,11 @@ echo "       $SPA_HOST {"
 echo "           reverse_proxy $BIND_ADDR:$SPA_PORT"
 echo "       }"
 fi
+if [ -n "$MARKETING_HOST" ]; then
+echo "       $MARKETING_HOST {"
+echo "           reverse_proxy $BIND_ADDR:$MARKETING_PORT"
+echo "       }"
+fi
 echo "     Caddy issues the certificates itself; there is no certbot step."
 echo ""
 echo "  3. Check $ENV_FILE. DB_PASSWORD is set; MAIL_MAILER is still 'log',"
@@ -448,6 +484,9 @@ echo ""
 echo "  4. Push to the '$DEPLOY_BRANCH' branch. The GitHub environment needs:"
 echo "       API_URL = https://$API_HOST"
 echo "       APP_URL = https://$SPA_HOST"
+if [ -n "$MARKETING_HOST" ]; then
+echo "       MARKETING_URL = https://$MARKETING_HOST"
+fi
 echo ""
 echo "  Session cookie domain for this environment: $SESSION_DOMAIN"
 if [ "$SPA_HOST" != "$API_HOST" ]; then

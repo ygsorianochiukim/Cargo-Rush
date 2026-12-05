@@ -7,7 +7,9 @@ use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Identity\Models\User;
 use App\Domain\Marketing\Jobs\PublishMarketingDraft;
 use App\Domain\Marketing\Models\MarketingDraft;
+use App\Domain\Marketing\Models\MarketingPlan;
 use App\Domain\Marketing\Models\MarketingProfile;
+use App\Domain\Marketing\Services\MarketingLeadTracking;
 use App\Domain\Marketing\Services\PhilippinesTrends;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
 use Database\Seeders\PermissionSeeder;
@@ -128,7 +130,7 @@ it('checks the saved Discord token and channel without posting a message', funct
         ->pushStatus(401)->push(['code' => 50001], 403)->push(['type' => 2])->push(['type' => 0])]);
 
     $check = '/api/v1/marketing/plans/discord-check';
-    $this->getJson($check)->assertStatus(502)->assertJsonPath('message', 'Discord rejected the bot token. Update it in Assistant Settings, then retry delivery.');
+    $this->getJson($check)->assertStatus(502)->assertJsonPath('message', 'Discord rejected the bot token. Update it in Marketing Publishing settings, then retry delivery.');
     $this->getJson($check)->assertStatus(502)->assertJsonPath('message', 'The bot cannot access this Discord channel. Grant it View Channel and retry.');
     $this->getJson($check)->assertUnprocessable();
     $this->getJson($check)->assertOk()->assertJsonPath('data.accessible', true);
@@ -138,6 +140,7 @@ it('checks the saved Discord token and channel without posting a message', funct
 });
 
 it('generates five illustrated posts, sends the Discord review, and approves only two or three posts', function (): void {
+    config(['app.marketing_url' => 'https://marketing.example.test']);
     Storage::fake('local');
     $channel = '123456789012345678';
     AssistantSetting::query()->create(['llm_provider' => 'openai', 'llm_api_key' => 'sk-test-marketing', 'discord_token' => 'test-bot-token']);
@@ -160,8 +163,13 @@ it('generates five illustrated posts, sends the Discord review, and approves onl
 
     $process = clone Process::getFacadeRoot();
     Process::fake(['*' => Process::result(exitCode: 1)]);
+    $topics = ['Freight planning', 'Loading safely', 'Warehouse pickups', 'Rural routes', 'Delivery windows'];
+    $this->postJson('/api/v1/marketing/plans', ['daily_topics' => ['Day one']])
+        ->assertUnprocessable()->assertJsonValidationErrors('daily_topics');
+    $this->postJson('/api/v1/marketing/plans', ['daily_topics' => ['Freight', 'freight', null, null, null]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['daily_topics.0', 'daily_topics.1']);
     try {
-        $this->postJson('/api/v1/marketing/plans', ['brief' => 'Holiday logistics'])->assertStatus(502);
+        $this->postJson('/api/v1/marketing/plans', ['brief' => 'Holiday logistics', 'daily_topics' => $topics])->assertStatus(502);
     } finally {
         Process::swap($process);
     }
@@ -172,13 +180,17 @@ it('generates five illustrated posts, sends the Discord review, and approves onl
 
     $plan = $this->postJson('/api/v1/marketing/plans/'.$failed.'/retry')->assertAccepted()
         ->assertJsonPath('data.status', 'ready')
-        ->assertJsonPath('data.failure_reason', 'Discord rejected the bot token. Update it in Assistant Settings, then retry delivery.')
+        ->assertJsonPath('data.failure_reason', 'Discord rejected the bot token. Update it in Marketing Publishing settings, then retry delivery.')
         ->assertJsonPath('data.discord_status', 'failed')
+        ->assertJsonPath('data.daily_topics', $topics)
         ->assertJsonPath('data.drafts.0.trend.topic', 'Freight planning')
         ->assertJsonPath('data.drafts.0.trend.url', 'https://news.google.com/rss/articles/test')
         ->assertJsonPath('data.drafts.4.has_image', true)
         ->assertJsonCount(5, 'data.drafts')
         ->json('data');
+    expect(array_column($plan['drafts'], 'topic'))->toBe($topics);
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.openai.com/v1/chat/completions'
+        && json_decode($request['messages'][1]['content'], true)['daily_topics'] === $topics);
     $path = '/api/v1/marketing/plans/'.$plan['id'];
     $ids = array_column($plan['drafts'], 'id');
 
@@ -188,7 +200,7 @@ it('generates five illustrated posts, sends the Discord review, and approves onl
     Http::assertSent(fn (Request $request): bool => $request->url() === $discordUrl
         && $request->hasHeader('Authorization', 'Bot test-bot-token')
         && str_contains($request->body(), 'day-5.jpg')
-        && str_contains($request->body(), '/marketing?plan='.$plan['id']));
+        && str_contains($request->body(), trim(json_encode('https://marketing.example.test/marketing?plan='.$plan['id'], JSON_THROW_ON_ERROR), '"')));
     $image = $this->get('/api/v1/marketing/drafts/'.$ids[0].'/image')->assertOk()->streamedContent();
     expect(array_slice(getimagesizefromstring($image), 0, 3))->toBe([1080, 1080, IMAGETYPE_JPEG]);
     $this->putJson($path.'/approval', ['draft_ids' => [$ids[0]]])->assertUnprocessable();
@@ -200,6 +212,7 @@ it('generates five illustrated posts, sends the Discord review, and approves onl
 
 it('reviews individual Discord days and publishes them immediately or at their scheduled time', function (): void {
     Storage::fake('local');
+    $this->company->forceFill(['name' => 'Cargo Rush'])->saveOrFail();
     $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 4)->setTime(18, 0));
     $channel = '123456789012345678';
     $reviewer = '222222222222222222';
@@ -214,7 +227,7 @@ it('reviews individual Discord days and publishes them immediately or at their s
     $discordUrl = 'https://discord.com/api/v10/channels/'.$channel.'/messages';
     $graph = 'https://graph.facebook.com/v27.0';
     $messages = Http::sequence();
-    foreach (range(1, 6) as $day) {
+    foreach (range(1, 7) as $day) {
         $messages->push(['id' => '12345678901234567'.$day]);
     }
     Http::preventStrayRequests();
@@ -222,16 +235,19 @@ it('reviews individual Discord days and publishes them immediately or at their s
         PhilippinesTrends::RSS => Http::response('<rss><channel></channel></rss>'),
         PhilippinesTrends::LOGISTICS_RSS => Http::response('<rss><channel></channel></rss>'),
         'https://api.openai.com/v1/chat/completions' => Http::sequence()->push($response($ideas))
-            ->push($response([[...$this->draftContent, 'topic' => 'Replacement for day 2']])),
+            ->push($response([[...$this->draftContent, 'topic' => 'Replacement for day 2']]))
+            ->push($response([[...$this->draftContent, 'topic' => 'Replacement for day 3', 'caption' => 'Fresh caption for the original day three slot']])),
         $discordUrl => $messages,
-        $graph.'/me*' => Http::sequence()->push(['id' => '9999999999'])->push(['id' => $page])->push(['id' => $page])->push(['id' => $page]),
-        $graph.'/'.$page.'/photos' => Http::sequence()->push(['post_id' => $page.'_456'])->push(['post_id' => $page.'_123']),
+        $graph.'/me*' => Http::sequence()->push(['id' => '9999999999'])->push(['id' => $page])->push(['id' => $page])->push(['id' => $page])->push(['id' => $page]),
+        $graph.'/'.$page.'/photos' => Http::sequence()->push(['post_id' => $page.'_456'])->push(['post_id' => $page.'_123'])->push(['post_id' => $page.'_789']),
     ]);
 
     $publishingPath = '/api/v1/marketing/plans/publishing';
     $settings = ['page_id' => $page, 'reviewer_id' => $reviewer];
     $credential = [...$settings, 'page_access_token' => 'test-page-token'];
     $this->getJson('/api/v1/marketing/plans')->assertOk()
+        ->assertJsonPath('data.contact.email', 'cargorush.ssrvices@gmail.com')
+        ->assertJsonPath('data.contact.website', 'https://www.cargorush-logistics.com/')
         ->assertJsonPath('data.publishing.publish_time', '09:00')
         ->assertJsonPath('data.publishing.enabled', false);
     $this->putJson($publishingPath, $credential)->assertUnprocessable()
@@ -246,13 +262,18 @@ it('reviews individual Discord days and publishes them immediately or at their s
     $this->getJson('/api/v1/marketing/plans')->assertOk()
         ->assertJsonPath('data.publishing.reviewer_id', $reviewer)->assertDontSee('test-page-token');
 
-    $drafts = $this->postJson('/api/v1/marketing/plans', ['brief' => 'December deliveries'])->assertAccepted()
+    $drafts = $this->postJson('/api/v1/marketing/plans', [
+        'brief' => 'December deliveries',
+        'daily_topics' => [null, 'Securely loading pallets', null, null, null],
+    ])->assertAccepted()
         ->assertJsonPath('data.discord_status', 'sent')->assertJsonCount(5, 'data.drafts')
         ->json('data.drafts');
     [$first, $second, $third] = MarketingDraft::query()->orderBy('plan_day')->get()->all();
     expect($first->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-05 08:30')
         ->and($second->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-06 08:30');
     Http::assertSent(fn (Request $request): bool => $request->url() === $discordUrl
+        && str_contains($request->body(), 'cargorush.ssrvices@gmail.com')
+        && str_contains($request->body(), '09175407488')
         && str_contains($request->body(), "marketing:{$first->id}:1:confirm")
         && str_contains($request->body(), "marketing:{$first->id}:1:post_now")
         && str_contains($request->body(), "marketing:{$first->id}:1:reject")
@@ -281,21 +302,42 @@ it('reviews individual Discord days and publishes them immediately or at their s
     $review($second, 'reject')->assertOk()->assertJsonPath('data.status', 'rejected');
     $review($second, 'retry')->assertOk();
     $review($second, 'confirm')->assertConflict();
-    expect($second->refresh()->topic)->toBe('Replacement for day 2')
+    expect($second->refresh()->topic)->toBe('Securely loading pallets')
         ->and($second->review_status)->toBe('pending')
         ->and($second->review_revision)->toBe(2)
-        ->and($second->image_path)->toEndWith('day-2-v2.jpg')
+        ->and($second->image_path)->toEndWith('day-2-v2-contact.jpg')
         ->and($second->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-06 08:30');
     expect(MarketingDraft::query()->findOrFail($drafts[2]['id'])->topic)->toBe('Idea 3');
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.openai.com/v1/chat/completions'
+        && json_decode($request['messages'][1]['content'], true)['daily_topics'] === ['Securely loading pallets']);
 
     PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
     Http::assertNotSent(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos');
-    $review($third, 'post_now')->assertOk()->assertJsonPath('data.status', 'published');
+    $originalSlot = $third->publish_at;
+    $originalImage = $third->image_path;
+    $legacyImage = str_replace('-contact.jpg', '.jpg', $originalImage);
+    Storage::disk('local')->move($originalImage, $legacyImage);
+    $third->forceFill(['image_path' => $legacyImage])->saveOrFail();
+    $review($third, 'post_now')->assertOk()->assertJsonPath('data.status', 'published')->assertJsonPath('data.replacement_planned', true);
     $review($third, 'post_now')->assertConflict();
     expect($third->refresh()->facebook_post_id)->toBe($page.'_456')
+        ->and($third->plan_day)->toBeNull()
+        ->and($third->posted_now_day)->toBe(3)
+        ->and($third->image_path)->toBe($originalImage)
         ->and($first->refresh()->review_status)->toBe('scheduled');
+    $replacement = MarketingDraft::query()->where('replaces_draft_id', $third->id)->sole();
+    expect($replacement->plan_day)->toBe(3)
+        ->and($replacement->publish_at->equalTo($originalSlot))->toBeTrue()
+        ->and($replacement->review_status)->toBe('pending')
+        ->and($replacement->image_path)->not->toBe($originalImage);
+    Http::assertSent(fn (Request $request): bool => $request->url() === $discordUrl
+        && str_contains($request->body(), "marketing:{$replacement->id}:{$replacement->review_revision}:confirm"));
     Http::assertSent(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos'
-        && str_contains($request->body(), 'Caption for day 3'));
+        && str_contains($request->body(), 'Caption for day 3')
+        && str_contains($request->body(), 'https://www.cargorush-logistics.com/')
+        && str_contains($request->body(), 'cargorush.ssrvices@gmail.com')
+        && str_contains($request->body(), '09175407488')
+        && str_contains($request->body(), 'zone 1c, regency road, iponan, cagayan de oro city'));
     $this->travelTo($first->publish_at);
     PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
     PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
@@ -304,6 +346,153 @@ it('reviews individual Discord days and publishes them immediately or at their s
         ->and($first->review_status)->toBe('published')
         ->and($second->refresh()->review_status)->toBe('pending')
         ->and(Http::recorded(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos'))->toHaveCount(2);
+    $review($replacement, 'confirm')->assertOk()->assertJsonPath('data.status', 'scheduled');
+    $this->travelTo($originalSlot);
+    PublishMarketingDraft::dispatchSync($this->company->id, $third->id);
+    PublishMarketingDraft::dispatchSync($this->company->id, $replacement->id);
+    PublishMarketingDraft::dispatchSync($this->company->id, $replacement->id);
+    expect($third->refresh()->facebook_post_id)->toBe($page.'_456')
+        ->and($replacement->refresh()->facebook_post_id)->toBe($page.'_789')
+        ->and(MarketingDraft::query()->where('replaces_draft_id', $third->id)->count())->toBe(1)
+        ->and(Http::recorded(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos'))->toHaveCount(3);
+    Http::assertSent(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos'
+        && str_contains($request->body(), 'Fresh caption for the original day three slot'));
+});
+
+it('attributes submitted quotes and Messenger messages to a published post only once', function (): void {
+    $page = '842180178984507';
+    $company = $this->company->id;
+    config([
+        'services.marketing.leads_company_id' => $company,
+        'services.marketing.quote_webhook_token' => 'quote-test-secret',
+        'services.marketing.messenger_verify_token' => 'verify-test-secret',
+        'services.marketing.messenger_app_secret' => 'meta-test-secret',
+        'services.marketing.facebook_test_company_id' => $company,
+        'services.marketing.facebook_test_page_id' => $page,
+    ]);
+    $plan = MarketingPlan::query()->create(['brand' => $this->brand, 'status' => 'ready',
+        'discord_channel_id' => '123456789012345678', 'facebook_page_id' => $page]);
+    $draft = $plan->drafts()->create(['topic' => 'Holiday deliveries', 'content' => $this->draftContent,
+        'plan_day' => 1, 'review_status' => 'published']);
+    $draft->forceFill(['facebook_post_id' => $page.'_123'])->saveOrFail();
+    $links = app(MarketingLeadTracking::class)->links($draft, $page);
+    expect($links[0])->toContain('utm_content='.$draft->id)
+        ->and($links[1])->toContain('https://m.me/'.$page.'?ref=cr_'.$draft->id);
+
+    $quoteUrl = '/api/v1/marketing/webhooks/quote';
+    $quote = ['quote_reference' => 'QUOTE-123', 'utm_content' => $draft->id];
+    $this->postJson($quoteUrl, $quote)->assertForbidden();
+    $quoteHeader = ['Authorization' => 'Bearer quote-test-secret'];
+    $lead = $this->postJson($quoteUrl, $quote, $quoteHeader)->assertOk()->assertJsonPath('data.attributed', true)->json('data.id');
+    $this->postJson($quoteUrl, $quote, $quoteHeader)->assertOk()->assertJsonPath('data.id', $lead);
+    $this->postJson($quoteUrl, ['quote_reference' => 'QUOTE-124'], $quoteHeader)
+        ->assertOk()->assertJsonPath('data.attributed', false);
+
+    $messengerUrl = '/api/v1/marketing/webhooks/messenger';
+    $this->get($messengerUrl.'?hub.mode=subscribe&hub.challenge=122&hub.verify_token=wrong')->assertForbidden();
+    expect($this->get($messengerUrl.'?hub.mode=subscribe&hub.challenge=122&hub.verify_token=verify-test-secret')
+        ->assertOk()->getContent())->toBe('122');
+    $deliver = function (array $event, string $secret = 'meta-test-secret') use ($messengerUrl, $page) {
+        $payload = json_encode(['object' => 'page', 'entry' => [['id' => $page, 'messaging' => [$event]]]], JSON_THROW_ON_ERROR);
+
+        return $this->call('POST', $messengerUrl, server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $payload, $secret),
+        ], content: $payload);
+    };
+    $now = now()->getTimestampMs();
+    $event = ['sender' => ['id' => '123456789'], 'recipient' => ['id' => $page], 'timestamp' => $now];
+    $deliver([...$event, 'postback' => ['referral' => ['ref' => 'cr_'.$draft->id]]], 'wrong')->assertForbidden();
+    $deliver([...$event, 'postback' => ['referral' => ['ref' => 'cr_'.$draft->id]]])->assertOk();
+    $planUrl = '/api/v1/marketing/plans/'.$plan->id;
+    $this->getJson($planUrl)->assertOk()->assertJsonPath('data.drafts.0.messenger_leads_count', 0);
+    $message = [...$event, 'timestamp' => $now + 1000, 'message' => ['mid' => 'meta-test-message', 'text' => 'Please quote a delivery.']];
+    $deliver($message)->assertOk();
+    $deliver($message)->assertOk();
+    $deliver([...$message, 'message' => ['mid' => 'meta-another-message']])->assertOk();
+    $deliver([...$message, 'sender' => ['id' => '987654321'], 'message' => ['mid' => 'inbox-without-referral']])->assertOk();
+
+    $this->getJson($planUrl)->assertOk()
+        ->assertJsonPath('data.drafts.0.website_leads_count', 1)
+        ->assertJsonPath('data.drafts.0.messenger_leads_count', 1);
+    $this->getJson('/api/v1/marketing/plans')->assertOk()->assertJsonPath('data.unattributed_leads', 2);
+    $leadUrl = '/api/v1/marketing/drafts/'.$draft->id.'/leads';
+    $this->getJson($leadUrl)->assertOk()->assertJsonCount(2, 'data')->assertDontSee('Please quote a delivery.');
+
+    $allLeads = '/api/v1/marketing/leads';
+    $overview = '/api/v1/marketing/overview';
+    $this->getJson($allLeads.'?per_page=2&page=2')->assertOk()
+        ->assertJsonCount(2, 'data')->assertJsonPath('meta.total', 4)->assertJsonPath('meta.page', 2);
+    $this->getJson($allLeads.'?channel=website&draft_id='.$draft->id)->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.reference', 'QUOTE-123')
+        ->assertJsonPath('data.0.status', 'new')
+        ->assertJsonPath('data.0.source.plan_id', $plan->id)
+        ->assertJsonPath('data.0.source.topic', 'Holiday deliveries')
+        ->assertJsonMissingPath('data.0.event_key');
+    $this->getJson($allLeads.'?attribution=unattributed')->assertOk()
+        ->assertJsonCount(2, 'data')->assertJsonPath('data.0.source', null);
+    $this->getJson($allLeads.'?channel=unknown')->assertUnprocessable();
+    $this->getJson($overview)->assertOk()
+        ->assertJsonPath('data.leads', ['total' => 4, 'website' => 2, 'messenger' => 2, 'unattributed' => 2])
+        ->assertJsonPath('data.lead_intake.website.configured', true)
+        ->assertJsonPath('data.lead_intake.messenger.configured', true)
+        ->assertJsonPath('data.lead_intake.website.last_received_at', fn ($value) => is_string($value) && str_ends_with($value, 'Z'))
+        ->assertJsonPath('data.lead_intake.messenger.last_received_at', fn ($value) => is_string($value) && str_ends_with($value, 'Z'))
+        ->assertJsonPath('data.plans', 1)
+        ->assertJsonPath('data.published_posts', 1)
+        ->assertJsonPath('data.recent_plans.0.id', $plan->id);
+
+    $other = $this->makeCompany('Other lead tracker');
+    $otherAdmin = $this->asCompany($other, function () use ($other): User {
+        app(CompanyProvisioner::class)->provision($other);
+
+        return User::create(['name' => 'Other Admin', 'email' => 'other-leads@test.test', 'password' => 'password', 'role' => 'administrator']);
+    });
+    $this->actingAs($otherAdmin)->getJson($leadUrl)->assertNotFound();
+    $this->getJson($allLeads)->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.total', 0);
+    $this->getJson($overview)->assertOk()->assertJsonPath('data.leads.total', 0)->assertJsonCount(0, 'data.recent_plans')
+        ->assertJsonPath('data.lead_intake.website', ['configured' => false, 'last_received_at' => null])
+        ->assertJsonPath('data.lead_intake.messenger', ['configured' => false, 'last_received_at' => null]);
+});
+
+it('creates and follows up on leads within the current company', function (): void {
+    $path = '/api/v1/marketing/leads';
+    $this->postJson($path, ['email' => 'bad-address'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['contact_name', 'email']);
+    $id = $this->postJson($path, [
+        'contact_name' => 'Maria Santos',
+        'email' => 'maria@example.test',
+        'phone' => '+63 912 345 6789',
+        'reference' => 'MANUAL-1',
+        'channel' => 'website',
+    ])->assertCreated()
+        ->assertJsonPath('data.channel', 'manual')
+        ->assertJsonPath('data.status', 'new')
+        ->assertJsonPath('data.email', 'maria@example.test')
+        ->assertJsonMissingPath('data.event_key')
+        ->json('data.id');
+    $this->patchJson($path.'/'.$id, ['status' => 'wrong'])->assertUnprocessable()->assertJsonValidationErrors('status');
+    $this->patchJson($path.'/'.$id, ['contact_name' => null])->assertUnprocessable()->assertJsonValidationErrors('contact_name');
+    $this->patchJson($path.'/'.$id, ['status' => 'contacted', 'notes' => 'Send a quote on Monday.'])
+        ->assertOk()->assertJsonPath('data.status', 'contacted')->assertJsonPath('data.email', 'maria@example.test');
+    $this->getJson($path.'?search=Santos&status=contacted&channel=manual')
+        ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.notes', 'Send a quote on Monday.');
+    $this->getJson($path.'?status=new')->assertOk()->assertJsonCount(0, 'data');
+
+    $tracked = app(MarketingLeadTracking::class)->quote('WEBSITE-1', null);
+    $this->patchJson($path.'/'.$tracked->id, ['status' => 'qualified', 'contact_name' => 'Website customer', 'reference' => 'Changed'])
+        ->assertOk()->assertJsonPath('data.channel', 'website')
+        ->assertJsonPath('data.reference', 'WEBSITE-1')->assertJsonPath('data.status', 'qualified');
+
+    $other = $this->makeCompany('Separate marketing company');
+    $otherAdmin = $this->asCompany($other, function () use ($other): User {
+        app(CompanyProvisioner::class)->provision($other);
+
+        return User::create(['name' => 'Other Admin', 'email' => 'follow-up@test.test', 'password' => 'password', 'role' => 'administrator']);
+    });
+    $this->actingAs($otherAdmin)->patchJson($path.'/'.$id, ['status' => 'lost'])->assertNotFound();
+    $this->getJson($path.'?search=maria')->assertOk()->assertJsonCount(0, 'data');
 });
 
 it('saves, previews, replaces and removes an image on a marketing draft', function (): void {

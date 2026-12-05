@@ -40,6 +40,11 @@ return [
         'facebook_test_company_id' => env('MARKETING_FACEBOOK_TEST_COMPANY_ID'),
         'discord_reviewer_id' => env('MARKETING_DISCORD_REVIEWER_ID'),
         'publish_time' => env('MARKETING_PUBLISH_TIME', '09:00'),
+        'leads_company_id' => env('MARKETING_LEADS_COMPANY_ID'),
+        'quote_url' => env('MARKETING_QUOTE_URL', 'https://www.cargorush-logistics.com/quote'),
+        'quote_webhook_token' => env('MARKETING_QUOTE_WEBHOOK_TOKEN'),
+        'messenger_app_secret' => env('MARKETING_MESSENGER_APP_SECRET'),
+        'messenger_verify_token' => env('MARKETING_MESSENGER_VERIFY_TOKEN'),
     ],
 
     'odometer' => [

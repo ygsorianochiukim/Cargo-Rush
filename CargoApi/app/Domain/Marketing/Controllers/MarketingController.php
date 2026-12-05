@@ -6,7 +6,11 @@ namespace App\Domain\Marketing\Controllers;
 
 use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Marketing\Models\MarketingDraft;
+use App\Domain\Marketing\Models\MarketingLead;
+use App\Domain\Marketing\Models\MarketingPlan;
 use App\Domain\Marketing\Models\MarketingProfile;
+use App\Domain\Marketing\Services\MarketingContact;
+use App\Domain\Marketing\Services\MarketingFacebook;
 use App\Domain\Marketing\Services\MarketingGenerator;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
@@ -22,12 +26,53 @@ class MarketingController extends ApiController
 {
     public function __construct(private readonly MarketingGenerator $generator) {}
 
-    public function index(): JsonResponse
+    public function index(Tenant $tenant): JsonResponse
     {
         return $this->payload([
+            'contact' => MarketingContact::forCompany($tenant->company()),
             'brand' => MarketingProfile::query()->first()?->brand,
             'ai_configured' => $this->generator->configured(AssistantSetting::query()->first()),
             'drafts' => MarketingDraft::query()->whereNull('marketing_plan_id')->latest('updated_at')->latest('id')->limit(25)->get()->all(),
+        ]);
+    }
+
+    public function overview(Tenant $tenant, MarketingFacebook $facebook): JsonResponse
+    {
+        $leadCounts = MarketingLead::query()
+            ->selectRaw('channel, COUNT(*) as total, SUM(CASE WHEN marketing_draft_id IS NULL THEN 1 ELSE 0 END) as unattributed, MAX(created_at) as last_received_at')
+            ->groupBy('channel')
+            ->withCasts(['last_received_at' => 'datetime'])
+            ->get();
+        $website = $leadCounts->firstWhere('channel', 'website');
+        $messenger = $leadCounts->firstWhere('channel', 'messenger');
+        $company = $tenant->id();
+        $intakeCompany = $company !== null && $company === config('services.marketing.leads_company_id');
+
+        return $this->payload([
+            'leads' => [
+                'total' => (int) $leadCounts->sum('total'),
+                'website' => (int) $website?->total,
+                'messenger' => (int) $messenger?->total,
+                'unattributed' => (int) $leadCounts->sum('unattributed'),
+            ],
+            'lead_intake' => [
+                'website' => [
+                    'configured' => $intakeCompany && filled(config('services.marketing.quote_webhook_token')),
+                    'last_received_at' => $website?->last_received_at?->toISOString(),
+                ],
+                'messenger' => [
+                    'configured' => $intakeCompany
+                        && filled(config('services.marketing.messenger_app_secret'))
+                        && filled(config('services.marketing.messenger_verify_token'))
+                        && filled($facebook->configurationFor($company)['page_id']),
+                    'last_received_at' => $messenger?->last_received_at?->toISOString(),
+                ],
+            ],
+            'plans' => MarketingPlan::query()->count(),
+            'single_drafts' => MarketingDraft::query()->whereNull('marketing_plan_id')->count(),
+            'scheduled_posts' => MarketingDraft::query()->where('review_status', 'scheduled')->count(),
+            'published_posts' => MarketingDraft::query()->where('review_status', 'published')->count(),
+            'recent_plans' => MarketingPlan::query()->latest()->latest('id')->limit(5)->get(),
         ]);
     }
 
