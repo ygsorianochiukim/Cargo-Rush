@@ -418,7 +418,7 @@ inbox. Mark opt-out requests **Do not contact** in Prospecting.
 ## eMart employee store
 
 Deploy the Laravel API and CargoUI together to install the catalog and add
-**People → eMart** for payroll managers. Release a new mobile build with
+**Accounting → eMart** for payroll managers. Release a new mobile build with
 `expo-camera` for barcode scanning. Employees need an active employee record
 linked to their Cargo Rush login. Office staff see **eMart** in the tab bar,
 and fleet drivers can open it from **More**.

@@ -49,6 +49,7 @@ class NavigationSeeder extends Seeder
             ['ledger', 'General Ledger', 'gauge', '/ledger', 520, false, true, 'Accounting', 'accounting.view', null],
             ['accounts', 'Chart of Accounts', 'tag', '/accounts', 530, false, true, 'Accounting', 'accounting.view', null],
             ['payment-sources', 'Wallets & Cards', 'wallet', '/payment-sources', 540, false, true, 'Accounting', 'accounting.view', null],
+            ['emart', 'eMart', 'tag', '/emart', 550, false, true, 'Accounting', 'payroll.manage', null],
 
             ['employees', 'Employees', 'badge', '/employees', 600, false, true, 'People', 'hr.view', null],
             ['applicants', 'Applicants', 'inbox', '/applicants', 610, false, true, 'People', 'hr.view', 'applicants.open'],
@@ -56,7 +57,6 @@ class NavigationSeeder extends Seeder
             ['performance', 'Performance', 'gauge', '/performance', 630, false, true, 'People', 'hr.view', null],
             ['payroll', 'Office Payroll', 'wallet', '/payroll', 640, false, true, 'People', 'payroll.view', null],
             ['crew-payroll', 'Crew Payroll', 'route', '/payroll/crew', 645, false, true, 'People', 'payroll.view', null],
-            ['emart', 'eMart', 'tag', '/emart', 647, false, true, 'People', 'payroll.manage', null],
             ['virtual-operations', 'Virtual Operations', 'shipments', '/virtual-operations', 650, false, true, 'People', Permission::VIRTUAL_OPERATIONS_ACCESS, null],
 
             ['asset-inventory', 'Asset Inventory', 'shipments', '/asset-inventory', 700, false, true, 'Custodian', 'assets.view', null],
