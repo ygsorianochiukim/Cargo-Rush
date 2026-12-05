@@ -156,6 +156,7 @@ export interface TripPayload {
   driver_id?: string | null;
   helper_ids?: string[];
   vehicle_id?: string | null;
+  truck_category_id?: string | null;
   status?: StatusValue;
   pickup_place?: string | null;
   dropoff_place?: string | null;

@@ -8,7 +8,7 @@ import { Trip, TripPayload } from '../models/trip/trip.model';
 import { CustomerService } from '../services/customer/customer.service';
 import { DriverService } from '../services/driver/driver.service';
 import { IdentityService } from '../services/identity/identity.service';
-import { PricingService } from '../services/pricing/pricing.service';
+import { PricingService, RateCardService } from '../services/pricing/pricing.service';
 import { DeliveryStoreService } from '../services/trip/delivery-store.service';
 import { TripService } from '../services/trip/trip.service';
 import { VehicleService } from '../services/vehicle/vehicle.service';
@@ -49,6 +49,10 @@ describe('trip draft vehicle changes', () => {
         },
         { provide: IdentityService, useValue: { can: (permission: string) => !!pricing && permission === 'pricing.view' } },
         { provide: PricingService, useValue: pricing ?? {} },
+        { provide: RateCardService, useValue: { truckCategories: () => of({ data: [
+          { id: 'dry', name: 'Dry Goods', status: 'active' },
+          { id: 'other', name: 'Other type', status: 'active' },
+        ] }) } },
       ],
     });
 
@@ -151,6 +155,45 @@ describe('trip draft vehicle changes', () => {
     expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
       pricing_zone_id: 'zone-b', truck_category_id: 'dry', truck_size_id: 'standard',
     }));
+  });
+
+  it('shows and saves the rate for the selected truck class on the trip', async () => {
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const quote = vi.fn((request: { truck_category_id?: string | null }) => of({
+      cents: request.truck_category_id === 'other' ? 740_000 : 523_000,
+      currency: 'PHP',
+      km: 30,
+    } as QuoteBreakdown));
+    const fixture = mount(undefined, { create }, { list: () => of({ data: [] }), quote }, true);
+    const component = fixture.componentInstance;
+    component['origin'].set({ place: 'Warehouse', lat: null, lng: null });
+    component['destination'].set({ place: 'Store', lat: null, lng: null });
+    component['form'].patchValue({ vehicle_id: 'one', weight_kg: 500, km: '30', scheduled_at: '2026-12-01T08:00' });
+    component['addTripCategory']('Dry goods');
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const picker = el.querySelector<HTMLSelectElement>('[aria-label="Class of truck"]')!;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect([...picker.options].some((option) => option.value === 'other')).toBe(true);
+      expect(component['currentPreview']()?.cents).toBe(523_000);
+    });
+    picker.value = 'other';
+    picker.dispatchEvent(new Event('change'));
+    expect(component['currentPreview']()).toBeNull();
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.textContent).toContain('Other type rate');
+      expect(el.textContent).toContain('7,400');
+    });
+    expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
+      truck_category_id: 'other', truck_size_id: 'small', distance_km: 30,
+    }));
+
+    component['submit']();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ vehicle_id: 'one', truck_category_id: 'other' }));
   });
 
   it('skips the driver rate for the designated driver and keeps helper and allowance defaults', async () => {
