@@ -1,0 +1,269 @@
+@if (error(); as message) {
+  <p role="alert" class="mb-4 rounded-control bg-cr-red-bg px-4 py-3 text-sm text-cr-red">
+    {{ message }}
+  </p>
+}
+@if (notice(); as message) {
+  <p role="status" class="mb-4 rounded-control bg-cr-success-bg px-4 py-3 text-sm text-cr-success">
+    {{ message }}
+  </p>
+}
+@if (list(); as data) {
+  @if (!data.enabled) {
+    <app-card heading="Prospecting setup">
+      <p class="text-sm text-cr-ink-muted">Prospecting has not been enabled for this company.</p>
+    </app-card>
+  } @else {
+    <div class="grid items-start gap-4 xl:grid-cols-2">
+      <div class="space-y-4">
+        <app-card heading="Find potential customers" icon="search">
+          <form class="grid gap-3 sm:grid-cols-2" (submit)="$event.preventDefault(); search()">
+            <label class="text-sm font-medium">
+              Business type
+              <input
+                name="sector"
+                [(ngModel)]="sector"
+                [class]="fieldClass"
+                class="mt-1"
+                maxlength="80"
+                required
+              />
+            </label>
+            <label class="text-sm font-medium">
+              Target area
+              <input
+                name="region"
+                [(ngModel)]="region"
+                [class]="fieldClass"
+                class="mt-1"
+                maxlength="80"
+                required
+              />
+            </label>
+            <div class="sm:col-span-2">
+              <button
+                type="submit"
+                [class]="actionClass"
+                class="bg-cr-blue text-white"
+                [disabled]="
+                  !data.search_ready ||
+                  searching() ||
+                  sector.trim().length < 2 ||
+                  region.trim().length < 2
+                "
+              >
+                {{ searching() ? 'Searching…' : 'Search businesses' }}
+              </button>
+              @if (!data.search_ready) {
+                <p class="mt-2 text-xs text-cr-ink-muted">
+                  Connect a Brave Search API key to enable web research.
+                </p>
+              }
+            </div>
+          </form>
+        </app-card>
+        @if (result(); as companies) {
+          <app-card heading="Search results" icon="clipboard">
+            <ul class="divide-y divide-cr-line">
+              @for (company of companies; track company.domain) {
+                <li class="py-3 first:pt-0 last:pb-0">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <a
+                        [href]="company.source_url"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="break-words font-semibold text-cr-blue hover:underline"
+                        >{{ company.name }}</a
+                      >
+                      <p class="break-all text-xs text-cr-ink-muted">
+                        {{ company.domain }} · {{ company.email || 'Business email not found' }}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      [class]="actionClass"
+                      class="shrink-0 border border-cr-line text-cr-blue"
+                      [disabled]="busy()"
+                      (click)="saveProspect(company)"
+                    >
+                      Save prospect
+                    </button>
+                  </div>
+                  @if (company.excerpt) {
+                    <p class="mt-1 text-sm text-cr-ink-muted">{{ company.excerpt }}</p>
+                  }
+                </li>
+              } @empty {
+                <li class="text-sm text-cr-ink-muted">No business websites matched this search.</li>
+              }
+            </ul>
+          </app-card>
+        }
+      </div>
+
+      <div class="space-y-4">
+        <app-card heading="Saved prospects" icon="customers">
+          <ul class="divide-y divide-cr-line">
+            @for (prospect of data.prospects; track prospect.id) {
+              <li>
+                <button
+                  type="button"
+                  class="flex w-full items-center justify-between gap-3 rounded-control px-2 py-2.5 text-left text-sm hover:bg-cr-tint"
+                  [class.bg-cr-tint]="selected()?.id === prospect.id"
+                  [disabled]="busy()"
+                  (click)="select(prospect)"
+                >
+                  <span class="min-w-0">
+                    <strong class="block truncate text-cr-blue">{{ prospect.name }}</strong>
+                    <span class="text-xs text-cr-ink-muted">{{ prospect.domain }}</span>
+                  </span>
+                  <span class="shrink-0 text-xs text-cr-ink-muted">{{
+                    statusLabel[prospect.status]
+                  }}</span>
+                </button>
+              </li>
+            } @empty {
+              <li class="text-sm text-cr-ink-muted">
+                Save a business from your search results to start an outreach draft.
+              </li>
+            }
+          </ul>
+          @if (lastPage() > 1) {
+            <div class="mt-3 flex items-center justify-between gap-2 text-xs">
+              <button
+                type="button"
+                [class]="actionClass"
+                class="text-cr-blue"
+                [disabled]="busy() || loading() || page() <= 1"
+                (click)="load(page() - 1)"
+              >
+                Previous
+              </button>
+              <span>Page {{ page() }} of {{ lastPage() }}</span>
+              <button
+                type="button"
+                [class]="actionClass"
+                class="text-cr-blue"
+                [disabled]="busy() || loading() || page() >= lastPage()"
+                (click)="load(page() + 1)"
+              >
+                Next
+              </button>
+            </div>
+          }
+        </app-card>
+        @if (selected(); as prospect) {
+          <app-card heading="Review outreach" icon="dispatch">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <a
+                [href]="prospect.source_url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-sm font-semibold text-cr-blue underline"
+                >{{ prospect.domain }}</a
+              >
+              <span class="text-xs font-medium text-cr-ink-muted">{{
+                statusLabel[prospect.status]
+              }}</span>
+            </div>
+            <div class="space-y-3">
+              <label class="block text-sm font-medium">
+                Published company inbox
+                <input
+                  type="email"
+                  [(ngModel)]="email"
+                  [class]="fieldClass"
+                  class="mt-1"
+                  maxlength="254"
+                  [readonly]="prospect.status !== 'draft'"
+                />
+              </label>
+              <label class="block text-sm font-medium">
+                Subject
+                <input
+                  [(ngModel)]="subject"
+                  [class]="fieldClass"
+                  class="mt-1"
+                  maxlength="150"
+                  [readonly]="prospect.status !== 'draft'"
+                />
+              </label>
+              <label class="block text-sm font-medium">
+                Message
+                <textarea
+                  rows="8"
+                  [(ngModel)]="body"
+                  [class]="fieldClass"
+                  class="mt-1"
+                  maxlength="3000"
+                  [readonly]="prospect.status !== 'draft'"
+                ></textarea>
+              </label>
+              @if (prospect.status === 'draft') {
+                <p class="text-xs text-cr-ink-muted">
+                  Cargo Rush contact details and an unsubscribe line are added when sent.
+                </p>
+                @if (!data.email_ready) {
+                  <p class="text-xs text-cr-ink-muted">
+                    Email sending needs a configured mail provider.
+                  </p>
+                }
+                <label class="flex items-start gap-2 text-sm">
+                  <input type="checkbox" [(ngModel)]="approved" class="mt-0.5" />
+                  <span>I verified this company inbox and approve this email.</span>
+                </label>
+              }
+              <div class="flex flex-wrap gap-2">
+                @if (prospect.status === 'draft') {
+                  <button
+                    type="button"
+                    [class]="actionClass"
+                    class="border border-cr-line text-cr-blue"
+                    [disabled]="busy() || !subject.trim() || !body.trim()"
+                    (click)="submit('save')"
+                  >
+                    Save draft
+                  </button>
+                  <button
+                    type="button"
+                    [class]="actionClass"
+                    class="bg-cr-blue text-white"
+                    [disabled]="
+                      busy() ||
+                      !data.email_ready ||
+                      !approved ||
+                      !email.trim() ||
+                      !subject.trim() ||
+                      !body.trim()
+                    "
+                    (click)="submit('send')"
+                  >
+                    Send email
+                  </button>
+                }
+                @if (prospect.status !== 'suppressed' && prospect.status !== 'sending') {
+                  <button
+                    type="button"
+                    [class]="actionClass"
+                    class="text-cr-red"
+                    [disabled]="busy()"
+                    (click)="submit('suppress')"
+                  >
+                    Do not contact
+                  </button>
+                }
+              </div>
+            </div>
+          </app-card>
+        }
+      </div>
+    </div>
+  }
+} @else if (loading()) {
+  <p role="status" class="text-sm text-cr-ink-muted">Loading prospects…</p>
+} @else {
+  <button type="button" class="text-sm font-semibold text-cr-blue underline" (click)="load()">
+    Try again
+  </button>
+}

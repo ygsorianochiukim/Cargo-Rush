@@ -50,6 +50,7 @@ export class Sidebar {
     { path: '/marketing', label: 'Dashboard', icon: 'dashboard' },
     { path: '/marketing/analytics', label: 'Analytics', icon: 'trend' },
     { path: '/marketing/leads', label: 'Leads', icon: 'inbox' },
+    { path: '/marketing/prospects', label: 'Prospecting', icon: 'search' },
     { path: '/marketing/plans', label: 'Campaign plans', icon: 'calendar' },
     { path: '/marketing/posts', label: 'Single posts', icon: 'clipboard' },
     { path: '/marketing/brand', label: 'Brand profile', icon: 'tag' },

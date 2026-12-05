@@ -57,6 +57,7 @@ use App\Domain\Marketing\Controllers\MarketingController;
 use App\Domain\Marketing\Controllers\MarketingDiscordReviewController;
 use App\Domain\Marketing\Controllers\MarketingLeadController;
 use App\Domain\Marketing\Controllers\MarketingPlanController;
+use App\Domain\Marketing\Controllers\MarketingProspectController;
 use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
 use App\Domain\Payroll\Controllers\CrewPayReportController;
@@ -1246,6 +1247,13 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/', [MarketingController::class, 'index']);
             Route::get('overview', [MarketingController::class, 'overview']);
             Route::get('analytics', MarketingAnalyticsController::class);
+            Route::get('prospects', [MarketingProspectController::class, 'index']);
+            Route::post('prospects/search', [MarketingProspectController::class, 'search'])->middleware('throttle:6,1,marketing-prospect-search');
+            Route::post('prospects', [MarketingProspectController::class, 'store']);
+            Route::patch('prospects/{prospect}', [MarketingProspectController::class, 'update'])->whereUlid('prospect');
+            Route::post('prospects/{prospect}/suppress', [MarketingProspectController::class, 'suppress'])->whereUlid('prospect');
+            Route::post('prospects/{prospect}/send', [MarketingProspectController::class, 'send'])
+                ->whereUlid('prospect')->middleware('throttle:5,1,marketing-outreach');
             Route::get('leads', [MarketingLeadController::class, 'all']);
             Route::post('leads', [MarketingLeadController::class, 'store']);
             Route::patch('leads/{lead}', [MarketingLeadController::class, 'update'])->whereUlid('lead');

@@ -391,6 +391,20 @@ when each last received a lead. The dashboard and Leads page refresh every
 30 seconds while visible. A channel marked Configured has the required CargoApi
 settings. The latest lead timestamp confirms when a submission was received.
 
+## Marketing prospecting
+
+Set `MARKETING_OUTREACH_COMPANY_ID` to the Cargo Rush company that should own
+outreach and `MARKETING_BRAVE_SEARCH_KEY` to a server-side Brave Search key.
+Search runs from Marketing → Prospecting and shows source pages and published
+company inboxes when available. Use a search plan that supports your use of
+the results.
+
+Set `MARKETING_OUTREACH_MAILER` to the name of a configured delivery mailer,
+such as `smtp`, after verifying its sender configuration. A reviewer confirms
+the recipient and message before sending. The portal sends one email per saved
+business, with at most 20 attempts per rolling day. Replies go to the Cargo Rush
+inbox. Mark opt-out requests **Do not contact** in Prospecting.
+
 ## Day-to-day
 
 **Ship to staging** — merge into `staging`, or push to it.
