@@ -51,6 +51,65 @@ beforeEach(function (): void {
     ];
 });
 
+it('searches Google Places on demand without storing the results', function (): void {
+    $this->company->forceFill(['name' => 'Cargo Rush'])->saveOrFail();
+    config([
+        'services.marketing.outreach_company_id' => $this->company->id,
+        'services.marketing.brave_search_key' => null,
+        'services.marketing.google_places_key' => null,
+    ]);
+    $path = '/api/v1/marketing/prospects';
+    $criteria = ['sector' => 'Wholesale distributors', 'region' => 'Northern Mindanao'];
+    $query = [...$criteria, 'provider' => 'google'];
+    $url = 'https://places.googleapis.com/v1/places:searchText';
+    Http::preventStrayRequests();
+    Http::fake([$url => Http::sequence()->push(['places' => [[
+        'id' => 'test-place',
+        'displayName' => ['text' => 'Directory listing'],
+        'formattedAddress' => 'Cagayan de Oro, Philippines',
+        'googleMapsUri' => 'https://maps.google.com/?cid=123',
+        'websiteUri' => 'https://example.com/',
+        'attributions' => [['provider' => 'Test provider', 'providerUri' => 'https://example.org/']],
+    ], [
+        'id' => 'test-place-2',
+        'displayName' => ['text' => 'Listing without a website'],
+    ]]])->pushStatus(403)]);
+
+    $this->postJson($path.'/search', $query)->assertServiceUnavailable();
+    Http::assertNothingSent();
+    config(['services.marketing.google_places_key' => 'test-places-key']);
+    $this->getJson($path)->assertOk()
+        ->assertJsonPath('data.search_providers', ['brave' => false, 'google' => true]);
+    $this->postJson($path.'/search', [...$criteria, 'provider' => 'other'])->assertUnprocessable();
+    $this->postJson($path.'/search', $query)->assertOk()
+        ->assertHeader('Cache-Control', 'no-store, private')
+        ->assertJsonCount(2, 'data')
+        ->assertJsonPath('data.0.name', 'Directory listing')
+        ->assertJsonPath('data.0.address', 'Cagayan de Oro, Philippines')
+        ->assertJsonPath('data.0.maps_url', 'https://maps.google.com/?cid=123')
+        ->assertJsonPath('data.0.website_url', 'https://example.com/')
+        ->assertJsonPath('data.0.attributions.0.name', 'Test provider')
+        ->assertJsonPath('data.1.website_url', null)
+        ->assertDontSee('test-places-key');
+    Http::assertSent(fn (Request $request): bool => $request->url() === $url
+        && $request->method() === 'POST'
+        && $request->hasHeader('X-Goog-Api-Key', 'test-places-key')
+        && $request->hasHeader('X-Goog-FieldMask')
+        && $request['textQuery'] === 'Wholesale distributors in Northern Mindanao, Philippines'
+        && $request['regionCode'] === 'PH');
+    $this->getJson($path)->assertOk()->assertJsonCount(0, 'data.prospects');
+    $this->postJson($path, [
+        ...$criteria,
+        'source_url' => 'https://example.com/contact',
+        'name' => 'Verified business name',
+        'email' => 'sales@example.com',
+    ])->assertCreated()->assertJsonPath('data.name', 'Verified business name');
+    $this->postJson($path.'/search', $query)->assertStatus(502)->assertDontSee('test-places-key');
+    config(['services.marketing.outreach_company_id' => null]);
+    $this->postJson($path.'/search', $query)->assertForbidden();
+    Http::assertSentCount(2);
+});
+
 it('researches public business inboxes and only sends one reviewed message per prospect', function (): void {
     $this->company->forceFill(['name' => 'Cargo Rush'])->saveOrFail();
     config([

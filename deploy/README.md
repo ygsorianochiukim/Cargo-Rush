@@ -394,10 +394,20 @@ settings. The latest lead timestamp confirms when a submission was received.
 ## Marketing prospecting
 
 Set `MARKETING_OUTREACH_COMPANY_ID` to the Cargo Rush company that should own
-outreach and `MARKETING_BRAVE_SEARCH_KEY` to a server-side Brave Search key.
-Search runs from Marketing → Prospecting and shows source pages and published
-company inboxes when available. Use a search plan that supports your use of
-the results.
+outreach. Marketing → Prospecting supports two search providers.
+
+- **Google Places** searches by business type and Philippine city or region.
+  Enable [Places API (New) in a billing-enabled Google Cloud project](https://developers.google.com/maps/documentation/places/web-service/get-api-key).
+  Restrict the key to Places API (New) and your API server's outbound IP when
+  it is static. Put the key in the Laravel server environment as
+  `MARKETING_GOOGLE_PLACES_API_KEY` and rebuild the Laravel config cache if used.
+  Website links use the [Text Search Enterprise SKU](https://developers.google.com/maps/documentation/places/web-service/text-search).
+  The portal displays Google results for the current search. Save prospect
+  details separately from the business's official contact page. **Search on
+  Google Maps** opens the query directly in Google Maps and needs no API key.
+- **Brave Search** uses the server-side `MARKETING_BRAVE_SEARCH_KEY` to find
+  official pages and published company inboxes. Use a search plan that supports
+  your use of the results.
 
 Set `MARKETING_OUTREACH_MAILER` to the name of a configured delivery mailer,
 such as `smtp`, after verifying its sender configuration. A reviewer confirms

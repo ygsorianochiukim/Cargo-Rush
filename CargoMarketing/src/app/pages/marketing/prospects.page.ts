@@ -1,6 +1,6 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { finalize, map } from 'rxjs';
 
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
@@ -10,13 +10,30 @@ interface Criteria {
   region: string;
 }
 
-interface Candidate {
+interface BusinessContact {
   name: string;
-  domain: string;
   source_url: string;
-  excerpt?: string;
   email: string | null;
 }
+
+interface Candidate extends BusinessContact {
+  domain: string;
+  excerpt?: string;
+}
+
+interface GooglePlace {
+  id: string;
+  name: string;
+  address: string | null;
+  maps_url: string | null;
+  website_url: string | null;
+  attributions: { name: string; url: string | null }[];
+}
+
+type SearchProvider = 'google' | 'brave';
+type SearchResults =
+  | { provider: 'google'; companies: GooglePlace[] }
+  | { provider: 'brave'; companies: Candidate[]; criteria: Criteria };
 
 type ProspectStatus = 'draft' | 'sending' | 'sent' | 'delivery_unknown' | 'suppressed';
 
@@ -30,6 +47,7 @@ interface Prospect extends Candidate, Criteria {
 interface ProspectList {
   enabled: boolean;
   search_ready: boolean;
+  search_providers?: Record<SearchProvider, boolean>;
   email_ready: boolean;
   prospects: Prospect[];
 }
@@ -48,9 +66,24 @@ export class ProspectsPage {
   protected subject = '';
   protected body = '';
   protected approved = false;
-  private searchedCriteria: Criteria | null = null;
-  protected readonly result = signal<Candidate[] | null>(null);
+  protected verifiedName = '';
+  protected verifiedUrl = '';
+  protected verifiedEmail = '';
+  protected readonly result = signal<SearchResults | null>(null);
   protected readonly list = signal<ProspectList | null>(null);
+  private readonly providerPreference = signal<SearchProvider | null>(null);
+  protected readonly provider = computed(() => {
+    const data = this.list();
+    return (
+      this.providerPreference() ??
+      (data?.search_providers?.google || !data?.search_ready ? 'google' : 'brave')
+    );
+  });
+  protected readonly searchReady = computed(() => {
+    const data = this.list();
+    const provider = this.provider();
+    return data?.search_providers?.[provider] ?? (provider === 'brave' && !!data?.search_ready);
+  });
   protected readonly selected = signal<Prospect | null>(null);
   protected readonly busy = signal(false);
   protected readonly searching = signal(false);
@@ -94,39 +127,76 @@ export class ProspectsPage {
       });
   }
 
+  protected chooseProvider(provider: SearchProvider): void {
+    this.providerPreference.set(provider);
+    this.result.set(null);
+    this.clearFeedback();
+  }
+
+  protected mapsSearchUrl(): string {
+    const query = `${this.sector.trim()} in ${this.region.trim()}, Philippines`;
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+  }
+
   protected search(): void {
-    const criteria = { sector: this.sector.trim(), region: this.region.trim() };
+    if (this.searching() || !this.searchReady()) return;
+
+    const criteria = this.currentCriteria();
+    const provider = this.provider();
+    const params = { ...criteria, provider };
     this.clearFeedback();
     this.searching.set(true);
     this.result.set(null);
-    this.api
-      .post<Candidate[]>('marketing/prospects/search', criteria)
-      .pipe(finalize(() => this.searching.set(false)))
-      .subscribe({
-        next: (result) => {
-          this.searchedCriteria = criteria;
-          this.result.set(result);
-        },
-        error: (error) => this.fail(error, 'Business search failed.'),
-      });
+    const path = 'marketing/prospects/search';
+    const request =
+      provider === 'google'
+        ? this.api
+            .post<GooglePlace[]>(path, params)
+            .pipe(map((companies): SearchResults => ({ provider, companies })))
+        : this.api
+            .post<Candidate[]>(path, params)
+            .pipe(map((companies): SearchResults => ({ provider, companies, criteria })));
+
+    request.pipe(finalize(() => this.searching.set(false))).subscribe({
+      next: (result) => this.result.set(result),
+      error: (error) => this.fail(error, 'Business search failed.'),
+    });
   }
 
-  protected saveProspect(candidate: Candidate): void {
-    if (!this.searchedCriteria) return;
+  protected saveVerifiedProspect(): void {
+    this.saveProspect(
+      {
+        name: this.verifiedName.trim(),
+        source_url: this.verifiedUrl.trim(),
+        email: this.verifiedEmail.trim() || null,
+      },
+      this.currentCriteria(),
+      () => {
+        this.verifiedName = '';
+        this.verifiedUrl = '';
+        this.verifiedEmail = '';
+      },
+    );
+  }
+
+  protected saveProspect(contact: BusinessContact, criteria: Criteria, onSaved?: () => void): void {
+    if (this.busy()) return;
     this.clearFeedback();
     this.busy.set(true);
     this.api
       .post<Prospect>('marketing/prospects', {
-        ...this.searchedCriteria,
-        name: candidate.name,
-        source_url: candidate.source_url,
-        email: candidate.email,
+        ...criteria,
+        name: contact.name,
+        source_url: contact.source_url,
+        email: contact.email,
       })
       .pipe(finalize(() => this.busy.set(false)))
       .subscribe({
         next: (prospect) => {
+          onSaved?.();
           this.select(prospect);
           this.load(1);
+          this.notice.set('Prospect saved for outreach review.');
         },
         error: (error) => this.fail(error, 'The prospect could not be saved.'),
       });
@@ -181,6 +251,10 @@ export class ProspectsPage {
   private clearFeedback(): void {
     this.error.set(null);
     this.notice.set(null);
+  }
+
+  private currentCriteria(): Criteria {
+    return { sector: this.sector.trim(), region: this.region.trim() };
   }
 
   private fail(error: { error?: { message?: string } }, fallback: string): void {
