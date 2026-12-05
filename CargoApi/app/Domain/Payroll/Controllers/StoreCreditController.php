@@ -25,10 +25,6 @@ class StoreCreditController extends ApiController
             $rows,
             meta: [
                 'balance_cents' => $this->store->balanceFor($employee->getKey()),
-                'next_deduction_cents' => $this->store->deductionFor(
-                    $employee,
-                    $this->store->balanceFor($employee->getKey()),
-                ),
             ],
         );
     }

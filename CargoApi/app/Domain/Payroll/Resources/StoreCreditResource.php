@@ -26,6 +26,8 @@ class StoreCreditResource extends ApiResource
             'charged_on' => $this->charged_on?->toDateString(),
             'pay_run_line_id' => $this->pay_run_line_id,
             'from_payroll' => $this->isFromPayroll(),
+            'from_emart' => $this->emart_checkout_key !== null,
+            'emart_receipt' => $this->emart_receipt,
             'recorded_by' => $this->recordedBy?->name,
             'notes' => $this->notes,
 

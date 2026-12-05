@@ -213,6 +213,13 @@ export interface StoreCredit {
   charged_on: string;
   pay_run_line_id: string | null;
   from_payroll: boolean;
+  from_emart?: boolean;
+  emart_receipt?: {
+    items: { name: string; barcode: string; price_cents: number; quantity: number }[];
+    authorization: string;
+    authorized_at: string;
+    authorized_by: string;
+  } | null;
   recorded_by: string | null;
   notes: string | null;
 }
@@ -220,7 +227,6 @@ export interface StoreCredit {
 export interface StoreCreditState {
   rows: StoreCredit[];
   balance_cents: number;
-  next_deduction_cents: number;
 }
 
 export interface StoreCreditPayload {

@@ -46,13 +46,29 @@ describe('Prospecting search', () => {
     expect(new URL(link!.href).searchParams.get('query')).toBe(
       'Wholesale distributors in Northern Mindanao, Philippines',
     );
-    expect(page.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    expect(link?.textContent).toContain('Search free on Google Maps');
+    expect(page.querySelector('details')).toBeNull();
+    expect(page.textContent).not.toContain('API key');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('keeps free search as the primary action when an in-app provider is configured', () => {
+    const { page, post } = render(true);
+    expect(
+      page.querySelector<HTMLAnchorElement>('a[href*="google.com/maps/search"]'),
+    ).not.toBeNull();
+    expect(page.querySelector('details')?.open).toBe(false);
+    page
+      .querySelector('form')
+      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     expect(post).not.toHaveBeenCalled();
   });
 
   it('shows Google listings without populating or saving a prospect', () => {
     const { fixture, page, post } = render(true);
-    page.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+    const inApp = page.querySelector('details');
+    inApp?.querySelector('summary')?.click();
+    inApp?.querySelector('button')?.click();
     fixture.detectChanges();
 
     expect(post).toHaveBeenCalledExactlyOnceWith('marketing/prospects/search', {

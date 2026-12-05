@@ -315,10 +315,7 @@ class PayrollService
             - $statutory['sss'] - $statutory['philhealth'] - $statutory['pagibig']
             - $withholding - $componentDeductions;
 
-        $store = min(
-            $this->storeCredit->deductionFor($employee, $storeBalanceCents),
-            max(0, $beforeStore),
-        );
+        $store = $this->storeCredit->deductionFor($storeBalanceCents, $beforeStore);
 
         $line = new PayRunLine([
             'pay_run_id' => $run->getKey(),
@@ -598,16 +595,20 @@ class PayrollService
 
         $wanted = $employee === null || $run === null
             ? (int) $line->store_deduction_cents
-            : $this->storeCredit->deductionFor($employee, $this->storeCredit->available(
+            : ($this->storeCredit->available(
                 [$employee->getKey()],
                 $run->period_end->toDateString(),
                 $run->getKey(),
             )[$employee->getKey()] ?? 0);
 
-        $room = $line->computedGrossCents()
-            - ($line->computedDeductionsCents() - (int) $line->store_deduction_cents);
+        $line->store_deduction_cents = $this->storeCredit->deductionFor($wanted, $this->payBeforeStore($line));
+    }
 
-        $line->store_deduction_cents = min($wanted, max(0, $room));
+    private function payBeforeStore(PayRunLine $line): int
+    {
+        return $line->computedGrossCents()
+            - $line->computedDeductionsCents()
+            + (int) $line->store_deduction_cents;
     }
 
     private function totalsOn(PayRunLine $line): PayRunLine
@@ -1025,7 +1026,7 @@ class PayrollService
         );
 
         foreach ($taking as $line) {
-            $left = $owed[$line->employee_id] ?? 0;
+            $left = $this->storeCredit->deductionFor($owed[$line->employee_id] ?? 0, $this->payBeforeStore($line));
 
             if ((int) $line->store_deduction_cents > $left) {
                 $line->store_deduction_cents = $left;
