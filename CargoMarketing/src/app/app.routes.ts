@@ -33,6 +33,12 @@ export const routes: Routes = [
           import('./pages/marketing/dashboard.page').then((page) => page.DashboardPage),
       },
       {
+        path: 'analytics',
+        title: 'Marketing analytics · Cargo Rush',
+        data: { title: 'Marketing analytics' },
+        loadComponent: () => import('./pages/marketing/analytics.page').then((page) => page.AnalyticsPage),
+      },
+      {
         path: 'leads',
         title: 'Marketing leads · Cargo Rush',
         data: { title: 'Marketing leads' },

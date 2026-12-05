@@ -23,6 +23,34 @@
     }
   </section>
 
+  @if (data.engagement) {
+    <app-card heading="Post performance" icon="trend" class="mt-4">
+      <a
+        card-actions
+        routerLink="/marketing/analytics"
+        class="ml-auto text-sm font-semibold text-cr-blue hover:underline"
+        >View analytics</a
+      >
+      <dl class="grid gap-3 sm:grid-cols-3">
+        @for (metric of engagementMetrics(); track metric.label) {
+          <div class="rounded-control border border-cr-line p-3">
+            <dt class="cr-meta">{{ metric.label }}</dt>
+            <dd class="cr-num mt-2 text-xl font-semibold">
+              {{ metric.value === null ? 'Unavailable' : (metric.value | number) }}
+            </dd>
+            <dd class="mt-1 text-xs text-cr-ink-muted">
+              {{ metric.posts }} of {{ data.published_posts }} published posts
+            </dd>
+          </div>
+        }
+      </dl>
+      <p class="mt-3 text-xs text-cr-ink-muted">
+        Campaign link clicks count browser-confirmed visits through tracked website, quote, and Messenger links.
+        Facebook totals sync automatically as Meta makes the data available.
+      </p>
+    </app-card>
+  }
+
   @if (data.lead_intake; as intake) {
     <app-card heading="Automatic lead intake" icon="inbox" class="mt-4">
       <ul class="grid gap-4 sm:grid-cols-2">

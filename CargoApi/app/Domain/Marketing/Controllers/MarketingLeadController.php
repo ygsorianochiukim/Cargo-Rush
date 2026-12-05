@@ -13,6 +13,8 @@ use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class MarketingLeadController extends ApiController
@@ -25,8 +27,12 @@ class MarketingLeadController extends ApiController
             'draft_id' => ['sometimes', 'ulid'],
             'status' => ['sometimes', Rule::in(MarketingLead::STATUSES)],
             'search' => ['sometimes', 'required', 'string', 'max:120'],
+            'days' => ['sometimes', 'integer', 'in:7,30,90'],
         ]);
         $leads = MarketingLead::query()->with('draft:id,topic,marketing_plan_id');
+        if (isset($filters['days'])) {
+            $leads->where('created_at', '>=', now('Asia/Manila')->startOfDay()->subDays((int) $filters['days'] - 1)->utc());
+        }
         if (isset($filters['channel'])) {
             $leads->where('channel', $filters['channel']);
         }
@@ -120,20 +126,53 @@ class MarketingLeadController extends ApiController
 
     public function quote(Request $request, Tenant $tenant, MarketingLeadTracking $tracking): JsonResponse
     {
-        $secret = (string) config('services.marketing.quote_webhook_token');
-        abort_unless($secret !== '' && hash_equals($secret, (string) $request->bearerToken()), 403);
+        $this->authorizeWebsite($request);
         $input = $request->validate([
             'quote_reference' => ['required', 'string', 'max:100'],
             'utm_content' => ['nullable', 'string', 'max:100'],
+            'website_form' => ['sometimes', 'in:quote,contact'],
+            'contact_name' => ['nullable', 'string', 'max:120'],
+            'email' => ['nullable', 'email:rfc', 'max:254'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'notes' => ['nullable', 'string', 'max:2000'],
         ]);
         $company = $this->company();
 
         return $tenant->use($company, function () use ($tenant, $tracking, $input): JsonResponse {
             abort_unless($tenant->company()?->isActive(), 404);
-            $lead = $tracking->quote($input['quote_reference'], $input['utm_content'] ?? null);
+            $lead = $tracking->quote($input['quote_reference'], $input['utm_content'] ?? null,
+                Arr::only($input, ['website_form', 'contact_name', 'email', 'phone', 'notes']));
 
             return $this->payload(['id' => $lead->id, 'attributed' => $lead->marketing_draft_id !== null]);
         });
+    }
+
+    public function websiteActivity(Request $request, Tenant $tenant): Response
+    {
+        $this->authorizeWebsite($request);
+        $input = $request->validate([
+            'event' => ['required', 'in:view,quote_click,contact_click,phone_click,email_click,messenger_click'],
+            'path' => ['required', 'in:/,/about,/team,/services,/quote,/contact,/privacy'],
+        ]);
+        $company = $this->company();
+        $tenant->use($company, function () use ($tenant, $company, $input): void {
+            abort_unless($tenant->company()?->isActive(), 404);
+            $bucket = [
+                'company_id' => $company,
+                'activity_date' => now('Asia/Manila')->toDateString(),
+                ...$input,
+            ];
+            DB::table('marketing_website_activity')->insertOrIgnore($bucket);
+            DB::table('marketing_website_activity')->where($bucket)->increment('total');
+        });
+
+        return response()->noContent();
+    }
+
+    private function authorizeWebsite(Request $request): void
+    {
+        $secret = (string) config('services.marketing.quote_webhook_token');
+        abort_unless($secret !== '' && hash_equals($secret, (string) $request->bearerToken()), 403);
     }
 
     public function verifyMessenger(Request $request): Response

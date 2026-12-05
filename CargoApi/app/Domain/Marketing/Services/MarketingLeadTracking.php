@@ -7,42 +7,52 @@ namespace App\Domain\Marketing\Services;
 use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Marketing\Models\MarketingLead;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\URL;
 
 class MarketingLeadTracking
 {
-    /** @return list<string> */
-    public function links(MarketingDraft $draft, string $page): array
+    /** @return array<string, string> */
+    public function destinations(MarketingDraft $draft, ?string $page, bool $forPublication = false): array
     {
-        if ($draft->company_id !== config('services.marketing.leads_company_id')) {
-            return [];
+        $contact = MarketingContact::forCompany($draft->company);
+        $query = http_build_query([
+            'utm_source' => 'facebook',
+            'utm_medium' => 'organic_social',
+            'utm_campaign' => 'cargorush',
+            'utm_content' => $draft->id,
+        ]);
+        $links = $contact === null ? [] : ['website' => $contact['website'].'?'.$query];
+        if ($forPublication && $draft->company_id !== config('services.marketing.leads_company_id')) {
+            return $links;
         }
 
-        $links = [];
         $quote = config('services.marketing.quote_url');
-        if (filled(config('services.marketing.quote_webhook_token')) && is_string($quote) && str_starts_with($quote, 'https://')) {
-            $query = http_build_query([
-                'utm_source' => 'facebook',
-                'utm_medium' => 'organic_social',
-                'utm_campaign' => 'cargorush',
-                'utm_content' => $draft->id,
-            ]);
-            $links[] = 'Request a quote: '.$quote.(str_contains($quote, '?') ? '&' : '?').$query;
+        if (is_string($quote) && str_starts_with($quote, 'https://')
+            && (! $forPublication || filled(config('services.marketing.quote_webhook_token')))) {
+            $links['quote'] = $quote.(str_contains($quote, '?') ? '&' : '?').$query;
         }
-        if (filled(config('services.marketing.messenger_app_secret')) && filled(config('services.marketing.messenger_verify_token'))) {
-            $links[] = 'Message us: https://m.me/'.$page.'?ref=cr_'.$draft->id;
+        $messengerConfigured = filled(config('services.marketing.messenger_app_secret'))
+            && filled(config('services.marketing.messenger_verify_token'));
+        if ($page !== null && preg_match('/\A[0-9]{5,20}\z/', $page) && (! $forPublication || $messengerConfigured)) {
+            $links['messenger'] = 'https://m.me/'.$page.'?ref=cr_'.$draft->id;
         }
 
         return $links;
     }
 
-    public function quote(string $reference, ?string $source): MarketingLead
+    public function clickUrl(MarketingDraft $draft, string $link): string
+    {
+        return rtrim((string) config('app.url'), '/').URL::signedRoute('marketing.click', ['id' => $draft->id, 'link' => $link], absolute: false);
+    }
+
+    public function quote(string $reference, ?string $source, array $details = []): MarketingLead
     {
         $draft = $this->publishedDraft($source);
 
         return MarketingLead::query()->firstOrCreate([
             'channel' => 'website',
             'event_key' => hash('sha256', $reference),
-        ], ['marketing_draft_id' => $draft?->id, 'reference' => $reference]);
+        ], ['marketing_draft_id' => $draft?->id, 'reference' => $reference, ...$details]);
     }
 
     public function messenger(string $company, string $page, array $event): void

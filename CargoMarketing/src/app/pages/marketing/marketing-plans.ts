@@ -26,6 +26,9 @@ interface PlanDraft {
   publish_at?: string | null;
   website_leads_count?: number;
   messenger_leads_count?: number;
+  campaign_link_clicks?: number | null;
+  facebook_views?: number | null;
+  facebook_clicks?: number | null;
 }
 
 interface Plan {

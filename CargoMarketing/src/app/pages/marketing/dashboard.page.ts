@@ -16,6 +16,14 @@ interface LeadChannelIntake {
 
 interface MarketingOverview {
   leads: { total: number; website: number; messenger: number; unattributed: number };
+  engagement?: {
+    campaign_link_clicks: number | null;
+    facebook_views: number | null;
+    facebook_clicks: number | null;
+    linked_posts: number;
+    view_posts: number;
+    click_posts: number;
+  };
   lead_intake?: { website: LeadChannelIntake; messenger: LeadChannelIntake };
   plans: number;
   single_drafts: number;
@@ -47,8 +55,18 @@ export class DashboardPage {
     { requireSync: true },
   );
   protected readonly overview = computed(() => this.monitor().data);
+  protected readonly engagementMetrics = computed(() => {
+    const data = this.overview()?.engagement;
+    return data
+      ? [
+          { label: 'Facebook views', value: data.facebook_views, posts: data.view_posts },
+          { label: 'Facebook post clicks', value: data.facebook_clicks, posts: data.click_posts },
+          { label: 'Campaign link clicks', value: data.campaign_link_clicks, posts: data.linked_posts },
+        ]
+      : [];
+  });
   protected readonly intakeChannels = [
-    { key: 'website', label: 'Website quotes' },
+    { key: 'website', label: 'Website forms' },
     { key: 'messenger', label: 'Facebook Messenger' },
   ] as const;
   protected readonly metrics = computed(() => {
@@ -56,7 +74,7 @@ export class DashboardPage {
     return leads
       ? [
           { label: 'Total leads', value: leads.total, query: {} },
-          { label: 'Website quotes', value: leads.website, query: { channel: 'website' } },
+          { label: 'Website leads', value: leads.website, query: { channel: 'website' } },
           { label: 'Messenger inquiries', value: leads.messenger, query: { channel: 'messenger' } },
           {
             label: 'Without a source post',

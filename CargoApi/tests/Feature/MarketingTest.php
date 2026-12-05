@@ -6,12 +6,15 @@ use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Identity\Models\User;
 use App\Domain\Marketing\Jobs\PublishMarketingDraft;
+use App\Domain\Marketing\Jobs\SyncMarketingInsights;
 use App\Domain\Marketing\Models\MarketingDraft;
+use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Marketing\Models\MarketingPlan;
 use App\Domain\Marketing\Models\MarketingProfile;
 use App\Domain\Marketing\Services\MarketingLeadTracking;
 use App\Domain\Marketing\Services\PhilippinesTrends;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
+use App\Domain\Tenancy\Support\Tenant;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
@@ -41,6 +44,64 @@ beforeEach(function (): void {
         'cta' => 'Ask us for a quote.',
         'visual_brief' => 'Film a truck being loaded.',
     ];
+});
+
+it('reports website activity and the lead pipeline by Philippine day', function (): void {
+    $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 5)->setTime(0, 15));
+    config([
+        'services.marketing.leads_company_id' => $this->company->id,
+        'services.marketing.quote_webhook_token' => 'website-test-token',
+    ]);
+    $headers = ['Authorization' => 'Bearer website-test-token'];
+    $activity = '/api/v1/marketing/webhooks/website-activity';
+    $view = ['path' => '/quote', 'event' => 'view'];
+    $this->postJson($activity, $view)->assertForbidden();
+    $this->postJson($activity, ['path' => '/quote?email=test', 'event' => 'view'], $headers)->assertUnprocessable();
+    $this->postJson($activity, $view, $headers)->assertNoContent();
+    $this->postJson($activity, $view, $headers)->assertNoContent();
+    $this->postJson($activity, ['path' => '/', 'event' => 'quote_click'], $headers)->assertNoContent();
+
+    $draft = app(Tenant::class)->use($this->company, function (): MarketingDraft {
+        $plan = MarketingPlan::query()->create([
+            'brand' => $this->brand, 'status' => 'ready', 'discord_channel_id' => '123456789012345678',
+        ]);
+        $draft = $plan->drafts()->create(['topic' => 'Holiday deliveries', 'content' => $this->draftContent,
+            'plan_day' => 1, 'review_status' => 'published']);
+        $draft->forceFill(['facebook_post_id' => '12345_67890'])->saveOrFail();
+        $oldLead = MarketingLead::query()->create(['channel' => 'manual', 'event_key' => hash('sha256', 'old-lead')]);
+        $oldLead->forceFill(['created_at' => now()->subDays(10)])->save();
+
+        return $draft;
+    });
+    $submission = [
+        'quote_reference' => 'QUOTE-analytics-test',
+        'website_form' => 'quote',
+        'contact_name' => 'Ana Test',
+        'email' => 'ana@example.test',
+        'phone' => '09170000000',
+        'notes' => 'Service: Freight',
+        'utm_content' => $draft->id,
+    ];
+    $path = '/api/v1/marketing/webhooks/quote';
+    $lead = $this->postJson($path, $submission, $headers)->assertOk()->assertJsonPath('data.attributed', true)->json('data.id');
+    $this->postJson($path, $submission, $headers)->assertOk()->assertJsonPath('data.id', $lead);
+    $this->postJson($path, ['quote_reference' => 'CONTACT-analytics-test', 'website_form' => 'contact'], $headers)->assertOk();
+    $this->patchJson('/api/v1/marketing/leads/'.$lead, ['status' => 'qualified'])->assertOk();
+
+    $this->getJson('/api/v1/marketing/analytics?days=8')->assertUnprocessable();
+    $this->getJson('/api/v1/marketing/analytics?days=7')->assertOk()
+        ->assertJsonPath('data.lead_total', 2)->assertJsonPath('data.unattributed', 1)
+        ->assertJsonPath('data.previous_lead_total', 1)
+        ->assertJsonPath('data.stages.2', ['key' => 'qualified', 'total' => 1])
+        ->assertJsonPath('data.website.forms', ['quote' => 1, 'contact' => 1, 'unspecified' => 0])
+        ->assertJsonPath('data.website.pages.0', ['path' => '/quote', 'views' => 2])
+        ->assertJsonPath('data.website.clicks.0', ['key' => 'quote_click', 'total' => 1])
+        ->assertJsonPath('data.daily.6', ['date' => '2026-12-05', 'leads' => 2, 'views' => 2])
+        ->assertJsonPath('data.top_posts.0.leads', 1)
+        ->assertDontSee('ana@example.test');
+    $this->getJson('/api/v1/marketing/leads?days=7&status=qualified')->assertOk()
+        ->assertJsonCount(1, 'data')->assertJsonPath('data.0.contact_name', 'Ana Test')
+        ->assertJsonPath('data.0.website_form', 'quote');
 });
 
 it('uses the saved brand and a current trend to generate editable drafts without exposing the key', function (): void {
@@ -334,10 +395,15 @@ it('reviews individual Discord days and publishes them immediately or at their s
         && str_contains($request->body(), "marketing:{$replacement->id}:{$replacement->review_revision}:confirm"));
     Http::assertSent(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos'
         && str_contains($request->body(), 'Caption for day 3')
-        && str_contains($request->body(), 'https://www.cargorush-logistics.com/')
+        && str_contains($request->body(), '/marketing/click/'.$third->id.'/website?signature=')
         && str_contains($request->body(), 'cargorush.ssrvices@gmail.com')
         && str_contains($request->body(), '09175407488')
         && str_contains($request->body(), 'zone 1c, regency road, iponan, cagayan de oro city'));
+    $websiteLink = app(MarketingLeadTracking::class)->clickUrl($third, 'website');
+    $destination = app(MarketingLeadTracking::class)->destinations($third, $page)['website'];
+    expect($destination)->toStartWith('https://www.cargorush-logistics.com/?')->toContain('utm_content='.$third->id);
+    $this->get($websiteLink, ['Sec-Fetch-User' => '?1'])->assertRedirect($destination);
+    expect($third->refresh()->campaign_link_clicks)->toBe(1);
     $this->travelTo($first->publish_at);
     PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
     PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
@@ -369,15 +435,36 @@ it('attributes submitted quotes and Messenger messages to a published post only 
         'services.marketing.messenger_app_secret' => 'meta-test-secret',
         'services.marketing.facebook_test_company_id' => $company,
         'services.marketing.facebook_test_page_id' => $page,
+        'services.marketing.facebook_test_page_token' => 'page-insights-token',
     ]);
     $plan = MarketingPlan::query()->create(['brand' => $this->brand, 'status' => 'ready',
         'discord_channel_id' => '123456789012345678', 'facebook_page_id' => $page]);
     $draft = $plan->drafts()->create(['topic' => 'Holiday deliveries', 'content' => $this->draftContent,
         'plan_day' => 1, 'review_status' => 'published']);
-    $draft->forceFill(['facebook_post_id' => $page.'_123'])->saveOrFail();
-    $links = app(MarketingLeadTracking::class)->links($draft, $page);
-    expect($links[0])->toContain('utm_content='.$draft->id)
-        ->and($links[1])->toContain('https://m.me/'.$page.'?ref=cr_'.$draft->id);
+    $draft->forceFill(['facebook_post_id' => $page.'_123', 'campaign_link_clicks' => 0])->saveOrFail();
+    $tracking = app(MarketingLeadTracking::class);
+    $links = $tracking->destinations($draft, $page);
+    expect($links['quote'])->toContain('utm_content='.$draft->id)
+        ->and($links['messenger'])->toBe('https://m.me/'.$page.'?ref=cr_'.$draft->id);
+    $quoteLink = $tracking->clickUrl($draft, 'quote');
+    $this->get($quoteLink)->assertRedirect($links['quote']);
+    $this->head($quoteLink, ['Sec-Fetch-User' => '?1'])->assertRedirect($links['quote']);
+    $this->get(str_replace('/quote?', '/messenger?', $quoteLink), ['Sec-Fetch-User' => '?1'])->assertForbidden();
+    expect($draft->refresh()->campaign_link_clicks)->toBe(0);
+    $this->get($quoteLink, ['Sec-Fetch-User' => '?1'])->assertRedirect($links['quote']);
+    $this->get($tracking->clickUrl($draft, 'messenger'), ['Sec-Fetch-User' => '?1'])->assertRedirect($links['messenger']);
+
+    $insightsUrl = 'https://graph.facebook.com/v27.0/'.$draft->facebook_post_id.'/insights';
+    Http::preventStrayRequests();
+    Http::fake([$insightsUrl.'*' => function (Request $request) {
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+        $metric = $query['metric'] ?? null;
+
+        return $metric === 'post_media_view'
+            ? Http::response(['data' => [['name' => $metric, 'values' => [['value' => 120]]]]])
+            : Http::response(['error' => ['message' => 'Metric unavailable']], 400);
+    }]);
+    SyncMarketingInsights::dispatchSync($company, $draft->id);
 
     $quoteUrl = '/api/v1/marketing/webhooks/quote';
     $quote = ['quote_reference' => 'QUOTE-123', 'utm_content' => $draft->id];
@@ -414,7 +501,10 @@ it('attributes submitted quotes and Messenger messages to a published post only 
 
     $this->getJson($planUrl)->assertOk()
         ->assertJsonPath('data.drafts.0.website_leads_count', 1)
-        ->assertJsonPath('data.drafts.0.messenger_leads_count', 1);
+        ->assertJsonPath('data.drafts.0.messenger_leads_count', 1)
+        ->assertJsonPath('data.drafts.0.campaign_link_clicks', 2)
+        ->assertJsonPath('data.drafts.0.facebook_views', 120)
+        ->assertJsonPath('data.drafts.0.facebook_clicks', null);
     $this->getJson('/api/v1/marketing/plans')->assertOk()->assertJsonPath('data.unattributed_leads', 2);
     $leadUrl = '/api/v1/marketing/drafts/'.$draft->id.'/leads';
     $this->getJson($leadUrl)->assertOk()->assertJsonCount(2, 'data')->assertDontSee('Please quote a delivery.');
@@ -434,6 +524,9 @@ it('attributes submitted quotes and Messenger messages to a published post only 
         ->assertJsonCount(2, 'data')->assertJsonPath('data.0.source', null);
     $this->getJson($allLeads.'?channel=unknown')->assertUnprocessable();
     $this->getJson($overview)->assertOk()
+        ->assertJsonPath('data.engagement.campaign_link_clicks', 2)
+        ->assertJsonPath('data.engagement.facebook_views', 120)
+        ->assertJsonPath('data.engagement.facebook_clicks', null)
         ->assertJsonPath('data.leads', ['total' => 4, 'website' => 2, 'messenger' => 2, 'unattributed' => 2])
         ->assertJsonPath('data.lead_intake.website.configured', true)
         ->assertJsonPath('data.lead_intake.messenger.configured', true)

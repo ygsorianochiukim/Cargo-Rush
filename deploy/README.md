@@ -330,20 +330,24 @@ must be confirmed before it is scheduled. A failed replacement can be retried fr
 Set `MARKETING_LEADS_COMPANY_ID` to the company that owns the marketing plans.
 The optional `MARKETING_QUOTE_URL` defaults to the CargoRush public quote form.
 
-**Website.** Have the quote form preserve the incoming `utm_content` through
-validation and submission. After the website successfully records a real quote,
-send its stable reference and attribution to the configured API. Use the same
-reference for retries. Send only the internal quote reference and campaign value.
-Configure the same server-only secret as `MARKETING_QUOTE_WEBHOOK_TOKEN` on both
-services once the form is ready.
+**Website.** Configure the same server-only `MARKETING_QUOTE_WEBHOOK_TOKEN` on
+CargoApi and the public website, and set the website's `CARGO_MARKETING_API_URL`
+to the matching API origin. Website quote and contact forms preserve campaign
+attribution and use a stable reference for retries. The endpoint accepts the
+form type, name, email, phone and request details for lead follow-up.
 
 ```http
 POST /api/v1/marketing/webhooks/quote
 Authorization: Bearer <website integration secret>
 Content-Type: application/json
 
-{"quote_reference":"QUOTE-123","utm_content":"<value from the quote URL>"}
+{"quote_reference":"QUOTE-123","website_form":"quote","utm_content":"<campaign draft ID>"}
 ```
+
+The public website also sends aggregate page views and contact link clicks to
+`POST /api/v1/marketing/webhooks/website-activity` using the same token.
+Marketing's Analytics page groups activity by Philippine date and shows the
+lead pipeline, sources and top posts with links to the matching lead records.
 
 **Messenger.** Set `MARKETING_MESSENGER_APP_SECRET` to the Meta App Secret and
 `MARKETING_MESSENGER_VERIFY_TOKEN` to the token you enter while verifying
@@ -353,7 +357,7 @@ app already handles Page moderation, use a separate app for Messenger intake.
 The Page ID must match the company’s configured Facebook publishing Page.
 
 New Facebook posts include the tracking links for the enabled integrations.
-Marketing shows website quotes and Messenger contacts per post. An inbound
+Marketing shows website forms and Messenger contacts per post. An inbound
 message counts once per Messenger contact per attributed post, within 24 hours
 of the referral. Direct leads are counted under company leads without a source
 post.
