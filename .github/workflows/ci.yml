@@ -89,12 +89,16 @@ jobs:
       - name: Production build
         run: npm run build -- --configuration production
 
-  marketing:
-    name: CargoMarketing (build + vitest)
+  portals:
+    name: ${{ matrix.project }} (build + vitest)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [CargoMarketing, CargoShareholders]
     defaults:
       run:
-        working-directory: CargoMarketing
+        working-directory: ${{ matrix.project }}
     steps:
       - uses: actions/checkout@v4
 
@@ -103,7 +107,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: CargoMarketing/package-lock.json
+          cache-dependency-path: ${{ matrix.project }}/package-lock.json
 
       - name: Install dependencies
         run: npm ci

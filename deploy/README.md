@@ -180,6 +180,7 @@ Variables, per environment — `staging` shown, production takes the other pair:
 | `API_URL`     | `https://staging.cargorush-logistics.com` |
 | `APP_URL`     | `https://staging-app.cargorush-logistics.com` |
 | `MARKETING_URL` | Optional Marketing origin, for example `https://staging-marketing.cargorush-logistics.com` |
+| `SHAREHOLDER_URL` | Shareholder portal origin. Production uses `https://elink-shareholders.cargorush-logistics.com`. |
 | `SSH_PORT`    | Only if not 22 |
 | `DISCORD_BOT` | `on` to run the Discord assistant from this environment. Leave it unset (off) everywhere else |
 
@@ -228,14 +229,37 @@ in existing links. New Discord review links go straight to the Marketing
 host. An environment with an empty `MARKETING_URL` shows a setup message on
 the CargoUI Marketing route.
 
+## Enable the shareholder subdomain
+
+CargoShareholders ships with the same release as CargoUI and Marketing. Give the
+portal a hostname under the same parent domain as the API for shared sign-in.
+
+1. Point the shareholder hostname at the existing edge proxy.
+2. Pass it as the fifth argument to the provisioning script. The fourth
+   argument is the existing Marketing hostname. Use an empty fourth argument
+   if the environment has no Marketing hostname.
+
+   ```bash
+   sudo bash deploy/scripts/provision.sh production \
+     api.cargorush-logistics.com app.cargorush-logistics.com \
+     marketing.cargorush-logistics.com elink-shareholders.cargorush-logistics.com
+   ```
+
+3. Add the Caddy route printed by the script, then reload Caddy. The default
+   Shareholders upstream port is `3013` for production and `3023` for staging.
+4. Set `SHAREHOLDER_URL` in the matching GitHub Environment to the new HTTPS
+   origin, then run Deploy. The workflow checks the portal and its API access
+   before reporting success.
+
 ### Changing `.env` without logging in
 
 `shared/.env` is the base, and `APP_KEY` and `DB_PASSWORD` stay there, but
 every deploy rewrites some keys in it from GitHub:
 
-- `APP_URL`, `FRONTEND_URL`, `MARKETING_URL`, `SANCTUM_STATEFUL_DOMAINS` and
-  `SESSION_DOMAIN` are derived from the `API_URL`, `APP_URL` and optional
-  `MARKETING_URL` GitHub variables. Edit the origins, then rerun the deploy.
+- `APP_URL`, `FRONTEND_URL`, `MARKETING_URL`, `SHAREHOLDER_URL`,
+  `SANCTUM_STATEFUL_DOMAINS` and `SESSION_DOMAIN` are derived from the
+  `API_URL`, `APP_URL`, `MARKETING_URL` and `SHAREHOLDER_URL` GitHub
+  variables. Edit the origins, then rerun the deploy.
 - **`ENV_OVERRIDES`** — an optional environment *secret* of `KEY=VALUE` lines,
   one per line, applied last. It can override those keys:
 
