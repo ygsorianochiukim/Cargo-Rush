@@ -74,6 +74,31 @@ beforeEach(function (): void {
 });
 
 describe('what prices a run', function (): void {
+    it('keeps an explicitly selected truck class when the existing vehicle is resubmitted', function (): void {
+        $zone = ($this->card)($this->tenWheeler->id);
+        $other = TruckCategory::create(['key' => 'other', 'name' => 'Other type']);
+        PricingBracket::create([
+            'zone_id' => $zone->id, 'truck_category_id' => $other->id,
+            'label' => 'Other type', 'base_cents' => 1_400_000, 'position' => 1,
+        ]);
+        $this->vehicle->update(['truck_category_id' => $this->tenWheeler->id, 'truck_size_id' => null]);
+        ($this->quote)(['distance_km' => 30, 'truck_category_id' => $other->id])->assertOk()
+            ->assertJsonPath('data.cents', 1_400_000);
+
+        $trip = ($this->book)(30, ['vehicle_id' => $this->vehicle->id, 'truck_category_id' => $other->id])
+            ->assertCreated()->assertJsonPath('data.price_cents', 1_400_000)->json('data');
+        $path = '/api/v1/trips/'.$trip['id'];
+        $this->patchJson($path, ['vehicle_id' => $this->vehicle->id])->assertOk()
+            ->assertJsonPath('data.truck_category_id', $other->id)->assertJsonPath('data.price_cents', 1_400_000);
+        $this->postJson($path.'/confirm', [
+            'vehicle_id' => $this->vehicle->id, 'driver_id' => $this->driver->id,
+            'scheduled_at' => now()->addDay()->toIso8601String(),
+        ])->assertOk()
+            ->assertJsonPath('data.truck_category_id', $other->id)->assertJsonPath('data.price_cents', 1_400_000);
+        $this->patchJson($path, ['truck_category_id' => $this->tenWheeler->id])->assertOk()
+            ->assertJsonPath('data.truck_category_id', $this->tenWheeler->id)->assertJsonPath('data.price_cents', 1_000_000);
+    });
+
     it('uses the selected vehicle size for a matching rate and reports a missing size rate', function (): void {
         $zone = ($this->card)($this->tenWheeler->id);
         $size = TruckSize::query()->where('cbm', 17)->firstOrFail();
