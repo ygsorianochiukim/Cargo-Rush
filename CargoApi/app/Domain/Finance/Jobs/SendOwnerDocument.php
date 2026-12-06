@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use RuntimeException;
 use stdClass;
 use Throwable;
@@ -109,14 +110,15 @@ class SendOwnerDocument implements ShouldQueue
         $ticket = app(TripTicketService::class)->build($trip);
         $printable = app(TripTicketPrintable::class);
         $reference = $ticket['trip']['reference'];
-        $plate = $ticket['vehicle']['plate'];
-        $truck = $plate ? " for truck {$plate}" : '';
+        $origin = Str::squish((string) $ticket['trip']['origin']) ?: 'Origin unavailable';
+        $destination = Str::squish((string) $ticket['trip']['destination']) ?: 'Destination unavailable';
+        $plate = Str::squish((string) $ticket['vehicle']['plate']) ?: 'Unavailable';
         $pdf = app(PrintRenderer::class)->document($printable, $printable->data($ticket))->output();
 
         return new OwnerDocument(
             "Trip ticket {$reference}",
             $owner->name,
-            "Attached is trip ticket {$reference}{$truck}, including the route and delivery stops.",
+            "Attached is trip ticket {$reference}.\n\nRoute: {$origin} → {$destination}\nPlate number: {$plate}",
             $company,
             "trip-ticket-{$reference}.pdf",
             $pdf,

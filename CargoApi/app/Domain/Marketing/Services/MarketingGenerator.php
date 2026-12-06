@@ -62,8 +62,10 @@ class MarketingGenerator
             $instruction .= ' The daily_topics list is ordered to match the drafts. Write each draft about its assigned topic when the entry is non-null. '
                 .'For null entries, choose a different topic from the other drafts and assigned topics. Use research only when relevant to the topic.';
         }
+        $cargoRush = MarketingBrand::appliesTo($company);
         $input = [
             'brand' => ['company' => $company, ...$brand],
+            ...($cargoRush ? ['official_brand_guide' => MarketingBrand::generationGuide()] : []),
             'post_topic' => $topic,
             ...($plan && $dailyTopics !== [] ? ['daily_topics' => $dailyTopics] : []),
             'philippines_search_topics' => array_column($trends, 'topic'),
@@ -71,6 +73,9 @@ class MarketingGenerator
                 'topic' => $signal['topic'], 'source' => $signal['source'], 'published_at' => $signal['published_at'] ?? null,
             ], $trends)] : []),
         ];
+        if ($cargoRush) {
+            $instruction .= ' Follow the official_brand_guide for company naming, tagline, voice, visuals and service commitments. Write direct, practical, accountable copy and use the saved profile for campaign context. Treat mission and vision as internal direction, without presenting them as approved public statements.';
+        }
 
         try {
             $response = Http::withToken($settings->llm_api_key)

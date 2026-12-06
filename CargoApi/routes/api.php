@@ -1272,6 +1272,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('leads', [MarketingLeadController::class, 'store']);
             Route::patch('leads/{lead}', [MarketingLeadController::class, 'update'])->whereUlid('lead');
             Route::put('brand', [MarketingController::class, 'updateBrand']);
+            Route::get('brand/truck-logo', [MarketingController::class, 'truckLogo']);
             Route::post('drafts', [MarketingController::class, 'generate'])->middleware('throttle:marketing-generation');
             Route::put('drafts/{draft}', [MarketingController::class, 'updateDraft'])->whereUlid('draft');
             Route::get('drafts/{draft}/image', [MarketingController::class, 'draftImage'])->whereUlid('draft');

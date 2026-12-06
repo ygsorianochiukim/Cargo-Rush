@@ -9,6 +9,7 @@ use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Marketing\Models\MarketingPlan;
 use App\Domain\Marketing\Models\MarketingProfile;
+use App\Domain\Marketing\Services\MarketingBrand;
 use App\Domain\Marketing\Services\MarketingContact;
 use App\Domain\Marketing\Services\MarketingFacebook;
 use App\Domain\Marketing\Services\MarketingGenerator;
@@ -19,6 +20,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
@@ -31,6 +33,7 @@ class MarketingController extends ApiController
         return $this->payload([
             'contact' => MarketingContact::forCompany($tenant->company()),
             'brand' => MarketingProfile::query()->first()?->brand,
+            'brand_guide' => MarketingBrand::appliesTo($tenant->company()?->name) ? MarketingBrand::profile() : null,
             'ai_configured' => $this->generator->configured(AssistantSetting::query()->first()),
             'drafts' => MarketingDraft::query()->whereNull('marketing_plan_id')->latest('updated_at')->latest('id')->limit(25)->get()->all(),
         ]);
@@ -91,6 +94,13 @@ class MarketingController extends ApiController
         $profile = MarketingProfile::query()->updateOrCreate([], ['brand' => $brand]);
 
         return $this->payload($profile->brand);
+    }
+
+    public function truckLogo(Tenant $tenant): BinaryFileResponse
+    {
+        abort_unless(MarketingBrand::appliesTo($tenant->company()?->name), 404);
+
+        return response()->file(resource_path(MarketingBrand::TRUCK_LOGO), ['Content-Type' => 'image/png']);
     }
 
     public function generate(Request $request, Tenant $tenant): JsonResponse

@@ -71,15 +71,16 @@ class MarketingFacebook
         $destinations = $this->leads->destinations($draft, $page, forPublication: true);
         $caption = [$draft->content['hook'], $draft->content['caption'], $draft->content['cta']];
         if ($contact !== null) {
-            $caption[] = str_replace($contact['website'], $this->leads->clickUrl($draft, 'website'), $contact['caption']);
+            $caption[] = $contact['caption'];
         }
-        foreach (['quote' => 'Request a quote', 'messenger' => 'Message us'] as $link => $label) {
-            if (isset($destinations[$link])) {
-                $caption[] = $label.': '.$this->leads->clickUrl($draft, $link);
+        if (isset($destinations['quote'])) {
+            $caption[] = 'Request a quote: '.$destinations['quote'];
+        }
+        if (isset($destinations['messenger'])) {
+            $caption[] = 'Message us: '.$this->leads->clickUrl($draft, 'messenger');
+            if ($draft->campaign_link_clicks === null) {
+                $draft->forceFill(['campaign_link_clicks' => 0])->saveOrFail();
             }
-        }
-        if ($destinations !== [] && $draft->campaign_link_clicks === null) {
-            $draft->forceFill(['campaign_link_clicks' => 0])->saveOrFail();
         }
         $response = $this->client($settings['token'])->attach('source', $image, 'cargorush.jpg', ['Content-Type' => 'image/jpeg'])
             ->post(self::GRAPH.'/'.$page.'/photos', [
