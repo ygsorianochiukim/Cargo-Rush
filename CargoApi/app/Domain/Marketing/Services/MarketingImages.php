@@ -21,7 +21,7 @@ class MarketingImages
 {
     private const SCENES = ['highway', 'depot', 'provincial'];
 
-    private const LAYOUT_VERSION = '-layout3';
+    private const LAYOUT_VERSION = '-layout4';
 
     // Image width and height, then left/right edges, top at each edge, and logo height at each edge.
     private const TRUCK_PANELS = [
@@ -119,8 +119,8 @@ class MarketingImages
             if ($this->registerFont($metrics, 'Archivo', 'bold', 'Archivo-800.ttf')) {
                 $headings = ['Archivo', 'bold'];
             }
-            if ($this->registerFont($metrics, 'Inter', 'normal', 'Inter-400.ttf')) {
-                $this->registerFont($metrics, 'Inter', 'bold', 'Inter-700.ttf');
+            if ($this->registerFont($metrics, 'Inter', 'normal', 'Inter-400.ttf')
+                && $this->registerFont($metrics, 'Inter', 'bold', 'Inter-700.ttf')) {
                 $body = 'Inter';
             }
         }
@@ -137,10 +137,9 @@ class MarketingImages
         $bodyFont = $metrics->getFont($body, 'bold') ?? $metrics->getFont('DejaVu Sans', 'bold');
         $topic = $this->fitText(Str::squish($draft->topic), $metrics, $bodyFont, $topicWidth, 19, 1, 15, 13);
         $cta = $this->fitText(
-            Str::limit(Str::squish($draft->content['cta']), 105), $metrics, $bodyFont, $ctaWidth - 4,
+            Str::limit(Str::squish($draft->content['cta']), 105), $metrics, $bodyFont, $ctaWidth - 8,
             $ctaHeight, $ctaLines, $ctaSize, 12,
         );
-        $ctaTextHeight = count($cta['lines']) * $cta['lineHeight'];
         $ctaTextWidth = max(array_map(fn (string $line): float => $metrics->getTextWidth($line, $bodyFont, $cta['size']), $cta['lines']));
         $scene = $draft->content['image_scene'] ?? null;
         if (! in_array($scene, self::SCENES, true)) {
@@ -176,8 +175,8 @@ class MarketingImages
             'headline' => $headline,
             'headlineTop' => $headlineTop,
             'cta' => $cta,
-            'ctaTop' => $ctaBottom - $ctaTextHeight - 12,
-            'ctaWidth' => min($ctaWidth, (int) ceil($ctaTextWidth) + 4),
+            'ctaBottomInset' => 810 - $ctaBottom,
+            'ctaWidth' => min($ctaWidth, (int) ceil($ctaTextWidth) + 8),
             'photo' => 'data:image/jpeg;base64,'.base64_encode($photoBytes),
             'contact' => $contact,
         ])->setPaper([0, 0, 810, 810])->output();
