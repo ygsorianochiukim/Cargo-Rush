@@ -13,6 +13,7 @@ use App\Domain\Marketing\Services\MarketingBrand;
 use App\Domain\Marketing\Services\MarketingContact;
 use App\Domain\Marketing\Services\MarketingFacebook;
 use App\Domain\Marketing\Services\MarketingGenerator;
+use App\Domain\Marketing\Services\MarketingImages;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -177,8 +178,13 @@ class MarketingController extends ApiController
         return $this->payload($draft->toArray());
     }
 
-    public function draftImage(MarketingDraft $draft): StreamedResponse
+    public function draftImage(MarketingDraft $draft, Tenant $tenant, MarketingImages $images): StreamedResponse
     {
+        if ($draft->marketing_plan_id !== null && in_array($draft->review_status, [null, 'pending', 'scheduled'], true)
+            && ($company = $tenant->company()) !== null && ($plan = $draft->plan) !== null && $images->available()) {
+            $images->ensureCurrentBranding($company, $plan, $draft);
+        }
+
         $path = $draft->image_path;
         $disk = Storage::disk('local');
         abort_unless($path !== null && $disk->exists($path), 404);
