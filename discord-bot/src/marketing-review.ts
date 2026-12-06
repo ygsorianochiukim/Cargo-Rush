@@ -25,9 +25,12 @@ export async function reviewMarketingPost(interaction: Interaction, cargo: Cargo
     const content = error instanceof CargoApiError && error.status === 403
       ? "Only the configured reviewer can act on posts in this channel."
       : error instanceof CargoApiError && error.status === 409
-        ? error.message
+        ? error.apiMessage ?? "This review is no longer current. Check the plan in Marketing."
         : "Cargo Rush could not save this review. Please try again.";
-    await interaction.editReply({ content });
+    const latest = error instanceof CargoApiError && error.status === 409 ? error.latestReviewMessageId : undefined;
+    const link = latest && /^\d{17,20}$/.test(latest) && latest !== interaction.message.id
+      ? ` [Go to current review](https://discord.com/channels/${interaction.guildId}/${interaction.channelId}/${latest})` : "";
+    await interaction.editReply({ content: content + link });
     return;
   }
 
