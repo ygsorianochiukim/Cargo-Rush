@@ -7,6 +7,7 @@ use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Jobs\SendOwnerDocument;
 use App\Domain\Finance\Mail\OwnerDocument;
 use App\Domain\Identity\Models\User;
+use App\Domain\Pricing\Models\DieselPrice;
 use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Printing\Printables\TripTicketPrintable;
 use App\Domain\Printing\Services\PrintableRegistry;
@@ -14,6 +15,7 @@ use App\Domain\Printing\Support\Layout;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Trip\Models\DeliveryStore;
+use App\Domain\Trip\Models\Trip;
 use App\Domain\Trip\Services\TripTicketService;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Vehicle\Models\Vehicle;
@@ -30,7 +32,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
 beforeEach(function (): void {
-    zoneCard();
+    $this->zone = zoneCard();
 
     $this->seed(NavigationSeeder::class);
     $this->seed(PermissionSeeder::class);
@@ -67,7 +69,7 @@ it('emails only the linked owner when a trip ticket is printed', function (): vo
 
     $owner = Trucker::factory()->approved()->create(['trip_ticket_email' => 'tickets@example.com']);
     $this->vehicle->update(['owner_trucker_id' => $owner->id]);
-    $trip = ($this->trip)();
+    $trip = ($this->trip)(['price_cents' => 300_000, 'allowance_cents' => 0]);
     $ticketUrl = "/api/v1/trips/{$trip['id']}/ticket";
 
     $this->getJson($ticketUrl)->assertOk();
@@ -85,6 +87,7 @@ it('emails only the linked owner when a trip ticket is printed', function (): vo
     Mail::assertSent(OwnerDocument::class, function (OwnerDocument $mail) use ($trip): bool {
         return $mail->hasTo('tickets@example.com')
             && str_contains($mail->render(), "Route: CDI Cagayan → Dologon, Maramag\nPlate number: NCR 4412")
+            && str_contains($mail->render(), "Allowance: PHP 0.00\nDiesel price: Not recorded\nTrip rate: PHP 3,000.00")
             && $mail->attachments()[0]->as === 'trip-ticket-'.$trip['reference'].'.pdf'
             && $mail->attachments()[0]->mime === 'application/pdf';
     });
@@ -110,7 +113,22 @@ it('sends the owner trip ticket through n8n while Laravel mail is set to log', f
 
     $owner = Trucker::factory()->approved()->create(['trip_ticket_email' => 'tickets@example.com']);
     $this->vehicle->update(['owner_trucker_id' => $owner->id]);
-    $trip = ($this->trip)();
+    $this->zone->update(['code' => 'D', 'diesel_baseline_cents' => 8_000]);
+    $this->zone->brackets()->update([
+        'base_cents' => 1_053_800, 'per_km_cents' => 0, 'per_kg_cents' => 0, 'diesel_step_cents' => 16_000,
+    ]);
+    $diesel = DieselPrice::create(['effective_on' => '2026-09-01', 'price_per_litre_cents' => 8_600]);
+    $helper = ($this->helper)('Jose Santos', 'H01-00-000003');
+    $trip = ($this->trip)([
+        'destination' => 'Gingoog',
+        'pricing_zone_id' => $this->zone->id,
+        'helper_ids' => [$helper->id],
+        'driver_salary_cents' => 80_000,
+        'helper_salary_cents' => 70_000,
+        'allowance_cents' => 50_000,
+    ]);
+    Trip::findOrFail($trip['id'])->forceFill(['dispatch_remarks' => 'Gingoog gihapon sila unya maam/sir'])->saveOrFail();
+    $diesel->update(['price_per_litre_cents' => 9_000]);
     $this->postJson("/api/v1/trips/{$trip['id']}/ticket/print", ['print_id' => (string) Str::uuid()])
         ->assertOk()->assertJsonPath('data.status', 'queued');
 
@@ -127,7 +145,9 @@ it('sends the owner trip ticket through n8n while Laravel mail is set to log', f
         && $request->hasHeader('Idempotency-Key', $job->deliveryId)
         && $request['event'] === 'owner.trip_ticket.printed'
         && $request['to'] === 'tickets@example.com'
-        && str_contains($request['message'], "Route: CDI Cagayan → Dologon, Maramag\nPlate number: NCR 4412")
+        && str_contains($request['message'], "Route: CDI Cagayan → Gingoog\nPlate number: NCR 4412\nZone: D")
+        && str_contains($request['message'], "Driver pay: PHP 800.00\nHelper pay (total): PHP 700.00\nAllowance: PHP 500.00")
+        && str_contains($request['message'], "Diesel price: PHP 86.00 / L\nDiesel rate: PHP 11,498.00\nDispatch remarks: Gingoog gihapon sila unya maam/sir")
         && $request['attachment']['filename'] === 'trip-ticket-'.$trip['reference'].'.pdf'
         && str_starts_with(base64_decode($request['attachment']['base64']), '%PDF-'));
     $this->assertDatabaseHas('owner_document_deliveries', [
