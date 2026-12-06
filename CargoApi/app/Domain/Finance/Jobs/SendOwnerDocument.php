@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Finance\Jobs;
 
+use App\Domain\Billing\Models\BillingFuelChange;
 use App\Domain\Finance\Mail\OwnerDocument;
 use App\Domain\Finance\Services\OwnerBillingStatement;
 use App\Domain\Finance\Services\OwnerDocumentEmails;
@@ -113,16 +114,51 @@ class SendOwnerDocument implements ShouldQueue
         $origin = Str::squish((string) $ticket['trip']['origin']) ?: 'Origin unavailable';
         $destination = Str::squish((string) $ticket['trip']['destination']) ?: 'Destination unavailable';
         $plate = Str::squish((string) $ticket['vehicle']['plate']) ?: 'Unavailable';
+        $zone = $trip->pricingZone()->withTrashed()->first();
+        $diesel = $trip->diesel_price_cents ?? $this->previousDieselPrice($trip);
+        $currency = $trip->currency ?: 'PHP';
+        $amount = static fn (?int $cents): string => $cents === null
+            ? 'Not recorded'
+            : $currency.' '.number_format($cents / 100, 2);
+        $details = [
+            "Attached is trip ticket {$reference}.\n",
+            "Route: {$origin} → {$destination}",
+            "Plate number: {$plate}",
+            ...($trip->trip_type === 'stock_transfer' ? [] : ['Zone: '.($zone?->code ?: $zone?->name ?: 'Not assigned')]),
+            'Driver pay: '.$amount($trip->driver_salary_cents),
+            'Helper pay (total): '.$amount($trip->helper_salary_cents),
+            'Allowance: '.$amount($ticket['allowance_cents']),
+            'Diesel price: '.($diesel === null ? 'Not recorded' : $amount($diesel).' / L'),
+            ($diesel === null ? 'Trip rate: ' : 'Diesel rate: ').$amount($trip->price_cents),
+        ];
+        if ($remarks = Str::squish((string) $ticket['checked']['remarks'])) {
+            $details[] = 'Dispatch remarks: '.$remarks;
+        }
+
         $pdf = app(PrintRenderer::class)->document($printable, $printable->data($ticket))->output();
 
         return new OwnerDocument(
             "Trip ticket {$reference}",
             $owner->name,
-            "Attached is trip ticket {$reference}.\n\nRoute: {$origin} → {$destination}\nPlate number: {$plate}",
+            implode("\n", $details),
             $company,
             "trip-ticket-{$reference}.pdf",
             $pdf,
         );
+    }
+
+    private function previousDieselPrice(Trip $trip): ?int
+    {
+        if ($trip->pricing_source !== 'zone' || $trip->price_cents === null) {
+            return null;
+        }
+
+        $change = BillingFuelChange::query()->where('trip_reference', $trip->reference)
+            ->latest()->orderByDesc('id')->first();
+
+        return $change !== null && (int) $change->new_trip_price_cents === $trip->price_cents
+            ? (int) $change->diesel_cents
+            : null;
     }
 
     private function statement(stdClass $delivery, string $company): ?OwnerDocument

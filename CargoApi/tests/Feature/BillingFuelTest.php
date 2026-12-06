@@ -134,6 +134,7 @@ it('reviews and audits cutoff-specific pricing and uses the accepted prices when
     $this->postJson("/api/v1/billing/fuel-reviews/{$id}", ['action' => 'approve'])
         ->assertOk()->assertJsonPath('data.changes_count', 2);
     expect(Trip::findOrFail($cdo)->price_cents)->toBe(460_200)
+        ->and(Trip::findOrFail($cdo)->diesel_price_cents)->toBe(8_600)
         ->and(Trip::findOrFail($butuan)->price_cents)->toBe(457_400)
         ->and(Trip::findOrFail($manual)->price_cents)->toBe(500_000)
         ->and(Trip::findOrFail($otherCutoff)->price_cents)->toBe(400_000)
