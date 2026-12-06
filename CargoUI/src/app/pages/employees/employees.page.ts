@@ -9,6 +9,7 @@ import { Employee, ModuleState, RosterOverview, StaffCredentials } from '../../m
 import { employeeSpec } from '../../services/hr/employee.form';
 import { EmployeeService } from '../../services/hr/employee.service';
 import { AccessService } from '../../services/identity/access.service';
+import { IdentityService } from '../../services/identity/identity.service';
 import { Card } from '../../shared/card';
 import { EmployeePayComponents } from './employee-pay-components';
 import { EmployeeStoreCredits } from './employee-store-credits';
@@ -42,6 +43,7 @@ import { StatusPill } from '../../shared/status-pill';
   templateUrl: './employees.page.html',
 })
 export class EmployeesPage {
+  protected readonly identity = inject(IdentityService);
   private readonly employeesApi = inject(EmployeeService);
   private readonly accessApi = inject(AccessService);
   private readonly fb = inject(FormBuilder);

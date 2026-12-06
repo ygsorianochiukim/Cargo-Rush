@@ -53,6 +53,7 @@ export interface ListQuery {
   cutoff?: string;
   basis?: 'owner' | 'payroll';
   kind?: string;
+  visual?: string;
   payment_source_id?: string;
   vatable?: boolean | number;
 }

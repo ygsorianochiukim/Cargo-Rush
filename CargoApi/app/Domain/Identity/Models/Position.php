@@ -24,6 +24,7 @@ class Position extends Model
     protected $fillable = [
         'key', 'name', 'description', 'drives', 'position', 'status', 'pay_basis',
         'trainee_amount_cents', 'probationary_amount_cents', 'regular_amount_cents',
+        'job_description', 'qualifications',
     ];
 
     protected function casts(): array
@@ -36,6 +37,7 @@ class Position extends Model
             'trainee_amount_cents' => 'integer',
             'probationary_amount_cents' => 'integer',
             'regular_amount_cents' => 'integer',
+            'qualifications' => 'array',
         ];
     }
 
@@ -135,5 +137,15 @@ class Position extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('status', StatusValue::Active->value);
+    }
+
+    public function hiringDetails(): array
+    {
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'job_description' => $this->job_description,
+            'qualifications' => $this->qualifications ?? [],
+        ];
     }
 }
