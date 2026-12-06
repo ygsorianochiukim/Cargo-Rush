@@ -15,7 +15,7 @@ final class MarketingBrand
     public static function appliesTo(?string $company): bool
     {
         return $company !== null && in_array(str_replace('-', '', Str::slug($company)), [
-            'cargorush', 'cargorushlogistics', 'cargorushlogisticsinc', 'cargorushtruckingservices',
+            'cargorush', 'cargorushlogistics', 'cargorushlogisticsinc', 'cargorushtruckingservices', 'cargorushtruckingservicesinc',
         ], true);
     }
 

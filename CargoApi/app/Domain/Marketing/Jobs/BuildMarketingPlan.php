@@ -49,7 +49,13 @@ class BuildMarketingPlan implements ShouldQueue
                         if (blank($settings?->discord_token) || MarketingProfile::query()->value('discord_channel_id') !== $plan->discord_channel_id) {
                             throw new RuntimeException('Check the Marketing Discord setup.');
                         }
-                        $discord->send($plan->load('drafts'), $settings->discord_token);
+                        $plan->load('drafts');
+                        foreach ($plan->drafts as $draft) {
+                            if (in_array($draft->review_status, [null, 'pending'], true) && $draft->discord_review_message_id === null) {
+                                $images->ensureCurrentBranding($company, $plan, $draft);
+                            }
+                        }
+                        $discord->send($plan, $settings->discord_token);
                         $plan->update(['discord_status' => 'sent']);
                     } catch (Throwable $error) {
                         $plan->update(['discord_status' => 'failed', 'failure_reason' => $error instanceof HttpException

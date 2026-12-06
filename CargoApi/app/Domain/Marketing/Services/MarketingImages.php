@@ -21,6 +21,8 @@ class MarketingImages
 {
     private const SCENES = ['highway', 'depot', 'provincial'];
 
+    private const LAYOUT_VERSION = '-layout3';
+
     // Image width and height, then left/right edges, top at each edge, and logo height at each edge.
     private const TRUCK_PANELS = [
         'highway' => [1672, 941, [925, 1270, 355, 409, 85, 65]],
@@ -61,8 +63,16 @@ class MarketingImages
     public function ensureCurrentBranding(Company $company, MarketingPlan $plan, MarketingDraft $draft): void
     {
         $suffix = $this->brandingSuffix($company);
-        if ($suffix !== '' && $draft->image_path !== null && ! str_ends_with($draft->image_path, $suffix.'.jpg')) {
-            $this->generate($company, $plan, $draft);
+        $previous = $draft->image_path;
+        if ($previous === null || str_ends_with($previous, $suffix.'.jpg')) {
+            return;
+        }
+
+        $path = $this->storeGraphic($company, $plan, $draft);
+        if (MarketingDraft::query()->whereKey($draft->id)->where('image_path', $previous)->update(['image_path' => $path])) {
+            $draft->forceFill(['image_path' => $path])->syncOriginalAttribute('image_path');
+        } else {
+            $draft->refresh();
         }
     }
 
@@ -71,7 +81,7 @@ class MarketingImages
         $logo = MarketingBrand::appliesTo($company->name) ? '-trucking-panel' : '';
         $contact = MarketingContact::forCompany($company) === null ? '' : '-contact';
 
-        return $logo.$contact;
+        return self::LAYOUT_VERSION.$logo.$contact;
     }
 
     public function render(Company $company, MarketingDraft $draft): string
@@ -83,11 +93,18 @@ class MarketingImages
         $contact = MarketingContact::forCompany($company);
         $cargoRush = MarketingBrand::appliesTo($company->name);
         $layout = ['hero', 'dispatch', 'route', 'hero', 'dispatch'][$day % 5];
-        [$headlineWidth, $maxLines, $maxSize] = match ($layout) {
-            'dispatch' => [286, 6, 49],
-            'route' => [676, 3, $contact === null ? 55 : 43],
-            default => [688, 3, $cargoRush ? 54 : 60],
+        [$headlineWidth, $headlineTop, $maxLines, $maxSize, $topicWidth] = match ($layout) {
+            'dispatch' => [286, 154, 6, 49, 281],
+            'route' => [676, 500, 3, 54, 676],
+            default => [688, 105, 3, 51, 685],
         };
+        [$ctaWidth, $ctaHeight, $ctaLines, $ctaSize] = match ($layout) {
+            'dispatch' => [228, 45, 3, 15],
+            'route' => [500, 38, 2, 16],
+            default => [480, 38, 2, 16],
+        };
+        $ctaBottom = $contact === null ? 774 : 698;
+        $headlineBottom = $layout === 'hero' ? 278 : $ctaBottom - $ctaHeight - 32;
         $options = ['isRemoteEnabled' => false, 'isJavascriptEnabled' => false];
         if ($cargoRush) {
             $cache = storage_path('framework/cache/marketing-fonts');
@@ -107,14 +124,24 @@ class MarketingImages
                 $body = 'Inter';
             }
         }
-        [$lines, $size] = $this->fitHeadline(
+        $headline = $this->fitText(
             mb_strtoupper(Str::limit(Str::squish($draft->content['hook']), 125)),
             $metrics,
             $metrics->getFont(...$headings),
             $headlineWidth,
+            $headlineBottom - $headlineTop,
             $maxLines,
             $maxSize,
+            18,
         );
+        $bodyFont = $metrics->getFont($body, 'bold') ?? $metrics->getFont('DejaVu Sans', 'bold');
+        $topic = $this->fitText(Str::squish($draft->topic), $metrics, $bodyFont, $topicWidth, 19, 1, 15, 13);
+        $cta = $this->fitText(
+            Str::limit(Str::squish($draft->content['cta']), 105), $metrics, $bodyFont, $ctaWidth - 4,
+            $ctaHeight, $ctaLines, $ctaSize, 12,
+        );
+        $ctaTextHeight = count($cta['lines']) * $cta['lineHeight'];
+        $ctaTextWidth = max(array_map(fn (string $line): float => $metrics->getTextWidth($line, $bodyFont, $cta['size']), $cta['lines']));
         $scene = $draft->content['image_scene'] ?? null;
         if (! in_array($scene, self::SCENES, true)) {
             $scene = self::SCENES[$day % count(self::SCENES)];
@@ -123,7 +150,7 @@ class MarketingImages
         $photoBytes = is_readable($photo) ? file_get_contents($photo) : false;
         abort_if($photoBytes === false, 502, 'The marketing background photo is unavailable.');
         $logo = $cargoRush
-            ? $this->logoUri(MarketingBrand::TRUCK_LOGO)
+            ? $this->headerLogoUri($layout !== 'dispatch')
             : $this->logos->dataUri($company->logo_path);
         $truck = null;
         if ($cargoRush) {
@@ -143,12 +170,14 @@ class MarketingImages
             'truck' => $truck,
             'headlineFont' => $headings[0],
             'bodyFont' => $body,
-            'topic' => Str::limit(Str::squish($draft->topic), 72),
+            'topic' => $topic,
             'layout' => $layout,
             'scene' => $scene,
-            'lines' => $lines,
-            'size' => $size,
-            'cta' => Str::limit(Str::squish($draft->content['cta']), 105),
+            'headline' => $headline,
+            'headlineTop' => $headlineTop,
+            'cta' => $cta,
+            'ctaTop' => $ctaBottom - $ctaTextHeight - 12,
+            'ctaWidth' => min($ctaWidth, (int) ceil($ctaTextWidth) + 4),
             'photo' => 'data:image/jpeg;base64,'.base64_encode($photoBytes),
             'contact' => $contact,
         ])->setPaper([0, 0, 810, 810])->output();
@@ -171,17 +200,51 @@ class MarketingImages
         );
     }
 
-    private function logoUri(string $resource): string
+    private function headerLogoUri(bool $outline): string
     {
-        return 'data:image/png;base64,'.base64_encode(file_get_contents(resource_path($resource)));
+        $bytes = file_get_contents(resource_path(MarketingBrand::TRUCK_LOGO));
+        if (! $outline || ! extension_loaded('gd')) {
+            return 'data:image/png;base64,'.base64_encode($bytes);
+        }
+
+        $artwork = imagecreatefromstring($bytes);
+        $logo = $artwork === false ? false : imagescale($artwork, 250, -1, IMG_BILINEAR_FIXED);
+        if ($logo === false) {
+            return 'data:image/png;base64,'.base64_encode($bytes);
+        }
+
+        $width = imagesx($logo);
+        $height = imagesy($logo);
+        $outlined = imagecreatetruecolor($width + 2, $height + 2);
+        imagealphablending($outlined, false);
+        imagesavealpha($outlined, true);
+        imagefill($outlined, 0, 0, 0x7FFFFFFF);
+        for ($y = 0; $y < $height; $y++) {
+            for ($x = 0; $x < $width; $x++) {
+                if ((imagecolorat($logo, $x, $y) >> 24) < 64) {
+                    imagefilledellipse($outlined, $x + 1, $y + 1, 3, 3, 0x47DFF0FF);
+                }
+            }
+        }
+        imagealphablending($outlined, true);
+        imagecopy($outlined, $logo, 1, 1, 0, 0, $width, $height);
+        ob_start();
+        try {
+            imagepng($outlined);
+
+            return 'data:image/png;base64,'.base64_encode(ob_get_contents());
+        } finally {
+            ob_end_clean();
+        }
     }
 
-    /** @return array{list<string>, int} */
-    private function fitHeadline(string $headline, FontMetrics $metrics, string $font, int $width, int $maxLines, int $maxSize): array
+    /** @return array{lines: list<string>, size: int, lineHeight: int} */
+    private function fitText(string $text, FontMetrics $metrics, string $font, int $width, int $height, int $maxLines, int $maxSize, int $minSize): array
     {
-        $words = explode(' ', $headline);
+        $words = explode(' ', $text);
 
-        for ($size = $maxSize; $size >= 18; $size--) {
+        for ($size = $maxSize; $size >= $minSize; $size--) {
+            $lineHeight = (int) ceil($size * 1.16);
             $lines = [''];
             foreach ($words as $word) {
                 $index = count($lines) - 1;
@@ -192,17 +255,18 @@ class MarketingImages
                     $lines[] = $word;
                 }
             }
-            if (count($lines) <= $maxLines && array_all($lines, fn (string $line): bool => $metrics->getTextWidth($line, $font, $size) <= $width)) {
-                return [$lines, $size];
+            if (count($lines) <= min($maxLines, intdiv($height, $lineHeight))
+                && array_all($lines, fn (string $line): bool => $metrics->getTextWidth($line, $font, $size) <= $width)) {
+                return ['lines' => $lines, 'size' => $size, 'lineHeight' => $lineHeight];
             }
         }
 
-        $prefix = Str::words($headline, 10, '…');
-        while ($metrics->getTextWidth($prefix, $font, 18) > $width) {
-            $prefix = mb_substr($prefix, 0, -2).'…';
+        $prefix = $text;
+        while ($metrics->getTextWidth($prefix.'…', $font, $minSize) > $width) {
+            $prefix = mb_substr($prefix, 0, -1);
         }
 
-        return [[$prefix], 18];
+        return ['lines' => [rtrim($prefix).'…'], 'size' => $minSize, 'lineHeight' => (int) ceil($minSize * 1.16)];
     }
 
     private function converter(): ?string
