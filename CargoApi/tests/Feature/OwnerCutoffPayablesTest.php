@@ -318,7 +318,7 @@ it('queues one statement for the owner on the billing date', function (): void {
     Mail::fake();
     config(['mail.default' => 'smtp']);
 
-    $this->owner->update(['billing_email' => 'billing@example.com']);
+    $this->owner->update(['billing_email' => 'billing@example.com', 'billing_cc_email' => 'accounting@example.com']);
     ($this->haul)(100_000, Carbon::parse('2026-10-25'));
     ($this->haul)(500_000, Carbon::parse('2026-10-26'));
     ($this->haul)(600_000, Carbon::parse('2026-10-31'));
@@ -334,6 +334,7 @@ it('queues one statement for the owner on the billing date', function (): void {
     app()->call([Queue::pushed(SendOwnerDocument::class)->sole(), 'handle']);
 
     Mail::assertSent(OwnerDocument::class, fn (OwnerDocument $mail): bool => $mail->hasTo('billing@example.com')
+        && $mail->hasCc('accounting@example.com')
         && $mail->hasSubject('Statement of Account | Oct 26, 2026 to Nov 5, 2026')
         && $mail->attachments()[0]->as === 'statement-of-account-jun-abad-2026-10-26-to-2026-11-05.pdf'
         && str_contains($mail->render(), '2 trips and a net amount of PHP 9,680.00'));

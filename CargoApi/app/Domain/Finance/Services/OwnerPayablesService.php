@@ -154,7 +154,9 @@ class OwnerPayablesService
                     'business_name' => $owner->business_name,
                     'phone' => $owner->phone,
                     'trip_ticket_email' => $owner->trip_ticket_email,
+                    'trip_ticket_cc_email' => $owner->trip_ticket_cc_email,
                     'billing_email' => $owner->billing_email,
+                    'billing_cc_email' => $owner->billing_cc_email,
                     'plates' => $trucks->pluck('plate')->values()->all(),
                     'trucks' => $trucks->map(static fn (Vehicle $vehicle): array => [
                         'id' => $vehicle->getKey(),
