@@ -12,54 +12,50 @@
         .logo { display: inline-block; padding: 6pt 12pt; }
         .logo img { max-width: 170pt; max-height: 43pt; vertical-align: middle; }
         .brand { margin: 0; font-size: 24pt; font-weight: bold; }
-        .topic { margin: 0; font-size: 15pt; font-weight: bold; line-height: 1.18; }
-        .headline { margin: 0; font-family: "{{ $headlineFont }}", sans-serif; font-size: {{ $size }}pt; line-height: 1.03; font-weight: bold; font-style: {{ $headlineFont === 'Archivo' ? 'normal' : 'italic' }}; }
-        .headline div { white-space: nowrap; }
+        .topic { margin: 0; font-size: {{ $topic['size'] }}pt; font-weight: bold; line-height: {{ $topic['lineHeight'] }}pt; white-space: nowrap; }
+        .headline { top: {{ $headlineTop }}pt; margin: 0; font-family: "{{ $headlineFont }}", sans-serif; font-size: {{ $headline['size'] }}pt; line-height: {{ $headline['lineHeight'] }}pt; font-weight: bold; font-style: {{ $headlineFont === 'Archivo' ? 'normal' : 'italic' }}; }
+        .headline div { height: {{ $headline['lineHeight'] }}pt; white-space: nowrap; }
         .headline .emphasis { color: #ff6258; }
-        .cta { margin: 0; font-size: 20pt; font-weight: bold; line-height: 1.2; background: #085bad; }
+        .cta { top: {{ $ctaTop }}pt; width: {{ $ctaWidth }}pt; padding: 6pt 12pt; margin: 0; font-size: {{ $cta['size'] }}pt; font-weight: bold; line-height: {{ $cta['lineHeight'] }}pt; background: #085bad; }
+        .cta div { height: {{ $cta['lineHeight'] }}pt; white-space: nowrap; }
         .accent { height: 8pt; background: #ed4b41; }
         .diagonal { transform: skewX(-23deg); }
 
-        .hero .photo { top: 218pt; }
-        .hero .scrim { top: 0; left: 0; width: 810pt; height: 331pt; background: #07182e; opacity: .92; }
-        .hero .identity { left: 55pt; top: 32pt; }
-        .hero .topic { top: 101pt; left: 57pt; width: 690pt; color: #85caff; }
-        .hero .headline { top: 135pt; left: 55pt; width: 700pt; }
-        .hero .accent { top: 327pt; left: 0; width: 115pt; }
-        .hero .cta { bottom: 36pt; left: 56pt; width: 575pt; padding: 16pt 20pt; }
-        .hero .diagonal { bottom: -24pt; right: 14pt; width: 90pt; height: 114pt; background: #ed4b41; }
+        .hero .photo { top: 205pt; }
+        .hero .scrim { top: 0; left: 0; width: 810pt; height: 291pt; background: #07182e; opacity: .92; }
+        .hero .identity { left: 55pt; top: 23pt; }
+        .hero .topic { top: 80pt; left: 57pt; width: 690pt; color: #85caff; }
+        .hero .headline { left: 55pt; width: 700pt; }
+        .hero .accent { top: 287pt; left: 0; width: 92pt; }
+        .hero .cta { left: 56pt; }
+        .hero .diagonal { bottom: -24pt; right: 24pt; width: 54pt; height: 91pt; background: #ed4b41; }
 
         .dispatch .photo { top: 0; left: -138pt; width: auto; height: 810pt; }
         .dispatch.highway .photo { left: 110pt; }
         .dispatch.provincial .photo { left: 215pt; }
         .dispatch.depot .photo { left: -385pt; }
         .dispatch .scrim { top: 0; left: 0; width: 378pt; height: 810pt; background: #eef5fc; }
-        .dispatch .identity { left: 35pt; top: 43pt; }
+        .dispatch .identity { left: 42pt; top: 31pt; }
         .dispatch .brand { color: #07182e; font-size: 21pt; width: 278pt; }
         .dispatch .logo { padding: 5pt 9pt; }
-        .dispatch .topic { top: 144pt; left: 43pt; width: 281pt; color: #165b99; }
-        .dispatch .headline { top: 203pt; left: 39pt; width: 302pt; color: #07182e; }
+        .dispatch .topic { top: 103pt; left: 43pt; width: 281pt; color: #165b99; }
+        .dispatch .headline { left: 39pt; width: 302pt; color: #07182e; }
         .dispatch .headline .emphasis { color: #ae2924; }
-        .dispatch .accent { top: 122pt; left: 42pt; width: 62pt; }
-        .dispatch .cta { bottom: 43pt; left: 39pt; width: 250pt; padding: 15pt 18pt; font-size: 16pt; }
+        .dispatch .accent { top: 85pt; left: 42pt; width: 54pt; }
+        .dispatch .cta { left: 39pt; }
         .dispatch .diagonal { top: -10pt; left: 346pt; width: 16pt; height: 830pt; background: #1980d9; transform: skewX(-4deg); }
 
         .route { background: #0b3872; }
         .route .photo { top: 0; }
         .route .scrim { top: 456pt; left: 0; width: 810pt; height: 354pt; background: #0b3872; opacity: .97; }
-        .route .identity { top: 34pt; left: 48pt; }
+        .route .identity { top: 25pt; left: 48pt; }
         .route .brand { padding: 8pt 12pt; background: #07182e; }
         .route .topic { top: 472pt; left: 58pt; width: 676pt; color: #a8d7ff; }
-        .route .headline { top: 517pt; left: 54pt; width: 695pt; }
+        .route .headline { left: 54pt; width: 695pt; }
         .route .accent { top: 453pt; left: 0; width: 810pt; height: 4pt; background: #46a6fd; }
-        .route .cta { bottom: 27pt; left: 57pt; width: 646pt; padding: 9pt 14pt; background: #ad2c28; font-size: 17pt; }
-        .route .diagonal { top: 404pt; right: 42pt; width: 58pt; height: 52pt; background: #ee4d43; }
+        .route .cta { left: 57pt; background: #ad2c28; }
+        .route .diagonal { top: 420pt; right: 42pt; width: 42pt; height: 36pt; background: #ee4d43; }
 
-        .with-contact.hero .cta { bottom: 109pt; }
-        .with-contact.dispatch .cta { bottom: 110pt; }
-        .with-contact.route .topic { top: 470pt; }
-        .with-contact.route .headline { top: 501pt; }
-        .with-contact.route .cta { bottom: 103pt; font-size: 16pt; }
         .contact {
             position: absolute; bottom: 0; left: 0; width: 696pt;
             padding: 9pt 57pt 11pt; background: #07182e; color: #fff;
@@ -69,9 +65,8 @@
         .contact .website { color: #a8d7ff; font-size: 16pt; font-weight: bold; }
 
         .cargorush { background: #103F70; }
-        .cargorush .logo { padding: 6pt 12pt; background: #DFF0FF; }
-        .cargorush .logo img { width: 230pt; max-width: none; max-height: none; }
-        .cargorush.hero .headline { top: 126pt; }
+        .cargorush .logo { padding: 0; }
+        .cargorush .logo img { width: 188pt; max-width: none; max-height: none; }
         .cargorush.hero .scrim, .cargorush.route .scrim, .cargorush .contact { background: #103F70; }
         .cargorush.dispatch .scrim { background: #DFF0FF; }
         .cargorush.dispatch .headline { color: #1F1F1F; }
@@ -85,7 +80,7 @@
     </style>
 </head>
 <body>
-    <main @class(['sheet', $layout, $scene, 'with-contact' => $contact !== null, 'cargorush' => $cargoRush])>
+    <main @class(['sheet', $layout, $scene, 'cargorush' => $cargoRush])>
         <img class="photo" src="{{ $photo }}" alt="{{ $truck ? 'Truck with the CargoRush Trucking Services logo on its trailer' : '' }}"
             @if ($truck) style="left: {{ $truck['photo_left'] }}pt; width: {{ $truck['photo_width'] }}pt; height: auto;" @endif>
         <div class="scrim"></div>
@@ -98,13 +93,17 @@
                 <p class="brand">{{ $company }}</p>
             @endif
         </header>
-        <p class="topic">{{ $topic }}</p>
+        <p class="topic">{{ $topic['lines'][0] }}</p>
         <div class="headline" role="heading" aria-level="1">
-            @foreach ($lines as $line)
+            @foreach ($headline['lines'] as $line)
                 <div @class(['emphasis' => $loop->last && ! $loop->first])>{{ $line }}</div>
             @endforeach
         </div>
-        <p class="cta">{{ $cta }}</p>
+        <div class="cta">
+            @foreach ($cta['lines'] as $line)
+                <div>{{ $line }}</div>
+            @endforeach
+        </div>
         @if ($contact)
             <footer class="contact">
                 <p>{{ $contact['email'] }} &nbsp;·&nbsp; {{ $contact['mobile'] }}</p>

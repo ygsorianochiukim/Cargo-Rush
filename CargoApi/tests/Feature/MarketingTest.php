@@ -563,6 +563,14 @@ it('reviews individual Discord days and publishes them immediately or at their s
         && str_contains($request->body(), "marketing:{$first->id}:1:post_now")
         && str_contains($request->body(), "marketing:{$first->id}:1:reject")
         && str_contains($request->body(), "marketing:{$first->id}:1:retry"));
+    $originalImage = $third->image_path;
+    $legacyImage = str_replace('-layout3-trucking-panel-contact.jpg', '-layout2-trucking-panel-contact.jpg', $originalImage);
+    Storage::disk('local')->move($originalImage, $legacyImage);
+    $third->forceFill(['image_path' => $legacyImage])->saveOrFail();
+    $image = $this->get('/api/v1/marketing/drafts/'.$third->id.'/image')->assertOk()->streamedContent();
+    expect(getimagesizefromstring($image)[0])->toBe(1080)
+        ->and($third->refresh()->image_path)->toBe($originalImage);
+
     $this->postJson('/api/v1/assistant/marketing/'.$first->id.'/review')->assertForbidden();
     $token = app(AssistantService::class)->issueToken();
     $this->app['auth']->forgetGuards();
@@ -590,7 +598,7 @@ it('reviews individual Discord days and publishes them immediately or at their s
     expect($second->refresh()->topic)->toBe('Securely loading pallets')
         ->and($second->review_status)->toBe('pending')
         ->and($second->review_revision)->toBe(2)
-        ->and($second->image_path)->toEndWith('day-2-v2-trucking-panel-contact.jpg')
+        ->and($second->image_path)->toEndWith('day-2-v2-layout3-trucking-panel-contact.jpg')
         ->and($second->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-06 08:30');
     expect(MarketingDraft::query()->findOrFail($drafts[2]['id'])->topic)->toBe('Idea 3');
     Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.openai.com/v1/chat/completions'
@@ -599,8 +607,6 @@ it('reviews individual Discord days and publishes them immediately or at their s
     PublishMarketingDraft::dispatchSync($this->company->id, $first->id);
     Http::assertNotSent(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos');
     $originalSlot = $third->publish_at;
-    $originalImage = $third->image_path;
-    $legacyImage = str_replace('-trucking-panel-contact.jpg', '-trucking-contact.jpg', $originalImage);
     Storage::disk('local')->move($originalImage, $legacyImage);
     $third->forceFill(['image_path' => $legacyImage])->saveOrFail();
     $review($third, 'post_now')->assertOk()->assertJsonPath('data.status', 'published')->assertJsonPath('data.replacement_planned', true);
