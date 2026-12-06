@@ -589,12 +589,18 @@ it('reviews individual Discord days and publishes them immediately or at their s
     );
     $review($first, 'confirm', ['reviewer_id' => '333333333333333333'])->assertForbidden();
     $review($third, 'post_now', ['reviewer_id' => '333333333333333333'])->assertForbidden();
-    $review($first, 'confirm', ['message_id' => $second->discord_review_message_id])->assertConflict();
+    $profile->update(['facebook_test_page_id' => '9999999999']);
+    $review($first, 'confirm')->assertConflict()
+        ->assertJsonPath('message', 'This plan belongs to a different Facebook Page. Create a new plan for the Page currently selected in Marketing.');
+    $profile->update(['facebook_test_page_id' => $page]);
+    $review($first, 'confirm', ['message_id' => $second->discord_review_message_id])->assertConflict()
+        ->assertJsonPath('latest_review_message_id', $first->discord_review_message_id);
     $review($first, 'confirm')->assertOk()->assertJsonPath('data.status', 'scheduled');
     $review($first, 'confirm')->assertConflict();
     $review($second, 'reject')->assertOk()->assertJsonPath('data.status', 'rejected');
     $review($second, 'retry')->assertOk();
-    $review($second, 'confirm')->assertConflict();
+    $review($second, 'confirm')->assertConflict()
+        ->assertJsonPath('latest_review_message_id', $second->fresh()->discord_review_message_id);
     expect($second->refresh()->topic)->toBe('Securely loading pallets')
         ->and($second->review_status)->toBe('pending')
         ->and($second->review_revision)->toBe(2)

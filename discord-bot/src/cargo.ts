@@ -14,6 +14,8 @@ export class CargoApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly apiMessage?: string,
+    readonly latestReviewMessageId?: string,
   ) {
     super(message);
   }
@@ -196,7 +198,9 @@ export class CargoClient {
         (body && typeof body === "object" && "message" in body && typeof body.message === "string" && body.message) ||
         response.statusText;
 
-      throw new CargoApiError(`${response.status} on ${path}: ${message}`, response.status);
+      const latestReviewMessageId = typeof body?.latest_review_message_id === "string"
+        ? body.latest_review_message_id : undefined;
+      throw new CargoApiError(`${response.status} on ${path}: ${message}`, response.status, message, latestReviewMessageId);
     }
 
     return body;

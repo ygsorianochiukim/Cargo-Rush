@@ -35,15 +35,24 @@ class MarketingDiscordReviewController extends ApiController
         abort_unless($input['reviewer_id'] === $settings['reviewer_id']
             && $input['channel_id'] === MarketingProfile::query()->value('discord_channel_id'), 403);
 
-        [$post, $previous] = DB::transaction(function () use ($draft, $input, $facebook, $settings): array {
+        $review = DB::transaction(function () use ($draft, $input, $facebook, $settings): array|JsonResponse {
             $post = MarketingDraft::query()->with('plan')->lockForUpdate()->findOrFail($draft);
-            abort_unless($post->plan?->status === 'ready' && $facebook->enabled($settings) && $settings['page_id'] === $post->plan->facebook_page_id
-                && $post->plan->discord_channel_id === $input['channel_id']
-                && $post->discord_review_message_id === $input['message_id']
-                && $post->review_revision === (int) $input['revision']
-                && $post->publish_at !== null
-                && $post->image_path !== null, 409, 'Open the latest review for this day.');
+            abort_unless($facebook->enabled($settings), 409, 'Set up Facebook publishing in Marketing before reviewing this post.');
+            abort_unless($post->plan?->facebook_page_id === $settings['page_id'], 409,
+                'This plan belongs to a different Facebook Page. Create a new plan for the Page currently selected in Marketing.');
+            abort_unless($post->plan->discord_channel_id === $input['channel_id'], 409,
+                'This plan belongs to a different Discord channel. Create a new plan for the channel currently selected in Marketing.');
+            abort_unless($post->plan->status === 'ready' && $post->publish_at !== null && $post->image_path !== null,
+                409, 'This post is not ready for review. Check the plan in Marketing.');
             $previous = $post->review_status;
+            if ($post->discord_review_message_id !== $input['message_id'] || $post->review_revision !== (int) $input['revision']) {
+                $latest = in_array($previous, ['pending', 'rejected'], true) ? $post->discord_review_message_id : null;
+
+                return response()->json([
+                    'message' => $latest === null ? 'This review is no longer current. Check the plan in Marketing for its status.' : 'Open the latest review for this day.',
+                    'latest_review_message_id' => $latest,
+                ], 409);
+            }
             abort_unless($previous === 'pending' || ($previous === 'rejected' && $input['action'] === 'retry'),
                 409, 'This post has already been reviewed or is being regenerated.');
             abort_if(in_array($input['action'], ['confirm', 'retry'], true) && $post->publish_at->lte(now()), 409, 'The scheduled time for this day has passed.');
@@ -61,6 +70,10 @@ class MarketingDiscordReviewController extends ApiController
 
             return [$post, $previous];
         });
+        if ($review instanceof JsonResponse) {
+            return $review;
+        }
+        [$post, $previous] = $review;
 
         if ($input['action'] === 'post_now') {
             try {
