@@ -108,7 +108,9 @@ class MarketingImages
         $options = ['isRemoteEnabled' => false, 'isJavascriptEnabled' => false];
         if ($cargoRush) {
             $cache = storage_path('framework/cache/marketing-fonts');
-            File::ensureDirectoryExists($cache);
+            // The web process and queue worker share this cache through the storage ACL.
+            File::ensureDirectoryExists($cache, 0775);
+            abort_unless(is_writable($cache), 502, 'The worker cannot write to the marketing font cache. Repair its storage permissions before retrying.');
             $options += ['fontDir' => $cache, 'fontCache' => $cache];
         }
         $pdf = Pdf::setOptions($options, true);
