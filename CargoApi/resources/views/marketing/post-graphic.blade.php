@@ -16,8 +16,7 @@
         .headline { top: {{ $headlineTop }}pt; margin: 0; font-family: "{{ $headlineFont }}", sans-serif; font-size: {{ $headline['size'] }}pt; line-height: {{ $headline['lineHeight'] }}pt; font-weight: bold; font-style: {{ $headlineFont === 'Archivo' ? 'normal' : 'italic' }}; }
         .headline div { height: {{ $headline['lineHeight'] }}pt; white-space: nowrap; }
         .headline .emphasis { color: #ff6258; }
-        .cta { top: {{ $ctaTop }}pt; width: {{ $ctaWidth }}pt; padding: 6pt 12pt; margin: 0; font-size: {{ $cta['size'] }}pt; font-weight: bold; line-height: {{ $cta['lineHeight'] }}pt; background: #085bad; }
-        .cta div { height: {{ $cta['lineHeight'] }}pt; white-space: nowrap; }
+        .cta { bottom: {{ $ctaBottomInset }}pt; width: {{ $ctaWidth }}pt; padding: 6pt 12pt; margin: 0; font-size: {{ $cta['size'] }}pt; font-weight: bold; line-height: {{ $cta['lineHeight'] }}pt; overflow-wrap: break-word; background: #085bad; }
         .accent { height: 8pt; background: #ed4b41; }
         .diagonal { transform: skewX(-23deg); }
 
@@ -99,11 +98,7 @@
                 <div @class(['emphasis' => $loop->last && ! $loop->first])>{{ $line }}</div>
             @endforeach
         </div>
-        <div class="cta">
-            @foreach ($cta['lines'] as $line)
-                <div>{{ $line }}</div>
-            @endforeach
-        </div>
+        <p class="cta">{{ implode(' ', $cta['lines']) }}</p>
         @if ($contact)
             <footer class="contact">
                 <p>{{ $contact['email'] }} &nbsp;·&nbsp; {{ $contact['mobile'] }}</p>
