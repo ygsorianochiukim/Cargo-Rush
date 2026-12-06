@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import {
   OwnerCostKind,
@@ -7,10 +8,13 @@ import {
   OwnerStatementOwner,
 } from '../../models/finance/payables.model';
 import { FinanceService } from '../../services/finance/finance.service';
+import { IdentityService } from '../../services/identity/identity.service';
+import { truckOwnerSpec } from '../../services/trucker/truck-owner.form';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
+import { RecordDialog } from '../../shared/record-dialog';
 import { EmptyState, ErrorState, SkeletonRows } from '../../shared/states';
 import { OwnerHistoryList } from './owner-history-list';
 import { COST_KINDS, costWord, cutoffFormula, cutoffState, percent } from './owner-pay';
@@ -41,6 +45,11 @@ import { TableView } from '../../shared/table-view';
 })
 export class OwnerPayReportPage {
   private readonly finance = inject(FinanceService);
+  private readonly identity = inject(IdentityService);
+  private readonly recordDialog = inject(RecordDialog);
+  private readonly emailSpec = truckOwnerSpec(true);
+
+  protected readonly canEditEmails = computed(() => this.identity.can('truckers.manage'));
 
   protected readonly fmt = fmt;
   protected readonly costKinds = COST_KINDS;
@@ -92,7 +101,12 @@ export class OwnerPayReportPage {
   );
 
   constructor() {
+    this.recordDialog.savedFor(this.emailSpec).pipe(takeUntilDestroyed()).subscribe(() => this.load());
     this.load();
+  }
+
+  protected editEmails(owner: OwnerStatementOwner): void {
+    this.recordDialog.edit(this.emailSpec, { ...owner, phone: owner.phone ?? '' });
   }
 
   protected load(): void {

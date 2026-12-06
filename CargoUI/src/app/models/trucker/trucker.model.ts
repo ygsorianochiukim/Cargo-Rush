@@ -6,6 +6,8 @@ export interface TruckOwner {
   name: string;
   business_name: string | null;
   phone: string;
+  trip_ticket_email?: string | null;
+  billing_email?: string | null;
 }
 
 export interface Trucker extends TruckOwner {

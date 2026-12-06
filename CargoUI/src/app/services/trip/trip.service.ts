@@ -48,6 +48,10 @@ export class TripService {
     return this.api.blob(`trips/${id}/ticket.pdf`);
   }
 
+  emailPrintedTicket(id: string, printId: string): Observable<{ status: 'queued' | 'no_recipient' | 'mail_unavailable' }> {
+    return this.api.post(`trips/${id}/ticket/print`, { print_id: printId });
+  }
+
   history(id: string): Observable<TripHistoryEntry[]> {
     return this.api.get<TripHistoryEntry[]>(`trips/${id}/history`);
   }

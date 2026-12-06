@@ -5,7 +5,7 @@ import { TripTicket } from '../../models/trip/trip-ticket.model';
 import { TRIP_TYPE_LABELS } from '../../models/trip/trip.model';
 import { TripService } from '../../services/trip/trip.service';
 import { fmt } from '../../shared/format';
-import { FileDelivery, deliverFile } from '../../shared/save-file';
+import { FileDelivery, printFile, saveFile } from '../../shared/save-file';
 import { Icon } from '../../shared/icon';
 import { ErrorState, SkeletonRows } from '../../shared/states';
 
@@ -23,6 +23,7 @@ export class TripTicketPage {
   protected readonly failure = signal<string | null>(null);
   protected readonly saving = signal(false);
   protected readonly pdfError = signal<string | null>(null);
+  protected readonly ownerEmailStatus = signal<string | null>(null);
 
   protected readonly logo = computed(() => this.ticket()?.issuer.logo_url ?? 'brand/logo-mark.png');
   protected readonly tripType = computed(() => TRIP_TYPE_LABELS[this.ticket()?.trip.trip_type ?? 'normal']);
@@ -90,16 +91,31 @@ export class TripTicketPage {
 
     this.saving.set(true);
     this.pdfError.set(null);
+    this.ownerEmailStatus.set(null);
 
     this.trips.ticketPdf(this.id).subscribe({
       next: (blob) => {
-        deliverFile(mode, blob, `trip-ticket-${reference}.pdf`);
+        if (mode === 'print') {
+          printFile(blob, () => this.emailOwner());
+        } else {
+          saveFile(blob, `trip-ticket-${reference}.pdf`);
+        }
         this.saving.set(false);
       },
       error: () => {
         this.saving.set(false);
         this.pdfError.set('Could not prepare the PDF. Check the connection and try again.');
       },
+    });
+  }
+
+  private emailOwner(): void {
+    this.trips.emailPrintedTicket(this.id, crypto.randomUUID()).subscribe({
+      next: ({ status }) => {
+        if (status === 'queued') this.ownerEmailStatus.set('Truck owner email queued.');
+        if (status === 'mail_unavailable') this.ownerEmailStatus.set('Truck owner email requires outgoing mail setup.');
+      },
+      error: () => this.ownerEmailStatus.set('Could not queue the truck owner email.'),
     });
   }
 }

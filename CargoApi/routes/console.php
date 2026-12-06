@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Finance\Services\OwnerDocumentEmails;
 use App\Domain\Marketing\Jobs\PublishMarketingDraft;
 use App\Domain\Marketing\Jobs\ReviseMarketingDraft;
 use App\Domain\Marketing\Jobs\SyncMarketingInsights;
@@ -56,6 +57,12 @@ Schedule::command('cargo:payroll-drafts')->dailyAt('12:00')->timezone('Asia/Mani
 */
 Schedule::command('cargo:truck-rent')->dailyAt('00:15')->withoutOverlapping();
 Schedule::command('cargo:scheduled-expenses')->dailyAt('08:00')->timezone('Asia/Manila')->withoutOverlapping();
+
+Artisan::command('cargo:owner-billing-emails', function (): void {
+    app(OwnerDocumentEmails::class)->queueStatements(now('Asia/Manila'));
+})->purpose('Queue owner statements on their billing date');
+
+Schedule::command('cargo:owner-billing-emails')->hourly()->timezone('Asia/Manila')->withoutOverlapping();
 
 Schedule::call(function (): void {
     MarketingDraft::acrossCompanies()->where('review_status', 'scheduled')->where('publish_at', '<=', now())

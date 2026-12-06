@@ -90,10 +90,11 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
       { key: 'odometer_km', label: 'Odometer (km)', kind: 'number', min: 0 },
       {
         key: 'next_service_km',
-        label: 'Next service at (km)',
+        label: 'Next service at (km, optional)',
         kind: 'number',
+        blank: '',
         min: 0,
-        hint: 'Must be at or beyond the current odometer.',
+        hint: 'Leave blank if no service is scheduled. A new reading must be at or beyond the odometer.',
       },
       {
         key: 'driver_id',
@@ -201,7 +202,7 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
       truck_category_id: vehicle.truck_category_id ?? '',
       truck_size_id: vehicle.truck_size_id ?? '',
       odometer_km: vehicle.odometer_km,
-      next_service_km: vehicle.next_service_km,
+      next_service_km: vehicle.next_service_km || '',
       driver_id: vehicle.driver_id ?? '',
       status: vehicle.status,
       arrangement: vehicle.arrangement ?? 'owned',
