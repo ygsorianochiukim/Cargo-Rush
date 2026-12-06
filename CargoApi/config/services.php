@@ -33,6 +33,10 @@ return [
         'webhook_token' => env('INVOICE_EMAIL_WEBHOOK_TOKEN'),
     ],
 
+    'owner_email' => [
+        'transport' => env('OWNER_EMAIL_TRANSPORT', 'mail'),
+    ],
+
     'marketing' => [
         'pdftoppm' => env('MARKETING_PDFTOPPM'),
         'facebook_test_page_id' => env('MARKETING_FACEBOOK_TEST_PAGE_ID'),

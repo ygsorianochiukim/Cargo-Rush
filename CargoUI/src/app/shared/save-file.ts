@@ -21,7 +21,7 @@ export function saveDownload(response: HttpResponse<Blob>, fallback: string): vo
   saveFile(response.body, filename ?? fallback);
 }
 
-export function printFile(blob: Blob): void {
+export function printFile(blob: Blob, onPrintRequested?: () => void): void {
   const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
   const frame = document.createElement('iframe');
 
@@ -33,15 +33,19 @@ export function printFile(blob: Blob): void {
   frame.style.border = '0';
   frame.src = url;
 
-  frame.onload = () => {
-    frame.contentWindow?.focus();
-    frame.contentWindow?.print();
-
+  frame.addEventListener('load', () => {
     setTimeout(() => {
       frame.remove();
       URL.revokeObjectURL(url);
     }, 60_000);
-  };
+
+    const printWindow = frame.contentWindow;
+    if (!printWindow) return;
+
+    printWindow.focus();
+    printWindow.print();
+    onPrintRequested?.();
+  }, { once: true });
 
   document.body.appendChild(frame);
 }

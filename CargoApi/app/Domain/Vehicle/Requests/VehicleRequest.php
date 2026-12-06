@@ -16,19 +16,22 @@ class VehicleRequest extends ApiFormRequest
     public function rules(): array
     {
         $required = $this->requiredOnCreate();
+        $vehicle = $this->route('vehicle');
+        $plateRules = [$required, 'string', 'max:20'];
+
+        if ($vehicle === null || $this->input('plate') !== $vehicle->plate) {
+            $plateRules[] = Rule::unique('vehicles', 'plate')->ignore($vehicle);
+        }
 
         return [
-            'plate' => [
-                $required, 'string', 'max:20',
-                Rule::unique('vehicles', 'plate')->ignore($this->route('vehicle')),
-            ],
+            'plate' => $plateRules,
             'model' => [$required, 'string', 'max:80'],
             'registration_no' => [$required, 'string', 'max:60'],
             'capacity_kg' => [$required, 'integer', 'min:0', 'max:60000'],
             'status' => ['sometimes', Rule::in(StatusValue::values())],
             'driver_id' => ['nullable', 'string', 'exists:drivers,id'],
             'odometer_km' => ['sometimes', 'integer', 'min:0'],
-            'next_service_km' => ['sometimes', 'integer', 'min:0', 'gte:odometer_km'],
+            'next_service_km' => ['sometimes', 'integer', 'min:0'],
 
             'arrangement' => ['sometimes', Rule::in(VehicleArrangement::values())],
 
@@ -68,6 +71,18 @@ class VehicleRequest extends ApiFormRequest
         $validator->after(function ($validator): void {
             $vehicle = $this->route('vehicle');
 
+            if ($this->has('next_service_km') && ! $validator->errors()->hasAny(['next_service_km', 'odometer_km'])) {
+                $service = $this->integer('next_service_km');
+                $odometer = $this->integer('odometer_km', $vehicle?->odometer_km ?? 0);
+
+                if ($service > 0 && $service !== $vehicle?->next_service_km && $service < $odometer) {
+                    $validator->errors()->add(
+                        'next_service_km',
+                        'The next service reading must be at or beyond the current odometer.',
+                    );
+                }
+            }
+
             if ($validator->errors()->has('arrangement')) {
                 return;
             }
@@ -84,13 +99,6 @@ class VehicleRequest extends ApiFormRequest
                 );
             }
         });
-    }
-
-    public function messages(): array
-    {
-        return [
-            'next_service_km.gte' => 'The next service reading must be at or beyond the current odometer.',
-        ];
     }
 
     public function toData(): VehicleData

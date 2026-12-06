@@ -11,9 +11,10 @@ import { RecordDialog } from '../../shared/record-dialog';
 import { VehiclesPage } from './vehicles.page';
 
 it('offers a newly added owner when creating or editing a vehicle', async () => {
-  const owner = { id: 'new-owner', name: 'Ana Reyes', business_name: 'Reyes Hauling', phone: '09171234567' };
+  const owner = { id: 'new-owner', name: 'Ana Reyes', business_name: 'Reyes Hauling', phone: '09171234567',
+    trip_ticket_email: 'tickets@example.com', billing_email: 'billing@example.com' };
   const vehicle = { id: 'truck', plate: 'NCR 4412', model: 'Isuzu', arrangement: 'owned', status: 'available',
-    capacity_kg: 4000, registration_no: 'LTO-4412', odometer_km: 0, next_service_km: 10000, km_to_service: 10000 };
+    capacity_kg: 4000, registration_no: 'LTO-4412', odometer_km: 120000, next_service_km: 0, km_to_service: -120000 };
   const vehicleUpdate = vi.fn(() => of(vehicle));
   const empty = () => of({ data: [] });
   TestBed.configureTestingModule({ providers: [
@@ -40,7 +41,14 @@ it('offers a newly added owner when creating or editing a vehicle', async () => 
   fixture.detectChanges();
   expect(fixture.nativeElement.querySelector('table').textContent).toContain(owner.name);
 
+  click('Edit owner');
+  expect(dialog.spec()!.toForm?.(dialog.record())).toMatchObject({
+    trip_ticket_email: 'tickets@example.com',
+    billing_email: 'billing@example.com',
+  });
+
   click('Vehicles');
+  expect(fixture.nativeElement.textContent).toContain('Not scheduled');
   for (const form of ['New vehicle', 'Edit']) {
     click(form);
     const field = dialog.spec()!.fields.find((item) => item.key === 'owner_trucker_id');
@@ -48,5 +56,10 @@ it('offers a newly added owner when creating or editing a vehicle', async () => 
   }
   const spec = dialog.spec()!;
   spec.save(spec.toPayload({ ...spec.toForm?.(vehicle), owner_trucker_id: owner.id }), vehicle.id).subscribe();
-  expect(vehicleUpdate).toHaveBeenCalledWith(vehicle.id, expect.objectContaining({ owner_trucker_id: owner.id }));
+  expect(spec.toForm?.(vehicle)['next_service_km']).toBe('');
+  expect(vehicleUpdate).toHaveBeenCalledWith(vehicle.id, expect.objectContaining({
+    plate: vehicle.plate,
+    next_service_km: 0,
+    owner_trucker_id: owner.id,
+  }));
 });

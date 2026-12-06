@@ -319,6 +319,7 @@ Route::prefix('v1')->group(function (): void {
         // The Official Trip Ticket and the dispatch checklist, filled in for printing.
         Route::get('trips/{trip}/ticket', [TripController::class, 'ticket'])->middleware('permission:trips.view');
         Route::get('trips/{trip}/ticket.pdf', [TripController::class, 'ticketPdf'])->middleware('permission:trips.view');
+        Route::post('trips/{trip}/ticket/print', [TripController::class, 'emailPrintedTicket'])->middleware('permission:trips.view');
         Route::get('trips/{trip}/history', [TripController::class, 'history'])->middleware('permission:trips.view');
         Route::get('trips/{trip}/costs', [TripController::class, 'costs'])->middleware('permission:finance.view,expenses.view');
 
@@ -659,7 +660,8 @@ Route::prefix('v1')->group(function (): void {
          * the phone.
          */
         Route::middleware('permission:truckers.manage')->group(function (): void {
-            Route::post('truckers/owners', [TruckerController::class, 'storeOwner']);
+            Route::post('truckers/owners', [TruckerController::class, 'storeOwner'])->name('truckers.owners.store');
+            Route::patch('truckers/{trucker}/owner', [TruckerController::class, 'updateOwner'])->name('truckers.owners.update');
             Route::post('truckers/{trucker}/approve', [TruckerController::class, 'approve']);
             Route::post('truckers/{trucker}/suspend', [TruckerController::class, 'suspend']);
             Route::post('truckers/{trucker}/wallet', [TruckerController::class, 'settle']);

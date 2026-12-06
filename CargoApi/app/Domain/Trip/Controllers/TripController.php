@@ -8,6 +8,7 @@ use App\Domain\Customer\DTO\CustomerData;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Customer\Services\CustomerService;
 use App\Domain\Delivery\DTO\ProofData;
+use App\Domain\Finance\Services\OwnerDocumentEmails;
 use App\Domain\Printing\Printables\TripTicketPrintable;
 use App\Domain\Printing\Services\PrintRenderer;
 use App\Domain\Shared\Enums\StatusValue;
@@ -60,6 +61,13 @@ class TripController extends ApiController
     public function ticket(Trip $trip, TripTicketService $tickets): JsonResponse
     {
         return $this->payload($tickets->build($trip));
+    }
+
+    public function emailPrintedTicket(Request $request, Trip $trip, OwnerDocumentEmails $emails): JsonResponse
+    {
+        $validated = $request->validate(['print_id' => ['required', 'uuid']]);
+
+        return $this->payload(['status' => $emails->queueTicket($trip, $validated['print_id'])]);
     }
 
     public function ticketPdf(

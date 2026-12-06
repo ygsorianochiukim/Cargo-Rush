@@ -53,16 +53,36 @@ class TruckerController extends ApiController
 
     public function storeOwner(Request $request): JsonResponse
     {
-        $details = $request->validate([
-            'name' => ['required', 'string', 'max:160'],
-            'business_name' => ['nullable', 'string', 'max:160'],
-            'phone' => ['nullable', 'string', 'max:40'],
-        ]);
+        $details = $this->validateOwner($request, true);
 
         $details['phone'] ??= '';
         $owner = Trucker::create([...$details, 'status' => StatusValue::Active, 'is_online' => false]);
 
         return $this->item(new TruckerResource($owner->refresh()), status: 201);
+    }
+
+    public function updateOwner(Request $request, Trucker $trucker): JsonResponse
+    {
+        $trucker->update($this->validateOwner($request, false));
+
+        return $this->item(new TruckerResource($trucker->refresh()));
+    }
+
+    private function validateOwner(Request $request, bool $creating): array
+    {
+        $details = $request->validate([
+            'name' => [...($creating ? [] : ['sometimes']), 'required', 'string', 'max:160'],
+            'business_name' => ['nullable', 'string', 'max:160'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'trip_ticket_email' => ['nullable', 'email', 'max:254'],
+            'billing_email' => ['nullable', 'email', 'max:254'],
+        ]);
+
+        if (array_key_exists('phone', $details)) {
+            $details['phone'] ??= '';
+        }
+
+        return $details;
     }
 
     public function approve(Trucker $trucker): JsonResponse
