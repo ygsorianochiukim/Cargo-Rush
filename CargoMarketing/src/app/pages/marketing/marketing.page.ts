@@ -4,12 +4,13 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Observable, finalize } from 'rxjs';
+import { Observable, finalize, firstValueFrom } from 'rxjs';
 
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
 import { MarketingContact, PostContact, postCaption } from './post-contact';
+import { addTruckLogo } from './truck-logo';
 
 interface Brand {
   mission: string;
@@ -40,6 +41,7 @@ interface Draft {
 interface MarketingWorkspace {
   contact?: MarketingContact | null;
   brand: Brand | null;
+  brand_guide?: Brand | null;
   ai_configured: boolean;
   drafts: Draft[];
 }
@@ -57,6 +59,7 @@ export class MarketingPage {
   protected readonly contact = signal<MarketingContact | null>(null);
 
   protected readonly savedBrand = signal<Brand | null>(null);
+  protected readonly brandGuide = signal<Brand | null>(null);
   protected readonly brand = signal<Brand>({ mission: '', vision: '', voice: '', audience: '', guidelines: null });
   protected readonly brandFields = [
     { key: 'mission', label: 'Mission', max: 1000, required: true },
@@ -84,6 +87,7 @@ export class MarketingPage {
   protected readonly imageLoading = signal(false);
   protected readonly imageLoadError = signal(false);
   protected readonly imageError = signal('');
+  protected readonly placingLogo = signal(false);
   protected readonly imagePreview = computed(() => {
     const change = this.imageEdit();
     if (change === 'remove') return null;
@@ -137,8 +141,10 @@ export class MarketingPage {
   }
 
   protected load(): void {
-    this.request('load', this.api.get<MarketingWorkspace>('marketing'), ({ brand, ai_configured, drafts, contact }) => {
-      if (brand) this.brand.set(brand);
+    this.request('load', this.api.get<MarketingWorkspace>('marketing'), ({ brand, brand_guide, ai_configured, drafts, contact }) => {
+      this.brandGuide.set(brand_guide ?? null);
+      const profile = brand ?? (this.brandOnly ? brand_guide : null);
+      if (profile) this.brand.set(profile);
       this.savedBrand.set(brand);
       this.configured.set(ai_configured);
       this.contact.set(contact ?? null);
@@ -159,6 +165,11 @@ export class MarketingPage {
 
   protected changeBrand(key: keyof Brand, value: string): void {
     this.brand.update((brand) => ({ ...brand, [key]: value }));
+  }
+
+  protected applyBrandGuide(): void {
+    const guide = this.brandGuide();
+    if (guide) this.brand.set(guide);
   }
 
   protected saveBrand(): void {
@@ -222,6 +233,27 @@ export class MarketingPage {
     const change = this.imageEdit();
     if (change && change !== 'remove') URL.revokeObjectURL(change.url);
     this.imageEdit.set(null);
+    this.placingLogo.set(false);
+  }
+
+  protected async placeTruckLogo(photo: HTMLImageElement, event: MouseEvent): Promise<void> {
+    if (!this.placingLogo() || !photo.naturalWidth || this.busy()) return;
+    const source = this.imagePreview();
+    const bounds = photo.getBoundingClientRect();
+    const x = event.detail === 0 ? .5 : (event.clientX - bounds.left) / bounds.width;
+    const y = event.detail === 0 ? .5 : (event.clientY - bounds.top) / bounds.height;
+    this.placingLogo.set(false);
+    this.imageError.set('');
+    try {
+      const logo = await firstValueFrom(this.api.blob('marketing/brand/truck-logo'));
+      if (this.imagePreview() !== source || this.busy()) return;
+      const file = await addTruckLogo(photo, logo, x, y);
+      if (this.imagePreview() !== source || this.busy()) return;
+      this.clearImageEdit();
+      this.imageEdit.set({ file, url: URL.createObjectURL(file) });
+    } catch {
+      this.imageError.set('Could not place the truck logo. Try reloading the photo.');
+    }
   }
 
   protected saveDraft(): void {

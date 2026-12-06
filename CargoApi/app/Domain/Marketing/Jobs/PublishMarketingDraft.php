@@ -49,7 +49,7 @@ class PublishMarketingDraft implements ShouldBeUnique, ShouldQueue
                 return;
             }
             if ($draft->plan !== null && ($company = $tenant->company()) !== null) {
-                $images->ensureContactFooter($company, $draft->plan, $draft);
+                $images->ensureCurrentBranding($company, $draft->plan, $draft);
             }
             $id = $facebook->publish($draft);
             $replacement = DB::transaction(function () use ($draft, $id): ?MarketingDraft {
