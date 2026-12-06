@@ -18,7 +18,12 @@ class OwnerDocument extends Mailable
         private readonly string $company,
         private readonly string $filename,
         private readonly string $pdf,
-    ) {}
+        private readonly ?string $copyTo = null,
+    ) {
+        if ($this->copyTo !== null) {
+            $this->cc($this->copyTo);
+        }
+    }
 
     public function envelope(): Envelope
     {
@@ -47,6 +52,7 @@ class OwnerDocument extends Mailable
             'event' => $event,
             'delivery_id' => $deliveryId,
             'to' => $recipient,
+            ...($this->copyTo === null ? [] : ['cc' => $this->copyTo]),
             'subject' => $this->heading,
             'message' => view($content->text, $content->with)->render(),
             'attachment' => [

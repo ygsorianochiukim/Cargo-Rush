@@ -174,7 +174,9 @@ export interface OwnerStatementOwner {
   business_name: string | null;
   phone: string | null;
   trip_ticket_email?: string | null;
+  trip_ticket_cc_email?: string | null;
   billing_email?: string | null;
+  billing_cc_email?: string | null;
   plates: string[];
   trucks: OwnerStatementTruck[];
   cutoffs: OwnerCutoff[];

@@ -26,7 +26,7 @@ class Trucker extends Model
 
     protected $fillable = [
         'user_id', 'name', 'business_name', 'phone', 'licence_no', 'licence_expiry',
-        'trip_ticket_email', 'billing_email',
+        'trip_ticket_email', 'trip_ticket_cc_email', 'billing_email', 'billing_cc_email',
         'status', 'is_online',
         'latitude', 'longitude', 'located_at', 'trips_completed',
     ];

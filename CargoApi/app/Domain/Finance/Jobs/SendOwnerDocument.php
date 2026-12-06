@@ -144,6 +144,7 @@ class SendOwnerDocument implements ShouldQueue
             $company,
             "trip-ticket-{$reference}.pdf",
             $pdf,
+            $owner->trip_ticket_cc_email,
         );
     }
 
@@ -188,6 +189,7 @@ class SendOwnerDocument implements ShouldQueue
             $company,
             $statement->filename($report, $cutoff),
             $statement->document($report, $cutoff)->output(),
+            $owner->billing_cc_email,
         );
     }
 

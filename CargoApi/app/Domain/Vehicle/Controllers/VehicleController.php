@@ -40,7 +40,10 @@ class VehicleController extends ApiController
     public function owners(Request $request): JsonResponse
     {
         $page = Trucker::query()->orderBy('name')->orderBy('id')
-            ->paginate($this->perPage($request), ['id', 'name', 'business_name', 'phone', 'trip_ticket_email', 'billing_email']);
+            ->paginate($this->perPage($request), [
+                'id', 'name', 'business_name', 'phone',
+                'trip_ticket_email', 'trip_ticket_cc_email', 'billing_email', 'billing_cc_email',
+            ]);
 
         return $this->payload($page->items(), [
             'page' => $page->currentPage(),

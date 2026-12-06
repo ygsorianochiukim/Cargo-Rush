@@ -43,8 +43,18 @@
                     <td class="px-4 py-3 font-semibold">{{ owner.name }}</td>
                     <td class="px-4 py-3">{{ owner.business_name || '—' }}</td>
                     <td class="px-4 py-3">{{ owner.phone || '—' }}</td>
-                    <td class="px-4 py-3">{{ owner.trip_ticket_email || '—' }}</td>
-                    <td class="px-4 py-3">{{ owner.billing_email || '—' }}</td>
+                    <td class="px-4 py-3">
+                      {{ owner.trip_ticket_email || '—' }}
+                      @if (owner.trip_ticket_cc_email) {
+                        <div class="text-xs text-cr-muted">CC {{ owner.trip_ticket_cc_email }}</div>
+                      }
+                    </td>
+                    <td class="px-4 py-3">
+                      {{ owner.billing_email || '—' }}
+                      @if (owner.billing_cc_email) {
+                        <div class="text-xs text-cr-muted">CC {{ owner.billing_cc_email }}</div>
+                      }
+                    </td>
                     @if (canAddOwner()) {
                       <td class="px-4 py-3 text-right">
                         <button type="button" class="whitespace-nowrap rounded-control border border-cr-line px-3 py-1.5 font-semibold text-cr-blue hover:bg-cr-tint"
