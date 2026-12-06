@@ -45,7 +45,7 @@ fail() { printf '\033[1;31m!!!\033[0m %s\n' "$*" >&2; exit 1; }
 # Keys the deploy job sets from GitHub (see "Render .env overrides" in
 # .github/workflows/deploy.yml). Each KEY=VALUE replaces that key's line in
 # shared/.env, or is appended if the key is new. Later override lines win.
-# Production marketing defaults are added only when the key is absent from
+# Production defaults are added only when the key is absent from
 # both shared/.env and the GitHub overrides.
 OVERRIDES="$RELEASE_DIR/env.overrides"
 if [ -f "$OVERRIDES" ] || [ "$ENV_NAME" = production ]; then
@@ -71,6 +71,7 @@ if [ -f "$OVERRIDES" ] || [ "$ENV_NAME" = production ]; then
     END {
       for (i = 1; i <= n; i++) if (!(order[i] in done)) print val[order[i]]
       if (environment == "production") {
+        default_value("OWNER_EMAIL_TRANSPORT", "n8n")
         default_value("MARKETING_FACEBOOK_TEST_PAGE_ID", "842180178984507")
         default_value("MARKETING_FACEBOOK_TEST_COMPANY_ID", "01m3rbjg5gz2a183am7n069kc7")
         default_value("MARKETING_PUBLISH_TIME", "09:00")
