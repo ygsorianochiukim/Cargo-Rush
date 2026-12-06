@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Marketing\Controllers;
 
 use App\Domain\Assistant\Models\AssistantSetting;
+use App\Domain\Identity\Models\Position;
 use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Marketing\Models\MarketingPlan;
@@ -14,14 +15,20 @@ use App\Domain\Marketing\Services\MarketingContact;
 use App\Domain\Marketing\Services\MarketingFacebook;
 use App\Domain\Marketing\Services\MarketingGenerator;
 use App\Domain\Marketing\Services\MarketingImages;
+use App\Domain\Shared\Enums\PayBasis;
+use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
@@ -29,14 +36,29 @@ class MarketingController extends ApiController
 {
     public function __construct(private readonly MarketingGenerator $generator) {}
 
-    public function index(Tenant $tenant): JsonResponse
+    public function index(Request $request, Tenant $tenant, MarketingFacebook $facebook): JsonResponse
     {
+        $drafts = MarketingDraft::query()->whereNull('marketing_plan_id');
+        match ($request->query('kind')) {
+            'hiring' => $drafts->whereNotNull('content->hiring'),
+            'marketing' => $drafts->whereNull('content->hiring'),
+            default => $drafts,
+        };
+
+        $publishing = $request->query('kind') === 'hiring' ? $facebook->configurationFor($tenant->id()) : null;
+
         return $this->payload([
+            'company_name' => $tenant->company()?->name,
             'contact' => MarketingContact::forCompany($tenant->company()),
             'brand' => MarketingProfile::query()->first()?->brand,
             'brand_guide' => MarketingBrand::appliesTo($tenant->company()?->name) ? MarketingBrand::profile() : null,
             'ai_configured' => $this->generator->configured(AssistantSetting::query()->first()),
-            'drafts' => MarketingDraft::query()->whereNull('marketing_plan_id')->latest('updated_at')->latest('id')->limit(25)->get()->all(),
+            'hiring_graphics_available' => app(MarketingImages::class)->available(),
+            'hiring_facebook_page' => $publishing !== null && $facebook->pageConfigured($publishing) ? $publishing['page_id'] : null,
+            'hiring_visuals' => MarketingImages::HIRING_VISUALS,
+            'hiring_positions' => Position::query()->active()->orderBy('name')
+                ->get(['id', 'name', 'job_description', 'qualifications'])->map->hiringDetails(),
+            'drafts' => $drafts->latest('updated_at')->latest('id')->limit(25)->get()->all(),
         ]);
     }
 
@@ -135,7 +157,14 @@ class MarketingController extends ApiController
     {
         abort_if($draft->marketing_plan_id !== null, 409, 'Five-day plan drafts are fixed for review.');
 
-        $content = $request->validate(MarketingGenerator::contentRules());
+        $rules = MarketingGenerator::contentRules();
+        if (isset($draft->content['hiring'])) {
+            $rules['caption'] = ['required', 'string', 'max:3500'];
+        }
+        $content = $request->validate($rules);
+        if (isset($draft->content['hiring'])) {
+            $content['hiring'] = $draft->content['hiring'];
+        }
         $request->validate([
             'image' => ['sometimes', 'required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'remove_image' => ['sometimes', 'boolean'],
@@ -143,22 +172,21 @@ class MarketingController extends ApiController
 
         $file = $request->file('image');
         $remove = $request->boolean('remove_image');
-        if ($file === null && ! $remove) {
-            $draft->update(['content' => $content]);
-
-            return $this->payload($draft->refresh()->toArray());
-        }
-
         $path = $file?->store('marketing/'.$draft->company_id, 'local');
         abort_if($path === false, 503, 'The image could not be stored. Please try again.');
         $disk = Storage::disk('local');
 
         try {
-            [$draft, $previous] = DB::transaction(function () use ($draft, $content, $path): array {
+            [$draft, $previous] = DB::transaction(function () use ($draft, $content, $path, $remove): array {
                 $current = MarketingDraft::query()->lockForUpdate()->findOrFail($draft->id);
-                $previous = $current->image_path;
+                abort_if(isset($current->content['hiring']) && $current->review_status !== null, 409,
+                    'This hiring draft is locked for Facebook publishing.');
+                $replaceImage = $path !== null || $remove;
+                $previous = $replaceImage ? $current->image_path : null;
                 $current->content = $content;
-                $current->image_path = $path;
+                if ($replaceImage) {
+                    $current->image_path = $path;
+                }
                 $current->save();
 
                 return [$current, $previous];
@@ -178,6 +206,36 @@ class MarketingController extends ApiController
         return $this->payload($draft->toArray());
     }
 
+    public function publishHiring(Request $request, MarketingDraft $draft, MarketingFacebook $facebook): JsonResponse
+    {
+        abort_unless($draft->marketing_plan_id === null && isset($draft->content['hiring']), 404);
+        $input = $request->validate(['page_id' => ['required', 'string', 'regex:/\A[0-9]{5,20}\z/']]);
+        $settings = $facebook->configurationFor($draft->company_id);
+        abort_unless($facebook->pageConfigured($settings) && $settings['page_id'] === $input['page_id'], 409,
+            'The Facebook Page settings changed. Reload Hiring and check the destination.');
+
+        $current = DB::transaction(function () use ($draft): MarketingDraft {
+            $current = MarketingDraft::query()->lockForUpdate()->findOrFail($draft->id);
+            abort_if($current->review_status !== null || $current->facebook_post_id !== null, 409,
+                'This hiring draft already has a publishing attempt. Check its status before posting.');
+            abort_unless($current->image_path !== null && Storage::disk('local')->exists($current->image_path), 422,
+                'Save a poster image with this draft before publishing.');
+            $current->update(['review_status' => 'publishing']);
+
+            return $current;
+        });
+
+        try {
+            $id = $facebook->publish($current, $input['page_id']);
+            $current->forceFill(['review_status' => 'published', 'facebook_post_id' => $id])->saveOrFail();
+        } catch (Throwable $error) {
+            report($error);
+            $current->update(['review_status' => 'publish_failed']);
+        }
+
+        return $this->payload($current->toArray());
+    }
+
     public function draftImage(MarketingDraft $draft, Tenant $tenant, MarketingImages $images): StreamedResponse
     {
         if ($draft->marketing_plan_id !== null && in_array($draft->review_status, [null, 'pending', 'scheduled'], true)
@@ -193,5 +251,192 @@ class MarketingController extends ApiController
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    public function hiringDraft(Request $request, Tenant $tenant, MarketingImages $images): JsonResponse
+    {
+        $input = $request->validate([
+            'position_id' => ['required_without:position_ids', 'prohibits:position_ids', 'ulid'],
+            'position_ids' => ['required_without:position_id', 'array', 'list', 'min:1', 'max:3'],
+            'position_ids.*' => ['required', 'ulid', 'distinct:ignore_case'],
+            'job_title' => ['nullable', 'string', 'max:80'],
+            'location' => ['required', 'string', 'max:80'],
+            'schedule' => ['nullable', 'string', 'max:80'],
+            'apply' => ['required', 'string', 'max:150'],
+            'urgent' => ['sometimes', 'boolean'],
+            'visual' => ['sometimes', 'required', 'string', Rule::in(array_keys(MarketingImages::HIRING_VISUALS))],
+            'pay_basis' => ['nullable', 'required_with:pay_amount', Rule::enum(PayBasis::class)],
+            'pay_amount' => ['nullable', 'numeric', 'decimal:0,2', 'min:0.01', 'max:10000000'],
+            'allowance_offered' => ['sometimes', 'boolean'],
+            'allowance_amount' => ['nullable', 'prohibited_unless:allowance_offered,true', 'numeric', 'decimal:0,2', 'min:0.01', 'max:10000000'],
+            'allowance_basis' => ['nullable', 'prohibited_unless:allowance_offered,true', Rule::enum(PayBasis::class)],
+            'benefits' => ['nullable', 'string', 'max:350'],
+        ]);
+        $positionIds = $input['position_ids'] ?? [$input['position_id']];
+        $positionsById = Position::query()->active()->whereKey($positionIds)->get()->keyBy('id');
+        $positions = collect($positionIds)->map(fn (string $id) => $positionsById->get($id));
+        if ($positions->contains(null)) {
+            $field = isset($input['position_ids']) ? 'position_ids' : 'position_id';
+            throw ValidationException::withMessages([$field => 'Choose active positions from your company.']);
+        }
+        $multiple = $positions->count() > 1;
+        $position = $positions->first();
+
+        $company = $tenant->company();
+        $name = MarketingBrand::appliesTo($company->name) ? 'Cargorush Trucking Services' : $company->name;
+        $compensation = $this->hiringCompensation($input);
+        $jobTitle = Str::squish($input['job_title'] ?? '');
+        $roleNames = $positions->pluck('name')->implode(' • ');
+        $title = $jobTitle !== '' ? $jobTitle : ($multiple && mb_strlen($roleNames) > 48 ? 'Multiple openings' : $roleNames);
+        $hiring = [
+            'position_id' => $multiple ? null : $position->id,
+            'positions' => $positions->map->hiringDetails()->all(),
+            'job_title' => $jobTitle,
+            'qualifications' => $multiple ? [] : ($position->qualifications ?? []),
+            'location' => Str::squish($input['location']),
+            'schedule' => Str::squish($input['schedule'] ?? ''),
+            'apply' => Str::squish($input['apply']),
+            'urgent' => $input['urgent'] ?? false,
+            'visual' => $input['visual'] ?? 'worker',
+            'compensation' => $compensation,
+            'pay_basis' => $input['pay_basis'] ?? null,
+            'pay_amount' => isset($input['pay_amount']) ? (float) $input['pay_amount'] : null,
+            'allowance_offered' => $input['allowance_offered'] ?? false,
+            'allowance_amount' => isset($input['allowance_amount']) ? (float) $input['allowance_amount'] : null,
+            'allowance_basis' => $input['allowance_basis'] ?? null,
+            'responsibilities' => $multiple ? '' : ($position->job_description ?? ''),
+            'benefits' => Str::squish($input['benefits'] ?? ''),
+        ];
+        $heading = $hiring['urgent'] ? 'Urgent hiring' : 'We’re hiring';
+        $roleSections = $multiple ? $positions->map(fn (Position $role) => implode("\n", array_filter([
+            $role->name,
+            $role->job_description,
+            $this->qualificationLines($role->qualifications ?? []),
+        ])))->all() : [];
+        $caption = array_filter([
+            $multiple ? "Find your next role with {$name}. We're hiring for the positions below." : "Join the team at {$name}.",
+            ...$roleSections,
+            $hiring['responsibilities'],
+            $compensation,
+            $hiring['benefits'] === '' ? '' : "Additional benefits: {$hiring['benefits']}",
+            "Based in {$hiring['location']}".($hiring['schedule'] === '' ? '' : "\nHiring schedule: {$hiring['schedule']}"),
+            $this->qualificationLines($hiring['qualifications']),
+        ], fn (string $line): bool => $line !== '');
+        $draft = new MarketingDraft([
+            'topic' => $title,
+            'content' => [
+                'format' => 'photo',
+                'hook' => "{$heading} | {$title}",
+                'caption' => implode("\n\n", $caption),
+                'cta' => 'Apply now: '.$hiring['apply'],
+                'visual_brief' => 'CargoRush hiring graphic with the position, qualifications, and application details.',
+                'image_scene' => 'depot',
+                'hiring' => $hiring,
+            ],
+        ]);
+        $path = 'marketing/'.$company->id.'/hiring-'.Str::ulid().'.jpg';
+        $disk = Storage::disk('local');
+        $graphic = $images->render($company, $draft);
+        abort_unless($disk->put($path, $graphic), 502, 'The hiring graphic could not be saved.');
+        try {
+            $draft->forceFill(['image_path' => $path])->saveOrFail();
+        } catch (Throwable $error) {
+            $disk->delete($path);
+            throw $error;
+        }
+
+        return $this->payload($draft->toArray())->setStatusCode(201);
+    }
+
+    private function qualificationLines(array $qualifications): string
+    {
+        return $qualifications === [] ? '' : "Qualifications\n• ".implode("\n• ", $qualifications);
+    }
+
+    public function hiringPhoto(Request $request, Tenant $tenant, MarketingImages $images): Response
+    {
+        $input = $request->validate([
+            'visual' => ['sometimes', 'required', 'string', Rule::in(array_keys(MarketingImages::HIRING_VISUALS))],
+        ]);
+
+        return response($images->hiringPhoto($tenant->company(), $input['visual'] ?? 'worker'), headers: [
+            'Content-Type' => 'image/jpeg',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    public function lastHiringListing(Position $position): JsonResponse
+    {
+        abort_unless($position->status === StatusValue::Active, 404);
+
+        $draft = MarketingDraft::query()
+            ->whereNull('marketing_plan_id')->whereNotNull('content->hiring')
+            ->where(fn ($query) => $query->where('content->hiring->position_id', $position->id)
+                ->orWhere(fn ($legacy) => $legacy->whereNull('content->hiring->position_id')
+                    ->whereNull('content->hiring->positions')->where('topic', $position->name)))
+            ->latest()->latest('id')->first();
+        if ($draft === null) {
+            return $this->payload(['listing' => null]);
+        }
+
+        $hiring = $draft->content['hiring'];
+        if (! array_key_exists('pay_basis', $hiring)) {
+            $hiring += $this->previousHiringPay($hiring['compensation'] ?? '');
+        }
+
+        return $this->payload(['listing' => Arr::only($hiring, [
+            'job_title', 'location', 'schedule', 'apply', 'urgent', 'visual', 'benefits',
+            'pay_basis', 'pay_amount', 'allowance_offered', 'allowance_amount', 'allowance_basis',
+        ])]);
+    }
+
+    private function previousHiringPay(string $compensation): array
+    {
+        // Earlier drafts saved the generated pay line without separate form fields.
+        $fields = [];
+        $bases = [
+            'a trip' => 'per_trip', 'per-trip pay' => 'per_trip',
+            'a day' => 'daily', 'daily rate' => 'daily',
+            'a month' => 'monthly', 'monthly salary' => 'monthly',
+        ];
+        foreach (explode(' + ', mb_strtolower($compensation)) as $part) {
+            if (! preg_match('/\A(?:₱(?<amount>[\d,.]+) )?(?<label>allowance|per-trip pay|daily rate|monthly salary|a trip|a day|a month)(?: (?<basis>a trip|a day|a month))?\z/u', $part, $matches)) {
+                continue;
+            }
+            $amount = $matches['amount'] === '' ? null : (float) str_replace(',', '', $matches['amount']);
+            if ($matches['label'] === 'allowance') {
+                $fields['allowance_offered'] = true;
+                $fields['allowance_amount'] = $amount;
+                $fields['allowance_basis'] = $bases[$matches['basis'] ?? ''] ?? null;
+            } else {
+                $fields['pay_basis'] = $bases[$matches['label']];
+                $fields['pay_amount'] = $amount;
+            }
+        }
+
+        return $fields;
+    }
+
+    private function hiringCompensation(array $input): string
+    {
+        $pesos = static function (float $amount): string {
+            return '₱'.number_format($amount, $amount === floor($amount) ? 0 : 2);
+        };
+        $details = [];
+        if (isset($input['pay_basis'])) {
+            $basis = PayBasis::from($input['pay_basis']);
+            $details[] = isset($input['pay_amount'])
+                ? $pesos((float) $input['pay_amount']).' '.$basis->unit()
+                : match ($basis) {
+                    PayBasis::PerTrip => 'Per-trip pay',
+                    default => $basis->label(),
+                };
+        }
+        if ($input['allowance_offered'] ?? false) {
+            $allowance = isset($input['allowance_amount']) ? $pesos((float) $input['allowance_amount']).' allowance' : 'Allowance';
+            $details[] = $allowance.(isset($input['allowance_basis']) ? ' '.PayBasis::from($input['allowance_basis'])->unit() : '');
+        }
+
+        return implode(' + ', $details);
     }
 }

@@ -52,6 +52,7 @@ class NavigationSeeder extends Seeder
             ['emart', 'eMart', 'tag', '/emart', 550, false, true, 'Accounting', 'payroll.manage', null],
 
             ['employees', 'Employees', 'badge', '/employees', 600, false, true, 'People', 'hr.view', null],
+            ['job-positions', 'Job Positions', 'badge', '/job-positions', 605, false, true, 'People', 'hr.manage', null],
             ['applicants', 'Applicants', 'inbox', '/applicants', 610, false, true, 'People', 'hr.view', 'applicants.open'],
             ['time-off', 'Leave & Undertime', 'calendar', '/time-off', 620, false, true, 'People', 'hr.view', 'timeoff.open'],
             ['performance', 'Performance', 'gauge', '/performance', 630, false, true, 'People', 'hr.view', null],

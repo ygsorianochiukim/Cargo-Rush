@@ -305,6 +305,13 @@ export const routes: Routes = [
           import('./pages/employees/employees.page').then((m) => m.EmployeesPage),
       },
       {
+        path: 'job-positions',
+        title: 'Job Positions · Cargo Rush',
+        data: { title: 'Job Positions' },
+        loadComponent: () =>
+          import('./pages/job-positions/job-positions.page').then((m) => m.JobPositionsPage),
+      },
+      {
         path: 'employees/:employeeId',
         title: 'Employee Profile · Cargo Rush',
         data: { title: 'Employee Profile' },

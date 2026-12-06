@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Assistant\Services\AssistantService;
+use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
 use App\Domain\Marketing\Jobs\PublishMarketingDraft;
 use App\Domain\Marketing\Jobs\SyncMarketingInsights;
@@ -21,6 +22,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Mail\Mailer;
 use Illuminate\Mail\Message;
 use Illuminate\Mail\SentMessage;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Process;
@@ -49,6 +51,200 @@ beforeEach(function (): void {
         'cta' => 'Ask us for a quote.',
         'visual_brief' => 'Film a truck being loaded.',
     ];
+});
+
+it('creates a branded hiring draft from an active position in the current company', function (): void {
+    Storage::fake('local');
+    Http::fake();
+    $this->company->forceFill(['name' => 'Cargorush Trucking Services'])->saveOrFail();
+    $create = fn (string $key, string $status = 'active') => Position::create([
+        'key' => $key, 'name' => str($key)->replace('-', ' ')->title()->toString(), 'status' => $status,
+    ]);
+    $position = $create('delivery-helper');
+    $inactive = $create('retired-role', 'inactive');
+    $foreign = $this->asCompany($this->makeCompany('Another company'), fn () => $create('foreign-driver'));
+
+    $this->getJson('/api/v1/marketing')->assertOk()
+        ->assertJsonPath('data.company_name', 'Cargorush Trucking Services')
+        ->assertJsonPath('data.hiring_visuals.driver.label', 'Delivery driver')
+        ->assertJsonPath('data.hiring_visuals.warehouse.label', 'Warehouse crew')
+        ->assertJsonPath('data.hiring_visuals.office.label', 'Office staff')
+        ->assertJsonFragment(['id' => $position->id, 'name' => 'Delivery Helper'])
+        ->assertJsonMissing(['id' => $inactive->id])
+        ->assertJsonMissing(['id' => $foreign->id]);
+    $photo = $this->get('/api/v1/marketing/hiring/photo')->assertOk()
+        ->assertHeader('Content-Type', 'image/jpeg')->getContent();
+    expect(getimagesizefromstring($photo)[2])->toBe(IMAGETYPE_JPEG);
+    $driverPhoto = $this->get('/api/v1/marketing/hiring/photo?visual=driver')->assertOk()->getContent();
+    $warehousePhoto = $this->get('/api/v1/marketing/hiring/photo?visual=warehouse')->assertOk()->getContent();
+    $officePhoto = $this->get('/api/v1/marketing/hiring/photo?visual=office')->assertOk()
+        ->assertHeader('Content-Type', 'image/jpeg')->getContent();
+    expect(array_unique(array_map(fn (string $bytes): string => hash('sha256', $bytes), [
+        $photo, $driverPhoto, $warehousePhoto, $officePhoto,
+    ])))->toHaveCount(4);
+    $this->getJson('/api/v1/marketing/hiring/photo?visual=missing')->assertUnprocessable()->assertJsonValidationErrors('visual');
+
+    $url = '/api/v1/marketing/drafts/hiring';
+    $description = 'Assist with loading, unloading, and deliveries.';
+    $qualifications = ['Experience loading cargo is an advantage.'];
+    $input = [
+        'location' => 'Iponan, Cagayan de Oro City',
+        'schedule' => 'Monday to Friday, 10 AM to 3 PM',
+        'apply' => 'Email your resume to careers@example.com.',
+    ];
+    foreach ([$inactive, $foreign] as $unavailable) {
+        $this->postJson($url, [...$input, 'position_id' => $unavailable->id])
+            ->assertUnprocessable()->assertJsonValidationErrors('position_id');
+    }
+    ob_start();
+    imagejpeg(imagecreatetruecolor(1080, 1350));
+    $jpeg = ob_get_clean();
+    Process::fake(['*' => Process::result(output: $jpeg)]);
+    $input['position_id'] = $position->id;
+    $this->postJson($url, [...$input, 'pay_amount' => 550])
+        ->assertUnprocessable()->assertJsonValidationErrors('pay_basis');
+    $this->postJson($url, [...$input, 'allowance_offered' => false, 'allowance_amount' => 100])
+        ->assertUnprocessable()->assertJsonValidationErrors('allowance_amount');
+    $this->postJson($url, [...$input, 'pay_basis' => 'per_trip', 'allowance_offered' => true])
+        ->assertCreated()->assertJsonPath('data.topic', 'Delivery Helper')
+        ->assertJsonPath('data.content.hiring.qualifications', [])
+        ->assertJsonPath('data.content.hiring.compensation', 'Per-trip pay + Allowance');
+    $details = ['job_description' => $description, 'qualifications' => $qualifications];
+    $this->patchJson("/api/v1/job-positions/{$foreign->id}", $details)->assertNotFound();
+    $this->patchJson("/api/v1/job-positions/{$position->id}", $details)
+        ->assertOk()->assertJsonPath('data.qualifications', $qualifications);
+    $this->getJson('/api/v1/job-positions')->assertOk()
+        ->assertJsonFragment($details)->assertJsonMissing(['id' => $foreign->id]);
+    $this->getJson('/api/v1/marketing?kind=hiring')->assertOk()
+        ->assertJsonFragment($details);
+    $draft = $this->postJson($url, [
+        ...$input,
+        'job_title' => 'Truck  Helper',
+        'urgent' => true,
+        'visual' => 'office',
+        'pay_basis' => 'per_trip',
+        'pay_amount' => 550.50,
+        'allowance_offered' => true,
+        'allowance_amount' => 100,
+        'allowance_basis' => 'daily',
+        'benefits' => 'Paid training',
+    ])
+        ->assertCreated()
+        ->assertJsonPath('data.topic', 'Truck Helper')
+        ->assertJsonPath('data.content.hook', 'Urgent hiring | Truck Helper')
+        ->assertJsonPath('data.content.hiring.position_id', $position->id)
+        ->assertJsonPath('data.content.hiring.qualifications', $qualifications)
+        ->assertJsonPath('data.content.cta', 'Apply now: '.$input['apply'])
+        ->assertJsonPath('data.content.hiring.schedule', $input['schedule'])
+        ->assertJsonPath('data.content.hiring.visual', 'office')
+        ->assertJsonPath('data.content.hiring.compensation', '₱550.50 a trip + ₱100 allowance a day')
+        ->assertJsonPath('data.has_image', true)
+        ->json('data');
+    expect($draft['content']['caption'])
+        ->toContain('₱550.50 a trip + ₱100 allowance a day', 'Additional benefits: Paid training',
+            $description, $qualifications[0], 'Based in Iponan, Cagayan de Oro City');
+    $image = $this->get('/api/v1/marketing/drafts/'.$draft['id'].'/image')->assertOk()->streamedContent();
+    expect(array_slice(getimagesizefromstring($image), 0, 3))->toBe([1080, 1350, IMAGETYPE_JPEG]);
+    $this->putJson('/api/v1/marketing/drafts/'.$draft['id'], $this->draftContent)
+        ->assertOk()->assertJsonPath('data.content.hiring.urgent', true);
+    $marketing = MarketingDraft::create(['topic' => 'Freight', 'content' => $this->draftContent]);
+    $this->getJson('/api/v1/marketing?kind=hiring')->assertOk()
+        ->assertJsonCount(2, 'data.drafts')
+        ->assertJsonMissing(['id' => $marketing->id]);
+    $this->getJson('/api/v1/marketing?kind=marketing')->assertOk()
+        ->assertJsonCount(1, 'data.drafts')
+        ->assertJsonPath('data.drafts.0.id', $marketing->id);
+
+    $position->update(['name' => 'Fleet Helper']);
+    $this->getJson("/api/v1/marketing/hiring/positions/{$position->id}/last-listing")->assertOk()
+        ->assertJsonPath('data.listing.job_title', 'Truck Helper')
+        ->assertJsonPath('data.listing.visual', 'office')
+        ->assertJsonPath('data.listing.pay_amount', 550.5)
+        ->assertJsonPath('data.listing.allowance_basis', 'daily');
+    foreach ([$inactive, $foreign] as $unavailable) {
+        $this->getJson("/api/v1/marketing/hiring/positions/{$unavailable->id}/last-listing")->assertNotFound();
+    }
+
+    $legacy = $create('warehouse-assistant');
+    $legacyUrl = "/api/v1/marketing/hiring/positions/{$legacy->id}/last-listing";
+    $this->getJson($legacyUrl)->assertOk()->assertJsonPath('data.listing', null);
+    MarketingDraft::create([
+        'topic' => $legacy->name,
+        'content' => [...$this->draftContent, 'hiring' => [
+            'qualifications' => ['Can prepare outgoing loads.'],
+            'compensation' => '₱1,200.50 a trip + Allowance a day',
+        ]],
+    ]);
+    $this->getJson($legacyUrl)->assertOk()
+        ->assertJsonPath('data.listing.pay_basis', 'per_trip')
+        ->assertJsonPath('data.listing.pay_amount', 1200.5)
+        ->assertJsonPath('data.listing.allowance_offered', true)
+        ->assertJsonPath('data.listing.allowance_basis', 'daily');
+
+    $office = Position::query()->where('key', 'office-staff')->firstOrFail();
+    $office->update(['job_description' => 'Coordinate customer inquiries.', 'qualifications' => ['Experience with spreadsheets.']]);
+    $combined = Arr::except($input, ['position_id']);
+    $this->postJson($url, [...$combined, 'position_ids' => [$position->id, $foreign->id]])
+        ->assertUnprocessable()->assertJsonValidationErrors('position_ids');
+    $this->postJson($url, [...$combined, 'position_ids' => [$position->id, $position->id]])
+        ->assertUnprocessable()->assertJsonValidationErrors('position_ids.1');
+    $combinedDraft = $this->postJson($url, [...$combined, 'position_ids' => [$position->id, $office->id]])
+        ->assertCreated()
+        ->assertJsonPath('data.topic', 'Fleet Helper • Office Staff')
+        ->assertJsonPath('data.content.hiring.positions.0.id', $position->id)
+        ->assertJsonPath('data.content.hiring.positions.1.id', $office->id)
+        ->json('data');
+    expect($combinedDraft['content']['caption'])->toContain(
+        "Fleet Helper\n{$description}", $qualifications[0],
+        "Office Staff\nCoordinate customer inquiries.", 'Experience with spreadsheets.',
+    );
+    Http::assertNothingSent();
+});
+
+it('publishes a saved hiring draft to the confirmed Facebook Page only once', function (): void {
+    Storage::fake('local');
+    $page = '123456789012345';
+    config([
+        'services.marketing.facebook_test_company_id' => $this->company->id,
+        'services.marketing.facebook_test_page_id' => $page,
+        'services.marketing.facebook_test_page_token' => 'hiring-test-token',
+        'services.marketing.discord_reviewer_id' => null,
+    ]);
+    $draft = MarketingDraft::create([
+        'topic' => 'Truck Helper',
+        'content' => [
+            ...$this->draftContent,
+            'hook' => "We're hiring Truck Helpers",
+            'caption' => 'Assist with loading and deliveries.',
+            'cta' => 'Message this page to apply.',
+            'hiring' => ['position_id' => 'helper'],
+        ],
+    ]);
+    $url = "/api/v1/marketing/drafts/{$draft->id}/publish-hiring";
+    Http::preventStrayRequests();
+    Http::fake([
+        'https://graph.facebook.com/v27.0/me*' => Http::response(['id' => $page]),
+        "https://graph.facebook.com/v27.0/{$page}/photos" => Http::response(['post_id' => "{$page}_4567"]),
+    ]);
+    $this->getJson('/api/v1/marketing?kind=hiring')->assertOk()->assertJsonPath('data.hiring_facebook_page', $page);
+    $this->postJson($url, ['page_id' => '987654321987654'])->assertConflict();
+    $this->postJson($url, ['page_id' => $page])->assertUnprocessable();
+    Http::assertNothingSent();
+
+    ob_start();
+    imagejpeg(imagecreatetruecolor(5, 5));
+    Storage::disk('local')->put('marketing/hiring.jpg', ob_get_clean());
+    $draft->forceFill(['image_path' => 'marketing/hiring.jpg'])->saveOrFail();
+    $this->postJson($url, ['page_id' => $page])->assertOk()
+        ->assertJsonPath('data.review_status', 'published')
+        ->assertJsonPath('data.facebook_post_id', "{$page}_4567");
+    $this->postJson($url, ['page_id' => $page])->assertConflict();
+    $this->putJson("/api/v1/marketing/drafts/{$draft->id}", $this->draftContent)->assertConflict();
+    Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+        && str_contains($request->body(), 'Assist with loading and deliveries.')
+        && str_contains($request->body(), 'Message this page to apply.')
+        && ! str_contains($request->body(), 'Request a quote'));
+    Http::assertSentCount(2);
 });
 
 it('searches Google Places on demand without storing the results', function (): void {

@@ -1274,6 +1274,12 @@ Route::prefix('v1')->group(function (): void {
             Route::put('brand', [MarketingController::class, 'updateBrand']);
             Route::get('brand/truck-logo', [MarketingController::class, 'truckLogo']);
             Route::post('drafts', [MarketingController::class, 'generate'])->middleware('throttle:marketing-generation');
+            Route::post('drafts/hiring', [MarketingController::class, 'hiringDraft'])->middleware('throttle:marketing-generation');
+            Route::post('drafts/{draft}/publish-hiring', [MarketingController::class, 'publishHiring'])
+                ->whereUlid('draft')->middleware('throttle:30,1,marketing-hiring-publish');
+            Route::get('hiring/photo', [MarketingController::class, 'hiringPhoto']);
+            Route::get('hiring/positions/{position}/last-listing', [MarketingController::class, 'lastHiringListing'])
+                ->whereUlid('position');
             Route::put('drafts/{draft}', [MarketingController::class, 'updateDraft'])->whereUlid('draft');
             Route::get('drafts/{draft}/image', [MarketingController::class, 'draftImage'])->whereUlid('draft');
             Route::get('drafts/{draft}/leads', [MarketingLeadController::class, 'index'])->whereUlid('draft');
@@ -1452,6 +1458,8 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::middleware('permission:hr.manage')->group(function (): void {
+            Route::get('job-positions', [AccessController::class, 'hiringPositions']);
+            Route::patch('job-positions/{position}', [AccessController::class, 'updateHiringDetails']);
             Route::post('employees', [EmployeeController::class, 'store']);
             Route::match(['put', 'patch'], 'employees/{employee}', [EmployeeController::class, 'update']);
             Route::delete('employees/{employee}', [EmployeeController::class, 'destroy']);
