@@ -390,6 +390,7 @@ class TripService
                 'pricing_bracket_id' => null,
                 'fuel_adjustment_bp' => 0,
                 'fuel_surcharge_cents' => 0,
+                'diesel_price_cents' => null,
             ])->save();
 
             return;

@@ -86,6 +86,7 @@ final readonly class QuoteBreakdown
             'pricing_bracket_id' => $this->bracketId,
             'fuel_adjustment_bp' => $this->fuelAdjustmentBp,
             'fuel_surcharge_cents' => $this->fuelSurchargeCents,
+            'diesel_price_cents' => $this->dieselCents,
             'pricing_source' => $this->source,
             'pricing_note' => $this->reason,
         ];
