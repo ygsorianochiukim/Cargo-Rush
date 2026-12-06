@@ -84,6 +84,7 @@ it('emails only the linked owner when a trip ticket is printed', function (): vo
     app()->call([$job, 'handle']);
     Mail::assertSent(OwnerDocument::class, function (OwnerDocument $mail) use ($trip): bool {
         return $mail->hasTo('tickets@example.com')
+            && str_contains($mail->render(), "Route: CDI Cagayan → Dologon, Maramag\nPlate number: NCR 4412")
             && $mail->attachments()[0]->as === 'trip-ticket-'.$trip['reference'].'.pdf'
             && $mail->attachments()[0]->mime === 'application/pdf';
     });
@@ -126,6 +127,7 @@ it('sends the owner trip ticket through n8n while Laravel mail is set to log', f
         && $request->hasHeader('Idempotency-Key', $job->deliveryId)
         && $request['event'] === 'owner.trip_ticket.printed'
         && $request['to'] === 'tickets@example.com'
+        && str_contains($request['message'], "Route: CDI Cagayan → Dologon, Maramag\nPlate number: NCR 4412")
         && $request['attachment']['filename'] === 'trip-ticket-'.$trip['reference'].'.pdf'
         && str_starts_with(base64_decode($request['attachment']['base64']), '%PDF-'));
     $this->assertDatabaseHas('owner_document_deliveries', [

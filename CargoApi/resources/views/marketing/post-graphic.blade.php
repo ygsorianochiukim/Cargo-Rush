@@ -4,18 +4,16 @@
     <meta charset="utf-8">
     <style>
         @page { margin: 0; }
-        body { margin: 0; font-family: "DejaVu Sans", sans-serif; }
+        body { margin: 0; font-family: "{{ $bodyFont }}", "DejaVu Sans", sans-serif; }
         .sheet { position: relative; width: 810pt; height: 810pt; overflow: hidden; background: #07182e; color: #fff; }
         .photo, .scrim, .identity, .topic, .headline, .cta, .accent, .diagonal { position: absolute; }
         .photo { width: 810pt; left: 0; display: block; }
         .identity { top: 36pt; left: 52pt; }
         .logo { display: inline-block; padding: 6pt 12pt; }
         .logo img { max-width: 170pt; max-height: 43pt; vertical-align: middle; }
-        .logo .mark { width: 40pt; margin-right: 6pt; }
-        .wordmark { font-size: 17pt; font-weight: bold; color: #fff; vertical-align: middle; }
         .brand { margin: 0; font-size: 24pt; font-weight: bold; }
         .topic { margin: 0; font-size: 15pt; font-weight: bold; line-height: 1.18; }
-        .headline { margin: 0; font-size: {{ $size }}pt; line-height: 1.03; font-weight: bold; font-style: italic; }
+        .headline { margin: 0; font-family: "{{ $headlineFont }}", sans-serif; font-size: {{ $size }}pt; line-height: 1.03; font-weight: bold; font-style: {{ $headlineFont === 'Archivo' ? 'normal' : 'italic' }}; }
         .headline div { white-space: nowrap; }
         .headline .emphasis { color: #ff6258; }
         .cta { margin: 0; font-size: 20pt; font-weight: bold; line-height: 1.2; background: #085bad; }
@@ -39,8 +37,6 @@
         .dispatch .identity { left: 35pt; top: 43pt; }
         .dispatch .brand { color: #07182e; font-size: 21pt; width: 278pt; }
         .dispatch .logo { padding: 5pt 9pt; }
-        .dispatch .wordmark { font-size: 12pt; color: #07182e; }
-        .dispatch .logo .mark { width: 32pt; }
         .dispatch .topic { top: 144pt; left: 43pt; width: 281pt; color: #165b99; }
         .dispatch .headline { top: 203pt; left: 39pt; width: 302pt; color: #07182e; }
         .dispatch .headline .emphasis { color: #ae2924; }
@@ -71,19 +67,33 @@
         }
         .contact p { margin: 0; }
         .contact .website { color: #a8d7ff; font-size: 16pt; font-weight: bold; }
+
+        .cargorush { background: #103F70; }
+        .cargorush .logo { padding: 6pt 12pt; background: #DFF0FF; }
+        .cargorush .logo img { width: 230pt; max-width: none; max-height: none; }
+        .cargorush.hero .headline { top: 126pt; }
+        .cargorush.hero .scrim, .cargorush.route .scrim, .cargorush .contact { background: #103F70; }
+        .cargorush.dispatch .scrim { background: #DFF0FF; }
+        .cargorush.dispatch .headline { color: #1F1F1F; }
+        .cargorush.dispatch .headline .emphasis { color: #A11807; }
+        .cargorush .headline .emphasis { color: #FF8F7A; }
+        .cargorush .topic, .cargorush .contact .website { color: #8FD0FF; }
+        .cargorush.dispatch .topic { color: #15589C; }
+        .cargorush .cta, .cargorush .diagonal { background: #A11807; }
+        .cargorush.dispatch .diagonal, .cargorush .accent { background: #15589C; }
+        .cargorush .contact { border-color: #2B7AC9; }
     </style>
 </head>
 <body>
-    <main @class(['sheet', $layout, $scene, 'with-contact' => $contact !== null])>
-        <img class="photo" src="{{ $photo }}" alt="">
+    <main @class(['sheet', $layout, $scene, 'with-contact' => $contact !== null, 'cargorush' => $cargoRush])>
+        <img class="photo" src="{{ $photo }}" alt="{{ $truck ? 'Truck with the CargoRush Trucking Services logo on its trailer' : '' }}"
+            @if ($truck) style="left: {{ $truck['photo_left'] }}pt; width: {{ $truck['photo_width'] }}pt; height: auto;" @endif>
         <div class="scrim"></div>
         <div class="diagonal"></div>
         <div class="accent"></div>
         <header class="identity">
             @if ($logo)
                 <div class="logo"><img src="{{ $logo }}" alt="{{ $company }}"></div>
-            @elseif ($bundledMark)
-                <div class="logo"><img class="mark" src="{{ $bundledMark }}" alt=""><span class="wordmark">{{ $company }}</span></div>
             @else
                 <p class="brand">{{ $company }}</p>
             @endif

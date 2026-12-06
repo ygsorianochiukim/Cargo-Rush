@@ -317,6 +317,7 @@ it('reports website activity and the lead pipeline by Philippine day', function 
 });
 
 it('uses the saved brand and a current trend to generate editable drafts without exposing the key', function (): void {
+    $this->company->forceFill(['name' => 'Cargorush Logistics, Inc.'])->saveOrFail();
     $key = 'sk-test-marketing-key';
     $this->putJson('/api/v1/assistant/settings', ['llm_provider' => 'openai', 'api_key' => $key])->assertOk();
     $this->putJson('/api/v1/marketing/brand', $this->brand)->assertOk();
@@ -349,6 +350,9 @@ it('uses the saved brand and a current trend to generate editable drafts without
 
         return $request->hasHeader('Authorization', 'Bearer '.$key)
             && $brief['brand']['mission'] === $this->brand['mission']
+            && $brief['official_brand_guide']['company'] === 'Cargorush Logistics, Inc.'
+            && $brief['official_brand_guide']['tagline'] === 'Speed You Can Trust'
+            && str_contains($brief['official_brand_guide']['visuals'], 'Truck')
             && $brief['post_topic'] === 'Weekend hauling'
             && $brief['philippines_search_topics'] === ['Retail deliveries'];
     });
@@ -360,8 +364,11 @@ it('uses the saved brand and a current trend to generate editable drafts without
 
     $dashboard = $this->getJson('/api/v1/marketing')->assertOk()
         ->assertJsonPath('data.ai_configured', true)
+        ->assertJsonPath('data.brand.mission', $this->brand['mission'])
+        ->assertJsonPath('data.brand_guide.vision', 'Be the logistics partner Mindanao businesses turn to first for dependable, accountable cargo transport.')
         ->assertJsonCount(2, 'data.drafts');
     expect($dashboard->getContent())->not->toContain($key);
+    $this->get('/api/v1/marketing/brand/truck-logo')->assertOk()->assertHeader('Content-Type', 'image/png');
 });
 
 it('scopes brand and drafts to the signed-in company', function (): void {
@@ -491,6 +498,11 @@ it('reviews individual Discord days and publishes them immediately or at their s
     $reviewer = '222222222222222222';
     $page = '1234567890';
     config(['services.marketing.facebook_test_company_id' => null]);
+    config([
+        'services.marketing.leads_company_id' => $this->company->id,
+        'services.marketing.quote_webhook_token' => 'test-quote-token',
+        'services.marketing.quote_url' => 'https://www.cargorush-logistics.com/quote',
+    ]);
     AssistantSetting::query()->create(['llm_provider' => 'openai', 'llm_api_key' => 'sk-test-marketing', 'discord_token' => 'test-bot-token']);
     $this->putJson('/api/v1/marketing/brand', $this->brand)->assertOk();
     $this->putJson('/api/v1/marketing/plans/channel', ['channel_id' => $channel])->assertOk();
@@ -578,7 +590,7 @@ it('reviews individual Discord days and publishes them immediately or at their s
     expect($second->refresh()->topic)->toBe('Securely loading pallets')
         ->and($second->review_status)->toBe('pending')
         ->and($second->review_revision)->toBe(2)
-        ->and($second->image_path)->toEndWith('day-2-v2-contact.jpg')
+        ->and($second->image_path)->toEndWith('day-2-v2-trucking-panel-contact.jpg')
         ->and($second->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-06 08:30');
     expect(MarketingDraft::query()->findOrFail($drafts[2]['id'])->topic)->toBe('Idea 3');
     Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.openai.com/v1/chat/completions'
@@ -588,7 +600,7 @@ it('reviews individual Discord days and publishes them immediately or at their s
     Http::assertNotSent(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos');
     $originalSlot = $third->publish_at;
     $originalImage = $third->image_path;
-    $legacyImage = str_replace('-contact.jpg', '.jpg', $originalImage);
+    $legacyImage = str_replace('-trucking-panel-contact.jpg', '-trucking-contact.jpg', $originalImage);
     Storage::disk('local')->move($originalImage, $legacyImage);
     $third->forceFill(['image_path' => $legacyImage])->saveOrFail();
     $review($third, 'post_now')->assertOk()->assertJsonPath('data.status', 'published')->assertJsonPath('data.replacement_planned', true);
@@ -607,10 +619,15 @@ it('reviews individual Discord days and publishes them immediately or at their s
         && str_contains($request->body(), "marketing:{$replacement->id}:{$replacement->review_revision}:confirm"));
     Http::assertSent(fn (Request $request): bool => $request->url() === $graph.'/'.$page.'/photos'
         && str_contains($request->body(), 'Caption for day 3')
-        && str_contains($request->body(), '/marketing/click/'.$third->id.'/website?signature=')
+        && str_contains($request->body(), "Visit our website: https://www.cargorush-logistics.com/\n")
+        && str_contains($request->body(), 'Request a quote: https://www.cargorush-logistics.com/quote?utm_source=facebook')
+        && str_contains($request->body(), 'utm_content='.$third->id)
+        && ! str_contains($request->body(), '/marketing/click/')
         && str_contains($request->body(), 'cargorush.ssrvices@gmail.com')
         && str_contains($request->body(), '09175407488')
         && str_contains($request->body(), 'zone 1c, regency road, iponan, cagayan de oro city'));
+    expect($third->refresh()->campaign_link_clicks)->toBeNull();
+    $third->forceFill(['campaign_link_clicks' => 0])->saveOrFail();
     $websiteLink = app(MarketingLeadTracking::class)->clickUrl($third, 'website');
     $destination = app(MarketingLeadTracking::class)->destinations($third, $page)['website'];
     expect($destination)->toStartWith('https://www.cargorush-logistics.com/?')->toContain('utm_content='.$third->id);

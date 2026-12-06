@@ -36,6 +36,10 @@
             ></textarea>
           </app-field>
         }
+        @if (brandGuide() && savedBrand()) {
+          <button type="button" class="justify-self-start text-sm font-semibold text-cr-blue hover:underline"
+            [disabled]="!!busy()" (click)="applyBrandGuide()">Use brand guide wording</button>
+        }
         <button
           type="submit"
           class="justify-self-start rounded-control bg-cr-blue px-4 py-2 text-sm font-semibold text-cr-surface disabled:opacity-60"
@@ -227,11 +231,21 @@
             <button type="button" class="mt-3 rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue"
               (click)="copyCaption(content)">Copy caption</button>
             @if (imagePreview(); as image) {
-              <img
-                [src]="image"
-                alt="Post image preview"
-                class="mt-4 max-h-[28rem] w-full rounded-control border border-cr-line bg-cr-tint object-contain"
-              />
+              @if (brandGuide()) {
+                <button type="button" class="ml-2 mt-3 rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue"
+                  [disabled]="!!busy()" (click)="placingLogo.set(!placingLogo())">
+                  {{ placingLogo() ? 'Cancel logo placement' : 'Place truck logo' }}
+                </button>
+              }
+              @if (placingLogo()) {
+                <p class="mt-2 text-sm text-cr-ink-muted">Select the spot on the truck where the logo should go.</p>
+              }
+              <button type="button" class="mt-4 block max-w-full rounded-control text-left"
+                aria-label="Place the logo on this photo" [disabled]="!placingLogo() || !!busy()"
+                [class.cursor-crosshair]="placingLogo()" (click)="placeTruckLogo(postImage, $event)">
+                <img #postImage [src]="image" alt="Post image preview"
+                  class="block h-auto max-h-[28rem] w-auto max-w-full rounded-control border border-cr-line" />
+              </button>
             } @else if (imageEdit() !== 'remove' && imageLoading()) {
               <p role="status" class="mt-4 text-sm text-cr-ink-muted">Loading image…</p>
             } @else if (imageEdit() !== 'remove' && imageLoadError()) {
