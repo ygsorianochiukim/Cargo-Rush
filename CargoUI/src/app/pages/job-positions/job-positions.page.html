@@ -1,0 +1,54 @@
+<a routerLink="/employees" class="mb-3 inline-block text-sm font-semibold text-cr-blue hover:underline">Back to Employees</a>
+
+<app-card heading="Job positions" icon="badge" [padded]="false">
+  @if (saved(); as message) {
+    <p role="status" class="px-4 pt-3 text-sm text-cr-ink">{{ message }}</p>
+  }
+  @if (loadError()) {
+    <p role="alert" class="px-4 pt-4 text-sm">Could not load job positions.</p>
+    <button type="button" class="m-4 text-sm font-semibold text-cr-blue" (click)="load()">Try again</button>
+  } @else if (positions(); as rows) {
+    <ul class="divide-y divide-cr-line">
+      @for (position of rows; track position.id) {
+        <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div class="min-w-0">
+            <div class="text-sm font-semibold">{{ position.name }}</div>
+            <p class="mt-0.5 text-sm text-cr-ink-muted">
+              {{ position.job_description || 'No job description' }}
+            </p>
+            <p class="mt-0.5 text-xs text-cr-ink-muted">{{ position.qualifications.length }} qualifications</p>
+          </div>
+          <button type="button" class="shrink-0 rounded-control border border-cr-line px-3 py-1.5 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+            [attr.aria-label]="'Edit hiring details for ' + position.name" (click)="edit(position)">Edit hiring details</button>
+        </li>
+      } @empty {
+        <li class="px-4 py-5 text-sm text-cr-ink-muted">No job positions yet.</li>
+      }
+    </ul>
+  } @else {
+    <p role="status" class="px-4 py-5 text-sm text-cr-ink-muted">Loading job positions…</p>
+  }
+</app-card>
+
+@if (selected(); as position) {
+  <app-modal [open]="true" (closed)="selected.set(null)" [title]="position.name" icon="badge" [locked]="saving()">
+    <form id="hiring-details" class="grid gap-4" (ngSubmit)="save(position)">
+      <app-field label="Job description" hint="Used in the hiring post caption.">
+        <textarea name="description" rows="4" maxlength="350" [disabled]="saving()" [(ngModel)]="description"
+          class="w-full rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm"></textarea>
+      </app-field>
+      <app-field label="Qualifications" hint="One per line, up to five. Use up to 80 characters per line.">
+        <textarea name="qualifications" rows="5" [disabled]="saving()" [(ngModel)]="qualificationsText"
+          class="w-full rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm"></textarea>
+      </app-field>
+      @if (saveError(); as message) {
+        <p role="alert" class="text-sm text-cr-red">{{ message }}</p>
+      }
+    </form>
+    <ng-container modal-footer>
+      <button type="button" class="rounded-control px-4 py-2 text-sm font-semibold" [disabled]="saving()" (click)="selected.set(null)">Cancel</button>
+      <button type="submit" form="hiring-details" class="rounded-control bg-cr-blue px-4 py-2 text-sm font-semibold text-cr-surface disabled:opacity-60"
+        [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save details' }}</button>
+    </ng-container>
+  </app-modal>
+}

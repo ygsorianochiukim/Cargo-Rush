@@ -21,6 +21,13 @@ class MarketingImages
 {
     private const SCENES = ['highway', 'depot', 'provincial'];
 
+    public const HIRING_VISUALS = [
+        'worker' => ['label' => 'Truck helper', 'alt' => 'Logistics worker in a safety vest beside a delivery truck'],
+        'driver' => ['label' => 'Delivery driver', 'alt' => 'Delivery driver holding a dispatch sheet beside a truck'],
+        'warehouse' => ['label' => 'Warehouse crew', 'alt' => 'Warehouse crew moving cartons on a pallet beside a truck'],
+        'office' => ['label' => 'Office staff', 'alt' => 'Office staff working on dispatch paperwork and a laptop'],
+    ];
+
     private const LAYOUT_VERSION = '-layout4';
 
     // Image width and height, then left/right edges, top at each edge, and logo height at each edge.
@@ -28,6 +35,9 @@ class MarketingImages
         'highway' => [1672, 941, [925, 1270, 355, 409, 85, 65]],
         'depot' => [1672, 941, [280, 600, 414, 342, 67, 84]],
         'provincial' => [1536, 1024, [980, 1305, 365, 412, 84, 62]],
+        'hiring-worker' => [1774, 887, [1311, 1661, 268, 320, 81, 69]],
+        'hiring-driver' => [1774, 887, [1090, 1570, 232, 252, 108, 90]],
+        'hiring-warehouse' => [1774, 887, [1060, 1475, 209, 210, 94, 94]],
     ];
 
     public function __construct(private readonly LogoStore $logos, private readonly TruckPanelLogo $panels) {}
@@ -40,6 +50,11 @@ class MarketingImages
     public function generate(Company $company, MarketingPlan $plan, MarketingDraft $draft): void
     {
         $draft->forceFill(['image_path' => $this->storeGraphic($company, $plan, $draft)])->saveOrFail();
+    }
+
+    public function hiringPhoto(Company $company, string $visual): string
+    {
+        return $this->scenePhoto($this->hiringScene($visual), MarketingBrand::appliesTo($company->name));
     }
 
     public function storeGraphic(Company $company, MarketingPlan $plan, MarketingDraft $draft): string
@@ -92,10 +107,13 @@ class MarketingImages
         $day = max(1, $draft->plan_day) - 1;
         $contact = MarketingContact::forCompany($company);
         $cargoRush = MarketingBrand::appliesTo($company->name);
-        $layout = ['hero', 'dispatch', 'route', 'hero', 'dispatch'][$day % 5];
+        $hiring = $draft->content['hiring'] ?? null;
+        $compensation = $hiring['compensation'] ?? '';
+        $layout = $hiring === null ? ['hero', 'dispatch', 'route', 'hero', 'dispatch'][$day % 5] : 'hiring';
         [$headlineWidth, $headlineTop, $maxLines, $maxSize, $topicWidth] = match ($layout) {
             'dispatch' => [286, 154, 6, 49, 281],
             'route' => [676, 500, 3, 54, 676],
+            'hiring' => [716, 180, 2, 100, 690],
             default => [688, 105, 3, 51, 685],
         };
         [$ctaWidth, $ctaHeight, $ctaLines, $ctaSize] = match ($layout) {
@@ -104,7 +122,11 @@ class MarketingImages
             default => [480, 38, 2, 16],
         };
         $ctaBottom = $contact === null ? 774 : 698;
-        $headlineBottom = $layout === 'hero' ? 278 : $ctaBottom - $ctaHeight - 32;
+        $headlineBottom = match ($layout) {
+            'hero' => 278,
+            'hiring' => 302,
+            default => $ctaBottom - $ctaHeight - 32,
+        };
         $options = ['isRemoteEnabled' => false, 'isJavascriptEnabled' => false];
         if ($cargoRush) {
             $cache = storage_path('framework/cache/marketing-fonts');
@@ -127,7 +149,7 @@ class MarketingImages
             }
         }
         $headline = $this->fitText(
-            mb_strtoupper(Str::limit(Str::squish($draft->content['hook']), 125)),
+            mb_strtoupper(Str::limit(Str::squish($hiring === null ? $draft->content['hook'] : $draft->topic), 125)),
             $metrics,
             $metrics->getFont(...$headings),
             $headlineWidth,
@@ -137,6 +159,27 @@ class MarketingImages
             18,
         );
         $bodyFont = $metrics->getFont($body, 'bold') ?? $metrics->getFont('DejaVu Sans', 'bold');
+        if ($hiring !== null) {
+            $hiring['compensation_line'] = $compensation === '' ? null : $this->fitText(
+                mb_strtoupper($compensation), $metrics, $bodyFont, 701, 54, 1, 40, 14,
+            );
+            $hiring['location_lines'] = $this->fitText(
+                $hiring['location'], $metrics, $bodyFont, 682, 51, 2, 34, 14,
+            );
+            $hiring['location_top'] = $hiring['compensation_line'] === null
+                ? 308
+                : 307 + $hiring['compensation_line']['lineHeight'] + 32;
+            $hiring['photo_top'] = $hiring['location_top'] + 10
+                + count($hiring['location_lines']['lines']) * ($hiring['location_lines']['lineHeight'] + 4);
+            $application = mb_strtoupper($hiring['apply']);
+            $applicationLine = $this->fitText(
+                mb_strlen($application) > 72 ? 'APPLY NOW' : $application,
+                $metrics, $bodyFont, 688, 51, 1, 39, 18,
+            );
+            $hiring['application_line'] = Str::endsWith($applicationLine['lines'][0], '…') && $applicationLine['lines'][0] !== $application
+                ? $this->fitText('APPLY NOW', $metrics, $bodyFont, 688, 51, 1, 39, 18)
+                : $applicationLine;
+        }
         $topic = $this->fitText(Str::squish($draft->topic), $metrics, $bodyFont, $topicWidth, 19, 1, 15, 13);
         $cta = $this->fitText(
             Str::limit(Str::squish($draft->content['cta']), 105), $metrics, $bodyFont, $ctaWidth - 8,
@@ -147,24 +190,26 @@ class MarketingImages
         if (! in_array($scene, self::SCENES, true)) {
             $scene = self::SCENES[$day % count(self::SCENES)];
         }
-        $photo = resource_path("marketing/{$scene}.jpg");
-        $photoBytes = is_readable($photo) ? file_get_contents($photo) : false;
-        abort_if($photoBytes === false, 502, 'The marketing background photo is unavailable.');
+        if ($hiring !== null) {
+            $visual = $hiring['visual'] ?? 'worker';
+            $scene = $this->hiringScene($visual);
+            $hiring['photo_alt'] = (self::HIRING_VISUALS[$visual] ?? self::HIRING_VISUALS['worker'])['alt'];
+        }
+        $photoBytes = $this->scenePhoto($scene, $cargoRush);
         $logo = $cargoRush
-            ? $this->headerLogoUri($layout !== 'dispatch')
+            ? $this->headerLogoUri(! in_array($layout, ['dispatch', 'hiring'], true))
             : $this->logos->dataUri($company->logo_path);
         $truck = null;
-        if ($cargoRush) {
+        if ($cargoRush && isset(self::TRUCK_PANELS[$scene])) {
             [$width, $height, $panel] = self::TRUCK_PANELS[$scene];
             $scale = $layout === 'dispatch' ? 810 / $height : 810 / $width;
             $truck = [
                 'photo_left' => $layout === 'dispatch' ? round(482 - $panel[0] * $scale, 2) : 0,
                 'photo_width' => round($width * $scale, 2),
             ];
-            $photoBytes = $this->panels->blend($photoBytes, $panel);
         }
 
-        $pdf = $pdf->loadView('marketing.post-graphic', [
+        $pdf = $pdf->loadView($hiring === null ? 'marketing.post-graphic' : 'marketing.hiring-graphic', [
             'company' => $cargoRush ? 'Cargorush Trucking Services' : Str::limit($company->name, 48),
             'logo' => $logo,
             'cargoRush' => $cargoRush,
@@ -181,16 +226,33 @@ class MarketingImages
             'ctaWidth' => min($ctaWidth, (int) ceil($ctaTextWidth) + 8),
             'photo' => 'data:image/jpeg;base64,'.base64_encode($photoBytes),
             'contact' => $contact,
-        ])->setPaper([0, 0, 810, 810])->output();
+            'hiring' => $hiring,
+        ])->setPaper([0, 0, 810, $hiring === null ? 810 : 1012.5])->output();
 
         $result = Process::timeout(20)->input($pdf)
             ->run([$converter, '-q', '-f', '1', '-l', '1', '-r', '96', '-jpeg', '-jpegopt', 'quality=90', '-singlefile', '-']);
         $bytes = $result->output();
         $size = $result->successful() ? @getimagesizefromstring($bytes) : false;
-        abort_unless($size !== false && $size[0] === 1080 && $size[1] === 1080 && $size[2] === IMAGETYPE_JPEG,
+        abort_unless($size !== false && $size[0] === 1080 && $size[1] === ($hiring === null ? 1080 : 1350) && $size[2] === IMAGETYPE_JPEG,
             502, 'The HTML layout could not be converted to a post image. Check Poppler and retry the plan.');
 
         return $bytes;
+    }
+
+    private function scenePhoto(string $scene, bool $cargoRush): string
+    {
+        $file = resource_path("marketing/{$scene}.jpg");
+        $photo = is_readable($file) ? file_get_contents($file) : false;
+        abort_if($photo === false, 502, 'The marketing background photo is unavailable.');
+
+        $panel = self::TRUCK_PANELS[$scene][2] ?? null;
+
+        return $cargoRush && $panel !== null ? $this->panels->blend($photo, $panel) : $photo;
+    }
+
+    private function hiringScene(string $visual): string
+    {
+        return 'hiring-'.(isset(self::HIRING_VISUALS[$visual]) ? $visual : 'worker');
     }
 
     private function registerFont(FontMetrics $metrics, string $family, string $weight, string $filename): bool

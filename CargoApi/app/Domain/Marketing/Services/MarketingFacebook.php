@@ -35,8 +35,13 @@ class MarketingFacebook
 
     public function enabled(array $settings): bool
     {
+        return $this->pageConfigured($settings)
+            && preg_match('/\A[0-9]{17,20}\z/', (string) $settings['reviewer_id']);
+    }
+
+    public function pageConfigured(array $settings): bool
+    {
         return preg_match('/\A[0-9]{5,20}\z/', (string) $settings['page_id'])
-            && preg_match('/\A[0-9]{17,20}\z/', (string) $settings['reviewer_id'])
             && filled($settings['token']);
     }
 
@@ -51,11 +56,15 @@ class MarketingFacebook
         return $identity->successful() && $identity->json('id') === $page;
     }
 
-    public function publish(MarketingDraft $draft): string
+    public function publish(MarketingDraft $draft, ?string $hiringPage = null): string
     {
         $settings = $this->configurationFor($draft->company_id);
         $page = $settings['page_id'];
-        if (! $this->enabled($settings) || $page !== $draft->plan?->facebook_page_id) {
+        $hiring = $hiringPage !== null && $draft->marketing_plan_id === null && isset($draft->content['hiring']);
+        $validPage = $hiring
+            ? $this->pageConfigured($settings) && $page === $hiringPage
+            : $this->enabled($settings) && $page === $draft->plan?->facebook_page_id;
+        if (! $validPage) {
             throw new RuntimeException('The Facebook test Page configuration changed.');
         }
 
@@ -67,9 +76,9 @@ class MarketingFacebook
         if ($image === null) {
             throw new RuntimeException('The approved marketing graphic is missing.');
         }
-        $contact = MarketingContact::forCompany($draft->company);
-        $destinations = $this->leads->destinations($draft, $page, forPublication: true);
         $caption = [$draft->content['hook'], $draft->content['caption'], $draft->content['cta']];
+        $contact = $hiring ? null : MarketingContact::forCompany($draft->company);
+        $destinations = $hiring ? [] : $this->leads->destinations($draft, $page, forPublication: true);
         if ($contact !== null) {
             $caption[] = $contact['caption'];
         }
@@ -82,7 +91,13 @@ class MarketingFacebook
                 $draft->forceFill(['campaign_link_clicks' => 0])->saveOrFail();
             }
         }
-        $response = $this->client($settings['token'])->attach('source', $image, 'cargorush.jpg', ['Content-Type' => 'image/jpeg'])
+        $mime = $hiring ? (getimagesizefromstring($image)['mime'] ?? 'image/jpeg') : 'image/jpeg';
+        $extension = match ($mime) {
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            default => 'jpg',
+        };
+        $response = $this->client($settings['token'])->attach('source', $image, 'cargorush.'.$extension, ['Content-Type' => $mime])
             ->post(self::GRAPH.'/'.$page.'/photos', [
                 'caption' => implode("\n\n", $caption),
                 'published' => 'true',

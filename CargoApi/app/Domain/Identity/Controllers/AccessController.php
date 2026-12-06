@@ -15,6 +15,7 @@ use App\Domain\Identity\Services\AccessService;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class AccessController extends ApiController
 {
@@ -87,5 +88,27 @@ class AccessController extends ApiController
             new PositionResource($position->refresh()),
             ['retired' => true, 'reason' => 'Employees hold this position, so it was switched off rather than deleted.'],
         );
+    }
+
+    public function hiringPositions(): JsonResponse
+    {
+        return $this->payload(Position::query()->orderBy('name')
+            ->get(['id', 'name', 'job_description', 'qualifications'])
+            ->map->hiringDetails()->all());
+    }
+
+    public function updateHiringDetails(Request $request, Position $position): JsonResponse
+    {
+        $input = $request->validate([
+            'job_description' => ['present', 'nullable', 'string', 'max:350'],
+            'qualifications' => ['present', 'array', 'list', 'max:5'],
+            'qualifications.*' => ['required', 'string', 'max:80'],
+        ]);
+        $position->update([
+            'job_description' => $input['job_description'],
+            'qualifications' => array_map(Str::squish(...), $input['qualifications']),
+        ]);
+
+        return $this->payload($position->hiringDetails());
     }
 }
