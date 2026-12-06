@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
@@ -16,7 +17,7 @@ interface JobPosition {
 @Component({
   selector: 'app-job-positions',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, Field, FormsModule, Modal],
+  imports: [Card, Field, FormsModule, Modal, RouterLink],
   templateUrl: './job-positions.page.html',
 })
 export class JobPositionsPage {

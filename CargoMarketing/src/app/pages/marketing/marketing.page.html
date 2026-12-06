@@ -125,7 +125,7 @@
               }
               @if (selectedHiringPositions().length) {
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-cr-line pb-3">
-                  <p class="text-xs text-cr-ink-muted">Job description and qualifications come from People → Job Positions.</p>
+                  <p class="text-xs text-cr-ink-muted">Job description and qualifications come from People → Employees → Job Positions.</p>
                   @if (hiringPostType() === 'single') {
                     <button type="button" class="text-sm font-semibold text-cr-blue disabled:opacity-60"
                       [disabled]="!!busy()" (click)="reuseHiringListing()">
