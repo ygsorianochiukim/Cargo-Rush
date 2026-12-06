@@ -75,7 +75,9 @@ class TruckerController extends ApiController
             'business_name' => ['nullable', 'string', 'max:160'],
             'phone' => ['nullable', 'string', 'max:40'],
             'trip_ticket_email' => ['nullable', 'email', 'max:254'],
+            'trip_ticket_cc_email' => ['nullable', 'email', 'max:254'],
             'billing_email' => ['nullable', 'email', 'max:254'],
+            'billing_cc_email' => ['nullable', 'email', 'max:254'],
         ]);
 
         if (array_key_exists('phone', $details)) {

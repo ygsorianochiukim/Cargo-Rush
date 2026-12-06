@@ -147,7 +147,13 @@
         }
         <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-cr-line pt-3 text-[13px]">
           <span>Trip ticket email <strong>{{ owner.trip_ticket_email || 'Not set' }}</strong></span>
+          @if (owner.trip_ticket_cc_email) {
+            <span>Trip ticket CC <strong>{{ owner.trip_ticket_cc_email }}</strong></span>
+          }
           <span>Billing email <strong>{{ owner.billing_email || 'Not set' }}</strong></span>
+          @if (owner.billing_cc_email) {
+            <span>Billing CC <strong>{{ owner.billing_cc_email }}</strong></span>
+          }
           @if (canEditEmails()) {
             <button type="button" class="rounded-control border border-cr-line px-3 py-1.5 font-semibold text-cr-blue hover:bg-cr-tint"
               (click)="editEmails(owner)">Edit emails</button>

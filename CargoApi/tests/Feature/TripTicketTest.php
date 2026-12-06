@@ -67,7 +67,11 @@ it('emails only the linked owner when a trip ticket is printed', function (): vo
     Mail::fake();
     config(['mail.default' => 'smtp']);
 
-    $owner = Trucker::factory()->approved()->create(['trip_ticket_email' => 'tickets@example.com']);
+    $owner = Trucker::factory()->approved()->create([
+        'trip_ticket_email' => 'tickets@example.com',
+        'trip_ticket_cc_email' => 'dispatch@example.com',
+        'billing_cc_email' => 'accounting@example.com',
+    ]);
     $this->vehicle->update(['owner_trucker_id' => $owner->id]);
     $trip = ($this->trip)(['price_cents' => 300_000, 'allowance_cents' => 0]);
     $ticketUrl = "/api/v1/trips/{$trip['id']}/ticket";
@@ -86,6 +90,8 @@ it('emails only the linked owner when a trip ticket is printed', function (): vo
     app()->call([$job, 'handle']);
     Mail::assertSent(OwnerDocument::class, function (OwnerDocument $mail) use ($trip): bool {
         return $mail->hasTo('tickets@example.com')
+            && $mail->hasCc('dispatch@example.com')
+            && ! $mail->hasCc('accounting@example.com')
             && str_contains($mail->render(), "Route: CDI Cagayan → Dologon, Maramag\nPlate number: NCR 4412")
             && str_contains($mail->render(), "Allowance: PHP 0.00\nDiesel price: Not recorded\nTrip rate: PHP 3,000.00")
             && $mail->attachments()[0]->as === 'trip-ticket-'.$trip['reference'].'.pdf'
@@ -111,7 +117,10 @@ it('sends the owner trip ticket through n8n while Laravel mail is set to log', f
     Http::preventStrayRequests();
     Http::fake([$url => Http::response(['status' => $confirmation])]);
 
-    $owner = Trucker::factory()->approved()->create(['trip_ticket_email' => 'tickets@example.com']);
+    $owner = Trucker::factory()->approved()->create([
+        'trip_ticket_email' => 'tickets@example.com',
+        'trip_ticket_cc_email' => $confirmation === 'sent' ? 'dispatch@example.com' : null,
+    ]);
     $this->vehicle->update(['owner_trucker_id' => $owner->id]);
     $this->zone->update(['code' => 'D', 'diesel_baseline_cents' => 8_000]);
     $this->zone->brackets()->update([
@@ -145,6 +154,7 @@ it('sends the owner trip ticket through n8n while Laravel mail is set to log', f
         && $request->hasHeader('Idempotency-Key', $job->deliveryId)
         && $request['event'] === 'owner.trip_ticket.printed'
         && $request['to'] === 'tickets@example.com'
+        && ($request['cc'] ?? null) === ($confirmation === 'sent' ? 'dispatch@example.com' : null)
         && str_contains($request['message'], "Route: CDI Cagayan → Gingoog\nPlate number: NCR 4412\nZone: D")
         && str_contains($request['message'], "Driver pay: PHP 800.00\nHelper pay (total): PHP 700.00\nAllowance: PHP 500.00")
         && str_contains($request['message'], "Diesel price: PHP 86.00 / L\nDiesel rate: PHP 11,498.00\nDispatch remarks: Gingoog gihapon sila unya maam/sir")

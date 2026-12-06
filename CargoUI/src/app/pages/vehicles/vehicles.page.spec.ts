@@ -12,7 +12,8 @@ import { VehiclesPage } from './vehicles.page';
 
 it('offers a newly added owner when creating or editing a vehicle', async () => {
   const owner = { id: 'new-owner', name: 'Ana Reyes', business_name: 'Reyes Hauling', phone: '09171234567',
-    trip_ticket_email: 'tickets@example.com', billing_email: 'billing@example.com' };
+    trip_ticket_email: 'tickets@example.com', trip_ticket_cc_email: 'dispatch@example.com',
+    billing_email: 'billing@example.com', billing_cc_email: 'accounting@example.com' };
   const vehicle = { id: 'truck', plate: 'NCR 4412', model: 'Isuzu', arrangement: 'owned', status: 'available',
     capacity_kg: 4000, registration_no: 'LTO-4412', odometer_km: 120000, next_service_km: 0, km_to_service: -120000 };
   const vehicleUpdate = vi.fn(() => of(vehicle));
@@ -44,7 +45,9 @@ it('offers a newly added owner when creating or editing a vehicle', async () => 
   click('Edit owner');
   expect(dialog.spec()!.toForm?.(dialog.record())).toMatchObject({
     trip_ticket_email: 'tickets@example.com',
+    trip_ticket_cc_email: 'dispatch@example.com',
     billing_email: 'billing@example.com',
+    billing_cc_email: 'accounting@example.com',
   });
 
   click('Vehicles');

@@ -133,7 +133,9 @@ describe('the terms', function (): void {
                 'business_name' => 'Reyes Hauling',
                 'phone' => '09171234567',
                 'trip_ticket_email' => null,
+                'trip_ticket_cc_email' => null,
                 'billing_email' => null,
+                'billing_cc_email' => null,
             ]);
         ($this->add)(['arrangement' => 'subcontracted', 'owner_trucker_id' => $foreign->id])
             ->assertJsonValidationErrors('owner_trucker_id');
@@ -144,13 +146,21 @@ describe('the terms', function (): void {
     it('saves and clears separate owner email addresses', function (): void {
         $owner = $this->actingAs($this->admin)->postJson('/api/v1/truckers/owners', [
             'name' => 'Ana Reyes', 'trip_ticket_email' => 'ticket@example.com', 'billing_email' => 'billing@example.com',
-        ])->assertCreated()->assertJsonPath('data.trip_ticket_email', 'ticket@example.com')->json('data.id');
+            'trip_ticket_cc_email' => 'dispatch@example.com',
+        ])->assertCreated()->assertJsonPath('data.trip_ticket_cc_email', 'dispatch@example.com')->json('data.id');
         $url = "/api/v1/truckers/{$owner}/owner";
 
         $this->patchJson($url, ['billing_email' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('billing_email');
+        $this->patchJson($url, ['billing_cc_email' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('billing_cc_email');
+        $this->patchJson($url, ['billing_cc_email' => 'accounts@example.com'])->assertOk()
+            ->assertJsonPath('data.billing_cc_email', 'accounts@example.com');
+        $this->getJson('/api/v1/vehicles/owners')->assertOk()
+            ->assertJsonFragment(['id' => $owner, 'trip_ticket_cc_email' => 'dispatch@example.com', 'billing_cc_email' => 'accounts@example.com']);
         $this->patchJson($url, ['billing_email' => null])->assertOk()
             ->assertJsonPath('data.trip_ticket_email', 'ticket@example.com')
             ->assertJsonPath('data.billing_email', null);
+        $this->patchJson($url, ['billing_cc_email' => null])->assertOk()
+            ->assertJsonPath('data.billing_cc_email', null);
 
         $foreign = $this->asCompany($this->makeCompany('Other owners'), fn () => Trucker::factory()->approved()->create());
         $this->patchJson("/api/v1/truckers/{$foreign->id}/owner", ['billing_email' => 'billing@example.com'])->assertNotFound();

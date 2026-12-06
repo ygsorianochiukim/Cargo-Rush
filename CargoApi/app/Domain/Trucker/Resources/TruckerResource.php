@@ -20,7 +20,9 @@ class TruckerResource extends ApiResource
             'phone' => $this->phone,
             ...($request->routeIs('truckers.owners.*') ? [
                 'trip_ticket_email' => $this->trip_ticket_email,
+                'trip_ticket_cc_email' => $this->trip_ticket_cc_email,
                 'billing_email' => $this->billing_email,
+                'billing_cc_email' => $this->billing_cc_email,
             ] : []),
             'licence_no' => $this->licence_no,
             'licence_expiry' => $this->licence_expiry?->toDateString(),
