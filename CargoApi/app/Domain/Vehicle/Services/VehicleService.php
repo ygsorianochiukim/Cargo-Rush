@@ -97,8 +97,8 @@ class VehicleService extends CrudService
     public function flagServiceDue(): int
     {
         $due = $this->vehicles->query()
-            ->whereColumn('odometer_km', '>=', 'next_service_km')
-            ->orWhereRaw('next_service_km - odometer_km <= ?', [self::SERVICE_WARNING_KM])
+            ->where('next_service_km', '>', 0)
+            ->whereRaw('next_service_km <= odometer_km + ?', [self::SERVICE_WARNING_KM])
             ->get();
 
         foreach ($due as $vehicle) {

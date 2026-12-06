@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Driver\Models\Driver;
+use App\Domain\Finance\Jobs\SendOwnerDocument;
+use App\Domain\Finance\Mail\OwnerDocument;
 use App\Domain\Finance\Services\OwnerBillingStatement;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Support\PayrollCalendar;
@@ -22,6 +24,8 @@ use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 
 beforeEach(function (): void {
     $this->seed(NavigationSeeder::class);
@@ -307,6 +311,32 @@ describe('what the owner is due', function (): void {
             ->and(($this->group)($body, 'rented_trucks')['count'])->toBe(0)
             ->and($body['total_cents'])->toBe(700_000);
     });
+});
+
+it('queues one statement for the owner on the billing date', function (): void {
+    Queue::fake([SendOwnerDocument::class]);
+    Mail::fake();
+    config(['mail.default' => 'smtp']);
+
+    $this->owner->update(['billing_email' => 'billing@example.com']);
+    ($this->haul)(100_000, Carbon::parse('2026-10-25'));
+    ($this->haul)(500_000, Carbon::parse('2026-10-26'));
+    ($this->haul)(600_000, Carbon::parse('2026-10-31'));
+
+    $this->travelTo(Carbon::parse('2026-11-29 10:00:00', 'Asia/Manila'));
+    $this->artisan('cargo:owner-billing-emails')->assertSuccessful();
+    Queue::assertNotPushed(SendOwnerDocument::class);
+
+    $this->travelTo(Carbon::parse('2026-11-30 10:00:00', 'Asia/Manila'));
+    $this->artisan('cargo:owner-billing-emails')->assertSuccessful();
+    $this->artisan('cargo:owner-billing-emails')->assertSuccessful();
+    Queue::assertPushed(SendOwnerDocument::class, 1);
+    app()->call([Queue::pushed(SendOwnerDocument::class)->sole(), 'handle']);
+
+    Mail::assertSent(OwnerDocument::class, fn (OwnerDocument $mail): bool => $mail->hasTo('billing@example.com')
+        && $mail->hasSubject('Statement of Account | Oct 26, 2026 to Nov 5, 2026')
+        && $mail->attachments()[0]->as === 'statement-of-account-jun-abad-2026-10-26-to-2026-11-05.pdf'
+        && str_contains($mail->render(), '2 trips and a net amount of PHP 9,680.00'));
 });
 
 it('bills owner cutoffs 25 days later and downloads a statement with the posted wages', function (): void {

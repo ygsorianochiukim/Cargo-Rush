@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Driver\Models\Driver;
+use App\Domain\Finance\Jobs\SendOwnerDocument;
+use App\Domain\Finance\Mail\OwnerDocument;
 use App\Domain\Identity\Models\User;
 use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Printing\Printables\TripTicketPrintable;
@@ -13,6 +15,7 @@ use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Trip\Models\DeliveryStore;
 use App\Domain\Trip\Services\TripTicketService;
+use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\ChartOfAccountsSeeder;
 use Database\Seeders\Demo\FleetSeeder;
@@ -20,6 +23,11 @@ use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\PositionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 
 beforeEach(function (): void {
     zoneCard();
@@ -51,6 +59,80 @@ beforeEach(function (): void {
         ...$overrides,
     ])->assertCreated()->json('data');
 });
+
+it('emails only the linked owner when a trip ticket is printed', function (): void {
+    Queue::fake([SendOwnerDocument::class]);
+    Mail::fake();
+    config(['mail.default' => 'smtp']);
+
+    $owner = Trucker::factory()->approved()->create(['trip_ticket_email' => 'tickets@example.com']);
+    $this->vehicle->update(['owner_trucker_id' => $owner->id]);
+    $trip = ($this->trip)();
+    $ticketUrl = "/api/v1/trips/{$trip['id']}/ticket";
+
+    $this->getJson($ticketUrl)->assertOk();
+    $this->get("{$ticketUrl}.pdf")->assertOk();
+    Queue::assertNotPushed(SendOwnerDocument::class);
+
+    $print = ['print_id' => (string) Str::uuid()];
+    $this->postJson("{$ticketUrl}/print", $print)->assertOk()->assertJsonPath('data.status', 'queued');
+    $this->postJson("{$ticketUrl}/print", $print)->assertOk();
+    Queue::assertPushed(SendOwnerDocument::class, 1);
+
+    $job = Queue::pushed(SendOwnerDocument::class)->first();
+    app()->call([$job, 'handle']);
+    app()->call([$job, 'handle']);
+    Mail::assertSent(OwnerDocument::class, function (OwnerDocument $mail) use ($trip): bool {
+        return $mail->hasTo('tickets@example.com')
+            && $mail->attachments()[0]->as === 'trip-ticket-'.$trip['reference'].'.pdf'
+            && $mail->attachments()[0]->mime === 'application/pdf';
+    });
+    Mail::assertSentCount(1);
+
+    $this->postJson("{$ticketUrl}/print", ['print_id' => (string) Str::uuid()])->assertOk();
+    $owner->update(['trip_ticket_email' => 'changed@example.com']);
+    app()->call([Queue::pushed(SendOwnerDocument::class)->last(), 'handle']);
+    Mail::assertSentCount(1);
+});
+
+it('sends the owner trip ticket through n8n while Laravel mail is set to log', function (string $confirmation): void {
+    Queue::fake([SendOwnerDocument::class]);
+    $url = 'https://workflow.example.test/webhook/cargomail';
+    config([
+        'mail.default' => 'log',
+        'services.owner_email.transport' => 'n8n',
+        'services.invoice_email.webhook_url' => $url,
+        'services.invoice_email.webhook_token' => 'test-token',
+    ]);
+    Http::preventStrayRequests();
+    Http::fake([$url => Http::response(['status' => $confirmation])]);
+
+    $owner = Trucker::factory()->approved()->create(['trip_ticket_email' => 'tickets@example.com']);
+    $this->vehicle->update(['owner_trucker_id' => $owner->id]);
+    $trip = ($this->trip)();
+    $this->postJson("/api/v1/trips/{$trip['id']}/ticket/print", ['print_id' => (string) Str::uuid()])
+        ->assertOk()->assertJsonPath('data.status', 'queued');
+
+    $job = Queue::pushed(SendOwnerDocument::class)->sole();
+    if ($confirmation === 'sent') {
+        app()->call([$job, 'handle']);
+    } else {
+        expect(fn () => app()->call([$job, 'handle']))
+            ->toThrow(RuntimeException::class, 'The n8n email workflow did not confirm owner document delivery.');
+    }
+
+    Http::assertSent(fn (Request $request): bool => $request->url() === $url
+        && $request->hasHeader('Authorization', 'Bearer test-token')
+        && $request->hasHeader('Idempotency-Key', $job->deliveryId)
+        && $request['event'] === 'owner.trip_ticket.printed'
+        && $request['to'] === 'tickets@example.com'
+        && $request['attachment']['filename'] === 'trip-ticket-'.$trip['reference'].'.pdf'
+        && str_starts_with(base64_decode($request['attachment']['base64']), '%PDF-'));
+    $this->assertDatabaseHas('owner_document_deliveries', [
+        'id' => $job->deliveryId,
+        'status' => $confirmation === 'sent' ? 'sent' : 'failed',
+    ]);
+})->with(['sent', 'accepted']);
 
 it('fills the ticket in from the trip, the crew and the truck', function (): void {
     $jeffrey = ($this->helper)('Jeffrey Marba', 'H01-00-000001');

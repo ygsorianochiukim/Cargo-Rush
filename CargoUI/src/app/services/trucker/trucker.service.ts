@@ -28,6 +28,10 @@ export class TruckerService {
     return this.api.post<Trucker>('truckers/owners', details);
   }
 
+  updateOwner(id: string, details: unknown): Observable<Trucker> {
+    return this.api.patch<Trucker>(`truckers/${id}/owner`, details);
+  }
+
   available(): Observable<Trucker[]> {
     return this.api.get<Trucker[]>('truckers/available');
   }

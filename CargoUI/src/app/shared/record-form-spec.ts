@@ -5,6 +5,7 @@ export interface FieldSpec {
   label: string;
   kind:
     | 'text'
+    | 'email'
     | 'number'
     | 'money'
     | 'date'

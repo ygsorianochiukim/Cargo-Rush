@@ -30,6 +30,11 @@
                   <th scope="col" class="cr-th px-4 py-3">Owner name</th>
                   <th scope="col" class="cr-th px-4 py-3">Business name</th>
                   <th scope="col" class="cr-th px-4 py-3">Contact number</th>
+                  <th scope="col" class="cr-th px-4 py-3">Trip ticket email</th>
+                  <th scope="col" class="cr-th px-4 py-3">Billing email</th>
+                  @if (canAddOwner()) {
+                    <th scope="col" class="cr-th px-4 py-3 text-right">Actions</th>
+                  }
                 </tr>
               </thead>
               <tbody class="divide-y divide-cr-line">
@@ -38,6 +43,14 @@
                     <td class="px-4 py-3 font-semibold">{{ owner.name }}</td>
                     <td class="px-4 py-3">{{ owner.business_name || '—' }}</td>
                     <td class="px-4 py-3">{{ owner.phone || '—' }}</td>
+                    <td class="px-4 py-3">{{ owner.trip_ticket_email || '—' }}</td>
+                    <td class="px-4 py-3">{{ owner.billing_email || '—' }}</td>
+                    @if (canAddOwner()) {
+                      <td class="px-4 py-3 text-right">
+                        <button type="button" class="whitespace-nowrap rounded-control border border-cr-line px-3 py-1.5 font-semibold text-cr-blue hover:bg-cr-tint"
+                          (click)="owners.edit(owner)">Edit owner</button>
+                      </td>
+                    }
                   </tr>
                 }
               </tbody>
@@ -156,25 +169,31 @@
         <div class="mt-4">
           <div class="flex items-baseline justify-between">
             <span class="cr-meta">Next service</span>
-            <span
-              class="cr-num text-[12px] font-semibold"
-              [class.text-cr-warning]="serviceDue(v)"
-              [class.text-cr-ink-muted]="!serviceDue(v)">
-              {{ km(v.next_service_km - v.odometer_km) }} left
-            </span>
+            @if (v.next_service_km > 0) {
+              <span
+                class="cr-num text-[12px] font-semibold"
+                [class.text-cr-warning]="serviceDue(v)"
+                [class.text-cr-ink-muted]="!serviceDue(v)">
+                {{ km(v.next_service_km - v.odometer_km) }} left
+              </span>
+            } @else {
+              <span class="text-[12px] text-cr-ink-muted">Not scheduled</span>
+            }
           </div>
-          <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-cr-line">
-            <div
-              class="h-full rounded-full"
-              [class.bg-cr-warning]="serviceDue(v)"
-              [class.bg-cr-blue]="!serviceDue(v)"
-              [style.width.%]="servicePct(v)"></div>
-          </div>
-          @if (serviceDue(v)) {
-            <p class="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-cr-warning">
-              <app-icon name="bell" [size]="12" />
-              Service due soon
-            </p>
+          @if (v.next_service_km > 0) {
+            <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-cr-line">
+              <div
+                class="h-full rounded-full"
+                [class.bg-cr-warning]="serviceDue(v)"
+                [class.bg-cr-blue]="!serviceDue(v)"
+                [style.width.%]="servicePct(v)"></div>
+            </div>
+            @if (serviceDue(v)) {
+              <p class="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-cr-warning">
+                <app-icon name="bell" [size]="12" />
+                Service due soon
+              </p>
+            }
           }
         </div>
         @if (canEditVehicles()) {

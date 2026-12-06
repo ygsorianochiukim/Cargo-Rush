@@ -35,6 +35,32 @@ beforeEach(function (): void {
         ]);
 });
 
+it('saves an existing plate and an unscheduled service when updating the truck owner', function (): void {
+    $this->actingAs($this->admin);
+    $owner = Trucker::factory()->approved()->create();
+    $vehicle = ($this->add)(['plate' => 'DEMO 0001', 'odometer_km' => 120_000])->assertCreated()->json('data');
+    ($this->add)(['plate' => 'DEMO 0002'])->assertCreated();
+    $url = "/api/v1/vehicles/{$vehicle['id']}";
+
+    $this->patchJson($url, [
+        'plate' => $vehicle['plate'], 'odometer_km' => 120_000, 'next_service_km' => 0,
+        'owner_trucker_id' => $owner->id,
+    ])->assertOk()
+        ->assertJsonPath('data.plate', 'DEMO 0001')
+        ->assertJsonPath('data.next_service_km', 0)
+        ->assertJsonPath('data.owner_trucker_id', $owner->id);
+
+    $this->patchJson($url, ['plate' => 'DEMO 0002'])->assertUnprocessable()->assertJsonValidationErrors('plate');
+    $this->patchJson($url, ['next_service_km' => 119_000])->assertUnprocessable()
+        ->assertJsonValidationErrors('next_service_km');
+    $this->patchJson($url, ['next_service_km' => 125_000])->assertOk()
+        ->assertJsonPath('data.next_service_km', 125_000);
+
+    $this->patchJson($url, ['odometer_km' => 126_000])->assertOk();
+    $this->patchJson($url, ['next_service_km' => 125_000, 'model' => 'Updated model'])->assertOk()
+        ->assertJsonPath('data.model', 'Updated model');
+});
+
 describe('the driver', function (): void {
     it('is optional, because a truck arrives before anybody is put on it', function (): void {
         $vehicle = ($this->add)()->assertCreated()->json('data');
@@ -106,11 +132,28 @@ describe('the terms', function (): void {
                 'name' => 'Jun Reyes',
                 'business_name' => 'Reyes Hauling',
                 'phone' => '09171234567',
+                'trip_ticket_email' => null,
+                'billing_email' => null,
             ]);
         ($this->add)(['arrangement' => 'subcontracted', 'owner_trucker_id' => $foreign->id])
             ->assertJsonValidationErrors('owner_trucker_id');
         ($this->add)(['arrangement' => 'subcontracted', 'owner_trucker_id' => $owner->id])
             ->assertCreated()->assertJsonPath('data.owner_trucker_id', $owner->id);
+    });
+
+    it('saves and clears separate owner email addresses', function (): void {
+        $owner = $this->actingAs($this->admin)->postJson('/api/v1/truckers/owners', [
+            'name' => 'Ana Reyes', 'trip_ticket_email' => 'ticket@example.com', 'billing_email' => 'billing@example.com',
+        ])->assertCreated()->assertJsonPath('data.trip_ticket_email', 'ticket@example.com')->json('data.id');
+        $url = "/api/v1/truckers/{$owner}/owner";
+
+        $this->patchJson($url, ['billing_email' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('billing_email');
+        $this->patchJson($url, ['billing_email' => null])->assertOk()
+            ->assertJsonPath('data.trip_ticket_email', 'ticket@example.com')
+            ->assertJsonPath('data.billing_email', null);
+
+        $foreign = $this->asCompany($this->makeCompany('Other owners'), fn () => Trucker::factory()->approved()->create());
+        $this->patchJson("/api/v1/truckers/{$foreign->id}/owner", ['billing_email' => 'billing@example.com'])->assertNotFound();
     });
 
     it('owes nobody anything on a truck the fleet owns', function (): void {

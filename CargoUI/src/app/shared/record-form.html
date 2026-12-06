@@ -115,6 +115,9 @@
             @case ('datetime') {
               <input type="datetime-local" [formControlName]="field.key" [class]="inputClass" />
             }
+            @case ('email') {
+              <input type="email" [formControlName]="field.key" [class]="inputClass" />
+            }
             @default {
               <input
                 type="text"
