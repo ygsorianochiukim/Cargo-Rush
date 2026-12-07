@@ -9,8 +9,11 @@
 </div>
 
 @if (billingView() === 'history') {
+  @if (fuelUploadResult(); as message) {
+    <p role="status" class="mb-3 rounded-control bg-cr-surface px-4 py-2 text-sm font-medium text-cr-success">{{ message }}</p>
+  }
   <app-billing-fuel [cutoff]="historyCutoff()" [canManage]="canManage()" [initialReviewId]="fuelReviewId()"
-    (showAll)="fuelReviewId.set(null); historyCutoff.set(null)" (applied)="list.refresh()" />
+    (showAll)="fuelReviewId.set(null); historyCutoff.set(null); fuelUploadResult.set(null)" (applied)="fuelUploadResult.set(null); list.refresh()" />
 }
 
 @if (billingView() === 'email') {
@@ -143,7 +146,7 @@
           <input #fuelImage type="file" accept="image/png,image/jpeg,image/webp" required [disabled]="fuelUploading()"
             (change)="fuelFile.set(fuelImage.files?.item(0) ?? null)"
             class="rounded-control border border-cr-line px-3 py-2 text-sm font-normal" />
-          <span class="text-xs font-normal text-cr-ink-muted">JPEG, PNG or WebP up to 2 MB. Include the dates and both CDO and Butuan prices.</span>
+          <span class="text-xs font-normal text-cr-ink-muted">JPEG, PNG or WebP up to 2 MB. Include the dates and both market prices. The CDO prices automatically update eligible unbilled trips for the matching dates.</span>
         </label>
       }
       @if (fuelUploadError(); as message) {
@@ -156,7 +159,7 @@
           (click)="fuelUploadOpen.set(false)">Cancel</button>
         <button type="submit" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50"
           [disabled]="fuelUploading() || !fuelUploadDate() || (fuelManual() ? !validFuelRows() : !fuelFile())">
-          {{ fuelManual() ? 'Submit for review' : fuelUploading() ? 'Reading fuel prices…' : 'Upload for review' }}
+          {{ fuelUploading() ? (fuelManual() ? 'Submitting…' : 'Reading and applying prices…') : (fuelManual() ? 'Submit for review' : 'Upload and apply') }}
         </button>
       </div>
     </form>
@@ -242,8 +245,14 @@
   @if (list.error(); as message) {
     <app-error-state [message]="message" (retry)="list.refresh()" />
   } @else {
-    @if (reprintGroups().length || (canManage() && (pendingSelection().length || billedSelection().length))) {
+    @if (selectedCutoff() !== 'all' || reprintGroups().length || (canManage() && (pendingSelection().length || billedSelection().length))) {
       <div class="flex flex-wrap items-center gap-2 border-b border-cr-line px-4 py-2">
+        @if (selectedCutoff() !== 'all') {
+          <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+            [disabled]="updating() || reprinting()" (click)="openCutoffFuelHistory(selectedCutoff())">
+            Fuel prices for cutoff
+          </button>
+        }
         @for (group of reprintGroups(); track group.format) {
           <div class="flex flex-wrap gap-1.5">
             <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
@@ -287,7 +296,7 @@
     <app-data-table
       [columns]="columns()"
       [rows]="rows()"
-      [minWidth]="selectedCutoff() === 'all' ? 1350 : 940"
+      [minWidth]="selectedCutoff() === 'all' ? 1440 : 1040"
       rowAction="Open invoice"
       [deletable]="true"
       [rowLabel]="label"

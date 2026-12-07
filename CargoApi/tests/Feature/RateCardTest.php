@@ -277,14 +277,20 @@ describe('diesel, the way the table states it', function (): void {
         expect(($this->quote)(['distance_km' => 20])->json('data.cents'))->toBe(475_300);
     });
 
-    it('adds nothing for diesel inside the baseline band', function (): void {
-        ($this->diesel)(3_800)->assertCreated();
+    it('uses signed whole-peso steps for diesel at or below the baseline', function (int $diesel, int $steps, int $adjustment): void {
+        ($this->diesel)($diesel)->assertCreated();
 
         $quote = ($this->quote)(['distance_km' => 20])->assertOk();
 
-        expect($quote->json('data.fuel_surcharge_cents'))->toBe(0);
-        expect($quote->json('data.cents'))->toBe(416_500);
-    });
+        expect($quote->json('data.diesel.peso_steps_from_baseline'))->toBe($steps);
+        expect($quote->json('data.fuel_surcharge_cents'))->toBe($adjustment);
+        expect($quote->json('data.cents'))->toBe(416_500 + $adjustment);
+    })->with([
+        'at baseline' => [4_300, 0, 0],
+        'less than one peso below' => [4_250, 0, 0],
+        'five whole pesos below' => [3_800, -5, -7_000],
+        'fractional decrease' => [3_750, -5, -7_000],
+    ]);
 
     it('does not quote from a price that has not taken effect yet', function (): void {
         ($this->diesel)(9_000, ['effective_on' => now()->addWeek()->toDateString()])->assertCreated();
