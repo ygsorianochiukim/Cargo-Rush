@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { createAssessor } from './assessment.mjs';
 import { createConfiguration, digestKey, hasAccess } from './configuration.mjs';
+import { availablePositions } from './positions.mjs';
 import { questionsFor, roles } from './questions.mjs';
 
 const dataPath = process.env.INTERVIEW_DB_PATH || fileURLToPath(new URL('./.data/interviews.sqlite', import.meta.url));
@@ -33,6 +34,7 @@ const candidateRoute = new RegExp(`^/api/interviews/(${candidateId})(/answers)?$
 const reviewRoute = new RegExp(`^/api/review/(${candidateId})(/assessment|/decision)?$`);
 const dateFormat = /^\d{4}-\d{2}-\d{2}$/;
 const readInterview = db.prepare('SELECT * FROM interviews WHERE id = ?');
+const positionsPath = process.env.INTERVIEW_POSITIONS_PATH;
 
 const pages = {
   '/': ['index.html', 'text/html'],
@@ -90,13 +92,22 @@ function field(data, key, label, max, required = false) {
   return value;
 }
 
-function applicationFrom(data) {
-  const role = field(data, 'role', 'position', 30, true);
+async function positionsForApplication() {
+  try {
+    return await availablePositions(positionsPath);
+  } catch {
+    throw new RequestError(503, 'Job positions are temporarily unavailable. Try again shortly.');
+  }
+}
+
+function applicationFrom(data, positions) {
+  const role = field(data, 'role', 'position', 64, true);
   const email = field(data, 'email', 'email address', 254, true);
   const education = field(data, 'education', 'education level', 60, true);
   const years = field(data, 'years', 'experience range', 30, true);
   const licenseStatus = field(data, 'licenseStatus', 'license status', 30, true);
-  if (!Object.hasOwn(roles, role)) throw new RequestError(422, 'Choose a position.');
+  const position = positions.find(option => option.id === role);
+  if (!position) throw new RequestError(422, 'Choose a currently available position.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new RequestError(422, 'Enter a valid email address.');
   if (!['Secondary school', 'Vocational or technical', 'Some college', 'College degree', 'Postgraduate degree', 'Other'].includes(education)) {
     throw new RequestError(422, 'Choose an education level.');
@@ -122,6 +133,7 @@ function applicationFrom(data) {
     email,
     phone: field(data, 'phone', 'phone number', 40),
     role,
+    positionTitle: position.title,
     education,
     school: field(data, 'school', 'school or program', 180),
     years,
@@ -142,13 +154,17 @@ function candidateView(row) {
   const answers = JSON.parse(row.answers);
   const questions = JSON.parse(row.questions);
   return {
-    role: roles[JSON.parse(row.application).role].title,
+    role: positionTitleOf(JSON.parse(row.application)),
     reference: referenceFor(row.id),
     answered: answers.length,
     total: questions.length,
     question: row.submitted_at ? null : questions[answers.length],
     completed: Boolean(row.submitted_at),
   };
+}
+
+function positionTitleOf(application) {
+  return application.positionTitle ?? roles[application.role]?.title ?? application.role;
 }
 
 function referenceFor(id) {
@@ -159,7 +175,7 @@ function reviewSummary(row) {
   const application = JSON.parse(row.application);
   return {
     id: row.id, reference: referenceFor(row.id), name: application.name,
-    role: roles[application.role].title, submittedAt: row.submitted_at, decision: row.decision,
+    role: positionTitleOf(application), submittedAt: row.submitted_at, decision: row.decision,
   };
 }
 
@@ -271,6 +287,7 @@ async function handle(request, response) {
     return response.end(readFileSync(new URL(`./public/${file}`, import.meta.url)));
   }
   if (path === '/health' && request.method === 'GET') return send(response, 200, { ok: true });
+  if (path === '/api/positions' && request.method === 'GET') return send(response, 200, await positionsForApplication());
   if (path === '/api/configuration') return handleConfiguration(request, response);
   if (path === '/api/review' || path.startsWith('/api/review/')) return handleReview(request, response, path);
 
@@ -278,9 +295,12 @@ async function handle(request, response) {
   if (!match) throw new RequestError(404, 'Page not found.');
   const [, id, action] = match;
   if (!action && request.method === 'PUT') {
-    const application = applicationFrom(await readJson(request));
+    const data = await readJson(request);
+    const existing = readInterview.get(id);
+    if (existing) return send(response, 200, candidateView(existing));
+    const application = applicationFrom(data, await positionsForApplication());
     db.prepare('INSERT OR IGNORE INTO interviews (id, application, questions, created_at) VALUES (?, ?, ?, ?)')
-      .run(id, JSON.stringify(application), JSON.stringify(questionsFor(application.role)), new Date().toISOString());
+      .run(id, JSON.stringify(application), JSON.stringify(questionsFor(application.role, application.positionTitle)), new Date().toISOString());
     return send(response, 200, candidateView(getInterview(id)));
   }
   if (!action && request.method === 'GET') return send(response, 200, candidateView(getInterview(id)));

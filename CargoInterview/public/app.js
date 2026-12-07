@@ -1,5 +1,7 @@
 const byId = id => document.getElementById(id);
 const form = byId('application-form');
+const positionSelect = form.elements.role;
+const start = byId('start');
 const answer = byId('answer');
 const storageKey = 'cargo-interview-id';
 let id = sessionStorage.getItem(storageKey);
@@ -20,6 +22,23 @@ function displayError(message) {
   error.textContent = message;
   error.hidden = !message;
   if (message) error.scrollIntoView({ block: 'nearest' });
+}
+
+async function loadPositions() {
+  start.disabled = true;
+  positionSelect.disabled = true;
+  positionSelect.replaceChildren(new Option('Loading positions…', ''));
+  try {
+    const response = await fetch('/api/positions');
+    if (!response.ok) throw new Error('Positions could not be loaded.');
+    const positions = await response.json();
+    positionSelect.replaceChildren(new Option(positions.length ? 'Select a position' : 'No positions available', ''));
+    for (const { id, title } of positions) positionSelect.add(new Option(title, id));
+    start.disabled = positionSelect.disabled = positions.length === 0;
+  } catch {
+    positionSelect.replaceChildren(new Option('Positions unavailable', ''));
+    displayError('Job positions could not be loaded. Reload the page to try again.');
+  }
 }
 
 function show(stage, focusId) {
@@ -66,7 +85,6 @@ updateLicense();
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  const start = byId('start');
   start.disabled = true;
   displayError('');
   try {
@@ -115,6 +133,7 @@ byId('new-application').addEventListener('click', () => {
   sessionStorage.removeItem(storageKey);
   id = null;
   show('application', 'application-title');
+  void loadPositions();
 });
 
 if (id) {
@@ -128,7 +147,6 @@ if (id) {
     } else {
       displayError(error.message);
     }
-  } finally {
-    byId('start').disabled = false;
   }
 }
+if (!current) await loadPositions();

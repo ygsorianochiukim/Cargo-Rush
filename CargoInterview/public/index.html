@@ -52,12 +52,8 @@
                 <label>Email address<input type="email" name="email" autocomplete="email" maxlength="254" required></label>
                 <label>Phone number <span class="optional">Optional</span><input type="tel" name="phone" autocomplete="tel" maxlength="40"></label>
                 <label>Position
-                  <select name="role" required>
-                    <option value="">Select a position</option>
-                    <option value="driver">Driver</option>
-                    <option value="dispatcher">Dispatcher</option>
-                    <option value="warehouse">Warehouse or helper</option>
-                    <option value="office">Office and operations</option>
+                  <select name="role" required disabled>
+                    <option value="">Loading positions…</option>
                   </select>
                 </label>
               </div>
@@ -112,7 +108,7 @@
                 <input type="checkbox" name="acknowledged" required>
                 <span>I understand that Cargo Rush will use my application for recruitment and that my written answers may be reviewed with AI assistance. Recruiters make the hiring decision.</span>
               </label>
-              <div class="actions"><button id="start" type="submit">Start interview <span aria-hidden="true">→</span></button></div>
+              <div class="actions"><button id="start" type="submit" disabled>Start interview <span aria-hidden="true">→</span></button></div>
             </div>
           </form>
         </section>
