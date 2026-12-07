@@ -14,6 +14,9 @@ class InvoiceResource extends ApiResource
 {
     public function toArray(Request $request): array
     {
+        $trip = $this->trip;
+        $zone = $trip?->pricingZone;
+
         return [
             'id' => $this->id,
             'number' => $this->number,
@@ -42,7 +45,9 @@ class InvoiceResource extends ApiResource
 
             'currency' => $this->currency,
             'trip_id' => $this->trip_id,
-            'trip_reference' => $this->trip?->reference,
+            'trip_reference' => $trip?->reference,
+            'trip_zone' => $zone === null ? null : ['code' => $zone->code, 'name' => $zone->name],
+            'trip_diesel_price_cents' => $trip?->diesel_price_cents,
             'billing_cutoff' => BillingCutoff::forInvoice($this->resource),
             'billing_status' => $this->tripBillingStatus(),
             'direction' => $this->direction->value,

@@ -41,19 +41,25 @@ const zone = (id: string, code: string, base: number, step: number): PricingZone
 
 const ZONES = [zone('a1', 'A1', 4_165, 14), zone('g', 'G', 17_766, 98)];
 
-function mount(sizes: unknown[] = [], categories: unknown[] = []) {
-  const update = vi.fn(() => of(ZONES[0]));
+function mount(sizes: unknown[] = [], categories: unknown[] = [], zones = ZONES) {
+  const update = vi.fn(() => of(zones[0]));
+  let dieselCents = 8500;
+  const recordDiesel = vi.fn((payload: { price_per_litre_cents: number }) => {
+    dieselCents = payload.price_per_litre_cents;
+    return of({});
+  });
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       {
         provide: PricingService,
         useValue: {
-          list: () => of({ data: ZONES }),
+          list: () => of({ data: zones }),
           update,
+          recordDiesel,
           diesel: () =>
             of({
-              current: { effective_on: '2026-10-10', price_per_litre_cents: 8_500, source: null },
+              current: { effective_on: '2026-10-10', price_per_litre_cents: dieselCents, source: null },
               baseline_cents: 4_300,
               band_floor_cents: 3_000,
               sensitivity: 0.35,
@@ -93,7 +99,7 @@ function mount(sizes: unknown[] = [], categories: unknown[] = []) {
     fixture.detectChanges();
   };
 
-  return { el, rateInputs, open, fixture, update };
+  return { el, rateInputs, open, fixture, update, recordDiesel };
 }
 
 describe('the rate card editor', () => {
@@ -153,6 +159,26 @@ describe('the rate card editor', () => {
 
     const today = el.querySelector('td.font-semibold.bg-cr-tint')?.textContent ?? '';
     expect(today.replace(/[^\d]/g, '')).toBe('21882');
+  });
+
+  it('shows rates at the exact recorded diesel price using each selected zone baseline', () => {
+    const { el, fixture, open, recordDiesel } = mount([], [], [
+      { ...ZONES[0], diesel_baseline_cents: 8500 },
+      { ...ZONES[1], diesel_baseline_cents: 8550 },
+    ]);
+    const price = el.querySelector<HTMLInputElement>('input[formcontrolname="price"]')!;
+    price.value = '84.25';
+    price.dispatchEvent(new Event('input'));
+    price.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+
+    expect(recordDiesel).toHaveBeenCalledExactlyOnceWith({ price_per_litre_cents: 8425, source: null });
+    const grid = () => el.querySelector('[aria-label="Zone rates by diesel price"]')!;
+    expect(grid().querySelector('th.bg-cr-tint')?.textContent).toMatch(/Today\s*84\.25/);
+    expect(grid().querySelector('td.bg-cr-tint')?.textContent).toContain('4,165');
+
+    open('G');
+    expect(grid().querySelector('td.bg-cr-tint')?.textContent).toContain('17,668');
   });
 });
 

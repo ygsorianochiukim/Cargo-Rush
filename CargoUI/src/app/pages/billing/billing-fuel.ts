@@ -144,7 +144,7 @@ interface FuelChange {
                     </div>
                   </app-table-view>
                 } @else {
-                  <p class="mt-3 text-sm text-cr-ink-muted">No trip prices were changed by this review.</p>
+                  <p class="mt-3 text-sm text-cr-ink-muted">No invoice amounts changed. Eligible trips use the approved CDO price for their trip date. A zone’s fuel rule can return the same rate.</p>
                 }
               } @else if (review.status === 'approved' && !error()) {
                 <p role="status" class="mt-3 text-sm text-cr-ink-muted">Loading trip price changes…</p>
@@ -199,7 +199,7 @@ export class BillingFuel {
       this.restoreReviewId = null;
       const review = list.find((item) => item.id === this.initialReviewId()) ?? list[0];
       if (restored) this.select(restored);
-      else if (this.cutoff() && review?.status === 'pending') this.select(review);
+      else if (this.cutoff() && review) this.select(review);
     });
 
     toObservable(this.selected).pipe(switchMap((review) => review?.status === 'approved'

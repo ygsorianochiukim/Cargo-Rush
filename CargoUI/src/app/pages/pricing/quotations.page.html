@@ -96,8 +96,8 @@
             @if (q.fuel_adjustment_cents !== 0) {
               <div class="flex justify-between">
                 <dt class="text-cr-ink-muted">
-                  @if (q.fuel_rule === 'step') {
-                    Diesel · {{ q.diesel.pesos_above_baseline }} ×
+                  @if (q.fuel_rule === 'step' && q.cents !== 0) {
+                    Diesel · {{ q.diesel.peso_steps_from_baseline ?? q.diesel.pesos_above_baseline }} ×
                     {{ fmt.pesos(q.diesel.step_cents, q.currency) }}
                   } @else {
                     Diesel adjustment

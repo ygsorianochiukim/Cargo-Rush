@@ -40,6 +40,18 @@ class BillingFuel
                     ->where('scheduled_at', '>=', $from)->where('scheduled_at', '<', $until))));
     }
 
+    /** @param array<string, mixed> $attributes */
+    public function submitFromBilling(array $attributes, bool $applyImmediately): BillingFuelReview
+    {
+        return DB::transaction(function () use ($attributes, $applyImmediately): BillingFuelReview {
+            $review = BillingFuelReview::query()->create($attributes);
+
+            return $applyImmediately
+                ? $this->approve($review, $review->uploaded_by, $review->rows)
+                : $review;
+        }, 3);
+    }
+
     public function resolve(BillingFuelReview $review, string $action, ?int $userId, ?array $rows): BillingFuelReview
     {
         return DB::transaction(function () use ($review, $action, $userId, $rows): BillingFuelReview {
@@ -52,15 +64,20 @@ class BillingFuel
                 return $review;
             }
 
-            $review->update([
-                'status' => 'approved', 'approved_by' => $userId, 'approved_at' => now(),
-                'rows' => $rows ?? $review->rows,
-            ]);
-
-            $this->applyToCutoff($this->cutoff($review->cutoff_start), [$review]);
-
-            return $review->loadCount('changes');
+            return $this->approve($review, $userId, $rows ?? $review->rows);
         }, 3);
+    }
+
+    private function approve(BillingFuelReview $review, ?int $userId, array $rows): BillingFuelReview
+    {
+        $review->update([
+            'status' => 'approved', 'approved_by' => $userId, 'approved_at' => now(),
+            'rows' => $rows,
+        ]);
+
+        $this->applyToCutoff($this->cutoff($review->cutoff_start), [$review]);
+
+        return $review->loadCount('changes');
     }
 
     public function reapply(string $cutoffStart): int
@@ -139,7 +156,16 @@ class BillingFuel
     private function applyRate(Invoice $invoice, Trip $trip, BillingFuelReview $review, string $day, int $diesel): bool
     {
         $quote = $this->pricing->breakdown($trip, $diesel);
-        if ($quote->source === PricingService::STOCK_TRANSFER_SOURCE || $quote->cents === null || $quote->cents <= 0 || $quote->cents === $trip->price_cents) {
+        if ($quote->source === PricingService::STOCK_TRANSFER_SOURCE || $quote->cents === null || $quote->cents <= 0) {
+            return false;
+        }
+
+        if ($quote->cents === $trip->price_cents) {
+            $trip->forceFill($quote->traceColumns());
+            if ($trip->isDirty()) {
+                $trip->save();
+            }
+
             return false;
         }
 

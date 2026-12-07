@@ -87,24 +87,6 @@ class PricingBracket extends Model
         return $this->diesel_step_cents > 0;
     }
 
-    public function dieselSurcharge(?int $currentCents, int $baselineCents): int
-    {
-        if (! $this->hasDieselStep() || $currentCents === null) {
-            return 0;
-        }
-
-        return $this->diesel_step_cents * $this->pesosAboveBaseline($currentCents, $baselineCents);
-    }
-
-    public function pesosAboveBaseline(?int $currentCents, int $baselineCents): int
-    {
-        if ($currentCents === null) {
-            return 0;
-        }
-
-        return max(0, intdiv($currentCents - $baselineCents, 100));
-    }
-
     public function range(): string
     {
         if ($this->min_km === null && $this->max_km === null) {
