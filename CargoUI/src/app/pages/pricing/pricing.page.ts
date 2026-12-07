@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormArray, FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { finalize, switchMap } from 'rxjs';
 
 import {
   BracketPayload,
@@ -61,6 +62,8 @@ export class PricingPage {
   protected readonly saveError = signal<string | null>(null);
 
   protected readonly diesel = signal<DieselState | null>(null);
+  protected readonly dieselSaving = signal(false);
+  protected readonly dieselError = signal<string | null>(null);
   protected readonly categories = signal<TruckCategory[]>([]);
   protected readonly allSizes = signal<TruckSize[]>([]);
   protected readonly sizes = computed(() => this.allSizes().filter((size) => size.status === 'active'));
@@ -163,10 +166,10 @@ export class PricingPage {
       to: to === null || to === '' ? null : Number(to),
     });
 
-    const baseline = Number(values['diesel_baseline_cents'] ?? 0);
+    const baseline = Math.round(Number(values['diesel_baseline_cents'] ?? 0) * 100);
 
     this.rateLines.set({
-      baselinePesos: baseline > 0 ? Math.floor(baseline) : null,
+      baselineCents: baseline > 0 ? baseline : null,
       lines: this.brackets.controls.map((group) => ({
         categoryId: String(group.get('truck_category_id')?.value ?? ''),
         sizeId: String(group.get('truck_size_id')?.value ?? ''),
@@ -178,19 +181,39 @@ export class PricingPage {
   }
 
   private readonly rateLines = signal<{
-    baselinePesos: number | null;
+    baselineCents: number | null;
     lines: { categoryId: string; sizeId: string; label: string; baseCents: number; stepCents: number }[];
-  }>({ baselinePesos: null, lines: [] });
+  }>({ baselineCents: null, lines: [] });
+
+  private rateAtDiesel(
+    line: { baseCents: number; stepCents: number }, price: number, baseline: number, state: DieselState | null,
+  ): number {
+    if (line.stepCents > 0) {
+      const steps = Math.trunc((price - baseline) / 100);
+      return Math.max(0, line.baseCents + line.stepCents * steps);
+    }
+    if (baseline <= 0 || state === null) return line.baseCents;
+
+    const move = ((price - baseline) / baseline) * 10_000;
+    const moveBp = Math.sign(move) * Math.round(Math.abs(move));
+    const adjustment = moveBp * state.sensitivity;
+    const cap = Math.abs(state.cap_bp);
+    const bp = Math.max(-cap, Math.min(cap, Math.sign(adjustment) * Math.round(Math.abs(adjustment))));
+    return Math.max(0, Math.round(line.baseCents * (10_000 + bp) / 10_000));
+  }
 
   protected readonly dieselGrid = computed(() => {
-    const { baselinePesos, lines } = this.rateLines();
+    const { baselineCents, lines } = this.rateLines();
     const state = this.diesel();
-    const baseline = baselinePesos ?? Math.floor((state?.baseline_cents ?? 0) / 100);
-    const today = state?.current ? Math.floor(state.current.price_per_litre_cents / 100) : null;
-    const first = Math.max(baseline, (today ?? baseline + 7) - 7);
-    const columns = Array.from({ length: 15 }, (_, offset) => first + offset);
+    const baseline = baselineCents ?? state?.baseline_cents ?? 0;
+    const today = state?.current?.price_per_litre_cents ?? null;
+    const baselinePesos = Math.floor(baseline / 100);
+    const todayPesos = Math.floor((today ?? baseline) / 100);
+    const first = Math.min(todayPesos, Math.max(baselinePesos, todayPesos - 7));
+    const nearby = Array.from({ length: 15 }, (_, offset) => (first + offset) * 100);
+    const columns = today === null ? nearby : [today, ...nearby.filter((price) => price !== today)];
     const priced = (line: { baseCents: number; stepCents: number }) =>
-      columns.map((pesos) => line.baseCents + line.stepCents * Math.max(0, pesos - baseline));
+      columns.map((price) => this.rateAtDiesel(line, price, baseline, state));
 
     const cardCbm = state?.card_cbm ?? 28;
     const fleet = lines.find((line) => line.categoryId === '' && line.sizeId === '');
@@ -220,18 +243,18 @@ export class PricingPage {
 
   protected readonly fleetToday = computed(() => {
     const zone = this.selected();
-    const { baselinePesos, lines } = this.rateLines();
+    const { baselineCents, lines } = this.rateLines();
     const fleet = lines.find((line) => line.categoryId === '' && line.sizeId === '');
     const state = this.diesel();
 
     if (!zone || !fleet) return null;
 
-    const baseline = baselinePesos ?? Math.floor((state?.baseline_cents ?? 0) / 100);
-    const today = state?.current ? Math.floor(state.current.price_per_litre_cents / 100) : baseline;
+    const baseline = baselineCents ?? state?.baseline_cents ?? 0;
+    const today = state?.current?.price_per_litre_cents ?? baseline;
 
     return {
       code: zone.code,
-      cents: fleet.baseCents + fleet.stepCents * Math.max(0, today - baseline),
+      cents: this.rateAtDiesel(fleet, today, baseline, state),
     };
   });
 
@@ -271,14 +294,14 @@ export class PricingPage {
 
   private refreshDiesel(): void {
     this.pricingApi.diesel().subscribe({
-      next: (state) => {
-        this.diesel.set(state);
-        this.dieselForm.patchValue({
-          price: (state.current?.price_per_litre_cents ?? state.baseline_cents) / 100,
-        });
-      },
+      next: (state) => this.showDiesel(state),
       error: () => this.diesel.set(null),
     });
+  }
+
+  private showDiesel(state: DieselState): void {
+    this.diesel.set(state);
+    this.dieselForm.patchValue({ price: (state.current?.price_per_litre_cents ?? state.baseline_cents) / 100 });
   }
 
 
@@ -476,6 +499,7 @@ export class PricingPage {
 
 
   protected recordDiesel(): void {
+    if (this.dieselSaving()) return;
     if (this.dieselForm.invalid) {
       this.dieselForm.markAllAsTouched();
 
@@ -483,17 +507,18 @@ export class PricingPage {
     }
 
     const { price, source } = this.dieselForm.getRawValue();
+    this.dieselSaving.set(true);
+    this.dieselError.set(null);
 
     this.pricingApi
       .recordDiesel({
         price_per_litre_cents: Math.round(Number(price ?? 0) * 100),
         source: source || null,
       })
+      .pipe(switchMap(() => this.pricingApi.diesel()), finalize(() => this.dieselSaving.set(false)))
       .subscribe({
-        next: () => {
-          this.refreshDiesel();
-        },
-        error: () => this.saveError.set('Could not record that pump price.'),
+        next: (state) => this.showDiesel(state),
+        error: (response: HttpErrorResponse) => this.dieselError.set(response.error?.message ?? 'Could not confirm the diesel price. Try again.'),
       });
   }
 

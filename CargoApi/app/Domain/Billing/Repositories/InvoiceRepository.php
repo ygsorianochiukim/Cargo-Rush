@@ -24,7 +24,12 @@ class InvoiceRepository extends Repository
     public function query(): Builder
     {
         return NumberOrder::newestFirst(Invoice::query()
-            ->with(['customer:id,name', 'trip:id,reference,scheduled_at', 'trip.deliveryLog:id,trip_id,delivered_at'])
+            ->with([
+                'customer:id,name',
+                'trip:id,reference,scheduled_at,pricing_zone_id,diesel_price_cents',
+                'trip.deliveryLog:id,trip_id,delivered_at',
+                'trip.pricingZone:id,code,name',
+            ])
             ->withSum('allocations', 'amount_cents'), 'number')
             ->orderByDesc('issued_at');
     }

@@ -78,14 +78,14 @@ class BillingFuelController extends ApiController
         )->validate()['rows'];
         $this->fuel->checkRows($rows, $cutoff);
 
-        $review = BillingFuelReview::query()->create([
+        $review = $this->fuel->submitFromBilling([
             'cutoff_start' => $cutoff['start'],
             'attachment_id' => 'web-'.Str::random(16),
             'discord_user_id' => '',
             'uploaded_by' => $request->user()->getAuthIdentifier(),
             'filename' => $image === null ? 'Manual fuel prices' : Str::limit($image->getClientOriginalName(), 255, ''),
             'rows' => $rows,
-        ]);
+        ], applyImmediately: $image !== null);
 
         return $this->payload($review->toArray())->setStatusCode(201);
     }

@@ -12,18 +12,20 @@ class FuelIndex
 {
     public function __construct(private readonly DieselPriceRepository $prices) {}
 
-    /** @return array{cents: int, bp: int, stepped: bool, pesos_above: int, rule: string} */
+    /** @return array{cents: int, bp: int, stepped: bool, peso_steps: int, rule: string} */
     public function surchargeFor(PricingBracket $bracket, int $cardCents, ?PricingZone $zone = null, ?int $dieselCents = null): array
     {
         $baseline = $this->baselineFor($zone);
         $current = $dieselCents ?? $this->currentPriceCents();
 
         if ($bracket->hasDieselStep()) {
+            $steps = $current === null ? 0 : intdiv($current - $baseline, 100);
+
             return [
-                'cents' => $bracket->dieselSurcharge($current, $baseline),
+                'cents' => max(-$cardCents, $bracket->diesel_step_cents * $steps),
                 'bp' => 0,
                 'stepped' => true,
-                'pesos_above' => $bracket->pesosAboveBaseline($current, $baseline),
+                'peso_steps' => $steps,
                 'rule' => $current === null ? 'none' : 'step',
             ];
         }
@@ -34,7 +36,7 @@ class FuelIndex
             'cents' => $this->apply($cardCents, $bp) - $cardCents,
             'bp' => $bp,
             'stepped' => false,
-            'pesos_above' => 0,
+            'peso_steps' => 0,
             'rule' => $current === null ? 'none' : 'percentage',
         ];
     }

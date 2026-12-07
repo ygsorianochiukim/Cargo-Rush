@@ -66,6 +66,7 @@ export class BillingPage {
   protected readonly fuelFile = signal<File | null>(null);
   protected readonly fuelUploading = signal(false);
   protected readonly fuelUploadError = signal('');
+  protected readonly fuelUploadResult = signal<string | null>(null);
   protected readonly fuelManual = signal(false);
   protected readonly fuelRows = signal<FuelPriceInput[]>([]);
   protected readonly validFuelRows = computed(() => this.fuelRows().length > 0 && this.fuelRows().every(
@@ -84,11 +85,19 @@ export class BillingPage {
     this.payments.forAny((this.all() ?? []).filter((invoice) => invoice.balance_cents > 0));
   }
 
+  protected openCutoffFuelHistory(cutoff: string): void {
+    this.historyCutoff.set(cutoff);
+    this.fuelReviewId.set(null);
+    this.fuelUploadResult.set(null);
+    this.billingView.set('history');
+  }
+
   protected openFuelUpload(): void {
     const cutoff = this.cutoffs().find((option) => option.value === this.selectedCutoff() && option.schedule);
     this.fuelUploadDate.set(cutoff?.value ?? '');
     this.fuelFile.set(null);
     this.fuelUploadError.set('');
+    this.fuelUploadResult.set(null);
     this.fuelManual.set(false);
     this.fuelRows.set([]);
     this.fuelUploadOpen.set(true);
@@ -138,6 +147,13 @@ export class BillingPage {
         this.fuelUploadOpen.set(false);
         this.historyCutoff.set(review.cutoff_start);
         this.fuelReviewId.set(review.id);
+        if (review.status === 'approved') {
+          const count = review.changes_count ?? 0;
+          this.fuelUploadResult.set(count === 0
+            ? 'Fuel prices applied. No invoice amounts changed.'
+            : `Fuel prices applied. Updated ${count} ${count === 1 ? 'invoice' : 'invoices'}.`);
+          this.list.refresh();
+        }
         this.billingView.set('history');
       },
       error: (error) => {
@@ -439,6 +455,7 @@ export class BillingPage {
       sub: (i) => (i.direction === 'receivable' ? 'Receivable' : 'Payable'),
     },
     { label: 'Trip', kind: 'muted', value: (i) => i.trip_reference },
+    { label: 'Zone', value: (i) => i.trip_zone?.code ?? null, sub: (i) => i.trip_zone?.name ?? null },
     ...(this.selectedCutoff() === 'all' ? this.cutoffColumns : []),
     { label: 'Issued', kind: 'num', value: (i) => fmt.date(i.issued_at), date: (i) => i.issued_at },
     { label: 'Due', kind: 'num', value: (i) => fmt.date(i.due_at) },
@@ -446,19 +463,13 @@ export class BillingPage {
       label: 'Trip rate / amount',
       kind: 'num',
       value: (i) => fmt.money(listedAmount(i), i.currency),
+      sub: (i) => i.trip_diesel_price_cents == null ? null : `${fmt.pesos(i.trip_diesel_price_cents)}/L diesel`,
     },
     {
       label: 'Balance',
       kind: 'num',
       value: (i) => fmt.money(listedBalance(i), i.currency),
-      sub: (i) => {
-        const parts: string[] = [];
-        if (i.paid_cents > 0) parts.push(`paid ${fmt.money(i.paid_cents, i.currency)}`);
-        if (i.withholding_cents > 0)
-          parts.push(`withheld ${fmt.money(i.withholding_cents, i.currency)}`);
-
-        return parts.length ? parts.join(' · ') : null;
-      },
+      sub: (i) => i.paid_cents > 0 ? `paid ${fmt.money(i.paid_cents, i.currency)}` : null,
     },
     {
       label: 'Status',

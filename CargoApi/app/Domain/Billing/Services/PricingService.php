@@ -164,7 +164,7 @@ class PricingService
             dieselCents: $dieselCents,
             dieselBaselineCents: $this->fuel->baselineFor($zone),
             dieselStepCents: $step,
-            dieselPesosAbove: $fuel['pesos_above'],
+            dieselPesoSteps: $fuel['peso_steps'],
             fuelSurchargeCents: $fuel['stepped'] ? $fuel['cents'] : 0,
             fuelRule: $fuel['rule'],
             zoneAlternatives: $this->alternatives($km, $zone),

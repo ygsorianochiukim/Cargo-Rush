@@ -171,6 +171,7 @@ export interface QuoteBreakdown {
     baseline_cents: number | null;
     step_cents: number;
     pesos_above_baseline: number;
+    peso_steps_from_baseline?: number;
   };
 }
 

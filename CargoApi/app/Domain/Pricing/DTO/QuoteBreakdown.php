@@ -24,7 +24,7 @@ final readonly class QuoteBreakdown
         public ?int $dieselCents = null,
         public ?int $dieselBaselineCents = null,
         public int $dieselStepCents = 0,
-        public int $dieselPesosAbove = 0,
+        public int $dieselPesoSteps = 0,
         public int $fuelSurchargeCents = 0,
         public string $fuelRule = 'none',
         /** @var array<int, array{id: string, code: string, name: string, band: string}> */
@@ -134,7 +134,8 @@ final readonly class QuoteBreakdown
                 'price_per_litre_cents' => $this->dieselCents,
                 'baseline_cents' => $this->dieselBaselineCents,
                 'step_cents' => $this->dieselStepCents,
-                'pesos_above_baseline' => $this->dieselPesosAbove,
+                'pesos_above_baseline' => max(0, $this->dieselPesoSteps),
+                'peso_steps_from_baseline' => $this->dieselPesoSteps,
             ],
         ];
     }
