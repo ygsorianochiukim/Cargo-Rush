@@ -42,9 +42,11 @@ export interface AssistantSettings {
   model: string | null;
   model_in_use: string;
   has_key: boolean;
+  key_needs_replacement?: boolean;
   key_hint: string | null;
   thinking: boolean;
   has_discord_token: boolean;
+  discord_token_needs_replacement?: boolean;
   discord_token_hint: string | null;
   bot_role: AssistantBotRole;
   providers: { value: AssistantProvider; label: string; default_model: string }[];

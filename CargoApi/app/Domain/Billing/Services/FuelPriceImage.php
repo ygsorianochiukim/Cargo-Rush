@@ -15,12 +15,16 @@ class FuelPriceImage
     public function read(UploadedFile $image, array $cutoff): mixed
     {
         $settings = AssistantSetting::query()->first();
-        if ($settings?->llm_provider !== 'openai' || ! $settings->llm_api_key) {
+        if ($settings?->llm_provider !== 'openai' || ! $settings->getRawOriginal('llm_api_key')) {
             throw ValidationException::withMessages(['image' => 'Configure an OpenAI API key in Assistant Settings to read fuel price images.']);
+        }
+        $apiKey = $settings->readableCredential('llm_api_key');
+        if ($apiKey === null) {
+            throw ValidationException::withMessages(['image' => 'The saved OpenAI API key could not be decrypted. Re-enter it in Assistant Settings, then upload the image again.']);
         }
 
         try {
-            $response = Http::withToken($settings->llm_api_key)->acceptJson()
+            $response = Http::withToken($apiKey)->acceptJson()
                 ->connectTimeout(5)->timeout(40)
                 ->post('https://api.openai.com/v1/chat/completions', [
                     'model' => 'gpt-4.1-mini',
