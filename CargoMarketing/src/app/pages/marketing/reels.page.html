@@ -1,0 +1,228 @@
+<div class="studio">
+  <aside class="library" aria-label="Reel library">
+    <app-card>
+      <div class="bar">
+        <h2>Reel library</h2>
+        <button class="secondary" type="button" [disabled]="working()" (click)="start()">New reel</button>
+      </div>
+      @if (index(); as library) {
+        <div class="library-list">
+          @for (item of library.reels.data; track item.id) {
+            <button type="button" class="library-item" [disabled]="working()" [attr.aria-pressed]="item.id === reel()?.id" (click)="open(item.id)">
+              <strong>{{ item.ideas[item.idea_index ?? 0].topic }}</strong>
+              <span>{{ labels[item.status] }}</span>
+            </button>
+          } @empty {
+            <p class="muted">Your drafts will appear here.</p>
+          }
+        </div>
+        @if (library.reels.last_page > 1) {
+          <div class="bar pagination">
+            <button class="secondary" [disabled]="loading() || library.reels.current_page === 1" (click)="loadIndex(library.reels.current_page - 1)">Previous</button>
+            <button class="secondary" [disabled]="loading() || library.reels.current_page === library.reels.last_page" (click)="loadIndex(library.reels.current_page + 1)">Next</button>
+          </div>
+        }
+      } @else if (loading()) {
+        <p class="muted" role="status">Loading reels…</p>
+      } @else {
+        <button class="secondary" type="button" (click)="loadIndex()">Reload library</button>
+      }
+    </app-card>
+  </aside>
+
+  <div class="workspace">
+    @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+    @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+    @if (working()) { <p class="muted" role="status">Working…</p> }
+
+    @if (reel(); as current) {
+      <ol class="steps" aria-label="Reel production stages">
+        @for (stage of ['Topic', 'Script', 'Video', 'Publish', 'Review']; track stage) {
+          <li [attr.aria-current]="step[current.status] === stage ? 'step' : null">{{ stage }}</li>
+        }
+      </ol>
+
+      <app-card>
+        <div class="bar">
+          <h2>{{ current.idea_index === null ? 'Choose a topic and hook' : current.ideas[current.idea_index].topic }}</h2>
+          <button class="secondary" type="button" [disabled]="working()" (click)="open(current.id)">Refresh</button>
+        </div>
+
+        @if (current.status === 'ideas') {
+          <div class="idea-grid">
+            @for (idea of current.ideas; track idea.topic; let i = $index) {
+              <button class="idea" type="button" [disabled]="working()" (click)="selectIdea(current, i)">
+                <strong>{{ idea.topic }}</strong>
+                <span>{{ idea.hook }}</span>
+                <small>Approve topic and draft script →</small>
+              </button>
+            }
+          </div>
+          @if (current.sources.length) {
+            <details class="research">
+              <summary>Research and reference links</summary>
+              <ul>
+                @for (item of current.sources; track $index) {
+                  <li>
+                    @if (item.url) { <a [href]="item.url" target="_blank" rel="noopener noreferrer">{{ item.topic }}</a> }
+                    @else { {{ item.topic }} }
+                    <small> · {{ item.source }}</small>
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+        } @else if (editing()) {
+          <h3>Review the script</h3>
+          <p class="muted">Each caption is also the line to read for that scene.</p>
+          <form #scriptForm="ngForm" (ngSubmit)="approveScript(current)">
+            @for (scene of scenes; track scene; let i = $index) {
+              <fieldset class="scene" [disabled]="working()">
+                <legend>Scene {{ i + 1 }}</legend>
+                <label>Caption
+                  <textarea rows="2" maxlength="125" required [name]="'caption-' + i" [(ngModel)]="scene.caption"></textarea>
+                </label>
+                <div class="bar">
+                  <label>Background
+                    <select [name]="'visual-' + i" [(ngModel)]="scene.visual">
+                      @for (visual of visuals; track visual.id) { <option [value]="visual.id">{{ visual.label }}</option> }
+                    </select>
+                  </label>
+                  <button type="button" class="secondary" [disabled]="scenes.length <= 3" (click)="removeScene(i)">Remove scene</button>
+                </div>
+              </fieldset>
+            }
+            <div class="actions">
+              <button type="button" class="secondary" [disabled]="working() || scenes.length >= 5" (click)="addScene()">Add scene</button>
+              @if (current.status !== 'script') {
+                <button type="button" class="secondary" [disabled]="working()" (click)="editing.set(false)">Cancel changes</button>
+              }
+              <button class="primary" [disabled]="working() || scriptForm.invalid">Approve script</button>
+            </div>
+          </form>
+        } @else if (pending()) {
+          <p role="status">{{ labels[current.status] }}. This page checks for the preview automatically.</p>
+        } @else if (current.status === 'script_approved' || current.status === 'render_failed' || replacingNarration()) {
+          <h3>Render video</h3>
+          @if (current.failure_reason) { <p class="error" role="alert">{{ current.failure_reason }}</p> }
+          @if (index()?.renderer_available === false) {
+            <p class="error">The render server needs FFmpeg and PHP GD with FreeType.</p>
+          }
+          <form (ngSubmit)="render(current)">
+            <label class="check">
+              <input type="checkbox" name="narration" [(ngModel)]="withNarration" (ngModelChange)="resetNarration()" [disabled]="working()" />
+              Add my recorded narration
+            </label>
+            @if (withNarration) { <p class="muted">Upload one audio file per scene, up to 15 seconds and 5 MB each.</p> }
+            @for (scene of scenes; track $index; let i = $index) {
+              <div class="scene">
+                <p>{{ i + 1 }}. {{ scene.caption }}</p>
+                @if (withNarration) {
+                  <label>Recording for scene {{ i + 1 }}
+                    <input type="file" accept="audio/*,.webm,.m4a" [disabled]="working()" (change)="attachNarration(i, $event)" />
+                    @if (narration[i]) { <small>{{ narration[i]?.name }}</small> }
+                  </label>
+                }
+              </div>
+            }
+            <div class="actions">
+              @if (replacingNarration()) {
+                <button class="secondary" type="button" (click)="replacingNarration.set(false)">Back to preview</button>
+              }
+              <button type="button" class="secondary" [disabled]="working()" (click)="editScript(current)">Edit script</button>
+              <button class="primary" [disabled]="working() || index()?.renderer_available === false || (withNarration && narration.includes(null))">
+                {{ withNarration ? 'Render with narration' : 'Render silent preview' }}
+              </button>
+            </div>
+          </form>
+        } @else if (current.status === 'preview') {
+          <h3>Review the rendered video</h3>
+          @if (previewUrl(); as url) {
+            <video [src]="url" controls playsinline preload="metadata" aria-label="Rendered reel preview"></video>
+          } @else if (previewLoading()) {
+            <p class="muted" role="status">Loading preview…</p>
+          } @else {
+            <button class="secondary" type="button" (click)="loadPreview(current)">Reload preview</button>
+          }
+          <div class="actions">
+            <button class="secondary" type="button" [disabled]="working()" (click)="editScript(current)">Edit script</button>
+            <button class="secondary" type="button" [disabled]="working()" (click)="replacingNarration.set(true)">Replace narration or rerender</button>
+            <button class="primary" type="button" [disabled]="working() || !previewUrl()" (click)="approveVideo(current)">Approve final video</button>
+          </div>
+        } @else {
+          <div class="actions">
+            <button class="primary" type="button" [disabled]="working()" (click)="download(current)">Download MP4</button>
+            @if (!previewUrl() && !previewLoading()) {
+              <button type="button" class="secondary" (click)="loadPreview(current)">Watch video</button>
+            }
+          </div>
+          @if (previewUrl(); as url) {
+            <video [src]="url" controls playsinline preload="metadata" aria-label="Approved reel"></video>
+          }
+          @if (current.status === 'approved') {
+            <form #publishForm="ngForm" (ngSubmit)="markPublished(current)">
+              <h3>Record publication</h3>
+              <p class="muted">Post the downloaded video, then log it here to start the seven-day review.</p>
+              <label>Post link (optional)
+                <input type="url" name="publishedUrl" maxlength="500" [(ngModel)]="publishedUrl" />
+              </label>
+              <button class="secondary" [disabled]="working() || publishForm.invalid">Mark as published</button>
+            </form>
+          } @else {
+            <h3>Seven-day review</h3>
+            @if (current.published_url; as link) { <p><a [href]="link" target="_blank" rel="noopener noreferrer">Open published reel</a></p> }
+            @if (!reviewDue(current)) {
+              <p class="muted">Review opens {{ reviewDate(current) | date:'medium' }}.</p>
+            } @else if (current.review && !editingReview()) {
+              <p>
+                {{ current.review.views }} views
+                @if (current.review.shares !== null && current.review.shares !== undefined) { · {{ current.review.shares }} shares }
+                @if (current.review.retention !== null && current.review.retention !== undefined) { · {{ current.review.retention }}% retention }
+              </p>
+              <p>{{ current.review.lesson }}</p>
+              <button class="secondary" type="button" (click)="editingReview.set(true)">Edit review</button>
+            } @else {
+              <form #reviewForm="ngForm" (ngSubmit)="saveReview(current)">
+                <div class="idea-grid">
+                  <label>Views
+                    <input type="number" name="views" min="0" step="1" required [(ngModel)]="review.views" />
+                  </label>
+                  <label>Shares (optional)
+                    <input type="number" name="shares" min="0" step="1" [(ngModel)]="review.shares" />
+                  </label>
+                  <label>Average percentage watched (optional)
+                    <input type="number" name="retention" min="0" max="100" step="any" [(ngModel)]="review.retention" />
+                  </label>
+                </div>
+                <label>One lesson for the next reel
+                  <textarea name="lesson" rows="3" maxlength="500" required [(ngModel)]="review.lesson"></textarea>
+                </label>
+                <button class="primary" [disabled]="working() || reviewForm.invalid">Save review</button>
+              </form>
+            }
+          }
+        }
+      </app-card>
+    } @else {
+      <app-card>
+        <h2>Start a reel</h2>
+        <p class="muted">Start from a brief or look for ideas in Philippine search trends and logistics headlines.</p>
+        @if (index()?.ai_configured === false) {
+          <p class="error">Set up an AI provider in <a routerLink="/marketing/publishing">Publishing settings</a> to generate ideas and scripts.</p>
+        }
+        <form #briefForm="ngForm" (ngSubmit)="generateIdeas()">
+          <label>Brief
+            <textarea name="brief" rows="5" maxlength="2000" [required]="!useTrends" [(ngModel)]="brief"
+              placeholder="Describe the audience, topic, and any facts you want the script to use."></textarea>
+          </label>
+          <label>Reference link (optional)
+            <input type="url" name="sourceUrl" maxlength="500" [(ngModel)]="sourceUrl" />
+            <small>The link is saved for review. Add any facts you want to use to the brief.</small>
+          </label>
+          <label class="check"><input type="checkbox" name="useTrends" [(ngModel)]="useTrends" /> Include trend research</label>
+          <button class="primary" [disabled]="working() || !index()?.ai_configured || briefForm.invalid">Generate ideas</button>
+        </form>
+      </app-card>
+    }
+  </div>
+</div>

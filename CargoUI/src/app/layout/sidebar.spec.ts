@@ -28,22 +28,31 @@ const items: NavItem[] = [
     badge: 2,
   },
   {
+    key: 'employees',
+    label: 'Employees',
+    icon: 'badge',
+    route: '/employees',
+    order: 2,
+    mobile: false,
+    group: 'People',
+  },
+  {
     key: 'payroll',
     label: 'Office Payroll',
     icon: 'wallet',
     route: '/payroll',
-    order: 2,
+    order: 3,
     mobile: false,
-    group: 'People',
+    group: 'Payroll',
   },
   {
     key: 'crew-payroll',
     label: 'Crew Payroll',
     icon: 'route',
     route: '/payroll/crew',
-    order: 3,
+    order: 4,
     mobile: false,
-    group: 'People',
+    group: 'Payroll',
   },
 ];
 
@@ -52,6 +61,7 @@ it('reveals the current page group, keeps only one group open, and follows navig
     providers: [
       provideRouter([
         { path: 'dashboard', component: PageStub },
+        { path: 'employees', component: PageStub },
         { path: 'payroll/crew', component: PageStub },
         { path: 'payroll', component: PageStub },
       ]),
@@ -61,7 +71,8 @@ it('reveals the current page group, keeps only one group open, and follows navig
           navigation: signal(items),
           navGroups: signal([
             { name: 'Operations', items: items.slice(0, 1) },
-            { name: 'People', items: items.slice(1) },
+            { name: 'People', items: items.slice(1, 2) },
+            { name: 'Payroll', items: items.slice(2) },
           ]),
         },
       },
@@ -81,6 +92,9 @@ it('reveals the current page group, keeps only one group open, and follows navig
     '[aria-controls="sidebar-section-dashboard"]',
   )!;
   const people = sidebar.querySelector<HTMLButtonElement>(
+    '[aria-controls="sidebar-section-employees"]',
+  )!;
+  const payroll = sidebar.querySelector<HTMLButtonElement>(
     '[aria-controls="sidebar-section-payroll"]',
   )!;
   const visibleLinks = () =>
@@ -88,12 +102,18 @@ it('reveals the current page group, keeps only one group open, and follows navig
       link.getAttribute('href'),
     );
 
-  expect(people.getAttribute('aria-expanded')).toBe('true');
+  expect(payroll.getAttribute('aria-expanded')).toBe('true');
+  expect(people.getAttribute('aria-expanded')).toBe('false');
   expect(operations.textContent).toContain('2 pending');
   expect(visibleLinks()).toEqual(['/payroll', '/payroll/crew']);
   expect(sidebar.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe(
     '/payroll/crew',
   );
+
+  people.click();
+  fixture.detectChanges();
+  expect(payroll.getAttribute('aria-expanded')).toBe('false');
+  expect(visibleLinks()).toEqual(['/employees']);
 
   operations.click();
   fixture.detectChanges();

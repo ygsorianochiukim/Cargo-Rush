@@ -53,6 +53,7 @@ interface Draft {
   has_image: boolean;
   review_status?: 'publishing' | 'published' | 'publish_failed' | null;
   facebook_post_id?: string | null;
+  archived_at?: string | null;
 }
 
 interface MarketingWorkspace {
@@ -117,7 +118,8 @@ export class MarketingPage {
     { value: 'monthly', label: 'Monthly' },
   ];
   protected readonly hiring = signal({ ...HIRING_DEFAULTS });
-  protected readonly hiringView = signal<'create' | 'drafts' | 'post'>('create');
+  protected readonly hiringView = signal<'create' | 'drafts' | 'post' | 'archive'>('create');
+  protected readonly archivedHiring = signal<{ drafts: Draft[]; page: number; lastPage: number } | null>(null);
   protected readonly hiringFacebookPage = signal<string | null>(null);
   protected readonly postPositionId = signal('');
   protected readonly confirmHiringPost = signal(false);
@@ -190,7 +192,7 @@ export class MarketingPage {
     if (change === 'remove') return null;
     return change?.url ?? this.savedImage();
   });
-  protected readonly busy = signal<'load' | 'brand' | 'generate' | 'draft' | 'reuse' | 'publish' | null>(null);
+  protected readonly busy = signal<'load' | 'brand' | 'generate' | 'draft' | 'reuse' | 'publish' | 'archive' | null>(null);
   protected readonly loaded = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
@@ -411,6 +413,39 @@ export class MarketingPage {
     if (this.busy() || this.draftDirty()) return;
     this.confirmHiringPost.set(false);
     this.hiringView.set('post');
+  }
+
+  protected openHiringArchive(page = 1): void {
+    if (this.busy() || this.draftDirty()) return;
+    this.hiringView.set('archive');
+    this.confirmHiringPost.set(false);
+    this.archivedHiring.set(null);
+    this.request('archive', this.api.envelope<Draft[]>('marketing/hiring/archive', { page }), ({ data, meta }) => {
+      this.archivedHiring.set({
+        drafts: data,
+        page: Number(meta?.['page'] ?? page),
+        lastPage: Number(meta?.['last_page'] ?? 1),
+      });
+    });
+  }
+
+  protected setHiringArchived(draft: Draft, archived: boolean): void {
+    if (this.busy() || this.draftDirty() || draft.review_status === 'publishing') return;
+    this.request('archive', this.api.put<Draft>(`marketing/drafts/${draft.id}/hiring-archive`, { archived }), (updated) => {
+      if (archived) {
+        this.drafts.update((rows) => rows.filter(({ id }) => id !== updated.id));
+        this.toggleHiringDraft(updated.id, false);
+        if (this.selection()?.id === updated.id) this.select(null);
+        if (!this.postPositions().some(({ id }) => id === this.postPositionId())) this.postPositionId.set('');
+      } else {
+        this.archivedHiring.update((page) => page && {
+          ...page,
+          drafts: page.drafts.filter(({ id }) => id !== updated.id),
+        });
+        this.drafts.update((rows) => [updated, ...rows.filter(({ id }) => id !== updated.id)].slice(0, 25));
+      }
+      this.notice.set(archived ? 'Hiring draft archived.' : 'Hiring draft restored.');
+    });
   }
 
   protected filterPostDrafts(positionId: string): void {

@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormArray, FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 
 import {
   BracketPayload,
   DieselState,
   PricingZone,
-  QuoteBreakdown,
   TruckCategory,
   TruckSize,
 } from '../../models/pricing/pricing.model';
@@ -35,6 +35,7 @@ import { TableView } from '../../shared/table-view';
     Field,
     Icon,
     ListToolbar,
+    RouterLink,
     ErrorState,
     SkeletonRows,
     StatusPill,
@@ -60,14 +61,10 @@ export class PricingPage {
   protected readonly saveError = signal<string | null>(null);
 
   protected readonly diesel = signal<DieselState | null>(null);
-  protected readonly quote = signal<QuoteBreakdown | null>(null);
-  protected readonly quoting = signal(false);
-
   protected readonly categories = signal<TruckCategory[]>([]);
   protected readonly allSizes = signal<TruckSize[]>([]);
   protected readonly sizes = computed(() => this.allSizes().filter((size) => size.status === 'active'));
 
-  protected readonly previewZoneId = signal<string | null>(null);
 
   protected readonly selected = computed(
     () => this.zones()?.find((zone) => zone.id === this.selectedId()) ?? null,
@@ -146,19 +143,11 @@ export class PricingPage {
     source: [''],
   });
 
-  protected readonly previewForm = this.fb.group({
-    distance_km: [0],
-    truck_category_id: [''],
-    truck_size_id: [''],
-  });
-
   constructor() {
     this.refresh();
     this.refreshDiesel();
 
     this.reloadCategories();
-
-    this.previewForm.get('distance_km')?.valueChanges.subscribe(() => this.previewZoneId.set(null));
 
     this.form.valueChanges.subscribe(() => this.readForm());
   }
@@ -503,7 +492,6 @@ export class PricingPage {
       .subscribe({
         next: () => {
           this.refreshDiesel();
-          this.preview();
         },
         error: () => this.saveError.set('Could not record that pump price.'),
       });
@@ -517,40 +505,4 @@ export class PricingPage {
 
   protected readonly surcharging = computed(() => (this.diesel()?.adjustment_bp ?? 0) > 0);
   protected readonly discounting = computed(() => (this.diesel()?.adjustment_bp ?? 0) < 0);
-
-
-  protected preview(): void {
-    const { distance_km, truck_category_id, truck_size_id } = this.previewForm.getRawValue();
-
-    this.quoting.set(true);
-
-    this.pricingApi
-      .quote({
-        distance_km: Number(distance_km ?? 0),
-        weight_kg: 0,
-        truck_category_id: truck_category_id || null,
-        truck_size_id: truck_size_id || null,
-        pricing_zone_id: this.previewZoneId(),
-      })
-      .subscribe({
-        next: (breakdown) => {
-          this.quote.set(breakdown);
-          this.quoting.set(false);
-        },
-        error: () => {
-          this.quote.set(null);
-          this.quoting.set(false);
-        },
-      });
-  }
-
-  protected previewIn(zoneId: string): void {
-    this.previewZoneId.set(zoneId);
-    this.preview();
-  }
-
-  protected previewUnpinned(): void {
-    this.previewZoneId.set(null);
-    this.preview();
-  }
 }

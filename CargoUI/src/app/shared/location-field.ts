@@ -58,7 +58,7 @@ import { Modal } from './modal';
       icon="map-pin"
       size="lg">
       @defer (when open()) {
-        <app-map-picker [value]="asPoint()" (changed)="onPinned($event)" />
+        <app-map-picker [value]="asPoint()" [refreshNameOnMove]="usePinName()" (changed)="onPinned($event)" />
       } @placeholder {
         <div class="flex h-[360px] items-center justify-center rounded-card bg-cr-tint">
           <p class="text-[13px] text-cr-ink-muted">Loading the map…</p>
@@ -81,6 +81,7 @@ export class LocationField {
   readonly value = input.required<TripLocation>();
   readonly required = input(false, { transform: booleanAttribute });
   readonly uppercase = input(false, { transform: booleanAttribute });
+  readonly usePinName = input(false, { transform: booleanAttribute });
   readonly error = input<string | null>(null);
   readonly hint = input('');
   readonly placeholder = input('');
@@ -103,7 +104,7 @@ export class LocationField {
   });
 
   protected onName(place: string): void {
-    this.changed.emit({ ...this.value(), place });
+    this.changed.emit(this.usePinName() ? { place, lat: null, lng: null } : { ...this.value(), place });
   }
 
   protected onPinned(point: GeoPoint | null): void {
@@ -113,7 +114,7 @@ export class LocationField {
       return;
     }
 
-    const place = this.value().place.trim() || point.place;
+    const place = this.usePinName() ? point.place : this.value().place.trim() || point.place;
 
     this.changed.emit({ place, lat: point.lat, lng: point.lng });
   }

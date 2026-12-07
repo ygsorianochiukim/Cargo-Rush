@@ -24,7 +24,7 @@ export class CrewPayReportService {
     return this.api.get<CrewCutoffDeduction[]>('payroll/crew-report/deductions', { from, to });
   }
 
-  addDeduction(employeeId: string, data: Pick<CrewCutoffDeduction, 'kind' | 'amount_cents' | 'note'> & { from: string; to: string }): Observable<CrewCutoffDeduction> {
+  addDeduction(employeeId: string, data: Pick<CrewCutoffDeduction, 'kind' | 'amount_cents' | 'note' | 'loan_term'> & { from: string; to: string }): Observable<CrewCutoffDeduction> {
     return this.api.post<CrewCutoffDeduction>(`payroll/crew-report/${employeeId}/deductions`, data);
   }
 

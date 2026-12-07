@@ -31,7 +31,7 @@
     <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold"
       [class.bg-cr-blue]="showSalaryRecords()" [class.text-cr-surface]="showSalaryRecords()"
       [class.bg-cr-surface]="!showSalaryRecords()" [attr.aria-pressed]="showSalaryRecords()"
-      (click)="crewView.set('salaries')">Salary records</button>
+      (click)="openSalaryRecords()">Salary records</button>
     <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold"
       [class.bg-cr-blue]="crewView() === 'runs'" [class.text-cr-surface]="crewView() === 'runs'"
       [class.bg-cr-surface]="crewView() !== 'runs'" [attr.aria-pressed]="crewView() === 'runs'"
@@ -39,7 +39,7 @@
     <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold"
       [class.bg-cr-blue]="showRunHistory()" [class.text-cr-surface]="showRunHistory()"
       [class.bg-cr-surface]="!showRunHistory()" [attr.aria-pressed]="showRunHistory()"
-      (click)="crewView.set('history')">Run history</button>
+      (click)="openRunHistory()">Run history</button>
     <a routerLink="/crew-pay-report" class="rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint">
       Crew pay history
     </a>
@@ -156,7 +156,8 @@
   </app-modal>
 }
 
-@if (!showSalaryRecords() && !showRunHistory() && (isCrew() || visibleRun() !== null)) {
+@if (!showSalaryRecords() && !showRunHistory() && !error() && !runError() && !loadingRun()
+  && (visibleRun() !== null || (isCrew() && filterRunsByCutoff() && runs() !== null && !cutoffRun()))) {
 <div class="cr-no-print mb-4 rounded-card bg-cr-surface p-4 shadow-card ring-1 ring-cr-line/60">
   <div class="flex flex-wrap items-end gap-3">
     @if (!isCrew()) {
@@ -188,7 +189,7 @@
     </button>
     }
 
-    @if (isCrew() || visibleRun() !== null) {
+    @if (visibleRun() !== null) {
     <div class="ml-auto flex items-center gap-2">
       <button
         type="button"
@@ -395,7 +396,11 @@
     }
 
     @if (!showRunHistory()) {
-    @if (visibleRun(); as current) {
+    @if (loadingRun()) {
+      <p role="status" class="py-8 text-center text-sm text-cr-ink-muted">Loading payroll run…</p>
+    } @else if (runError(); as failure) {
+      <app-error-state [message]="failure.message" (retry)="choose(failure.id, failure.employeeId)" />
+    } @else if (visibleRun(); as current) {
       @if (payslip(); as slip) {
         <article class="cr-sheet rounded-card bg-cr-surface p-8 shadow-card ring-1 ring-cr-line/60">
           <div class="cr-no-print mb-4 flex flex-wrap items-center gap-2">
@@ -534,6 +539,11 @@
                   <dd class="cr-num text-right">{{ fmt.pesos(slip.other_deductions_cents) }}</dd>
                 }
 
+                @if (slip.store_deduction_cents) {
+                  <dt>Mart Utang</dt>
+                  <dd class="cr-num text-right">{{ fmt.pesos(slip.store_deduction_cents) }}</dd>
+                }
+
                 <dt class="border-t border-cr-ink/20 pt-1.5 font-semibold">Total held back</dt>
                 <dd class="cr-num border-t border-cr-ink/20 pt-1.5 text-right font-semibold">
                   {{ fmt.pesos(slip.deductions_cents) }}
@@ -643,6 +653,14 @@
               </div>
 
               <div class="cr-no-print flex flex-wrap items-center gap-2">
+                @if (current.can_edit && canSetUpOfficePayroll()) {
+                  <button type="button"
+                    class="flex h-9 items-center gap-1.5 rounded-control px-3 text-[13px] font-semibold text-cr-blue ring-1 ring-cr-line hover:bg-cr-tint disabled:opacity-60"
+                    [disabled]="busy()" (click)="refreshMartUtang(current)">
+                    <app-icon name="wallet" [size]="16" />
+                    Refresh Mart Utang
+                  </button>
+                }
                 @if (current.can_edit) {
                   <button
                     type="button"
@@ -688,6 +706,11 @@
                 }
               </div>
             </header>
+            @if (current.can_edit) {
+              <p class="cr-no-print mt-3 text-[12px] text-cr-ink-muted">
+                Refresh Mart Utang after adding charges dated on or before this cutoff.
+              </p>
+            }
 
             @if (!isCrew() && nextStep(); as next) {
               <p
@@ -870,11 +893,11 @@
                 [fields]="['name', 'employee_no', 'position', 'basic_cents', 'gross_cents', 'net_cents']"
                 label="Search payroll employees"
               >
-                <section class="mt-4 flex flex-col gap-3">
+                <section class="@container mt-4 flex flex-col gap-3">
                   @for (line of staff.page(); track line.id) {
                     <div class="cr-person rounded-card ring-1 ring-cr-line/60">
-                      <div class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
-                        <div class="min-w-[160px] flex-1">
+                      <div class="grid items-center gap-3 p-4 @min-[50rem]:grid-cols-[minmax(0,1fr)_auto_14rem] @min-[50rem]:gap-x-4 print:grid-cols-[minmax(0,1fr)_20rem]">
+                        <div class="min-w-0 wrap-break-word">
                           <p class="text-[14px] font-semibold">{{ line.name }}</p>
                           <p class="text-[12px] text-cr-ink-muted">
                             {{ line.position ?? 'Staff' }}
@@ -882,44 +905,55 @@
                               <span class="cr-num"> · {{ line.employee_no }}</span>
                             }
                           </p>
+                          @if (line.store_outstanding_cents; as balance) {
+                            <p class="cr-no-print mt-1 text-[12px] text-cr-ink-muted">
+                              Mart Utang outstanding <span class="cr-num font-semibold text-cr-ink">{{ fmt.pesos(balance) }}</span>
+                              @if (current.can_edit && line.net_cents <= 0 && !line.store_deduction_cents) {
+                                <span> · No pay available for deduction</span>
+                              }
+                            </p>
+                          }
                         </div>
 
-                        <div class="text-right">
-                          <p class="cr-meta">Earned</p>
-                          <p class="cr-num text-[15px] font-semibold">
-                            {{ fmt.pesos(line.gross_cents) }}
-                          </p>
+                        <div class="grid grid-cols-[minmax(0,1fr)_0.75rem_minmax(0,1fr)_0.75rem_minmax(0,1fr)] items-baseline gap-x-1 text-right @min-[50rem]:w-[26rem] @min-[50rem]:gap-x-3">
+                          <div class="min-w-0 wrap-anywhere">
+                            <p class="cr-meta">Earned</p>
+                            <p class="cr-num text-sm leading-6 font-semibold @min-[50rem]:text-[15px]">
+                              {{ fmt.pesos(line.gross_cents) }}
+                            </p>
+                          </div>
+
+                          <span aria-hidden="true" class="self-end text-center leading-6 font-semibold text-cr-ink-muted">−</span>
+
+                          <div class="min-w-0 wrap-anywhere">
+                            <p class="cr-meta">Held back</p>
+                            <p class="cr-num text-sm leading-6 font-semibold @min-[50rem]:text-[15px]">
+                              {{ fmt.pesos(line.deductions_cents) }}
+                            </p>
+                          </div>
+
+                          <span aria-hidden="true" class="self-end text-center leading-6 font-semibold text-cr-ink-muted">=</span>
+
+                          <div class="min-w-0 wrap-anywhere">
+                            <p class="cr-meta">Take-home</p>
+                            <p class="cr-num text-[15px] leading-6 font-bold text-cr-blue @min-[50rem]:text-[17px]">
+                              {{ fmt.pesos(line.net_cents) }}
+                            </p>
+                          </div>
                         </div>
 
-                        <span class="text-[16px] font-semibold text-cr-ink-muted">−</span>
-
-                        <div class="text-right">
-                          <p class="cr-meta">Held back</p>
-                          <p class="cr-num text-[15px] font-semibold">
-                            {{ fmt.pesos(line.deductions_cents) }}
-                          </p>
-                        </div>
-
-                        <span class="text-[16px] font-semibold text-cr-ink-muted">=</span>
-
-                        <div class="text-right">
-                          <p class="cr-meta">Take-home</p>
-                          <p class="cr-num text-[17px] font-bold text-cr-blue">
-                            {{ fmt.pesos(line.net_cents) }}
-                          </p>
-                        </div>
-
-                        <div class="cr-no-print flex flex-none items-center gap-2">
+                        <div class="cr-no-print grid w-full max-w-56 grid-cols-[minmax(0,1fr)_4rem] items-center gap-2 justify-self-end">
                           <button
                             type="button"
-                            class="flex h-8 items-center gap-1 rounded-control px-2.5 text-[12px] font-semibold text-cr-blue ring-1 ring-cr-line transition-colors hover:bg-cr-tint"
+                            class="flex h-8 items-center justify-center gap-1 rounded-control px-2 text-[12px] font-semibold whitespace-nowrap text-cr-blue ring-1 ring-cr-line transition-colors hover:bg-cr-tint"
                             [attr.aria-expanded]="isOpen(line.id)"
                             (click)="toggle(line.id)"
                           >
-                            {{ isOpen(line.id) ? 'Hide' : 'How was this worked out?' }}
+                            {{ isOpen(line.id) ? 'Hide breakdown' : 'View breakdown' }}
                             <app-icon
                               [name]="isOpen(line.id) ? 'chevron-left' : 'chevron-right'"
                               [size]="14"
+                              class="shrink-0"
                             />
                           </button>
                           <button
@@ -1011,7 +1045,7 @@
                                     <p class="text-[13px]">{{ part.label }}</p>
                                     <p class="text-[12px] text-cr-ink-muted">{{ part.why }}</p>
                                   </div>
-                                  @if (current.can_edit) {
+                                  @if (current.can_edit && part.field !== null) {
                                     <input
                                       type="number"
                                       step="0.01"
@@ -1242,6 +1276,7 @@
                         <th class="cr-meta py-2 text-right">Pag-IBIG</th>
                         <th class="cr-meta py-2 text-right">Tax</th>
                         <th class="cr-meta py-2 text-right">Advance</th>
+                        <th class="cr-meta py-2 text-right">Mart Utang</th>
                         <th class="cr-meta py-2 text-right">Take-home</th>
                         <th class="cr-meta py-2"></th>
                       </tr>
@@ -1400,6 +1435,15 @@
                             </td>
                           }
 
+                          <td class="cr-num py-2 text-right">
+                            {{ fmt.pesos(line.store_deduction_cents) }}
+                            @if (line.store_carry_forward_cents; as balance) {
+                              <span class="block whitespace-nowrap text-[12px] text-cr-ink-muted">{{ fmt.pesos(balance) }} carried forward</span>
+                            }
+                            @if (line.store_outstanding_cents; as balance) {
+                              <span class="cr-no-print block whitespace-nowrap text-[12px] text-cr-ink-muted">{{ fmt.pesos(balance) }} outstanding</span>
+                            }
+                          </td>
                           <td class="cr-num py-2 text-right font-bold">
                             {{ fmt.pesos(line.net_cents) }}
                           </td>
@@ -1416,7 +1460,7 @@
                         </tr>
                       } @empty {
                         <tr>
-                          <td class="py-8 text-center text-cr-ink-muted" colspan="13">
+                          <td class="py-8 text-center text-cr-ink-muted" colspan="14">
                             Nobody is on this run. {{ nobodyCopy() }}
                           </td>
                         </tr>
@@ -1442,7 +1486,10 @@
                           {{ fmt.pesos(current.statutory.withholding_tax) }}
                         </td>
                         <td class="cr-num py-2 text-right font-bold">
-                          {{ fmt.pesos(current.statutory.other) }}
+                          {{ fmt.pesos(current.statutory.other - martUtangTotal()) }}
+                        </td>
+                        <td class="cr-num py-2 text-right font-bold">
+                          {{ fmt.pesos(martUtangTotal()) }}
                         </td>
                         <td class="cr-num py-2 text-right font-bold">
                           {{ fmt.pesos(current.net_cents) }}

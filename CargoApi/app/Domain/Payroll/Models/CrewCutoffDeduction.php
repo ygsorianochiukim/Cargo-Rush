@@ -16,7 +16,12 @@ class CrewCutoffDeduction extends Model
 
     public const KINDS = ['loan', 'cash_advance', 'other'];
 
-    protected $fillable = ['employee_id', 'period_start', 'period_end', 'kind', 'amount_cents', 'note', 'recorded_by'];
+    public const MAX_LOAN_TERM = 60;
+
+    protected $fillable = [
+        'employee_id', 'period_start', 'period_end', 'kind', 'amount_cents', 'note', 'recorded_by', 'payroll_scope',
+        'loan_term', 'installment_number',
+    ];
 
     protected $hidden = ['company_id'];
 
@@ -27,6 +32,6 @@ class CrewCutoffDeduction extends Model
 
     protected function casts(): array
     {
-        return ['amount_cents' => 'integer'];
+        return ['amount_cents' => 'integer', 'loan_term' => 'integer', 'installment_number' => 'integer'];
     }
 }

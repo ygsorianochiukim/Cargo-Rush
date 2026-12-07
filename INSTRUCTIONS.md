@@ -261,13 +261,21 @@ them. A truck with nobody assigned asks for a driver as before.
 
 ### Paying your own crew — the Crew Payroll
 
-**Crew Payroll** sits beside **Office Payroll** under People, and the two are worked out, approved
+**Crew Payroll** sits beside **Office Payroll** in the **Payroll** sidebar section. The two are worked out, approved
 and paid separately, on runs of their own:
 
 | | Who is on it | Reference |
 | --- | --- | --- |
 | **Office Payroll** | Office and admin staff on a monthly salary | `PR-` |
 | **Crew Payroll** | Your own drivers and helpers — the ones marked *Company personnel* — paid per trip or per day on the truck sheet | `CP-` |
+
+Use **Cash Advance** in **Payroll** to record an advance for office staff, drivers, or helpers.
+Choose the cutoff for the deduction. In **Loans**, select a company driver or helper, the first payroll cutoff, the total loan amount, and the number of cutoffs in the term. Payroll splits the amount across the scheduled cutoffs and shows the installment number in **Loan records** and on the crew payslip.
+Use **Mart Utang** to look up an employee’s outstanding store balance and view their purchases,
+payments, eMart receipts, and deductions already taken through payroll.
+In an office or crew payroll draft, use **Refresh Mart Utang** to pick up charges dated on or
+before the cutoff. Payroll deducts up to half of pay after the other deductions and carries the
+unpaid balance forward.
 
 **A driver holding a hired truck is not paid here for those days.** The system keeps a record of
 who was assigned to each truck and from when. While a company driver is the assigned driver of a
@@ -533,6 +541,10 @@ were promised.
 distance, and is charged on the base fare and the weight alone — less than the
 haul is worth. Pin both ends, or type the road distance, and the quote is
 right. See "Booking it".
+
+To check the price before booking, open **Sales & Billing → Quotations**. Set the
+pickup and delivery locations or enter a road distance, then choose the truck
+type and size and calculate the estimated trip total.
 
 **A negotiated rate overrules the tariff.** Type a price on the booking or
 confirmation form and the system keeps it exactly, including a deliberate zero

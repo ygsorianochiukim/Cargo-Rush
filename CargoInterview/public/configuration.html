@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#dff0ff">
+    <title>Configuration · Cargo Rush</title>
+    <link rel="icon" href="/brand/logo-mark.png" type="image/png">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/configuration.js" type="module"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="Cargo Rush Careers">
+          <img src="/brand/logo-mark.png" width="36" height="36" alt="">
+          <span class="wordmark">Cargo <b>Rush</b></span>
+        </a>
+        <a class="header-link" href="/review">Recruiter review <span aria-hidden="true">↗</span></a>
+      </div>
+    </header>
+    <main class="review-layout configuration-layout">
+      <div class="review-heading">
+        <h1>Interview configuration</h1>
+        <button id="sign-out" class="secondary" type="button" hidden>Sign out</button>
+      </div>
+      <p id="configuration-error" class="error" role="alert" hidden></p>
+      <section class="panel access-panel" id="configuration-access">
+        <div class="panel-heading"><h2>Administrator access</h2></div>
+        <form id="configuration-access-form" class="interview-body" autocomplete="off">
+          <label>Administrator access key<input name="key" type="password" required></label>
+          <div class="actions"><button type="submit">Open settings</button></div>
+        </form>
+      </section>
+      <section class="panel" id="settings" hidden>
+        <div class="panel-heading">
+          <h2 id="settings-title" tabindex="-1">Portal settings</h2>
+          <p>Manage AI interview notes and recruiter access.</p>
+        </div>
+        <form id="settings-form" autocomplete="off">
+          <fieldset>
+            <legend>AI interview notes</legend>
+            <div class="settings-fields">
+              <label class="acknowledgement">
+                <input name="aiEnabled" type="checkbox">
+                <span>Allow recruiters to generate AI notes</span>
+              </label>
+              <label>OpenAI model ID<input name="model" type="text" maxlength="120" required></label>
+              <label>New OpenAI API key
+                <input name="openAiKey" type="password" maxlength="512" aria-describedby="openai-key-status">
+              </label>
+              <p class="hint" id="openai-key-status"></p>
+              <label class="acknowledgement" id="remove-openai">
+                <input name="clearOpenAiKey" type="checkbox">
+                <span>Remove the current OpenAI API key</span>
+              </label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Recruiter access</legend>
+            <div class="settings-fields">
+              <label>New recruiter access key
+                <input name="reviewerKey" type="password" minlength="16" maxlength="256" aria-describedby="reviewer-key-status">
+              </label>
+              <p class="hint" id="reviewer-key-status"></p>
+              <label class="acknowledgement" id="remove-reviewer">
+                <input name="clearReviewerKey" type="checkbox">
+                <span>Remove the recruiter access key and disable recruiter sign-in</span>
+              </label>
+            </div>
+          </fieldset>
+          <div class="form-footer">
+            <div class="actions">
+              <p class="hint" id="configuration-status" role="status"></p>
+              <button type="submit">Save settings</button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </main>
+    <footer class="footer">Cargo Rush Careers</footer>
+  </body>
+</html>

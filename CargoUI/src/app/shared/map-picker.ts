@@ -107,6 +107,7 @@ export class MapPicker implements AfterViewInit, OnDestroy {
   protected readonly resolving = signal(false);
 
   readonly value = input<GeoPoint | null>(null);
+  readonly refreshNameOnMove = input(false);
 
   readonly changed = output<GeoPoint | null>();
 
@@ -179,6 +180,7 @@ export class MapPicker implements AfterViewInit, OnDestroy {
   protected choose(result: GeoResult): void {
     this.results.set([]);
     this.term.set(result.place);
+    this.resolving.set(false);
 
     this.map?.setView([result.lat, result.lng], 14);
     this.placeMarker(result.lat, result.lng);
@@ -188,6 +190,7 @@ export class MapPicker implements AfterViewInit, OnDestroy {
   protected clear(): void {
     this.picked.set(null);
     this.term.set('');
+    this.resolving.set(false);
 
     if (this.marker) {
       this.marker.remove();
@@ -200,7 +203,7 @@ export class MapPicker implements AfterViewInit, OnDestroy {
   private dropPin(lat: number, lng: number): void {
     this.placeMarker(lat, lng);
 
-    const known = this.picked()?.place.trim() ?? '';
+    const known = this.refreshNameOnMove() ? '' : this.picked()?.place.trim() ?? '';
 
     this.commit({ place: known, lat, lng });
     this.resolving.set(known === '');
@@ -209,6 +212,8 @@ export class MapPicker implements AfterViewInit, OnDestroy {
       .reverse(lat, lng)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((point) => {
+        const picked = this.picked();
+        if (picked?.lat !== lat || picked.lng !== lng) return;
         this.resolving.set(false);
         this.commit({
           place: known || point?.place || this.coordinateLabel(lat, lng),
@@ -234,7 +239,7 @@ export class MapPicker implements AfterViewInit, OnDestroy {
 
         const known = this.picked()?.place.trim() ?? '';
 
-        if (known === '') {
+        if (this.refreshNameOnMove() || known === '') {
           this.dropPin(position.lat, position.lng);
 
           return;

@@ -29,6 +29,12 @@ it('shows totals per person and opens their trips in the selected cutoff', async
     ? [{ id: 'advance', employee_id: 'employee', kind: 'cash_advance', amount_cents: 15_000, note: 'Fuel stop' }]
     : []));
   const addDeduction = vi.fn(() => of({}));
+  const list = vi.fn(({ from }) => of({
+    data: from === '2026-09-01' ? [{
+      id: 'crew-run', period_start: from, period_end: '2026-09-15',
+      lines: [{ employee_id: 'employee', store_deduction_cents: 10_000 }],
+    }] : [],
+  }));
   const periods = vi.fn((month = '') => of({
     data: month === '2026-08' ? [
       { start: '2026-08-01', end: '2026-08-15', label: 'Aug 1–15', suggested: true },
@@ -44,7 +50,7 @@ it('shows totals per person and opens their trips in the selected cutoff', async
       provideRouter([{ path: 'payroll/crew', component: CrewTripsPage }]),
       {
         provide: PayrollService,
-        useValue: { periods },
+        useValue: { periods, list },
       },
       { provide: CrewPayReportService, useValue: { trips, salaries, deductions, addDeduction } },
       { provide: IdentityService, useValue: { has: () => true } },
@@ -58,9 +64,12 @@ it('shows totals per person and opens their trips in the selected cutoff', async
   expect(page.querySelector('table')?.textContent).toContain('Rosa Driver');
   expect(page.querySelector('[aria-label="Crew Payroll views"]')).toBeNull();
   expect(trips).toHaveBeenLastCalledWith('2026-09-01', '2026-09-15');
+  expect(list).toHaveBeenLastCalledWith({ scope: 'crew', from: '2026-09-01', to: '2026-09-15' });
+  expect([...page.querySelectorAll('a')].find((link) => link.textContent?.includes('Open payroll run'))?.href)
+    .toContain('run=crew-run');
   const helper = [...page.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Paolo Helper')!;
   expect([...helper.closest('tr')!.querySelectorAll('td')].slice(0, 5).map((cell) => cell.textContent?.trim()))
-    .toEqual(['2', '₱450.01', '₱950.01', '₱150.00', '₱800.01']);
+    .toEqual(['2', '₱450.01', '₱950.01', '₱250.00', '₱700.01']);
   helper.click();
   await harness.fixture.whenStable();
   expect(page.querySelector('[aria-label="Covered trips for Paolo Helper"]')?.textContent).toContain('TRIP-02');
@@ -70,9 +79,10 @@ it('shows totals per person and opens their trips in the selected cutoff', async
   await harness.fixture.whenStable();
   const payslip = page.querySelector('article')!;
   expect(payslip.querySelector('img[alt="CargoRush"]')?.getAttribute('src')).toBe('brand/logo-full.png');
-  expect(payslip.textContent).toContain('₱800.01');
+  expect(payslip.textContent).toContain('₱700.01');
   expect(payslip.querySelector('[aria-label="Payslip trip income"]')?.textContent).toContain('TRIP-02');
   expect(payslip.querySelector('[aria-label="Payslip deductions"]')?.textContent).toContain('Fuel stop');
+  expect(payslip.querySelector('[aria-label="Payslip deductions"]')?.textContent).toContain('Mart Utang');
   expect(page.querySelector('[aria-label="Crew totals by payroll cutoff"]')?.closest('[hidden]')).not.toBeNull();
   const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
   [...page.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Print payslip')!.click();

@@ -201,6 +201,46 @@ it('creates a branded hiring draft from an active position in the current compan
     Http::assertNothingSent();
 });
 
+it('archives and restores hiring drafts without changing their publishing status', function (): void {
+    Http::fake();
+    $draft = MarketingDraft::create([
+        'topic' => 'Truck Helper',
+        'content' => [...$this->draftContent, 'hiring' => ['position_id' => 'helper']],
+    ]);
+    $published = MarketingDraft::create([
+        'topic' => 'Published hiring', 'review_status' => 'published',
+        'content' => [...$this->draftContent, 'hiring' => ['position_id' => 'helper']],
+    ]);
+    $published->forceFill(['facebook_post_id' => '123456_987'])->saveOrFail();
+    $publishing = MarketingDraft::create([
+        'topic' => 'Publishing hiring', 'review_status' => 'publishing',
+        'content' => [...$this->draftContent, 'hiring' => ['position_id' => 'helper']],
+    ]);
+    $marketing = MarketingDraft::create(['topic' => 'Other post', 'content' => $this->draftContent]);
+    $base = '/api/v1/marketing';
+    $archive = fn (MarketingDraft $item, bool $archived = true) => $this->putJson(
+        $base."/drafts/{$item->id}/hiring-archive", ['archived' => $archived],
+    );
+
+    $archive($publishing)->assertConflict();
+    $archive($marketing)->assertNotFound();
+    $archivedAt = $archive($draft)->assertOk()->json('data.archived_at');
+    expect($archivedAt)->not->toBeNull();
+    $archive($draft)->assertOk()->assertJsonPath('data.archived_at', $archivedAt);
+    $archive($published)->assertOk()->assertJsonPath('data.review_status', 'published');
+
+    $this->getJson($base.'?kind=hiring')->assertOk()->assertJsonPath('data.drafts.0.id', $publishing->id);
+    $this->getJson($base.'/hiring/archive')->assertOk()->assertJsonCount(2, 'data');
+    $this->postJson($base."/drafts/{$draft->id}/publish-hiring", ['page_id' => '123456'])->assertConflict();
+    $this->putJson($base."/drafts/{$draft->id}", $this->draftContent)->assertConflict();
+
+    $archive($draft, false)->assertOk()->assertJsonPath('data.archived_at', null);
+    $archive($published, false)->assertOk()->assertJsonPath('data.facebook_post_id', '123456_987');
+    $this->getJson($base.'/hiring/archive')->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson($base.'?kind=hiring')->assertOk()->assertJsonCount(3, 'data.drafts');
+    Http::assertNothingSent();
+});
+
 it('publishes a saved hiring draft to the confirmed Facebook Page only once', function (): void {
     Storage::fake('local');
     $page = '123456789012345';

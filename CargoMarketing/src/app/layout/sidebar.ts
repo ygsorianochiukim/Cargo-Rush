@@ -53,6 +53,7 @@ export class Sidebar {
     { path: '/marketing/prospects', label: 'Prospecting', icon: 'search' },
     { path: '/marketing/plans', label: 'Campaign plans', icon: 'calendar' },
     { path: '/marketing/posts', label: 'Single posts', icon: 'clipboard' },
+    { path: '/marketing/reels', label: 'Reel Studio', icon: 'clipboard' },
     { path: '/marketing/hiring', label: 'Hiring', icon: 'profile' },
     { path: '/marketing/brand', label: 'Brand profile', icon: 'tag' },
     { path: '/marketing/publishing', label: 'Publishing settings', icon: 'dispatch' },

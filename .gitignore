@@ -18,3 +18,4 @@ deploy/**/*.pem
 # Stray file from an interrupted npm run
 /npm
 /node_modules/
+node_modules

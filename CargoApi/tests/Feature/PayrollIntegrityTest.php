@@ -293,6 +293,44 @@ describe('the store tab', function (): void {
     });
 });
 
+it('schedules exact loan installments across crew cutoffs and includes them in payroll', function (): void {
+    $employee = ($this->hireDriver)();
+    ($this->haul)('2026-09-05', $employee->driver_id);
+    ($this->haul)('2026-09-20', $employee->driver_id);
+
+    $draft = ($this->open)(['scope' => 'crew'])->assertCreated()->json('data');
+    $url = "/api/v1/payroll/crew-report/{$employee->id}/deductions";
+    $loan = ['kind' => 'loan', 'from' => '2026-09-01', 'to' => '2026-09-15', 'amount_cents' => 10_001, 'loan_term' => 3];
+
+    $this->postJson($url, [...$loan, 'amount_cents' => 2])->assertUnprocessable()->assertJsonValidationErrors('loan_term');
+    $this->postJson($url, $loan)->assertCreated()
+        ->assertJsonPath('data.loan_term', 3)
+        ->assertJsonPath('data.installment_number', 1)
+        ->assertJsonPath('data.amount_cents', 3334);
+
+    expect(CrewCutoffDeduction::query()->orderBy('period_end')->pluck('period_end')->all())
+        ->toBe(['2026-09-15', '2026-09-30', '2026-10-15']);
+    expect((int) CrewCutoffDeduction::query()->sum('amount_cents'))->toBe(10_001);
+
+    $runUrl = "/api/v1/payroll/{$draft['id']}";
+    $this->getJson($runUrl)->assertOk()
+        ->assertJsonPath('data.lines.0.id', $draft['lines'][0]['id'])
+        ->assertJsonPath('data.lines.0.net_cents', $draft['lines'][0]['net_cents'] - 3334)
+        ->assertJsonFragment(['name' => 'Loan installment 1 of 3', 'amount_cents' => 3334]);
+    $this->postJson($runUrl.'/rebuild')->assertOk()->assertJsonPath('data.lines.0.component_deductions_cents', 3334);
+
+    $second = ($this->open)(['scope' => 'crew', 'period_start' => '2026-09-16', 'period_end' => '2026-09-30', 'pay_date' => '2026-09-30'])
+        ->assertCreated()->assertJsonFragment(['name' => 'Loan installment 2 of 3', 'amount_cents' => 3334])->json('data');
+    ($this->approve)($second['id'])->assertOk();
+    $this->postJson($url, $loan)->assertUnprocessable();
+    $this->getJson($runUrl)->assertOk()->assertJsonPath('data.lines.0.component_deductions_cents', 3334);
+    $this->getJson('/api/v1/payroll/crew-report/deductions?from=2026-10-01&to=2026-10-15')->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.installment_number', 3)
+        ->assertJsonPath('data.0.amount_cents', 3333);
+    expect(CrewCutoffDeduction::query()->count())->toBe(3);
+});
+
 it('gives a driver only their own approved cutoff pay, trips, loan records, and store activity', function (): void {
     $employee = ($this->hireDriver)();
     $driver = User::where('email', 'marco@cargorush.ph')->firstOrFail();

@@ -1,3 +1,9 @@
+<div class="mb-3 flex justify-end">
+  <a routerLink="/quotations" class="rounded-control border border-cr-blue bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint">
+    Open Quotations
+  </a>
+</div>
+
 <app-distance-card />
 
 <app-list-toolbar
@@ -8,7 +14,7 @@
   (add)="startNew()"
 />
 
-<div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
   <app-card heading="Diesel today" icon="fuel">
     @if (diesel(); as d) {
       <p class="cr-num text-[28px] leading-none font-semibold">
@@ -86,121 +92,6 @@
       }
     } @else {
       <div class="cr-skeleton h-7 w-24"></div>
-    }
-  </app-card>
-
-  <app-card heading="What would this cost?" icon="tag">
-    <form [formGroup]="previewForm" class="space-y-3">
-      <app-field label="Distance (km)">
-        <input
-          type="number"
-          min="0"
-          formControlName="distance_km"
-          [class]="inputClass + ' cr-num'"
-        />
-      </app-field>
-      <app-field label="Class of truck">
-        <select formControlName="truck_category_id" [class]="inputClass">
-          <option value="">Current fleet</option>
-          @for (category of categories(); track category.id) {
-            <option [value]="category.id">{{ category.name }}</option>
-          }
-        </select>
-      </app-field>
-      <app-field label="Truck size">
-        <select formControlName="truck_size_id" [class]="inputClass">
-          <option value="">{{ diesel()?.card_cbm ?? 28 }} cbm (the card)</option>
-          @for (size of sizes(); track size.id) {
-            <option [value]="size.id">{{ size.name }} · {{ size.cbm }} cbm</option>
-          }
-        </select>
-      </app-field>
-      <button
-        type="button"
-        class="h-10 w-full rounded-control border border-cr-blue text-[14px] font-semibold text-cr-blue transition-colors hover:bg-cr-tint"
-        (click)="preview()"
-      >
-        {{ quoting() ? 'Working it out…' : 'Preview quote' }}
-      </button>
-    </form>
-
-    @if (quote(); as q) {
-      <div class="mt-4 border-t border-cr-line pt-3">
-        @if (q.needs_zone || q.cents === null) {
-          <p class="inline-flex items-center gap-1.5 rounded-full bg-cr-warning-bg px-2 py-[3px] text-[10px] font-semibold tracking-[0.06em] text-cr-warning uppercase">
-            <span class="h-1.5 w-1.5 rounded-full bg-cr-warning"></span>
-            Needs a zone
-          </p>
-          <p class="mt-2 text-[13px]">{{ q.reason }}</p>
-          <p class="cr-meta mt-1">
-            A booking like this is saved unpriced until a zone line covers it or somebody enters a price.
-          </p>
-        } @else {
-        <p class="cr-num text-[24px] leading-none font-semibold">
-          {{ fmt.money(q.cents, q.currency) }}
-        </p>
-        <p class="cr-meta mt-1">
-          Zone {{ q.zone?.code }} · {{ q.zone?.band }} · {{ q.bracket?.label }}
-          @if (q.volume; as v) {
-            ÷ {{ v.card_cbm }} cbm × {{ v.cbm }} cbm
-          }
-        </p>
-
-        <dl class="mt-3 space-y-1 text-[13px]">
-          <div class="flex justify-between">
-            <dt class="text-cr-ink-muted">Card price</dt>
-            <dd class="cr-num">{{ fmt.money(q.card_cents ?? q.cents, q.currency) }}</dd>
-          </div>
-          @if (q.fuel_adjustment_cents !== 0) {
-            <div class="flex justify-between">
-              <dt class="text-cr-ink-muted">
-                @if (q.fuel_rule === 'step') {
-                  Diesel · {{ q.diesel.pesos_above_baseline }} ×
-                  {{ fmt.money(q.diesel.step_cents, q.currency) }}
-                } @else {
-                  Diesel adjustment
-                }
-              </dt>
-              <dd class="cr-num" [class.text-cr-warning]="q.fuel_adjustment_cents > 0">
-                {{ q.fuel_adjustment_cents > 0 ? '+' : ''
-                }}{{ fmt.money(q.fuel_adjustment_cents, q.currency) }}
-              </dd>
-            </div>
-          }
-          <div class="flex justify-between">
-            <dt class="text-cr-ink-muted">Charged distance</dt>
-            <dd class="cr-num">{{ fmt.km(q.km) }}</dd>
-          </div>
-        </dl>
-        }
-
-        @if (q.zone_alternatives.length > 0) {
-          <div class="mt-3 border-t border-cr-line pt-3">
-            <p class="cr-meta">Also covers {{ fmt.km(q.km) }}</p>
-            <div class="mt-2 flex flex-wrap gap-2">
-              @for (other of q.zone_alternatives; track other.id) {
-                <button
-                  type="button"
-                  class="h-8 rounded-control border border-cr-line px-3 text-[13px] font-semibold transition-colors hover:border-cr-blue hover:text-cr-blue"
-                  (click)="previewIn(other.id)"
-                >
-                  Price as {{ other.code }}
-                </button>
-              }
-            </div>
-          </div>
-        }
-
-        @if (previewZoneId() !== null) {
-          <button
-            type="button"
-            class="mt-2 text-[12px] font-semibold text-cr-blue hover:underline"
-            (click)="previewUnpinned()"
-          >
-            Let the distance choose the band
-          </button>
-        }
-      </div>
     }
   </app-card>
 </div>

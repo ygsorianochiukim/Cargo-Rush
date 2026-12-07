@@ -3,6 +3,7 @@ import { Observable, map } from 'rxjs';
 
 import { ApiService } from '../shared/api.service';
 import {
+  CrewCutoffDeduction,
   CutoffRequestStatus,
   EmployeePayComponent,
   EmployeePayComponentPayload,
@@ -16,6 +17,7 @@ import {
   PayrollCutoffRequestPayload,
   PayrollScope,
   StoreCredit,
+  StoreCreditEmployee,
   StoreCreditPayload,
   StoreCreditState,
 } from '../../models/hr/payroll.model';
@@ -26,6 +28,13 @@ export interface PayrollQuery extends ListQuery {
   status?: string;
   from?: string;
   to?: string;
+}
+
+export interface CashAdvanceEmployee {
+  employee_id: string;
+  employee_no: string | null;
+  name: string;
+  role_label: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -41,6 +50,18 @@ export class PayrollService {
     return this.api.envelope<PayPeriodOption[]>('payroll/periods', query);
   }
 
+  cashAdvanceEmployees(): Observable<CashAdvanceEmployee[]> {
+    return this.api.get<CashAdvanceEmployee[]>('payroll/cash-advances/employees');
+  }
+
+  cashAdvances(from: string, to: string): Observable<CrewCutoffDeduction[]> {
+    return this.api.get<CrewCutoffDeduction[]>('payroll/cash-advances', { from, to });
+  }
+
+  recordCashAdvance(employeeId: string, data: Pick<CrewCutoffDeduction, 'amount_cents' | 'note'> & { from: string; to: string }): Observable<CrewCutoffDeduction> {
+    return this.api.post<CrewCutoffDeduction>(`payroll/cash-advances/${employeeId}`, data);
+  }
+
   find(id: string): Observable<PayRun> {
     return this.api.get<PayRun>(`payroll/${id}`);
   }
@@ -51,6 +72,10 @@ export class PayrollService {
 
   rebuild(id: string): Observable<PayRun> {
     return this.api.post<PayRun>(`payroll/${id}/rebuild`, {});
+  }
+
+  refreshStoreDeductions(id: string): Observable<PayRun> {
+    return this.api.post<PayRun>(`payroll/${id}/refresh-store-deductions`, {});
   }
 
   adjustLine(id: string, lineId: string, payload: PayRunLinePayload): Observable<PayRun> {
@@ -194,8 +219,12 @@ export class PayrollCutoffRequestService {
 export class StoreCreditService {
   private readonly api = inject(ApiService);
 
+  employees(query: ListQuery): Observable<Envelope<StoreCreditEmployee[]>> {
+    return this.api.envelope<StoreCreditEmployee[]>('payroll/store-credits/employees', query);
+  }
+
   forEmployee(employeeId: string): Observable<StoreCreditState> {
-    return this.api.envelope<StoreCredit[]>(`employees/${employeeId}/store-credits`).pipe(
+    return this.api.envelope<StoreCredit[]>(`payroll/store-credits/employees/${employeeId}`).pipe(
       map((envelope) => ({
         rows: envelope.data,
         balance_cents: Number(envelope.meta?.['balance_cents'] ?? 0),
@@ -204,10 +233,10 @@ export class StoreCreditService {
   }
 
   add(employeeId: string, payload: StoreCreditPayload): Observable<StoreCredit> {
-    return this.api.post<StoreCredit>(`employees/${employeeId}/store-credits`, payload);
+    return this.api.post<StoreCredit>(`payroll/store-credits/employees/${employeeId}`, payload);
   }
 
   remove(id: string): Observable<void> {
-    return this.api.delete(`store-credits/${id}`);
+    return this.api.delete(`payroll/store-credits/${id}`);
   }
 }

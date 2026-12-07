@@ -147,6 +147,11 @@ class PayrollController extends ApiController
         return $this->item(new PayRunResource($rebuilt));
     }
 
+    public function refreshStoreDeductions(PayRun $run): JsonResponse
+    {
+        return $this->item(new PayRunResource($this->payroll->refreshStoreDeductions($run)));
+    }
+
     public function adjust(Request $request, PayRun $run, PayRunLine $line): JsonResponse
     {
         abort_unless($line->pay_run_id === $run->getKey(), 404, 'That payslip is not on this run.');

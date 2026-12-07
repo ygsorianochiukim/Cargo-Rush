@@ -6,9 +6,11 @@ namespace App\Domain\Payroll\Controllers;
 
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Payroll\Models\CrewCutoffDeduction;
+use App\Domain\Payroll\Services\PayrollService;
 use App\Domain\Payroll\Support\PayPeriod;
 use App\Domain\Payroll\Support\PayrollCalendar;
 use App\Domain\Shared\Enums\CrewEmployment;
+use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -20,34 +22,94 @@ class CrewCutoffDeductionController extends ApiController
 {
     public function index(Request $request, Tenant $tenant): JsonResponse
     {
+        return $this->deductions($this->period($request, $tenant), scope: PayrollScope::Crew);
+    }
+
+    public function cashAdvances(Request $request, Tenant $tenant): JsonResponse
+    {
+        return $this->deductions($this->period($request, $tenant), kind: 'cash_advance');
+    }
+
+    public function employees(): JsonResponse
+    {
+        $employees = Employee::query()->orderBy('last_name')->orderBy('first_name')->orderBy('id')
+            ->get(['id', 'employee_no', 'first_name', 'last_name', 'position'])
+            ->map(fn (Employee $employee): array => [
+                'employee_id' => $employee->id,
+                'employee_no' => $employee->employee_no,
+                'name' => trim($employee->first_name.' '.$employee->last_name),
+                'role_label' => $employee->position,
+            ]);
+
+        return $this->payload($employees->all());
+    }
+
+    public function storeCashAdvance(Request $request, Tenant $tenant, Employee $employee, PayrollService $payroll): JsonResponse
+    {
         $period = $this->period($request, $tenant);
+        $details = $this->details($request);
+        $data = $this->attributes($request, $period, ['kind' => 'cash_advance', ...$details]);
+        if ($employee->driver_id === null) {
+            $advance = $payroll->recordOfficeCashAdvance($employee, $period, $data);
+        } else {
+            abort_unless($employee->driver?->employment === CrewEmployment::Company, 422, 'This employee is outside company payroll.');
+            $advance = CrewCutoffDeduction::create([...$data, 'employee_id' => $employee->id]);
+        }
+
+        return $this->payload($advance->toArray())->setStatusCode(201);
+    }
+
+    public function store(Request $request, Tenant $tenant, Employee $employee, PayrollService $payroll): JsonResponse
+    {
+        abort_unless($employee->driver?->employment === CrewEmployment::Company, 404);
+        $period = $this->period($request, $tenant);
+        $kind = $request->validate([
+            'kind' => ['required', Rule::in(CrewCutoffDeduction::KINDS)],
+        ]);
+        $details = $this->details($request, $kind['kind'] === 'other');
+        $term = $request->validate([
+            'loan_term' => ['sometimes', 'required', 'prohibited_unless:kind,loan', 'integer', 'min:1', 'max:'.min(CrewCutoffDeduction::MAX_LOAN_TERM, (int) $details['amount_cents'])],
+        ]);
+        $data = [
+            ...$this->attributes($request, $period, [...$kind, ...$details]),
+            'employee_id' => $employee->id,
+        ];
+        $deduction = isset($term['loan_term'])
+            ? $payroll->scheduleCrewLoan($employee, $period, $data, (int) $term['loan_term'])
+            : CrewCutoffDeduction::create($data);
+
+        return $this->payload($deduction->toArray())->setStatusCode(201);
+    }
+
+    private function deductions(PayPeriod $period, ?PayrollScope $scope = null, ?string $kind = null): JsonResponse
+    {
         $deductions = CrewCutoffDeduction::query()
-            ->with('employee:id,driver_id,first_name,last_name')
+            ->with('employee:id,driver_id,first_name,last_name,position')
+            ->when($scope !== null, fn ($query) => $query->where('payroll_scope', $scope->value))
+            ->when($kind !== null, fn ($query) => $query->where('kind', $kind))
             ->whereBetween('period_end', [$period->start->toDateString(), $period->end->toDateString()])
             ->latest('id')->get();
 
         return $this->payload($deductions->toArray());
     }
 
-    public function store(Request $request, Tenant $tenant, Employee $employee): JsonResponse
+    private function details(Request $request, bool $noteRequired = false): array
     {
-        abort_unless($employee->driver?->employment === CrewEmployment::Company, 404);
-        $period = $this->period($request, $tenant);
-        $details = $request->validate([
-            'kind' => ['required', Rule::in(CrewCutoffDeduction::KINDS)],
+        return $request->validate([
             'amount_cents' => ['required', 'integer', 'min:1', 'max:100000000'],
-            'note' => ['required_if:kind,other', 'nullable', 'string', 'max:500'],
+            'note' => [Rule::requiredIf($noteRequired), 'nullable', 'string', 'max:500'],
         ]);
+    }
 
-        $deduction = CrewCutoffDeduction::create([
+    private function attributes(Request $request, PayPeriod $period, array $details): array
+    {
+        return [
             ...$details,
-            'employee_id' => $employee->id,
             'period_start' => $period->start->toDateString(),
             'period_end' => $period->end->toDateString(),
             'recorded_by' => $request->user()->getAuthIdentifier(),
-        ]);
-
-        return $this->payload($deduction->toArray())->setStatusCode(201);
+            'payroll_scope' => PayrollScope::Crew->value,
+        ];
     }
 
     private function period(Request $request, Tenant $tenant): PayPeriod

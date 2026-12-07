@@ -173,6 +173,10 @@ class PayslipPrintable implements Printable
             $deductions[] = ['item' => trim("Advance or other\n".($line['deduction_note'] ?? '')), 'amount' => self::peso($line['other_deductions_cents'])];
         }
 
+        if (! empty($line['store_deduction_cents'])) {
+            $deductions[] = ['item' => 'Mart Utang', 'amount' => self::peso($line['store_deduction_cents'])];
+        }
+
         $employer = (int) ($line['employer_contributions_cents'] ?? 0) > 0;
 
         return [

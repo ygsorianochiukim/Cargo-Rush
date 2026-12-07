@@ -82,6 +82,43 @@ describe('who is on a run', function (): void {
 });
 
 describe('what comes off a payslip', function (): void {
+    it('records cash advances for all employees and applies office advances once per cutoff', function (): void {
+        $office = ($this->hire)();
+        $crewId = $this->postJson('/api/v1/drivers', [
+            'role' => 'driver', 'employment' => 'company', 'name' => 'Marisol Driver',
+            'contact' => '0917 555 0198', 'licence_no' => 'N01-23-456789', 'licence_expiry' => '2029-08-31',
+        ])->assertCreated()->json('data.employee_id');
+        $base = '/api/v1/payroll/cash-advances';
+        $this->actingAs($this->accountant)->getJson($base.'/employees')->assertOk()
+            ->assertJsonFragment(['employee_id' => $office['id'], 'role_label' => $office['position']])
+            ->assertJsonFragment(['employee_id' => $crewId]);
+        $cutoff = ['from' => '2026-09-01', 'to' => '2026-09-15'];
+        $advance = [...$cutoff, 'amount_cents' => 20_000];
+        $officeUrl = $base.'/'.$office['id'];
+        $this->postJson($officeUrl, $advance)->assertCreated()->assertJsonPath('data.payroll_scope', 'office');
+        $this->postJson($base.'/'.$crewId, $advance)->assertCreated()->assertJsonPath('data.payroll_scope', 'crew');
+
+        $run = ($this->open)()->assertCreated()
+            ->assertJsonPath('data.lines.0.component_deductions_cents', 20_000)->json('data');
+        $this->postJson($officeUrl, [...$advance, 'amount_cents' => 100_000_000])->assertUnprocessable();
+        $this->postJson($officeUrl, [...$advance, 'amount_cents' => 10_000])->assertCreated();
+        $runUrl = '/api/v1/payroll/'.$run['id'];
+        $this->getJson($runUrl)->assertOk()->assertJsonPath('data.lines.0.component_deductions_cents', 30_000);
+        $this->postJson($runUrl.'/rebuild')->assertOk()
+            ->assertJsonPath('data.lines.0.component_deductions_cents', 30_000);
+        $this->postJson($runUrl.'/approve')->assertOk();
+        $this->postJson($officeUrl, $advance)->assertUnprocessable();
+
+        $query = '?'.http_build_query($cutoff);
+        $cashAdvances = $this->getJson($base.$query)->assertOk()->assertJsonCount(3, 'data')->json('data');
+        expect(collect($cashAdvances)->firstWhere('employee_id', $office['id'])['employee']['position'])
+            ->toBe($office['position']);
+        $this->getJson('/api/v1/payroll/crew-report/deductions'.$query)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.employee_id', $crewId);
+        ($this->open)(['period_start' => '2026-09-16', 'period_end' => '2026-09-30'])
+            ->assertCreated()->assertJsonPath('data.lines.0.component_deductions_cents', 0);
+    });
+
     it('defaults withholding off and lets payroll opt in or out for one employee', function (): void {
         $employee = ($this->hire)(enableWithholding: false);
         expect($employee['withholding_tax_enabled'])->toBeFalse();
