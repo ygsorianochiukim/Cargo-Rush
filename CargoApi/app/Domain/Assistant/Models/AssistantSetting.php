@@ -6,6 +6,7 @@ namespace App\Domain\Assistant\Models;
 
 use App\Domain\Identity\Models\User;
 use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -57,6 +58,29 @@ class AssistantSetting extends Model
     public function botUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'bot_user_id');
+    }
+
+    /** @param 'llm_api_key'|'discord_token' $field */
+    public function readableCredential(string $field): ?string
+    {
+        try {
+            return $this->getAttribute($field);
+        } catch (DecryptException) {
+            return null;
+        }
+    }
+
+    public function originalIsEquivalent($key)
+    {
+        try {
+            return parent::originalIsEquivalent($key);
+        } catch (DecryptException $exception) {
+            if (! in_array($key, ['llm_api_key', 'discord_token'], true)) {
+                throw $exception;
+            }
+
+            return false;
+        }
     }
 
     public function modelName(): string
