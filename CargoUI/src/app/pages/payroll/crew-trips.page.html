@@ -79,7 +79,14 @@
             <td class="px-2 py-2">{{ entry.note || '—' }}</td>
             <td class="cr-num px-2 py-2 text-right">{{ fmt.pesos(entry.amount_cents) }}</td>
           </tr>
-        } @empty {
+        }
+        @if (slip.person.storeDeduction > 0) {
+          <tr>
+            <th scope="row" class="px-2 py-2 font-medium">Mart Utang</th>
+            <td class="px-2 py-2">Payroll run deduction</td>
+            <td class="cr-num px-2 py-2 text-right">{{ fmt.pesos(slip.person.storeDeduction) }}</td>
+          </tr>
+        } @else if (!slip.person.deductions.length) {
           <tr><td colspan="3" class="px-2 py-2 text-cr-ink-muted">No recorded deductions.</td></tr>
         }
       </tbody>
@@ -131,7 +138,14 @@
       <input type="month" [value]="month()" [class]="inputClass"
         (change)="chooseMonth($any($event.target).value)" />
     </label>
-    <a routerLink="/crew-pay-report" class="ml-auto self-center text-sm font-semibold text-cr-blue hover:underline">
+    @if (cutoff) {
+      <a routerLink="/payroll/crew/history"
+        [queryParams]="{ view: 'runs', cutoff: cutoff.start, month: month(), run: tripsState().run?.id }"
+        class="ml-auto self-center text-sm font-semibold text-cr-blue hover:underline">
+        Open payroll run
+      </a>
+    }
+    <a routerLink="/crew-pay-report" class="self-center text-sm font-semibold text-cr-blue hover:underline">
       Crew pay history
     </a>
   </div>
@@ -192,12 +206,18 @@
                             </button>
                           }
                         </div>
-                        @if (person.deductions.length) {
+                        @if (person.deductions.length || person.storeDeduction > 0) {
                           <ul class="mt-2 divide-y divide-cr-line text-xs">
                             @for (entry of person.deductions; track entry.id) {
                               <li class="flex items-center justify-between gap-2 py-2">
                                 <span>{{ deductionLabels[entry.kind] }} @if (entry.note) { <span class="text-cr-ink-muted">· {{ entry.note }}</span> }</span>
                                 <span class="cr-num font-medium whitespace-nowrap">{{ fmt.pesos(entry.amount_cents) }}</span>
+                              </li>
+                            }
+                            @if (person.storeDeduction > 0) {
+                              <li class="flex items-center justify-between gap-2 py-2">
+                                <span>Mart Utang</span>
+                                <span class="cr-num font-medium whitespace-nowrap">{{ fmt.pesos(person.storeDeduction) }}</span>
                               </li>
                             }
                           </ul>

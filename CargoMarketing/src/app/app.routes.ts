@@ -72,6 +72,12 @@ export const routes: Routes = [
           import('./pages/marketing/marketing.page').then((page) => page.MarketingPage),
       },
       {
+        path: 'reels',
+        title: 'Reel Studio · Cargo Rush',
+        data: { title: 'Reel Studio' },
+        loadComponent: () => import('./pages/marketing/reels.page').then((page) => page.ReelsPage),
+      },
+      {
         path: 'brand',
         title: 'Brand profile · Cargo Rush',
         data: { title: 'Brand profile', brandOnly: true },

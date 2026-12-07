@@ -32,6 +32,7 @@ const sectionIcons: Record<string, string> = {
   Reports: 'trend',
   Accounting: 'wallet',
   People: 'customers',
+  Payroll: 'billing',
   Custodian: 'shipments',
   Support: 'inbox',
   Administration: 'shield',

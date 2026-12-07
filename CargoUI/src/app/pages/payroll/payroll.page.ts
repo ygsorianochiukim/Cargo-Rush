@@ -60,6 +60,7 @@ export class PayrollPage {
   private linkedRunId = this.route.snapshot.queryParamMap.get('run');
   private readonly linkedCutoff = this.route.snapshot.queryParamMap.get('cutoff');
   private periodRequest = 0;
+  private runRequest = 0;
 
   protected readonly fmt = fmt;
 
@@ -95,6 +96,8 @@ export class PayrollPage {
   protected readonly runs = signal<PayRun[] | null>(null);
   protected readonly run = signal<PayRun | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly loadingRun = signal(false);
+  protected readonly runError = signal<{ id: string; employeeId: string | null; message: string } | null>(null);
   protected readonly notice = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly savingPdf = signal(false);
@@ -164,6 +167,10 @@ export class PayrollPage {
     if (!this.isCrew() || run === null || !this.filterRunsByCutoff()) return run;
     return this.visibleCrewRuns()?.some((candidate) => candidate.id === run.id) ? run : null;
   });
+
+  protected readonly martUtangTotal = computed(() =>
+    this.visibleRun()?.lines.reduce((total, line) => total + (line.store_deduction_cents ?? 0), 0) ?? 0,
+  );
 
   protected readonly crewRunColumns: Column<PayRun>[] = [
     { label: 'Run number', kind: 'strong', value: (run) => run.reference },
@@ -266,6 +273,7 @@ export class PayrollPage {
   constructor() {
     effect(() => {
       this.scope();
+      this.clearRunRequest();
       this.run.set(null);
       this.officeDraftOpen.set(false);
       this.payslip.set(null);
@@ -314,6 +322,7 @@ export class PayrollPage {
     const periods = this.periods();
     const position = periods.findIndex((option) => option.index === this.periodIndex());
     if (position < 0 || this.loadingPeriods()) return;
+    this.clearRunRequest();
     this.filterRunsByCutoff.set(true);
 
     const adjacent = periods[position + direction];
@@ -370,6 +379,7 @@ export class PayrollPage {
   }
 
   protected closeOfficeCutoff(): void {
+    this.clearRunRequest();
     this.officeDraftOpen.set(false);
     this.run.set(null);
     this.payslip.set(null);
@@ -389,11 +399,28 @@ export class PayrollPage {
   }
 
   protected openCutoffRun(): void {
+    this.clearRunRequest();
     this.filterRunsByCutoff.set(true);
     this.crewView.set('runs');
     const run = this.cutoffRun();
     if (run && run.id !== this.run()?.id) this.choose(run.id);
     else this.payslip.set(null);
+  }
+
+  protected openRunHistory(): void {
+    this.clearRunRequest();
+    this.crewView.set('history');
+  }
+
+  protected openSalaryRecords(): void {
+    this.clearRunRequest();
+    this.crewView.set('salaries');
+  }
+
+  private clearRunRequest(): void {
+    this.runRequest++;
+    this.loadingRun.set(false);
+    this.runError.set(null);
   }
 
   protected openHistoryRun(id: string): void {
@@ -403,6 +430,7 @@ export class PayrollPage {
   }
 
   protected selectCrewCutoff(value: string): void {
+    this.clearRunRequest();
     if (value === 'all') {
       this.filterRunsByCutoff.set(false);
       return;
@@ -413,6 +441,7 @@ export class PayrollPage {
 
   protected browseCrewMonth(month: string): void {
     if (month) {
+      this.clearRunRequest();
       this.filterRunsByCutoff.set(true);
       this.loadPeriods(month);
     }
@@ -436,11 +465,12 @@ export class PayrollPage {
         if (this.linkedRunId !== null) {
           const id = this.linkedRunId;
           this.choose(id, scope === 'crew' ? this.route.snapshot.queryParamMap.get('employee') : null);
-        } else if (current === null && first !== undefined && scope === 'crew') this.choose(first.id);
+        } else if (current === null && first !== undefined && scope === 'crew' && this.crewView() === 'runs'
+          && !this.loadingRun() && this.runError() === null) this.choose(first.id);
         else if (current !== null) {
           const fresh = runs.find((candidate) => candidate.id === current.id);
 
-          if (fresh === undefined) this.run.set(scope === 'crew' ? first ?? null : null);
+          if (fresh === undefined) this.run.set(null);
         }
       },
       error: () => {
@@ -452,12 +482,18 @@ export class PayrollPage {
   }
 
   protected choose(id: string, employeeId: string | null = null): void {
+    const request = ++this.runRequest;
+    const scope = this.scope();
+    if (this.linkedRunId === id) this.linkedRunId = null;
+    this.loadingRun.set(true);
+    this.runError.set(null);
     this.payslip.set(null);
     this.opened.set(new Set<string>());
 
     this.payroll.find(id).subscribe({
       next: (run) => {
-        if (this.linkedRunId === id) this.linkedRunId = null;
+        if (request !== this.runRequest || scope !== this.scope()) return;
+        this.loadingRun.set(false);
         if (!this.isCrew() && run.period_end.slice(0, 7) !== this.month()) {
           this.loadPeriods(run.period_end.slice(0, 7), undefined, run.period_start);
         }
@@ -469,7 +505,23 @@ export class PayrollPage {
           else this.notice.set('This crew member has no payslip on that run.');
         }
       },
-      error: () => this.error.set('Could not load that run.'),
+      error: (failure: HttpErrorResponse) => {
+        if (request !== this.runRequest || scope !== this.scope()) return;
+        this.loadingRun.set(false);
+        if (failure.status === 404 || failure.status === 410) {
+          this.runs.update((runs) => runs?.filter((run) => run.id !== id) ?? null);
+          this.run.set(null);
+          this.notice.set('This payroll run is no longer available. Choose another run.');
+          if (scope === 'crew') {
+            this.filterRunsByCutoff.set(false);
+            this.openRunHistory();
+          }
+          return;
+        }
+        this.runError.set({ id, employeeId, message: failure.status === 403
+          ? 'Your account does not have access to this payroll run.'
+          : 'Could not load this payroll run. Try loading it again.' });
+      },
     });
   }
 
@@ -580,8 +632,8 @@ export class PayrollPage {
         field: 'withholding_tax_cents',
       },
       {
-        label: 'Store tab',
-        why: 'The mini-mart tab, taken off at this cutoff. Settled against the tab when the run is approved — change it by editing the tab or the person’s cap, not here.',
+        label: 'Mart Utang',
+        why: this.martUtangExplanation(run, line),
         cents: line.store_deduction_cents,
         field: null,
       },
@@ -594,11 +646,24 @@ export class PayrollPage {
     ];
 
     return parts.filter((part) => {
-      if (part.label === 'Store tab') return part.cents !== 0;
+      if (part.field === null) return part.cents !== 0 || (line.store_carry_forward_cents ?? 0) > 0
+        || (run.can_edit && (line.store_outstanding_cents ?? 0) > 0);
       if (part.field === 'withholding_tax_cents') return !!line.withholding_tax_enabled || part.cents > 0;
 
       return part.field !== 'other_deductions_cents' || part.cents !== 0 || run.can_edit;
     });
+  }
+
+  private martUtangExplanation(run: PayRun, line: PayRunLine): string {
+    const cap = 'Up to 50% of pay after other deductions.';
+    const carry = line.store_carry_forward_cents ?? 0;
+    if (run.can_edit && !line.store_deduction_cents && line.net_cents <= 0) {
+      return `No pay is available for this deduction. ${cap}`;
+    }
+    if (carry > 0) return `${cap} ${fmt.pesos(carry)} of the cutoff balance remains after this draft deduction.`;
+    if (run.can_edit && !line.store_deduction_cents) return `${cap} Check the ledger entry dates and refresh Mart Utang for this cutoff.`;
+
+    return cap;
   }
 
   protected build(): void {
@@ -654,6 +719,11 @@ export class PayrollPage {
     if (!go) return;
 
     this.act(this.payroll.rebuild(run.id), `${run.reference} worked out again.`);
+  }
+
+  protected refreshMartUtang(run: PayRun): void {
+    if (this.busy() || !run.can_edit || !this.identity.has('payroll.manage')) return;
+    this.act(this.payroll.refreshStoreDeductions(run.id), `Mart Utang deductions refreshed for ${run.reference}.`);
   }
 
   protected async approve(run: PayRun): Promise<void> {

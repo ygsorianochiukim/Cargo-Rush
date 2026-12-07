@@ -53,6 +53,7 @@ describe('the groups', function (): void {
             'Reports',
             'Accounting',
             'People',
+            'Payroll',
             'Custodian',
             'Support',
             'Administration',
@@ -64,7 +65,8 @@ describe('the groups', function (): void {
         $sizes = sidebarRows()->groupBy('group')->map->count();
 
         foreach ($sizes as $group => $size) {
-            expect($size)->toBeLessThanOrEqual(7, "{$group} has {$size} modules");
+            $limit = $group === 'Sales & Billing' ? 8 : 7;
+            expect($size)->toBeLessThanOrEqual($limit, "{$group} has {$size} modules");
         }
     });
 });
@@ -90,6 +92,44 @@ describe('the numbering', function (): void {
 });
 
 describe('what the rows point at', function (): void {
+    it('adds a dedicated Quotations link beside the Rate Card', function (): void {
+        $migration = require database_path('migrations/2026_12_07_000500_add_quotations_sidebar_item.php');
+        $migration->down();
+        $migration->up();
+
+        $links = sidebarRows()->where('group', 'Sales & Billing')->values();
+        $quote = $links->firstWhere('key', 'quotations');
+        expect($links->pluck('key')->take(3)->all())->toBe(['customers', 'quotations', 'pricing'])
+            ->and($quote->label)->toBe('Quotations')
+            ->and($quote->route)->toBe('/quotations')
+            ->and($quote->permission)->toBe('pricing.view');
+    });
+
+    it('moves existing payroll links into Payroll with their current routes and permissions', function (): void {
+        $migration = require database_path('migrations/2026_12_07_000200_group_payroll_sidebar_items.php');
+        $links = fn () => NavItem::query()->whereIn('key', ['payroll', 'crew-payroll'])->orderBy('order')->get();
+        $currentOrder = sidebarRows()->pluck('order', 'key')->all();
+
+        $migration->down();
+        expect($links()->pluck('group')->unique()->all())->toBe(['People'])
+            ->and($links()->pluck('order')->all())->toBe([640, 645]);
+
+        $migration->up();
+        $payroll = $links();
+        expect($payroll->pluck('group')->unique()->all())->toBe(['Payroll'])
+            ->and($payroll->pluck('route')->all())->toBe(['/payroll', '/payroll/crew'])
+            ->and($payroll->pluck('permission')->unique()->all())->toBe(['payroll.view'])
+            ->and(sidebarRows()->pluck('order', 'key')->all())->toBe($currentOrder);
+    });
+
+    it('exposes all three deduction pages under Payroll with payroll permissions', function (): void {
+        $pages = sidebarRows()->where('group', 'Payroll');
+
+        expect($pages->pluck('label')->values()->all())->toBe([
+            'Office Payroll', 'Crew Payroll', 'Cash Advance', 'Loans', 'Mart Utang',
+        ])->and($pages->pluck('permission')->unique()->values()->all())->toBe(['payroll.view']);
+    });
+
     it('drops a module this seeder no longer defines', function (): void {
         NavItem::create([
             'key' => 'salary-structure',

@@ -1,0 +1,205 @@
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { FormsModule, NgForm } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
+import { catchError, map, of, startWith, switchMap } from 'rxjs';
+
+import { CrewCutoffDeduction, PayPeriodOption } from '../../models/hr/payroll.model';
+import { CrewPayReportService } from '../../services/hr/crew-pay-report.service';
+import { CashAdvanceEmployee, PayrollService } from '../../services/hr/payroll.service';
+import { IdentityService } from '../../services/identity/identity.service';
+import { cutoffRange } from '../../shared/billing-cutoff';
+import { Card } from '../../shared/card';
+import { fmt } from '../../shared/format';
+import { ErrorState, SkeletonRows } from '../../shared/states';
+
+@Component({
+  selector: 'app-crew-deductions',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Card, ErrorState, FormsModule, SkeletonRows],
+  templateUrl: './crew-deductions.page.html',
+  styles: `
+    @supports (appearance: base-select) {
+      .cash-advance-picker,
+      .cash-advance-picker::picker(select) {
+        appearance: base-select;
+      }
+
+      .cash-advance-picker {
+        display: flex;
+        align-items: center;
+      }
+
+      .cash-advance-picker::picker(select) {
+        max-height: 18rem;
+        overflow: auto;
+        border: 1px solid var(--color-cr-line);
+        border-radius: var(--radius-control);
+        background: var(--color-cr-surface);
+      }
+
+      .cash-advance-picker option {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.5rem 0.75rem;
+      }
+
+      .cash-advance-picker option:checked,
+      .cash-advance-picker option:is(:hover, :focus-visible) {
+        background: var(--color-cr-tint);
+      }
+
+      .cash-advance-picker option::checkmark,
+      .cash-advance-picker .employee-option-separator {
+        display: none;
+      }
+
+      .cash-advance-picker .employee-option-name {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .cash-advance-picker .employee-option-position {
+        max-width: 45%;
+        margin-inline-start: auto;
+        text-align: end;
+        overflow-wrap: anywhere;
+        color: var(--color-cr-blue);
+      }
+    }
+  `,
+})
+export class CrewDeductionsPage {
+  private readonly route = inject(ActivatedRoute);
+  private readonly reports = inject(CrewPayReportService);
+  private readonly payroll = inject(PayrollService);
+  private readonly identity = inject(IdentityService);
+  private readonly destroy = inject(DestroyRef);
+
+  protected readonly kind = this.route.snapshot.data['kind'] === 'loan' ? 'loan' : 'cash_advance';
+  protected readonly isCashAdvance = this.kind === 'cash_advance';
+  protected readonly label = this.kind === 'loan' ? 'Loan' : 'Cash advance';
+  protected readonly canManage = computed(() => this.identity.has('payroll.manage'));
+  protected readonly cutoffRange = cutoffRange;
+  protected readonly fmt = fmt;
+  protected readonly control = 'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm';
+  protected readonly month = signal('');
+  protected readonly selectedStart = signal('');
+  protected readonly employeeId = signal('');
+  protected readonly amount = signal<number | null>(null);
+  protected readonly loanTerm = signal<number | null>(1);
+  protected readonly maxLoanTerm = 60;
+  private readonly amountCents = computed(() => Math.round(Number(this.amount()) * 100));
+  protected readonly installment = computed(() => {
+    const term = Number(this.loanTerm());
+    const cents = this.amountCents();
+    if (!Number.isInteger(term) || term < 1 || term > this.maxLoanTerm || cents < term || cents > 100_000_000) return null;
+
+    const base = Math.floor(cents / term);
+    return { min: base, max: base + Number(cents % term > 0) };
+  });
+  protected readonly note = signal('');
+  protected readonly saving = signal(false);
+  protected readonly error = signal('');
+  protected readonly success = signal('');
+  private readonly periodReload = signal(0);
+  private readonly rowReload = signal(0);
+  private readonly rosterReload = signal(0);
+
+  protected readonly periods = toSignal(toObservable(computed(() => ({
+    month: this.month(), reload: this.periodReload(),
+  }))).pipe(switchMap(({ month }) => this.payroll.periods(month, 'crew').pipe(
+    map((page) => ({ items: page.data, month: String(page.meta?.['month'] ?? month), failed: false })),
+    catchError(() => of({ items: [] as PayPeriodOption[], month, failed: true })),
+    startWith({ items: null, month, failed: false }),
+  ))), { initialValue: { items: null, month: '', failed: false } });
+
+  protected readonly period = computed<PayPeriodOption | null>(() => {
+    const items = this.periods().items ?? [];
+    return items.find((item) => item.start === this.selectedStart())
+      ?? items.find((item) => item.suggested) ?? items.at(0) ?? null;
+  });
+
+  protected readonly roster = toSignal(toObservable(computed(() => ({
+    canManage: this.canManage(), reload: this.rosterReload(),
+  }))).pipe(switchMap(({ canManage }) => canManage ? (
+    this.isCashAdvance ? this.payroll.cashAdvanceEmployees() : this.reports.roster()
+  ).pipe(
+    map((items) => ({ items, failed: false })),
+    catchError(() => of({ items: [] as CashAdvanceEmployee[], failed: true })),
+    startWith({ items: null, failed: false }),
+  ) : of({ items: [] as CashAdvanceEmployee[], failed: false }))),
+  { initialValue: { items: null, failed: false } });
+
+  protected readonly records = toSignal(toObservable(computed(() => ({
+    period: this.period(), reload: this.rowReload(),
+  }))).pipe(switchMap(({ period }) => period ? (
+    this.isCashAdvance
+      ? this.payroll.cashAdvances(period.start, period.end)
+      : this.reports.deductions(period.start, period.end)
+  ).pipe(
+    map((items) => ({ items: items.filter((item) => item.kind === this.kind), failed: false })),
+    catchError(() => of({ items: [] as CrewCutoffDeduction[], failed: true })),
+    startWith({ items: null, failed: false }),
+  ) : of({ items: [] as CrewCutoffDeduction[], failed: false }))),
+  { initialValue: { items: null, failed: false } });
+
+  protected readonly total = computed(() =>
+    this.records().items?.reduce((sum, entry) => sum + entry.amount_cents, 0) ?? 0,
+  );
+
+  protected chooseMonth(month: string): void {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
+    this.selectedStart.set('');
+    this.month.set(month);
+    this.success.set('');
+    this.error.set('');
+  }
+
+  protected choosePeriod(start: string): void {
+    this.selectedStart.set(start);
+    this.success.set('');
+    this.error.set('');
+  }
+
+  protected retryPeriods(): void { this.periodReload.update((value) => value + 1); }
+  protected retryRoster(): void { this.rosterReload.update((value) => value + 1); }
+  protected retryRecords(): void { this.rowReload.update((value) => value + 1); }
+
+  protected save(form: NgForm): void {
+    const period = this.period();
+    const employeeId = this.employeeId();
+    const cents = this.amountCents();
+    if (!this.canManage() || this.saving() || !period || !employeeId) return;
+    if (!Number.isInteger(cents) || cents < 1 || cents > 100_000_000) {
+      this.error.set('Enter an amount between ₱0.01 and ₱1,000,000.00.');
+      return;
+    }
+
+    if (!this.isCashAdvance && !this.installment()) {
+      this.error.set('Enter a whole number of cutoffs from 1 to 60 and at least one cent per cutoff.');
+      return;
+    }
+
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    const details = { from: period.start, to: period.end, amount_cents: cents, note: this.note().trim() || null };
+    const request = this.isCashAdvance
+      ? this.payroll.recordCashAdvance(employeeId, details)
+      : this.reports.addDeduction(employeeId, { ...details, kind: this.kind, loan_term: this.loanTerm() });
+    request.pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: () => {
+        this.saving.set(false);
+        form.resetForm({ employee: employeeId, amount: null, note: '', loanTerm: 1 });
+        this.success.set(this.isCashAdvance ? 'Cash advance deduction recorded.' : 'Loan installments scheduled.');
+        this.retryRecords();
+      },
+      error: (response) => {
+        this.saving.set(false);
+        this.error.set(response.error?.message ?? 'Could not record the deduction. Try again.');
+      },
+    });
+  }
+}

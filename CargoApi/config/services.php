@@ -39,6 +39,7 @@ return [
 
     'marketing' => [
         'pdftoppm' => env('MARKETING_PDFTOPPM'),
+        'ffmpeg' => env('MARKETING_FFMPEG'),
         'facebook_test_page_id' => env('MARKETING_FACEBOOK_TEST_PAGE_ID'),
         'facebook_test_page_token' => env('MARKETING_FACEBOOK_TEST_PAGE_TOKEN'),
         'facebook_test_company_id' => env('MARKETING_FACEBOOK_TEST_COMPANY_ID'),

@@ -38,7 +38,7 @@ class MarketingController extends ApiController
 
     public function index(Request $request, Tenant $tenant, MarketingFacebook $facebook): JsonResponse
     {
-        $drafts = MarketingDraft::query()->whereNull('marketing_plan_id');
+        $drafts = MarketingDraft::query()->whereNull('marketing_plan_id')->whereNull('archived_at');
         match ($request->query('kind')) {
             'hiring' => $drafts->whereNotNull('content->hiring'),
             'marketing' => $drafts->whereNull('content->hiring'),
@@ -60,6 +60,36 @@ class MarketingController extends ApiController
                 ->get(['id', 'name', 'job_description', 'qualifications'])->map->hiringDetails(),
             'drafts' => $drafts->latest('updated_at')->latest('id')->limit(25)->get()->all(),
         ]);
+    }
+
+    public function hiringArchive(Request $request): JsonResponse
+    {
+        $page = MarketingDraft::query()->whereNull('marketing_plan_id')
+            ->whereNotNull('content->hiring')->whereNotNull('archived_at')
+            ->latest('archived_at')->latest('id')->paginate($this->perPage($request));
+
+        return $this->payload($page->items(), [
+            'page' => $page->currentPage(),
+            'last_page' => $page->lastPage(),
+        ]);
+    }
+
+    public function updateHiringArchive(Request $request, MarketingDraft $draft): JsonResponse
+    {
+        abort_unless($draft->marketing_plan_id === null && isset($draft->content['hiring']), 404);
+        $request->validate(['archived' => ['required', 'boolean']]);
+        $archived = $request->boolean('archived');
+        $current = DB::transaction(function () use ($draft, $archived): MarketingDraft {
+            $current = MarketingDraft::query()->lockForUpdate()->findOrFail($draft->id);
+            abort_if($current->review_status === 'publishing', 409, 'Wait for this Facebook post to finish before archiving it.');
+            if ($archived !== ($current->archived_at !== null)) {
+                $current->forceFill(['archived_at' => $archived ? now() : null])->saveOrFail();
+            }
+
+            return $current;
+        });
+
+        return $this->payload($current->toArray());
     }
 
     public function overview(Tenant $tenant, MarketingFacebook $facebook): JsonResponse
@@ -97,7 +127,7 @@ class MarketingController extends ApiController
                 ],
             ],
             'plans' => MarketingPlan::query()->count(),
-            'single_drafts' => MarketingDraft::query()->whereNull('marketing_plan_id')->count(),
+            'single_drafts' => MarketingDraft::query()->whereNull('marketing_plan_id')->whereNull('archived_at')->count(),
             'scheduled_posts' => MarketingDraft::query()->where('review_status', 'scheduled')->count(),
             'published_posts' => $engagement['published_posts'],
             'recent_plans' => MarketingPlan::query()->latest()->latest('id')->limit(5)->get(),
@@ -179,6 +209,7 @@ class MarketingController extends ApiController
         try {
             [$draft, $previous] = DB::transaction(function () use ($draft, $content, $path, $remove): array {
                 $current = MarketingDraft::query()->lockForUpdate()->findOrFail($draft->id);
+                abort_if($current->archived_at !== null, 409, 'Restore this hiring draft before editing it.');
                 abort_if(isset($current->content['hiring']) && $current->review_status !== null, 409,
                     'This hiring draft is locked for Facebook publishing.');
                 $replaceImage = $path !== null || $remove;
@@ -209,6 +240,7 @@ class MarketingController extends ApiController
     public function publishHiring(Request $request, MarketingDraft $draft, MarketingFacebook $facebook): JsonResponse
     {
         abort_unless($draft->marketing_plan_id === null && isset($draft->content['hiring']), 404);
+        abort_if($draft->archived_at !== null, 409, 'Restore this hiring draft before posting it.');
         $input = $request->validate(['page_id' => ['required', 'string', 'regex:/\A[0-9]{5,20}\z/']]);
         $settings = $facebook->configurationFor($draft->company_id);
         abort_unless($facebook->pageConfigured($settings) && $settings['page_id'] === $input['page_id'], 409,
@@ -216,6 +248,7 @@ class MarketingController extends ApiController
 
         $current = DB::transaction(function () use ($draft): MarketingDraft {
             $current = MarketingDraft::query()->lockForUpdate()->findOrFail($draft->id);
+            abort_if($current->archived_at !== null, 409, 'Restore this hiring draft before posting it.');
             abort_if($current->review_status !== null || $current->facebook_post_id !== null, 409,
                 'This hiring draft already has a publishing attempt. Check its status before posting.');
             abort_unless($current->image_path !== null && Storage::disk('local')->exists($current->image_path), 422,
@@ -370,7 +403,7 @@ class MarketingController extends ApiController
         abort_unless($position->status === StatusValue::Active, 404);
 
         $draft = MarketingDraft::query()
-            ->whereNull('marketing_plan_id')->whereNotNull('content->hiring')
+            ->whereNull('marketing_plan_id')->whereNull('archived_at')->whereNotNull('content->hiring')
             ->where(fn ($query) => $query->where('content->hiring->position_id', $position->id)
                 ->orWhere(fn ($legacy) => $legacy->whereNull('content->hiring->position_id')
                     ->whereNull('content->hiring->positions')->where('topic', $position->name)))

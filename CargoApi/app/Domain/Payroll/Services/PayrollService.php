@@ -12,6 +12,7 @@ use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
 use App\Domain\Notification\Services\NotificationService;
+use App\Domain\Payroll\Models\CrewCutoffDeduction;
 use App\Domain\Payroll\Models\PayComponent;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\PayRunLine;
@@ -178,6 +179,7 @@ class PayrollService
                 $run->period_end->toDateString(),
                 $run->getKey(),
             );
+            $cutoffDeductions = $this->cutoffDeductionComponents($run, $payable->modelKeys());
 
             foreach ($payable as $employee) {
                 $this->writeLine(
@@ -189,6 +191,7 @@ class PayrollService
                     [
                         ...($components[$employee->getKey()] ?? []),
                         ...($byHand[$employee->getKey()] ?? []),
+                        ...($cutoffDeductions[$employee->getKey()] ?? []),
                     ],
                     $tabs[$employee->getKey()] ?? 0,
                 );
@@ -216,6 +219,109 @@ class PayrollService
 
             $this->build($period->start, $period->end, $payDate, scope: $scope);
         });
+    }
+
+    /** @param array<string, mixed> $data */
+    public function recordOfficeCashAdvance(Employee $employee, PayPeriod $period, array $data): CrewCutoffDeduction
+    {
+        return DB::transaction(function () use ($employee, $period, $data): CrewCutoffDeduction {
+            $this->lockPayroll();
+            $end = $period->end->toDateString();
+            $run = PayRun::query()->ofScope(PayrollScope::Office)
+                ->whereDate('period_start', '<=', $end)
+                ->whereDate('period_end', '>=', $end)
+                ->lockForUpdate()->first();
+            abort_if($run !== null && ! $run->isDraft(), 422, 'Office payroll for this cutoff is already approved. Choose an open cutoff.');
+
+            $advance = CrewCutoffDeduction::create([
+                ...$data,
+                'employee_id' => $employee->getKey(),
+                'payroll_scope' => PayrollScope::Office->value,
+            ]);
+
+            $this->applyCutoffDeduction($run, $advance);
+
+            return $advance;
+        }, 3);
+    }
+
+    /** @param array<string, mixed> $data */
+    public function scheduleCrewLoan(Employee $employee, PayPeriod $first, array $data, int $term): CrewCutoffDeduction
+    {
+        return DB::transaction(function () use ($employee, $first, $data, $term): CrewCutoffDeduction {
+            $this->lockPayroll();
+            $periods = collect($this->calendar()->between($first->end, $first->end->copy()->addMonthsNoOverflow($term)))
+                ->filter(fn (PayPeriod $period): bool => $period->end->gt($first->end))
+                ->unique(fn (PayPeriod $period): string => $period->end->toDateString())
+                ->prepend($first)->take($term)->values();
+
+            $runs = PayRun::query()->ofScope(PayrollScope::Crew)
+                ->whereDate('period_end', '>=', $first->end->toDateString())
+                ->whereDate('period_start', '<=', $periods->last()->end->toDateString())
+                ->lockForUpdate()->get();
+
+            $base = intdiv($data['amount_cents'], $term);
+            $remainder = $data['amount_cents'] % $term;
+
+            return $periods->map(function (PayPeriod $period, int $index) use ($employee, $data, $term, $runs, $base, $remainder): CrewCutoffDeduction {
+                $run = $runs->first(fn (PayRun $run): bool => $period->end->betweenIncluded($run->period_start, $run->period_end));
+                abort_if($run !== null && ! $run->isDraft(), 422, 'An installment falls in an approved crew payroll cutoff. Choose a later starting cutoff.');
+
+                $installment = CrewCutoffDeduction::create([
+                    ...$data,
+                    'employee_id' => $employee->getKey(),
+                    'period_start' => $period->start->toDateString(),
+                    'period_end' => $period->end->toDateString(),
+                    'amount_cents' => $base + (int) ($index < $remainder),
+                    'loan_term' => $term,
+                    'installment_number' => $index + 1,
+                ]);
+
+                $this->applyCutoffDeduction($run, $installment);
+
+                return $installment;
+            })->first();
+        }, 3);
+    }
+
+    private function applyCutoffDeduction(?PayRun $run, CrewCutoffDeduction $deduction): void
+    {
+        $line = $run?->lines()->where('employee_id', $deduction->employee_id)->lockForUpdate()->first();
+        if ($line !== null) {
+            $line->setRelation('payRun', $run);
+            $line->components()->create($this->cutoffDeductionComponent($deduction));
+            $this->recountComponents($line);
+        }
+    }
+
+    /** @param list<string> $employeeIds */
+    private function cutoffDeductionComponents(PayRun $run, array $employeeIds): array
+    {
+        return CrewCutoffDeduction::query()
+            ->where('payroll_scope', $run->scope()->value)
+            ->when($run->isCrewRun(),
+                fn ($query) => $query->where('kind', 'loan')->whereNotNull('loan_term'),
+                fn ($query) => $query->where('kind', 'cash_advance'))
+            ->whereIn('employee_id', $employeeIds)
+            ->whereBetween('period_end', [$run->period_start->toDateString(), $run->period_end->toDateString()])
+            ->orderBy('id')
+            ->get()
+            ->groupBy('employee_id')
+            ->map(fn ($rows) => $rows->map($this->cutoffDeductionComponent(...))->all())
+            ->all();
+    }
+
+    private function cutoffDeductionComponent(CrewCutoffDeduction $deduction): array
+    {
+        return [
+            'name' => $deduction->kind === 'loan'
+                ? "Loan installment {$deduction->installment_number} of {$deduction->loan_term}"
+                : 'Cash advance',
+            'kind' => PayComponentKind::Deduction->value,
+            'taxable' => false,
+            'amount_cents' => $deduction->amount_cents,
+            'added_by_hand' => false,
+        ];
     }
 
     /** @return Collection<int, Employee> */
@@ -357,7 +463,7 @@ class PayrollService
             PayRunLineComponent::create([
                 'pay_run_line_id' => $line->getKey(),
                 'pay_component_id' => $component['pay_component_id']
-                    ?? $component['component']?->getKey(),
+                    ?? ($component['component'] ?? null)?->getKey(),
                 'name' => $component['name'],
                 'kind' => $component['kind'],
                 'taxable' => $component['taxable'],
@@ -569,6 +675,31 @@ class PayrollService
             ->sum('amount_cents');
 
         return $this->settleTotals($line);
+    }
+
+    public function refreshStoreDeductions(PayRun $run): PayRun
+    {
+        return DB::transaction(function () use ($run): PayRun {
+            $this->lockPayroll();
+            $run = PayRun::query()->lockForUpdate()->findOrFail($run->getKey());
+            $this->mustBeOpen($run);
+
+            $lines = $run->lines()->whereNotNull('employee_id')->lockForUpdate()->get();
+            $balances = $this->storeCredit->available(
+                $lines->pluck('employee_id')->all(),
+                $run->period_end->toDateString(),
+                $run->getKey(),
+            );
+            foreach ($lines as $line) {
+                $line->store_deduction_cents = $this->storeCredit->deductionFor(
+                    $balances[$line->employee_id] ?? 0,
+                    $this->payBeforeStore($line),
+                );
+                $this->totalsOn($line)->save();
+            }
+
+            return $this->find($run->getKey());
+        }, 3);
     }
 
     private function settleTotals(PayRunLine $line): PayRunLine

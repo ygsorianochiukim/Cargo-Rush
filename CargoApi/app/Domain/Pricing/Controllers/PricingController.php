@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Pricing\Controllers;
 
 use App\Domain\Billing\Services\PricingService;
+use App\Domain\Billing\Services\TaxService;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Pricing\Models\TruckSize;
@@ -21,8 +22,10 @@ use App\Domain\Pricing\Resources\TruckCategoryResource;
 use App\Domain\Pricing\Resources\TruckSizeResource;
 use App\Domain\Pricing\Services\PricingZoneService;
 use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Trip\Services\RoadDistance;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class PricingController extends ApiController
 {
@@ -178,10 +181,27 @@ class PricingController extends ApiController
         return $this->item(new DieselPriceResource($price), status: 201);
     }
 
-    public function quote(QuotePreviewRequest $request): JsonResponse
+    public function quote(QuotePreviewRequest $request, RoadDistance $roads, TaxService $tax): JsonResponse
     {
+        $distance = ['metres' => $request->distanceMetres(), 'source' => 'manual'];
+        if ($request->has('origin')) {
+            $origin = $request->validated('origin');
+            $destination = $request->validated('destination');
+            $fromLat = (float) $origin['lat'];
+            $fromLng = (float) $origin['lng'];
+            $toLat = (float) $destination['lat'];
+            $toLng = (float) $destination['lng'];
+            if ($fromLat === $toLat && $fromLng === $toLng) {
+                throw ValidationException::withMessages(['destination' => 'Choose a delivery location different from pickup.']);
+            }
+            $distance = $roads->between($fromLat, $fromLng, $toLat, $toLng);
+            if ($distance['metres'] <= 0) {
+                throw ValidationException::withMessages(['destination' => 'Choose locations farther apart, or enter a road distance.']);
+            }
+        }
+
         $breakdown = $this->pricing->breakdownFor(
-            distanceM: $request->distanceMetres(),
+            distanceM: $distance['metres'],
             weightKg: (int) $request->integer('weight_kg'),
             truckCategoryId: $request->input('truck_category_id'),
             truckSizeId: $request->input('truck_size_id'),
@@ -190,6 +210,15 @@ class PricingController extends ApiController
             tripType: $request->validated('trip_type'),
         );
 
-        return $this->payload($breakdown->toArray());
+        $charges = $breakdown->cents === null ? null : $tax->on($breakdown->cents);
+
+        return $this->payload([
+            ...$breakdown->toArray(),
+            'distance_m' => $distance['metres'],
+            'distance_source' => $distance['source'],
+            'net_cents' => $charges?->net_cents,
+            'vat_cents' => $charges?->vat_cents,
+            'total_cents' => $charges?->grossCents(),
+        ]);
     }
 }

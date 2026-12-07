@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Driver\Models\Driver;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Models\EmartProduct;
@@ -65,6 +66,30 @@ beforeEach(function (): void {
 });
 
 describe('keeping the tab', function (): void {
+    it('finds employee balances under Payroll and writes to the existing ledger', function (): void {
+        $employee = ($this->hire)();
+        ($this->charge)($employee['id'])->assertCreated();
+        $base = '/api/v1/payroll/store-credits/employees';
+        $viewOnly = User::factory()->create(['role' => 'hr-officer']);
+        $payment = ['kind' => 'payment', 'amount_cents' => 12_345, 'charged_on' => '2026-09-10'];
+
+        $this->actingAs($viewOnly)->getJson($base.'?search=Elena%20Bautista')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $employee['id'])
+            ->assertJsonPath('data.0.balance_cents', 50_000)
+            ->assertJsonPath('meta.total', 1);
+        $this->postJson($base.'/'.$employee['id'], $payment)->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'driver']))->getJson($base)->assertForbidden();
+
+        $accountant = User::factory()->create(['role' => 'accountant']);
+        $saved = $this->actingAs($accountant)->postJson($base.'/'.$employee['id'], $payment)
+            ->assertCreated()->json('data.id');
+        ($this->tab)($employee['id'])->assertJsonPath('meta.balance_cents', 37_655);
+        $this->deleteJson('/api/v1/payroll/store-credits/'.$saved)->assertNoContent();
+        $this->getJson($base.'/'.$employee['id'])->assertJsonPath('meta.balance_cents', 50_000);
+    });
+
     it('adds a charge and shows the balance behind it', function (): void {
         $employee = ($this->hire)();
 
@@ -243,6 +268,59 @@ it('records one authorized mobile purchase and carries excess into the next cuto
 });
 
 describe('settling the tab', function (): void {
+    it('shows the complete store balance on a crew run with no trip pay', function (): void {
+        $employee = Employee::findOrFail(($this->hire)()['id']);
+        $driver = Driver::create(['name' => 'Elena Bautista', 'employment' => 'company']);
+        $employee->update(['driver_id' => $driver->id]);
+        payContract($employee, 'per_trip', 150_000);
+
+        ($this->charge)($employee->id, ['amount_cents' => 300_000])->assertCreated();
+        ($this->charge)($employee->id, ['amount_cents' => 22_200, 'charged_on' => '2026-09-16'])->assertCreated();
+        $run = ($this->open)(['scope' => 'crew'])->assertCreated()->json('data');
+        $runUrl = "/api/v1/payroll/{$run['id']}";
+
+        $this->postJson($runUrl.'/refresh-store-deductions')->assertOk()
+            ->assertJsonPath('data.lines.0.gross_cents', 0)
+            ->assertJsonPath('data.lines.0.net_cents', 0)
+            ->assertJsonPath('data.lines.0.store_deduction_cents', 0)
+            ->assertJsonPath('data.lines.0.store_outstanding_cents', 322_200)
+            ->assertJsonPath('data.lines.0.store_carry_forward_cents', 300_000);
+        $this->postJson($runUrl.'/approve')->assertOk();
+        $this->getJson($runUrl)->assertOk()
+            ->assertJsonPath('data.lines.0.store_deduction_cents', 0)
+            ->assertJsonPath('data.lines.0.store_outstanding_cents', 322_200);
+        ($this->tab)($employee->id)->assertJsonCount(2, 'data')->assertJsonPath('meta.balance_cents', 322_200);
+    });
+
+    it('refreshes a draft for new charges, keeps payroll edits, and carries the rest to the next cutoff', function (): void {
+        $employee = ($this->hire)();
+        $run = ($this->open)()->assertCreated()->json('data');
+        $runUrl = "/api/v1/payroll/{$run['id']}";
+        $lineId = $run['lines'][0]['id'];
+        $edited = $this->patchJson($runUrl.'/lines/'.$lineId, ['allowance_cents' => 30_001])
+            ->assertOk()->json('data.lines.0');
+        $cap = intdiv($edited['net_cents'], 2);
+        $charge = $cap + 25_000;
+        ($this->charge)($employee['id'], ['amount_cents' => $charge])->assertCreated();
+        ($this->charge)($employee['id'], ['amount_cents' => 8_000, 'charged_on' => '2026-09-16'])->assertCreated();
+
+        foreach (range(1, 2) as $_) {
+            $this->postJson($runUrl.'/refresh-store-deductions')->assertOk()
+                ->assertJsonPath('data.lines.0.id', $lineId)
+                ->assertJsonPath('data.lines.0.allowance_cents', 30_001)
+                ->assertJsonPath('data.lines.0.store_deduction_cents', $cap)
+                ->assertJsonPath('data.lines.0.store_carry_forward_cents', 25_000)
+                ->assertJsonPath('data.lines.0.net_cents', $edited['net_cents'] - $cap);
+        }
+
+        ($this->tab)($employee['id'])->assertJsonPath('meta.balance_cents', $charge + 8_000);
+        $this->postJson($runUrl.'/approve')->assertOk();
+        $this->postJson($runUrl.'/refresh-store-deductions')->assertUnprocessable();
+        ($this->tab)($employee['id'])->assertJsonPath('meta.balance_cents', 33_000);
+        ($this->open)(['period_start' => '2026-09-16', 'period_end' => '2026-09-30', 'pay_date' => '2026-09-30'])
+            ->assertCreated()->assertJsonPath('data.lines.0.store_deduction_cents', 33_000);
+    });
+
     it('writes no repayment while the run is a draft', function (): void {
         $employee = ($this->hire)();
         ($this->charge)($employee['id'], ['amount_cents' => 120_000])->assertCreated();

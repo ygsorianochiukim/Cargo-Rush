@@ -140,6 +140,11 @@ export interface ZoneAlternative {
 
 export interface QuoteBreakdown {
   cents: number | null;
+  net_cents?: number | null;
+  vat_cents?: number | null;
+  total_cents?: number | null;
+  distance_m?: number;
+  distance_source?: 'manual' | 'road' | 'estimate';
   card_cents: number | null;
   fuel_adjustment_bp: number;
   fuel_adjustment_cents: number;
@@ -172,6 +177,8 @@ export interface QuoteBreakdown {
 export interface QuoteRequest {
   trip_type?: TripType;
   distance_km?: number;
+  origin?: { lat: number; lng: number };
+  destination?: { lat: number; lng: number };
   weight_kg?: number;
   truck_category_id?: string | null;
   truck_size_id?: string | null;

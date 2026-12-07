@@ -22,6 +22,7 @@ use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 beforeEach(function (): void {
@@ -74,6 +75,46 @@ beforeEach(function (): void {
 });
 
 describe('what prices a run', function (): void {
+    it('quotes a mapped trip using the selected truck rate, road distance and company VAT', function (): void {
+        config(['cargo.routing.ors_key' => 'test-routing-key', 'cargo.routing.ors_url' => 'https://routing.example.test']);
+        Http::fake(['https://routing.example.test/*' => Http::response([
+            'routes' => [['summary' => ['distance' => 41_250]]],
+        ])]);
+        $company = $this->admin->company;
+        $company->update(['vat_registered' => true, 'prices_include_vat' => false, 'vat_rate_bp' => 1200]);
+        $zone = ($this->card)($this->tenWheeler->id);
+        $size = TruckSize::query()->where('cbm', 17)->firstOrFail();
+        $zone->brackets()->update(['truck_size_id' => $size->id, 'per_kg_cents' => 25]);
+
+        $payload = [
+            'origin' => ['lat' => 8.48, 'lng' => 124.65],
+            'destination' => ['lat' => 8.35, 'lng' => 124.86],
+            'truck_category_id' => $this->tenWheeler->id,
+            'truck_size_id' => $size->id,
+            'weight_kg' => 100,
+        ];
+
+        ($this->quote)($payload)->assertOk()
+            ->assertJsonPath('data.distance_source', 'road')
+            ->assertJsonPath('data.distance_m', 41_250)
+            ->assertJsonPath('data.km', 42)
+            ->assertJsonPath('data.cents', 1_002_500)
+            ->assertJsonPath('data.vat_cents', 120_300)
+            ->assertJsonPath('data.total_cents', 1_122_800);
+        Http::assertSent(fn ($request) => $request['coordinates'] === [[124.65, 8.48], [124.86, 8.35]]);
+
+        $company->update(['prices_include_vat' => true]);
+        ($this->quote)($payload)->assertOk()->assertJsonPath('data.total_cents', 1_002_500);
+
+        config(['cargo.routing.ors_key' => '']);
+        ($this->quote)($payload)->assertOk()->assertJsonPath('data.distance_source', 'estimate');
+
+        ($this->quote)([...$payload, 'destination' => $payload['origin']])
+            ->assertUnprocessable()->assertJsonValidationErrors('destination');
+        ($this->quote)([...$payload, 'destination' => ['lat' => 91]])
+            ->assertUnprocessable()->assertJsonValidationErrors(['destination.lat', 'destination.lng']);
+    });
+
     it('keeps an explicitly selected truck class when the existing vehicle is resubmitted', function (): void {
         $zone = ($this->card)($this->tenWheeler->id);
         $other = TruckCategory::create(['key' => 'other', 'name' => 'Other type']);

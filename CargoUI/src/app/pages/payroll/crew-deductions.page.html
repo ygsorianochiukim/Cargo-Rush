@@ -1,0 +1,144 @@
+<div class="grid gap-4">
+  <app-card [heading]="isCashAdvance ? 'Payroll cutoff' : 'Crew payroll cutoff'" icon="calendar">
+    <div class="flex flex-wrap gap-3">
+      <label class="grid gap-1 text-sm font-semibold">
+        Month
+        <input type="month" [class]="control" [value]="month() || periods().month"
+          [disabled]="saving()" (change)="chooseMonth($any($event.target).value)" />
+      </label>
+      <label class="grid min-w-56 gap-1 text-sm font-semibold">
+        Cutoff
+        <select [class]="control" [ngModel]="period()?.start ?? ''" (ngModelChange)="choosePeriod($event)"
+          [disabled]="saving() || !periods().items?.length">
+          @for (option of periods().items ?? []; track option.start) {
+            <option [value]="option.start">{{ cutoffRange(option.start, option.end) }}</option>
+          } @empty {
+            <option value="">No cutoff available</option>
+          }
+        </select>
+      </label>
+    </div>
+    @if (periods().failed) {
+      <app-error-state message="Could not load payroll cutoffs." (retry)="retryPeriods()" />
+    } @else {
+      <p class="mt-3 text-sm text-cr-ink-muted">
+        @if (isCashAdvance) {
+          Record a cash advance for an employee and choose the cutoff for the payroll deduction.
+        } @else {
+          Select the first cutoff for a company driver or helper’s loan repayments.
+        }
+      </p>
+    }
+  </app-card>
+
+  @if (canManage()) {
+    <app-card [heading]="isCashAdvance ? 'Record cash advance deduction' : 'Schedule loan repayments'" icon="wallet">
+      @if (roster().failed) {
+        <app-error-state [message]="isCashAdvance ? 'Could not load employees.' : 'Could not load company crew.'" (retry)="retryRoster()" />
+      } @else if (!roster().items) {
+        <app-skeleton-rows [count]="2" />
+      } @else {
+        <form #deductionForm="ngForm" (ngSubmit)="save(deductionForm)" class="grid gap-3">
+          <fieldset [disabled]="saving() || !period()" class="grid gap-3"
+            [class]="isCashAdvance ? 'md:grid-cols-[2fr_1fr_2fr]' : 'md:grid-cols-2 xl:grid-cols-4'">
+            <label class="grid gap-1 text-sm font-semibold">
+              {{ isCashAdvance ? 'Employee' : 'Crew member' }}
+              <select [class]="control" [class.cash-advance-picker]="isCashAdvance" name="employee" required [(ngModel)]="employeeId">
+                <option value="">{{ roster().items?.length ? (isCashAdvance ? 'Select an employee' : 'Select a driver or helper') : 'No employees available' }}</option>
+                @for (row of roster().items; track row.employee_id) {
+                  <option [value]="row.employee_id">
+                    @if (isCashAdvance) {
+                      <span class="employee-option-name">{{ row.name }}{{ row.employee_no ? ' · ' + row.employee_no : '' }}</span>
+                      @if (row.role_label) {
+                        <span class="employee-option-separator" aria-hidden="true"> · </span>
+                        <span class="employee-option-position">{{ row.role_label }}</span>
+                      }
+                    } @else {
+                      {{ row.name }}{{ row.employee_no || row.role_label ? ' · ' + (row.employee_no || row.role_label) : '' }}
+                    }
+                  </option>
+                }
+              </select>
+            </label>
+            <label class="grid gap-1 text-sm font-semibold">
+              {{ isCashAdvance ? 'Amount (₱)' : 'Total loan amount (₱)' }}
+              <input [class]="control" type="number" name="amount" min="0.01" max="1000000"
+                step="0.01" required [(ngModel)]="amount" />
+            </label>
+            @if (!isCashAdvance) {
+              <label class="grid gap-1 text-sm font-semibold">
+                Term (payroll cutoffs)
+                <input [class]="control" type="number" name="loanTerm" min="1" [max]="maxLoanTerm"
+                  step="1" required [(ngModel)]="loanTerm" />
+              </label>
+            }
+            <label class="grid gap-1 text-sm font-semibold">
+              Note (optional)
+              <input [class]="control" name="note" maxlength="500" [(ngModel)]="note" />
+            </label>
+          </fieldset>
+          @if (!isCashAdvance && installment(); as payment) {
+            <p class="text-sm text-cr-ink-muted" aria-live="polite">
+              {{ fmt.pesos(payment.min) }}@if (payment.max > payment.min) {–{{ fmt.pesos(payment.max) }}} per cutoff
+            </p>
+          }
+          @if (error()) {
+            <p role="alert" class="text-sm text-cr-red">{{ error() }}</p>
+          }
+          @if (success()) {
+            <p role="status" class="text-sm text-cr-success">{{ success() }}</p>
+          }
+          <button type="submit" [disabled]="deductionForm.invalid || saving() || !period()"
+            class="h-10 w-fit rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-60">
+            {{ saving() ? 'Saving…' : (isCashAdvance ? 'Record deduction' : 'Schedule loan') }}
+          </button>
+        </form>
+      }
+    </app-card>
+  }
+
+  <app-card [heading]="label + ' records'" [hint]="period() && records().items && !records().failed ? fmt.pesos(total()) + ' total' : undefined">
+    @if (records().failed) {
+      <app-error-state message="Could not load deductions for this cutoff." (retry)="retryRecords()" />
+    } @else if (!period()) {
+      <p class="text-sm text-cr-ink-muted">Choose a payroll cutoff to view records.</p>
+    } @else if (records().items; as rows) {
+      @if (rows.length) {
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="border-b border-cr-line">
+              <tr>
+                <th scope="col" class="px-2 py-2">{{ isCashAdvance ? 'Employee' : 'Crew member' }}</th>
+                @if (isCashAdvance) {
+                  <th scope="col" class="px-2 py-2">Position</th>
+                } @else {
+                  <th scope="col" class="px-2 py-2">Installment</th>
+                }
+                <th scope="col" class="px-2 py-2">Note</th>
+                <th scope="col" class="px-2 py-2 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-cr-line">
+              @for (row of rows; track row.id) {
+                <tr>
+                  <td class="px-2 py-3">{{ row.employee ? row.employee.first_name + ' ' + row.employee.last_name : 'Archived employee' }}</td>
+                  @if (isCashAdvance) {
+                    <td class="px-2 py-3">{{ row.employee?.position || '—' }}</td>
+                  } @else {
+                    <td class="px-2 py-3 whitespace-nowrap">{{ row.loan_term ? row.installment_number + ' of ' + row.loan_term : 'Single deduction' }}</td>
+                  }
+                  <td class="px-2 py-3 whitespace-pre-wrap break-words">{{ row.note || '—' }}</td>
+                  <td class="cr-num px-2 py-3 text-right whitespace-nowrap">{{ fmt.pesos(row.amount_cents) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="text-sm text-cr-ink-muted">No {{ label.toLowerCase() }} deductions for this cutoff.</p>
+      }
+    } @else {
+      <app-skeleton-rows [count]="3" />
+    }
+  </app-card>
+</div>

@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, forkJoin, map, of, startWith, switchMap } from 'rxjs';
 
-import { CrewCutoffDeduction, CrewCutoffSalary, CrewCutoffTrip, CrewDeductionKind, CrewTripMember, PayPeriodOption } from '../../models/hr/payroll.model';
+import { CrewCutoffDeduction, CrewCutoffSalary, CrewCutoffTrip, CrewDeductionKind, CrewTripMember, PayPeriodOption, PayRun } from '../../models/hr/payroll.model';
 import { CrewPayReportService } from '../../services/hr/crew-pay-report.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { PayrollService } from '../../services/hr/payroll.service';
@@ -34,23 +34,24 @@ interface CrewCutoffTotal {
   employeeNo?: string | null;
   deductions: CrewCutoffDeduction[];
   deducted: number;
+  storeDeduction: number;
 }
 
-function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], deductions: CrewCutoffDeduction[]): CrewCutoffTotal[] {
+function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], deductions: CrewCutoffDeduction[], run: PayRun | null): CrewCutoffTotal[] {
   const payroll = new Map(salaries.map((person) => [person.driver_id, new Map(person.trips.map((trip) => [trip.id, trip]))]));
   const people = new Map<string, CrewCutoffTotal>(salaries.map((person) => [
     person.driver_id, {
       id: person.driver_id, name: person.name, role: person.role_label, trips: [],
       salary: null, pay: person.trip_pay_cents === null ? null : 0, employeeId: person.employee_id,
       employeeNo: person.employee_no,
-      deductions: [], deducted: 0,
+      deductions: [], deducted: 0, storeDeduction: 0,
     },
   ]));
   const addTrip = (crew: CrewTripMember, trip: CrewCutoffTrip, seat: 'Driver' | 'Helper') => {
     const reportTrip = payroll.get(crew.id)?.get(trip.id);
     const person = people.get(crew.id) ?? {
       id: crew.id, name: crew.name, role: seat, trips: [],
-      salary: null, pay: null, employeeId: null, deductions: [], deducted: 0,
+      salary: null, pay: null, employeeId: null, deductions: [], deducted: 0, storeDeduction: 0,
     };
     if (person.role !== seat) person.role = 'Driver / Helper';
     person.trips.push({
@@ -73,11 +74,21 @@ function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], de
     const id = employee?.driver_id ?? deduction.employee_id;
     const person = byEmployee.get(deduction.employee_id) ?? people.get(id) ?? {
       id, name: employee ? `${employee.first_name} ${employee.last_name}`.trim() : 'Archived crew member',
-      role: 'Archived', trips: [], salary: null, pay: null, employeeId: null, deductions: [], deducted: 0,
+      role: 'Archived', trips: [], salary: null, pay: null, employeeId: deduction.employee_id,
+      deductions: [], deducted: 0, storeDeduction: 0,
     };
+    byEmployee.set(deduction.employee_id, person);
     person.deductions.push(deduction);
     person.deducted += deduction.amount_cents;
     people.set(person.id, person);
+  }
+
+  for (const line of run?.lines ?? []) {
+    const person = byEmployee.get(line.employee_id);
+    if (person) {
+      person.storeDeduction = line.store_deduction_cents;
+      person.deducted += line.store_deduction_cents;
+    }
   }
 
   return [...people.values()].sort((first, second) => first.name.localeCompare(second.name));
@@ -152,20 +163,25 @@ export class CrewTripsPage {
 
   protected readonly tripsState = toSignal(toObservable(computed(() => ({
     period: this.period(), reload: this.tripReload(),
-  }))).pipe(switchMap(({ period }) => period === null ? of({ rows: null, failed: false }) :
+  }))).pipe(switchMap(({ period }) => period === null ? of({ rows: null, run: null, failed: false }) :
     forkJoin({
       trips: this.reports.trips(period.start, period.end),
       salaries: this.reports.salaries(period.start, period.end),
       deductions: this.reports.deductions(period.start, period.end),
+      run: this.payroll.list({ scope: 'crew', from: period.start, to: period.end }).pipe(
+        map((page) => page.data.find(({ period_start, period_end }) => period_start === period.start && period_end === period.end) ?? null),
+        catchError(() => of(null)),
+      ),
     }).pipe(
-      map(({ trips, salaries, deductions }) => ({
-        rows: summarizeCrew(trips, salaries, deductions),
+      map(({ trips, salaries, deductions, run }) => ({
+        rows: summarizeCrew(trips, salaries, deductions, run),
+        run,
         failed: false,
       })),
-      catchError(() => of({ rows: null, failed: true })),
-      startWith({ rows: null, failed: false }),
+      catchError(() => of({ rows: null, run: null, failed: true })),
+      startWith({ rows: null, run: null, failed: false }),
     ),
-  )), { initialValue: { rows: null, failed: false } });
+  )), { initialValue: { rows: null, run: null, failed: false } });
 
   protected chooseMonth(month: string, edge: 'first' | 'last' | null = null): void {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
