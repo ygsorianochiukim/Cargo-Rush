@@ -1,0 +1,56 @@
+<app-card heading="Employee store balances" icon="tag" [padded]="false">
+  <div class="border-b border-cr-line px-4 py-3">
+    <p class="mb-3 text-sm text-cr-ink-muted">Open an employee’s tab to see purchases, payments, and payroll deductions.</p>
+    <label class="grid max-w-sm gap-1 text-sm font-semibold">
+      Search employees
+      <input type="search" maxlength="120" placeholder="Name or employee number" [value]="search()"
+        (input)="find($any($event.target).value)"
+        class="h-10 rounded-control border border-cr-line bg-cr-surface px-3 text-sm" />
+    </label>
+  </div>
+
+  @if (state().failed) {
+    <app-error-state message="Could not load employee balances." (retry)="refresh()" />
+  } @else if (state().rows; as rows) {
+    @if (rows.length) {
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="border-b border-cr-line">
+            <tr>
+              <th scope="col" class="px-4 py-2">Employee</th>
+              <th scope="col" class="px-4 py-2 text-right">Outstanding</th>
+              <th scope="col" class="px-4 py-2 text-right">Ledger</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-cr-line">
+            @for (row of rows; track row.id) {
+              <tr>
+                <td class="px-4 py-3">
+                  <p class="font-semibold">{{ row.full_name }}</p>
+                  <p class="text-xs text-cr-ink-muted">{{ row.employee_no }}</p>
+                </td>
+                <td class="cr-num px-4 py-3 text-right whitespace-nowrap">{{ fmt.pesos(row.balance_cents) }}</td>
+                <td class="px-4 py-3 text-right">
+                  <button type="button" [attr.aria-label]="'View tab for ' + row.full_name"
+                    class="rounded-control px-3 py-2 text-sm font-semibold whitespace-nowrap text-cr-blue hover:bg-cr-tint"
+                    (click)="selected.set(row)">View tab</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <app-table-pager [total]="state().total" [index]="index()" [size]="size()"
+        (indexChange)="index.set($event)" (sizeChange)="resize($event)" />
+    } @else {
+      <p class="p-4 text-sm text-cr-ink-muted">No employees match this search.</p>
+    }
+  } @else {
+    <app-skeleton-rows />
+  }
+</app-card>
+
+@if (selected(); as employee) {
+  <app-employee-store-credits [employee]="employee" [open]="true" [allowExistingBalance]="true"
+    (openChange)="closeLedger($event)" />
+}

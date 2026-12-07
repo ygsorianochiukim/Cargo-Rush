@@ -58,6 +58,7 @@ use App\Domain\Marketing\Controllers\MarketingDiscordReviewController;
 use App\Domain\Marketing\Controllers\MarketingLeadController;
 use App\Domain\Marketing\Controllers\MarketingPlanController;
 use App\Domain\Marketing\Controllers\MarketingProspectController;
+use App\Domain\Marketing\Controllers\MarketingReelController;
 use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
 use App\Domain\Payroll\Controllers\CrewPayReportController;
@@ -824,6 +825,11 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('crew-report/trips', [CrewPayReportController::class, 'trips']);
                 Route::get('crew-report/deductions', [CrewCutoffDeductionController::class, 'index']);
                 Route::get('crew-report/{employee}', [CrewPayReportController::class, 'show'])->withTrashed();
+                Route::get('cash-advances', [CrewCutoffDeductionController::class, 'cashAdvances']);
+                Route::get('cash-advances/employees', [CrewCutoffDeductionController::class, 'employees']);
+
+                Route::get('store-credits/employees', [StoreCreditController::class, 'employees']);
+                Route::get('store-credits/employees/{employee}', [StoreCreditController::class, 'index']);
 
                 Route::get('{run}', [PayrollController::class, 'show']);
                 Route::get('{run}/document.pdf', [PayrollController::class, 'pdf']);
@@ -843,6 +849,9 @@ Route::prefix('v1')->group(function (): void {
             Route::middleware('permission:payroll.manage')->group(function (): void {
                 Route::post('cutoff-requests', [PayrollCutoffRequestController::class, 'store']);
                 Route::post('crew-report/{employee}/deductions', [CrewCutoffDeductionController::class, 'store']);
+                Route::post('cash-advances/{employee}', [CrewCutoffDeductionController::class, 'storeCashAdvance']);
+                Route::post('store-credits/employees/{employee}', [StoreCreditController::class, 'store']);
+                Route::delete('store-credits/{storeCredit}', [StoreCreditController::class, 'destroy']);
                 Route::delete('cutoff-requests/{request}', [PayrollCutoffRequestController::class, 'withdraw']);
             });
 
@@ -882,6 +891,7 @@ Route::prefix('v1')->group(function (): void {
                 // Not a PUT: rebuilding throws the lines away and works them
                 // out again from the employee records as they now stand.
                 Route::post('{run}/rebuild', [PayrollController::class, 'rebuild']);
+                Route::post('{run}/refresh-store-deductions', [PayrollController::class, 'refreshStoreDeductions']);
                 Route::match(['put', 'patch'], '{run}/lines/{line}', [PayrollController::class, 'adjust']);
 
                 /**
@@ -1259,6 +1269,19 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/', [MarketingController::class, 'index']);
             Route::get('overview', [MarketingController::class, 'overview']);
             Route::get('analytics', MarketingAnalyticsController::class);
+            Route::prefix('reels')->controller(MarketingReelController::class)->group(function (): void {
+                Route::get('/', 'index');
+                Route::post('/', 'store')->middleware('throttle:marketing-generation');
+                Route::get('{reel}', 'show')->whereUlid('reel');
+                Route::post('{reel}/idea', 'selectIdea')->whereUlid('reel')->middleware('throttle:marketing-generation');
+                Route::post('{reel}/script', 'approveScript')->whereUlid('reel');
+                Route::post('{reel}/render', 'render')->whereUlid('reel')->middleware('throttle:10,1,marketing-reel-render');
+                Route::get('{reel}/video', 'video')->whereUlid('reel');
+                Route::get('{reel}/download', 'download')->whereUlid('reel');
+                Route::post('{reel}/approve', 'approveVideo')->whereUlid('reel');
+                Route::post('{reel}/published', 'publish')->whereUlid('reel');
+                Route::post('{reel}/review', 'review')->whereUlid('reel');
+            });
             Route::get('prospects', [MarketingProspectController::class, 'index']);
             Route::post('prospects/search', [MarketingProspectController::class, 'search'])->middleware('throttle:6,1,marketing-prospect-search');
             Route::post('prospects', [MarketingProspectController::class, 'store']);
@@ -1277,6 +1300,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('drafts/hiring', [MarketingController::class, 'hiringDraft'])->middleware('throttle:marketing-generation');
             Route::post('drafts/{draft}/publish-hiring', [MarketingController::class, 'publishHiring'])
                 ->whereUlid('draft')->middleware('throttle:30,1,marketing-hiring-publish');
+            Route::get('hiring/archive', [MarketingController::class, 'hiringArchive']);
+            Route::put('drafts/{draft}/hiring-archive', [MarketingController::class, 'updateHiringArchive'])->whereUlid('draft');
             Route::get('hiring/photo', [MarketingController::class, 'hiringPhoto']);
             Route::get('hiring/positions/{position}/last-listing', [MarketingController::class, 'lastHiringListing'])
                 ->whereUlid('position');

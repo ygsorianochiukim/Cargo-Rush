@@ -1,5 +1,6 @@
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -44,6 +45,7 @@ function mount(sizes: unknown[] = [], categories: unknown[] = []) {
   const update = vi.fn(() => of(ZONES[0]));
   TestBed.configureTestingModule({
     providers: [
+      provideRouter([]),
       {
         provide: PricingService,
         useValue: {

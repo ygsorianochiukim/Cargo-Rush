@@ -98,6 +98,7 @@ it('filters the salary table by crew role and browses across payroll months', as
   });
   const salaries = vi.fn(() => of([member('Driver', 'Marco'), member('Helper', 'Pedro')]));
   const runs: PayRun[] = [];
+  const list = vi.fn(() => of({ data: runs }));
   const find = vi.fn((id: string) => of(runs.find((run) => run.id === id)!));
 
   TestBed.configureTestingModule({
@@ -106,7 +107,7 @@ it('filters the salary table by crew role and browses across payroll months', as
         { path: 'payroll/crew', component: PayrollPage, data: { scope: 'crew' } },
         { path: 'crew-pay-report', component: CrewHistoryRoute },
       ]),
-      { provide: PayrollService, useValue: { periods, find, list: () => of({ data: runs }) } },
+      { provide: PayrollService, useValue: { periods, find, list } },
       { provide: CrewPayReportService, useValue: { salaries } },
       { provide: PayComponentService, useValue: { list: () => of({ data: [] }) } },
       { provide: CompanyService, useValue: {} },
@@ -155,6 +156,18 @@ it('filters the salary table by crew role and browses across payroll months', as
     statutory: { sss: 0, philhealth: 0, pagibig: 0, withholding_tax: 0, other: 5000 },
     employer_contributions: { sss: 0, ec: 0, philhealth: 0, pagibig: 0, total: 0 },
   })));
+  runs[0].lines = [{
+    id: 'no-pay', employee_id: 'driver', employee_no: 'EMP-0007', name: 'Crew Driver', position: 'Driver',
+    crew: true, pay_basis: 'per_trip', pay_basis_label: 'Per trip', days_worked: 0, sheet_days: 0,
+    trips: 0, trip_details: [], hired_out: [], basic_cents: 0, allowance_cents: 0, overtime_cents: 0,
+    adjustments_cents: 0, adjustment_note: null, component_earnings_cents: 0, component_deductions_cents: 0,
+    gross_cents: 0, deductions_cents: 0, net_cents: 0, store_deduction_cents: 0,
+    store_outstanding_cents: 322_200, store_carry_forward_cents: 300_000, components: [],
+    sss_cents: 0, philhealth_cents: 0, pagibig_cents: 0, withholding_tax_cents: 0, other_deductions_cents: 0,
+    sss_enrolled: false, philhealth_enrolled: false, pagibig_enrolled: false, employer_sss_cents: 0,
+    employer_ec_cents: 0, employer_philhealth_cents: 0, employer_pagibig_cents: 0, employer_contributions_cents: 0,
+    deduction_note: null, zero_explanation: null,
+  }];
   await harness.navigateByUrl('/crew-pay-report', CrewHistoryRoute);
   await harness.navigateByUrl('/payroll/crew?view=runs&month=2026-11&cutoff=2026-11-16', PayrollPage);
   const prepared = harness.routeNativeElement!;
@@ -191,4 +204,37 @@ it('filters the salary table by crew role and browses across payroll months', as
   expect(prepared.querySelector('app-data-table')).toBeNull();
   expect(prepared.textContent).toContain('Crew pay for');
   expect(prepared.querySelectorAll('.cr-remittances')).toHaveLength(0);
+  const person = prepared.querySelector('.cr-person')!;
+  expect(person.textContent).toContain('Mart Utang outstanding ₱3,222.00');
+  expect(person.textContent).toContain('No pay available for deduction');
+  expect(person.textContent).toMatch(/Held back\s*₱0\.00/);
+  const breakdown = person.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+  expect(breakdown.textContent?.trim()).toBe('View breakdown');
+  breakdown.click();
+  harness.detectChanges();
+  expect(breakdown.textContent?.trim()).toBe('Hide breakdown');
+  expect(breakdown.getAttribute('aria-expanded')).toBe('true');
+
+  tab('Run history').click();
+  harness.detectChanges();
+  find.mockReturnValueOnce(throwError(() => ({ status: 503 })));
+  prepared.querySelector<HTMLButtonElement>('[aria-label="View pay run"]')!.click();
+  harness.detectChanges();
+  expect(prepared.querySelector('[role="alert"]')?.textContent).toContain('Could not load this payroll run.');
+  expect(prepared.textContent).not.toContain('Save as PDF');
+  const listRequests = list.mock.calls.length;
+  prepared.querySelector<HTMLButtonElement>('app-error-state button')!.click();
+  harness.detectChanges();
+  expect(find).toHaveBeenLastCalledWith('nov-run');
+  expect(list).toHaveBeenCalledTimes(listRequests);
+  expect(prepared.querySelector('.cr-person')).not.toBeNull();
+
+  await harness.navigateByUrl('/crew-pay-report', CrewHistoryRoute);
+  find.mockReturnValueOnce(throwError(() => ({ status: 404 })));
+  await harness.navigateByUrl('/payroll/crew?run=missing-run&cutoff=2026-11-16&month=2026-11', PayrollPage);
+  const history = harness.routeNativeElement!;
+  expect(find).toHaveBeenLastCalledWith('missing-run');
+  expect(history.textContent).toContain('This payroll run is no longer available. Choose another run.');
+  expect(history.querySelector('app-data-table')?.textContent).toContain('CP-2026-0010');
+  expect(history.querySelector('app-error-state')).toBeNull();
 });

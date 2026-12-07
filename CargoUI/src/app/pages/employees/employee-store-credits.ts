@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -8,11 +9,14 @@ import {
   model,
   signal,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
+import { IdentityService } from '../../services/identity/identity.service';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Subscription } from 'rxjs';
 
 import { Employee } from '../../models/hr/hr.model';
-import { StoreCredit, StoreCreditState } from '../../models/hr/payroll.model';
+import { StoreCredit, StoreCreditPayload, StoreCreditState } from '../../models/hr/payroll.model';
 import { StoreCreditService } from '../../services/hr/payroll.service';
 import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
@@ -46,55 +50,108 @@ import { TableView } from '../../shared/table-view';
       <div>
         <div class="rounded-control border border-cr-line px-3 py-2.5">
           <p class="cr-meta">Outstanding</p>
-          <p class="cr-num mt-0.5 text-[20px] leading-none font-semibold">
-            {{ fmt.money(state()?.balance_cents ?? 0) }}
+          <p class="cr-num mt-0.5 text-[20px] leading-none font-semibold" aria-live="polite">
+            {{ state() ? fmt.pesos(state()!.balance_cents) : '—' }}
           </p>
         </div>
       </div>
 
       @if ((state()?.balance_cents ?? 0) > 0) {
         <p class="mt-2 text-[12px] text-cr-ink-muted">
-          Each cutoff can deduct up to half of pay after other deductions. The unpaid balance carries forward.
+          Each cutoff can deduct up to half of pay after other deductions. The unpaid balance
+          carries forward.
         </p>
       }
 
-      <form [formGroup]="form" class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-5">
-        <app-field label="Date" class="sm:col-span-1">
-          <input type="date" formControlName="charged_on" [class]="inputClass" />
-        </app-field>
-        <app-field label="What was taken" class="sm:col-span-2">
-          <input
-            type="text"
-            formControlName="description"
-            placeholder="3 kg rice, 2 tins"
-            [class]="inputClass"
-          />
-        </app-field>
-        <app-field label="Amount (₱)" class="sm:col-span-1">
-          <input
-            type="number"
-            step="0.01"
-            min="0.01"
-            formControlName="amount"
-            [class]="inputClass + ' cr-num'"
-          />
-        </app-field>
-        <app-field label="Kind" class="sm:col-span-1">
-          <select formControlName="kind" [class]="inputClass">
-            <option value="charge">Charge</option>
-            <option value="payment">Payment</option>
-          </select>
-        </app-field>
-      </form>
+      @if (canManage()) {
+        @if (enteringExistingBalance()) {
+          <form
+            [formGroup]="existingBalanceForm"
+            (ngSubmit)="addExistingBalance()"
+            class="mt-5 rounded-control border border-cr-line p-3"
+          >
+            <h3 class="mb-2 text-sm font-semibold">Add existing balance</h3>
+            <app-field label="Amount (₱)" required class="block max-w-xs">
+              <input
+                type="number"
+                inputmode="decimal"
+                min="0.01"
+                step="0.01"
+                required
+                formControlName="amount"
+                [class]="inputClass + ' cr-num'"
+              />
+            </app-field>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button
+                type="submit"
+                [disabled]="busy() || existingBalanceForm.invalid"
+                class="h-10 rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-60"
+              >
+                {{ busy() ? 'Saving…' : 'Add balance' }}
+              </button>
+              <button
+                type="button"
+                [disabled]="busy()"
+                (click)="setExistingBalanceMode(false)"
+                class="h-10 rounded-control px-3 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        } @else {
+          <form [formGroup]="form" class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-5">
+            <app-field label="Date" class="sm:col-span-1">
+              <input type="date" formControlName="charged_on" [class]="inputClass" />
+            </app-field>
+            <app-field label="What was taken" class="sm:col-span-2">
+              <input
+                type="text"
+                formControlName="description"
+                placeholder="3 kg rice, 2 tins"
+                [class]="inputClass"
+              />
+            </app-field>
+            <app-field label="Amount (₱)" class="sm:col-span-1">
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                formControlName="amount"
+                [class]="inputClass + ' cr-num'"
+              />
+            </app-field>
+            <app-field label="Kind" class="sm:col-span-1">
+              <select formControlName="kind" [class]="inputClass">
+                <option value="charge">Charge</option>
+                <option value="payment">Payment</option>
+              </select>
+            </app-field>
+          </form>
 
-      <button
-        type="button"
-        class="mt-3 h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
-        [disabled]="busy() || form.invalid"
-        (click)="add()"
-      >
-        {{ busy() ? 'Saving…' : 'Add to the tab' }}
-      </button>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
+              [disabled]="busy() || form.invalid"
+              (click)="add()"
+            >
+              {{ busy() ? 'Saving…' : 'Add to the tab' }}
+            </button>
+            @if (allowExistingBalance()) {
+              <button
+                type="button"
+                [disabled]="busy()"
+                (click)="setExistingBalanceMode(true)"
+                class="h-10 rounded-control border border-cr-blue px-4 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-60"
+              >
+                Add existing balance
+              </button>
+            }
+          </div>
+        }
+      }
 
       <div class="mt-5 border-t border-cr-line pt-4">
         @if (rows(); as list) {
@@ -130,14 +187,22 @@ import { TableView } from '../../shared/table-view';
                         }
                         @if (row.emart_receipt; as receipt) {
                           <details class="mt-1 text-xs text-cr-ink-muted">
-                            <summary class="cursor-pointer font-semibold text-cr-blue">View eMart receipt</summary>
+                            <summary class="cursor-pointer font-semibold text-cr-blue">
+                              View eMart receipt
+                            </summary>
                             <ul class="mt-1 space-y-1">
                               @for (item of receipt.items; track item.barcode) {
-                                <li>{{ item.quantity }} × {{ item.name }} · {{ fmt.money(item.price_cents) }} each</li>
+                                <li>
+                                  {{ item.quantity }} × {{ item.name }} ·
+                                  {{ fmt.pesos(item.price_cents) }} each
+                                </li>
                               }
                             </ul>
                             <p class="mt-1">{{ receipt.authorization }}</p>
-                            <p class="mt-1">Authorized by {{ receipt.authorized_by }} on {{ fmt.date(receipt.authorized_at) }}.</p>
+                            <p class="mt-1">
+                              Authorized by {{ receipt.authorized_by }} on
+                              {{ fmt.date(receipt.authorized_at) }}.
+                            </p>
                           </details>
                         }
                       </td>
@@ -145,10 +210,10 @@ import { TableView } from '../../shared/table-view';
                         class="cr-num py-2 pr-3 text-right whitespace-nowrap"
                         [class.text-cr-success]="row.kind === 'payment'"
                       >
-                        {{ row.kind === 'payment' ? '−' : '+' }}{{ fmt.money(row.amount_cents) }}
+                        {{ row.kind === 'payment' ? '−' : '+' }}{{ fmt.pesos(row.amount_cents) }}
                       </td>
                       <td class="py-2 text-right">
-                        @if (!row.from_payroll && !row.from_emart) {
+                        @if (canManage() && !row.from_payroll && !row.from_emart) {
                           <button
                             type="button"
                             aria-label="Remove line"
@@ -175,11 +240,16 @@ import { TableView } from '../../shared/table-view';
 export class EmployeeStoreCredits {
   private readonly store = inject(StoreCreditService);
   private readonly fb = inject(FormBuilder);
+  private readonly identity = inject(IdentityService);
+  private readonly destroy = inject(DestroyRef);
+  private ledgerRequest?: Subscription;
 
-  readonly employee = input.required<Employee>();
+  readonly employee = input.required<Pick<Employee, 'id' | 'full_name'>>();
   readonly open = model(false);
+  readonly allowExistingBalance = input(false);
 
   protected readonly fmt = fmt;
+  protected readonly canManage = computed(() => this.identity.has('payroll.manage'));
 
   protected readonly inputClass =
     'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none';
@@ -188,6 +258,14 @@ export class EmployeeStoreCredits {
   protected readonly rows = computed(() => this.state()?.rows ?? null);
   protected readonly busy = signal(false);
   protected readonly failure = signal<string | null>(null);
+  protected readonly enteringExistingBalance = signal(false);
+  protected readonly existingBalanceForm = this.fb.group({
+    amount: this.fb.control<number | null>(null, [
+      Validators.required,
+      Validators.min(0.01),
+      Validators.pattern(/^\d+(?:\.\d{1,2})?$/),
+    ]),
+  });
 
   protected readonly form = this.fb.group({
     charged_on: [new Date().toISOString().slice(0, 10), Validators.required],
@@ -206,38 +284,73 @@ export class EmployeeStoreCredits {
   }
 
   protected add(): void {
+    if (!this.canManage() || this.busy()) return;
     if (this.form.invalid) {
       this.form.markAllAsTouched();
 
       return;
     }
 
-    this.busy.set(true);
-    this.failure.set(null);
-
     const { charged_on, description, amount, kind } = this.form.getRawValue();
-
-    this.store
-      .add(this.employee().id, {
+    this.record(
+      {
         kind: kind as 'charge' | 'payment',
         amount_cents: Math.round(Number(amount ?? 0) * 100),
         description: description || null,
         charged_on: charged_on ?? undefined,
-      })
-      .subscribe({
-        next: () => {
-          this.busy.set(false);
-          this.form.patchValue({ description: '', amount: 0 });
-          this.load();
-        },
-        error: (error: HttpErrorResponse) => {
-          this.busy.set(false);
-          this.failure.set(this.messageFor(error));
-        },
-      });
+      },
+      () => this.form.patchValue({ description: '', amount: 0 }),
+    );
+  }
+
+  protected setExistingBalanceMode(open: boolean): void {
+    this.enteringExistingBalance.set(open);
+    this.existingBalanceForm.reset();
+    this.failure.set(null);
+  }
+
+  protected addExistingBalance(): void {
+    if (
+      !this.canManage() ||
+      !this.allowExistingBalance() ||
+      !this.enteringExistingBalance() ||
+      this.busy() ||
+      this.existingBalanceForm.invalid
+    )
+      return;
+    const cents = Math.round((this.existingBalanceForm.controls.amount.value ?? 0) * 100);
+    if (!Number.isSafeInteger(cents) || cents < 1) {
+      this.failure.set('Enter a valid amount in pesos.');
+      return;
+    }
+    this.record(
+      {
+        kind: 'charge',
+        amount_cents: cents,
+        description: 'Existing balance',
+      },
+      () => this.setExistingBalanceMode(false),
+    );
+  }
+
+  private record(payload: StoreCreditPayload, afterSave: () => void): void {
+    this.busy.set(true);
+    this.failure.set(null);
+    this.store.add(this.employee().id, payload).subscribe({
+      next: () => {
+        this.busy.set(false);
+        afterSave();
+        this.load();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.busy.set(false);
+        this.failure.set(this.messageFor(error));
+      },
+    });
   }
 
   protected remove(row: StoreCredit): void {
+    if (!this.canManage() || this.busy()) return;
     this.busy.set(true);
     this.failure.set(null);
 
@@ -254,10 +367,14 @@ export class EmployeeStoreCredits {
   }
 
   private load(): void {
-    this.store.forEmployee(this.employee().id).subscribe({
-      next: (state) => this.state.set(state),
-      error: () => this.failure.set('Could not read this person’s tab.'),
-    });
+    this.ledgerRequest?.unsubscribe();
+    this.ledgerRequest = this.store
+      .forEmployee(this.employee().id)
+      .pipe(takeUntilDestroyed(this.destroy))
+      .subscribe({
+        next: (state) => this.state.set(state),
+        error: () => this.failure.set('Could not read this person’s tab.'),
+      });
   }
 
   private messageFor(error: HttpErrorResponse): string {

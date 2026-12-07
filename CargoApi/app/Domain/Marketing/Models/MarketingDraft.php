@@ -20,12 +20,12 @@ class MarketingDraft extends Model
     protected $fillable = ['topic', 'content', 'trend', 'plan_day', 'review_status', 'publish_at'];
 
     protected $visible = ['id', 'topic', 'content', 'trend', 'updated_at', 'has_image', 'plan_day', 'review_status', 'review_revision', 'publish_at', 'facebook_post_id',
-        'original_publish_at', 'posted_now_day', 'replaces_draft_id',
+        'original_publish_at', 'posted_now_day', 'replaces_draft_id', 'archived_at',
         'website_leads_count', 'messenger_leads_count', 'campaign_link_clicks', 'facebook_views', 'facebook_clicks'];
 
     protected $appends = ['has_image'];
 
-    protected $casts = ['content' => 'array', 'trend' => 'array', 'publish_at' => 'immutable_datetime', 'original_publish_at' => 'immutable_datetime',
+    protected $casts = ['content' => 'array', 'trend' => 'array', 'publish_at' => 'immutable_datetime', 'original_publish_at' => 'immutable_datetime', 'archived_at' => 'immutable_datetime',
         'campaign_link_clicks' => 'integer', 'facebook_views' => 'integer', 'facebook_clicks' => 'integer'];
 
     public function plan(): BelongsTo

@@ -291,6 +291,13 @@ export const routes: Routes = [
           import('./pages/maintenance/maintenance.page').then((m) => m.MaintenancePage),
       },
       {
+        path: 'quotations',
+        title: 'Quotations · Cargo Rush',
+        data: { title: 'Quotations' },
+        loadComponent: () =>
+          import('./pages/pricing/quotations.page').then((m) => m.QuotationsPage),
+      },
+      {
         path: 'pricing',
         title: 'Rate Card · Cargo Rush',
         data: { title: 'Rate Card' },
@@ -376,6 +383,24 @@ export const routes: Routes = [
         title: 'Crew Payroll History · Cargo Rush',
         data: { title: 'Crew Payroll', scope: 'crew' },
         loadComponent: () => import('./pages/payroll/payroll.page').then((m) => m.PayrollPage),
+      },
+      {
+        path: 'payroll/cash-advance',
+        title: 'Cash Advance · Cargo Rush',
+        data: { title: 'Cash Advance', kind: 'cash_advance' },
+        loadComponent: () => import('./pages/payroll/crew-deductions.page').then((m) => m.CrewDeductionsPage),
+      },
+      {
+        path: 'payroll/loans',
+        title: 'Loans · Cargo Rush',
+        data: { title: 'Loans', kind: 'loan' },
+        loadComponent: () => import('./pages/payroll/crew-deductions.page').then((m) => m.CrewDeductionsPage),
+      },
+      {
+        path: 'payroll/mart-utang',
+        title: 'Mart Utang · Cargo Rush',
+        data: { title: 'Mart Utang' },
+        loadComponent: () => import('./pages/payroll/mart-utang.page').then((m) => m.MartUtangPage),
       },
       {
         path: 'crew-pay-report',

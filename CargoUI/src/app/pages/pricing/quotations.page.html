@@ -1,0 +1,161 @@
+<div class="max-w-3xl">
+  @if (loadError()) {
+    <app-error-state message="Could not load truck types and sizes." (retry)="loadOptions()" />
+  } @else if (!options()) {
+    <app-skeleton-rows [count]="3" />
+  } @else {
+    <app-card heading="Trip quote" icon="tag">
+      <form [formGroup]="previewForm" (ngSubmit)="preview()" class="space-y-3">
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Distance source">
+          <button type="button" [attr.aria-pressed]="distanceMode() === 'map'"
+            class="rounded-control border border-cr-line px-3 py-1.5 text-sm font-semibold text-cr-blue aria-pressed:border-cr-blue aria-pressed:bg-cr-tint"
+            (click)="changeDistanceMode('map')">Map locations</button>
+          <button type="button" [attr.aria-pressed]="distanceMode() === 'manual'"
+            class="rounded-control border border-cr-line px-3 py-1.5 text-sm font-semibold text-cr-blue aria-pressed:border-cr-blue aria-pressed:bg-cr-tint"
+            (click)="changeDistanceMode('manual')">Enter distance</button>
+        </div>
+        @if (distanceMode() === 'map') {
+          <app-location-field label="Pickup location" [required]="true" [usePinName]="true"
+            [value]="pickup()" placeholder="Search using the map"
+            (changed)="changeLocation('pickup', $event)" />
+          <app-location-field label="Delivery location" [required]="true" [usePinName]="true"
+            [value]="delivery()" placeholder="Search using the map"
+            (changed)="changeLocation('delivery', $event)" />
+        } @else {
+          <app-field label="Road distance (km)" [required]="true">
+            <input type="number" min="0" step="any" formControlName="distance_km"
+              [class]="inputClass + ' cr-num'" />
+          </app-field>
+        }
+        <app-field label="Truck type" [required]="distanceMode() === 'map'">
+          <select formControlName="truck_category_id" [class]="inputClass">
+            <option value="">{{ distanceMode() === 'map' ? 'Select a truck type' : 'Current fleet' }}</option>
+            @for (category of options()?.categories ?? []; track category.id) {
+              <option [value]="category.id">{{ category.name }}</option>
+            }
+          </select>
+        </app-field>
+        <app-field label="Truck size" [required]="distanceMode() === 'map'">
+          <select formControlName="truck_size_id" [class]="inputClass">
+            <option value="">
+              {{ distanceMode() === 'map' ? 'Select a truck size' : (options()?.cardCbm ?? 28) + ' cbm (the card)' }}
+            </option>
+            @for (size of options()?.sizes ?? []; track size.id) {
+              <option [value]="size.id">{{ size.name }} · {{ size.cbm }} cbm</option>
+            }
+          </select>
+        </app-field>
+        <app-field label="Cargo weight (kg)" hint="Optional. Enter weight if the rate card charges by the kilo.">
+          <input type="number" min="0" step="1" formControlName="weight_kg" [class]="inputClass + ' cr-num'" />
+        </app-field>
+        @if (quoteError()) {
+          <p role="alert" class="text-sm text-cr-red">{{ quoteError() }}</p>
+        }
+        <button
+          type="submit"
+          [disabled]="quoting()"
+          class="h-10 w-full rounded-control bg-cr-blue text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
+        >
+          {{ quoting() ? 'Calculating…' : 'Calculate quote' }}
+        </button>
+      </form>
+
+      @if (quote(); as q) {
+        <div class="mt-4 border-t border-cr-line pt-3" aria-live="polite">
+          @if (q.distance_source === 'estimate') {
+            <p class="mb-3 rounded-control bg-cr-warning-bg px-3 py-2 text-[13px] text-cr-warning">
+              Road routing was unavailable. This quote uses an estimated distance. Enter the known road distance to update it.
+            </p>
+          }
+          @if (q.needs_zone || q.cents === null) {
+            <p class="inline-flex items-center gap-1.5 rounded-full bg-cr-warning-bg px-2 py-[3px] text-[10px] font-semibold tracking-[0.06em] text-cr-warning uppercase">
+              <span class="h-1.5 w-1.5 rounded-full bg-cr-warning"></span>
+              Needs a zone
+            </p>
+            <p class="mt-2 text-[13px]">{{ q.reason }}</p>
+            <p class="cr-meta mt-1">
+              A booking like this is saved unpriced until a zone line covers it or somebody enters a price.
+            </p>
+          } @else {
+          <p class="mb-1 text-sm font-semibold">Estimated trip total{{ q.vat_cents ? ' including VAT' : '' }}</p>
+          <p class="cr-num text-[24px] leading-none font-semibold">
+            {{ fmt.pesos(q.total_cents ?? q.cents, q.currency) }}{{ q.currency === 'PHP' ? '' : ' ' + q.currency }}
+          </p>
+          <p class="cr-meta mt-1">
+            Zone {{ q.zone?.code }} · {{ q.zone?.band }} · {{ q.bracket?.label }}
+            @if (q.volume; as v) {
+              ÷ {{ v.card_cbm }} cbm × {{ v.cbm }} cbm
+            }
+          </p>
+
+          <dl class="mt-3 space-y-1 text-[13px]">
+            <div class="flex justify-between">
+              <dt class="text-cr-ink-muted">Card price</dt>
+              <dd class="cr-num">{{ fmt.pesos(q.card_cents ?? q.cents, q.currency) }}</dd>
+            </div>
+            @if (q.fuel_adjustment_cents !== 0) {
+              <div class="flex justify-between">
+                <dt class="text-cr-ink-muted">
+                  @if (q.fuel_rule === 'step') {
+                    Diesel · {{ q.diesel.pesos_above_baseline }} ×
+                    {{ fmt.pesos(q.diesel.step_cents, q.currency) }}
+                  } @else {
+                    Diesel adjustment
+                  }
+                </dt>
+                <dd class="cr-num" [class.text-cr-warning]="q.fuel_adjustment_cents > 0">
+                  {{ q.fuel_adjustment_cents > 0 ? '+' : ''
+                  }}{{ fmt.pesos(q.fuel_adjustment_cents, q.currency) }}
+                </dd>
+              </div>
+            }
+            @if (q.vat_cents) {
+              <div class="flex justify-between">
+                <dt class="text-cr-ink-muted">VAT in total</dt>
+                <dd class="cr-num">{{ fmt.pesos(q.vat_cents, q.currency) }}</dd>
+              </div>
+            }
+            @if (q.distance_m !== undefined && q.distance_source !== 'manual') {
+              <div class="flex justify-between">
+                <dt class="text-cr-ink-muted">{{ q.distance_source === 'road' ? 'Road distance' : 'Estimated distance' }}</dt>
+                <dd class="cr-num">{{ fmt.km(q.distance_m / 1000) }}</dd>
+              </div>
+            }
+            <div class="flex justify-between">
+              <dt class="text-cr-ink-muted">Charged distance</dt>
+              <dd class="cr-num">{{ fmt.km(q.km) }}</dd>
+            </div>
+          </dl>
+          }
+
+          @if (q.zone_alternatives.length > 0) {
+            <div class="mt-3 border-t border-cr-line pt-3">
+              <p class="cr-meta">Also covers {{ fmt.km(q.km) }}</p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                @for (other of q.zone_alternatives; track other.id) {
+                  <button
+                    type="button"
+                    class="h-8 rounded-control border border-cr-line px-3 text-[13px] font-semibold transition-colors hover:border-cr-blue hover:text-cr-blue"
+                    (click)="previewIn(other.id)"
+                  >
+                    Price as {{ other.code }}
+                  </button>
+                }
+              </div>
+            </div>
+          }
+
+          @if (previewZoneId() !== null) {
+            <button
+              type="button"
+              class="mt-2 text-[12px] font-semibold text-cr-blue hover:underline"
+              (click)="previewUnpinned()"
+            >
+              Let the distance choose the band
+            </button>
+          }
+        </div>
+      }
+    </app-card>
+  }
+</div>

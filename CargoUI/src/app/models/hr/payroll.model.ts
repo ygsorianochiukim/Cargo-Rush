@@ -191,6 +191,8 @@ export interface PayRunLine {
   employer_contributions_cents: number;
   other_deductions_cents: number;
   store_deduction_cents: number;
+  store_outstanding_cents?: number | null;
+  store_carry_forward_cents?: number | null;
   deduction_note: string | null;
 
   zero_explanation: string | null;
@@ -222,6 +224,13 @@ export interface StoreCredit {
   } | null;
   recorded_by: string | null;
   notes: string | null;
+}
+
+export interface StoreCreditEmployee {
+  id: string;
+  employee_no: string;
+  full_name: string;
+  balance_cents: number;
 }
 
 export interface StoreCreditState {
@@ -336,7 +345,9 @@ export interface CrewCutoffDeduction {
   kind: CrewDeductionKind;
   amount_cents: number;
   note: string | null;
-  employee?: { driver_id: string | null; first_name: string; last_name: string } | null;
+  loan_term?: number | null;
+  installment_number?: number | null;
+  employee?: { driver_id: string | null; first_name: string; last_name: string; position?: string | null } | null;
 }
 
 export interface PayRunPayload {

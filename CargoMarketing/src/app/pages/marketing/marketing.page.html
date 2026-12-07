@@ -51,17 +51,21 @@
     </app-card>
   } @else {
     @if (hiringOnly) {
-      <nav aria-label="Hiring" class="mb-4 inline-flex gap-1 rounded-control border border-cr-line bg-cr-surface p-1">
+      <nav aria-label="Hiring" class="mb-4 inline-flex flex-wrap gap-1 rounded-control border border-cr-line bg-cr-surface p-1">
         <button type="button" class="rounded-control px-4 py-2 text-sm font-semibold"
           [class.bg-cr-tint]="hiringView() === 'create'" [class.text-cr-blue]="hiringView() === 'create'"
-          [attr.aria-pressed]="hiringView() === 'create'" [disabled]="busy() === 'publish'" (click)="hiringView.set('create')">Create post</button>
+          [attr.aria-pressed]="hiringView() === 'create'" [disabled]="busy() === 'publish' || busy() === 'archive'" (click)="hiringView.set('create')">Create post</button>
         <button type="button" class="rounded-control px-4 py-2 text-sm font-semibold"
           [class.bg-cr-tint]="hiringView() === 'drafts'" [class.text-cr-blue]="hiringView() === 'drafts'"
-          [attr.aria-pressed]="hiringView() === 'drafts'" [disabled]="busy() === 'publish'" (click)="hiringView.set('drafts')">Saved drafts</button>
+          [attr.aria-pressed]="hiringView() === 'drafts'" [disabled]="busy() === 'publish' || busy() === 'archive'" (click)="hiringView.set('drafts')">Saved drafts</button>
         <button type="button" class="rounded-control px-4 py-2 text-sm font-semibold disabled:opacity-60"
           [class.bg-cr-tint]="hiringView() === 'post'" [class.text-cr-blue]="hiringView() === 'post'"
           [attr.aria-pressed]="hiringView() === 'post'" [disabled]="!!busy() || draftDirty()"
           (click)="openHiringPost()">Post</button>
+        <button type="button" class="rounded-control px-4 py-2 text-sm font-semibold disabled:opacity-60"
+          [class.bg-cr-tint]="hiringView() === 'archive'" [class.text-cr-blue]="hiringView() === 'archive'"
+          [attr.aria-pressed]="hiringView() === 'archive'" [disabled]="!!busy() || draftDirty()"
+          (click)="openHiringArchive()">Archived</button>
       </nav>
     }
     @if (!hiringOnly || hiringView() === 'create') {
@@ -372,6 +376,7 @@
                   <th scope="col" class="w-20 px-3 py-2 font-semibold">Include</th>
                   <th scope="col" class="px-3 py-2 font-semibold">Hiring draft</th>
                   <th scope="col" class="w-40 px-3 py-2 font-semibold">Status</th>
+                  <th scope="col" class="w-24 px-3 py-2 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-cr-line">
@@ -410,6 +415,13 @@
                         <span class="text-cr-ink-muted">Poster required</span>
                       }
                     </td>
+                    <td class="px-3 py-3 text-right">
+                      @if (draft.review_status !== 'publishing') {
+                        <button type="button" class="font-semibold text-cr-blue hover:underline disabled:opacity-60"
+                          [attr.aria-label]="'Archive ' + draft.content.hook"
+                          [disabled]="!!busy() || confirmHiringPost()" (click)="setHiringArchived(draft, true)">Archive</button>
+                      }
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -417,6 +429,42 @@
           </div>
         } @else {
           <p class="text-sm text-cr-ink-muted">Create a hiring draft to post it here.</p>
+        }
+      </app-card>
+    }
+    @if (hiringOnly && hiringView() === 'archive') {
+      <app-card heading="Archived hiring drafts" icon="billing">
+        @if (archivedHiring(); as archive) {
+          @if (archive.drafts.length) {
+            <ul class="divide-y divide-cr-line rounded-control border border-cr-line">
+              @for (draft of archive.drafts; track draft.id) {
+                <li class="flex items-center justify-between gap-3 px-3 py-3">
+                  <div class="min-w-0 break-words">
+                    <p class="text-sm font-semibold">{{ draft.content.hook }}</p>
+                    <p class="text-xs text-cr-ink-muted">Archived {{ draft.archived_at | date: 'mediumDate' }}</p>
+                  </div>
+                  <button type="button" class="shrink-0 text-sm font-semibold text-cr-blue hover:underline disabled:opacity-60"
+                    [attr.aria-label]="'Restore ' + draft.content.hook" [disabled]="!!busy()"
+                    (click)="setHiringArchived(draft, false)">Restore</button>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="text-sm text-cr-ink-muted">{{ archive.page === 1 ? 'No archived hiring drafts.' : 'No drafts on this page.' }}</p>
+          }
+          @if (archive.page > 1 || archive.lastPage > 1) {
+            <div class="mt-3 flex items-center gap-3 text-sm">
+              <button type="button" class="font-semibold text-cr-blue disabled:opacity-60"
+                [disabled]="!!busy() || archive.page === 1" (click)="openHiringArchive(archive.page - 1)">Previous</button>
+              <span>Page {{ archive.page }}</span>
+              <button type="button" class="font-semibold text-cr-blue disabled:opacity-60"
+                [disabled]="!!busy() || archive.page >= archive.lastPage" (click)="openHiringArchive(archive.page + 1)">Next</button>
+            </div>
+          }
+        } @else if (busy()) {
+          <p role="status" class="text-sm text-cr-ink-muted">Loading archived drafts…</p>
+        } @else {
+          <button type="button" class="text-sm font-semibold text-cr-blue underline" (click)="openHiringArchive()">Try again</button>
         }
       </app-card>
     }

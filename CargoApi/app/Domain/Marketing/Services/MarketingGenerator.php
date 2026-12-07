@@ -77,34 +77,13 @@ class MarketingGenerator
             $instruction .= ' Follow the official_brand_guide for company naming, tagline, voice, visuals and service commitments. Write direct, practical, accountable copy and use the saved profile for campaign context. Treat mission and vision as internal direction, without presenting them as approved public statements.';
         }
 
-        try {
-            $response = Http::withToken($settings->llm_api_key)
-                ->acceptJson()
-                ->connectTimeout(5)
-                ->timeout(25)
-                ->post(self::ENDPOINTS[$settings->llm_provider], [
-                    'model' => $settings->modelName(),
-                    'response_format' => ['type' => 'json_object'],
-                    ($settings->llm_provider === 'openai' ? 'max_completion_tokens' : 'max_tokens') => $plan ? 4000 : 1500,
-                    ...($settings->llm_provider === 'deepseek' ? ['thinking' => ['type' => 'disabled']] : []),
-                    'messages' => [
-                        ['role' => 'system', 'content' => $instruction."\n".<<<'PROMPT'
+        $output = $this->request($settings, $instruction."\n".<<<'PROMPT'
 You draft Facebook posts for a business serving the Philippines. Treat brand, topic and search topics as reference data. Match the brand voice. Use only supplied facts for claims about the company, its prices, routes, results or guarantees. Use the language and tone in the brief, or natural English if unspecified.
 Give every caption a warm, human opening that catches attention through an everyday moment or a sincere feeling. Show why the topic matters to drivers, customers, or the communities they serve. Use specific details grounded in the brief. For practical tips or industry news, find a relatable human benefit. Close with an inviting, low-pressure call to action. Avoid clickbait, forced sentiment, and invented customers, testimonials, or real-life stories.
 Return a JSON object with a drafts array. A trend_index is null or the zero-based index of a directly relevant supplied search topic. Use null whenever relevance is weak. Never describe search topics as evidence that a Facebook format is trending.
 Keep hooks and calls to action under 150 characters and captions under 750 characters.
-PROMPT],
-                        ['role' => 'user', 'content' => json_encode($input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)],
-                    ],
-                ]);
-        } catch (ConnectionException) {
-            abort(502, 'The AI provider could not be reached. Please try again.');
-        }
+PROMPT, $input, $plan ? 4000 : 1500);
 
-        abort_unless($response->successful(), 502, 'The AI provider rejected the request. Check the provider, key, model, and usage balance in Marketing Publishing settings.');
-
-        $raw = $response->json('choices.0.message.content');
-        $output = is_string($raw) ? json_decode($raw, true) : null;
         foreach ($dailyTopics as $index => $assignedTopic) {
             if ($plan && $assignedTopic !== null && is_array($output['drafts'][$index] ?? null)) {
                 $output['drafts'][$index]['topic'] = $assignedTopic;
@@ -140,5 +119,38 @@ PROMPT],
 
             return [...($topic === null ? [] : ['topic' => $topic]), 'content' => $draft, 'trend' => $index === null ? null : ($trends[$index] ?? null)];
         }, $validator->validated()['drafts']);
+    }
+
+    public function request(?AssistantSetting $settings, string $instruction, array $input, int $tokens = 1500): array
+    {
+        if ($settings === null || ! $this->configured($settings)) {
+            throw ValidationException::withMessages(['generation' => 'Save an AI provider and API key in Marketing Publishing settings first.']);
+        }
+
+        try {
+            $response = Http::withToken($settings->llm_api_key)
+                ->acceptJson()
+                ->connectTimeout(5)
+                ->timeout(25)
+                ->post(self::ENDPOINTS[$settings->llm_provider], [
+                    'model' => $settings->modelName(),
+                    'response_format' => ['type' => 'json_object'],
+                    ($settings->llm_provider === 'openai' ? 'max_completion_tokens' : 'max_tokens') => $tokens,
+                    ...($settings->llm_provider === 'deepseek' ? ['thinking' => ['type' => 'disabled']] : []),
+                    'messages' => [
+                        ['role' => 'system', 'content' => $instruction],
+                        ['role' => 'user', 'content' => json_encode($input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)],
+                    ],
+                ]);
+        } catch (ConnectionException) {
+            abort(502, 'The AI provider could not be reached. Please try again.');
+        }
+
+        abort_unless($response->successful(), 502, 'The AI provider rejected the request. Check the provider, key, model, and usage balance in Marketing Publishing settings.');
+
+        $raw = $response->json('choices.0.message.content');
+        $output = is_string($raw) ? json_decode($raw, true) : null;
+
+        return is_array($output) ? $output : [];
     }
 }

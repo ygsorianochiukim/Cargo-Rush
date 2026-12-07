@@ -10,6 +10,7 @@ use App\Domain\Payroll\Models\PayRunLineComponent;
 use App\Domain\Payroll\Models\PayRunLineTrip;
 use App\Domain\Payroll\Services\HiredOutCrew;
 use App\Domain\Payroll\Services\PayrollService;
+use App\Domain\Payroll\Services\StoreCreditService;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -23,6 +24,19 @@ class PayRunResource extends ApiResource
         $lines = $this->lines ?? collect();
         $schedule = app(PayrollService::class)->schedule();
         $hiredOut = $this->hiredOut($lines);
+        $employeeIds = $lines->first()?->relationLoaded('employee')
+            ? $lines->pluck('employee_id')->filter()->all()
+            : [];
+        $store = app(StoreCreditService::class);
+        $storeOutstanding = $store->balances($employeeIds);
+        $storeBalances = $this->isDraft()
+            ? $store->available(
+                $employeeIds,
+                $this->period_end->toDateString(),
+                $this->id,
+                reservations: false,
+            )
+            : [];
 
         return [
             'id' => $this->id,
@@ -126,6 +140,10 @@ class PayRunResource extends ApiResource
                 'employer_contributions_cents' => $line->employerContributionsCents(),
                 'other_deductions_cents' => $line->other_deductions_cents,
                 'store_deduction_cents' => $line->store_deduction_cents,
+                'store_outstanding_cents' => $storeOutstanding[$line->employee_id] ?? null,
+                'store_carry_forward_cents' => isset($storeBalances[$line->employee_id])
+                    ? max(0, $storeBalances[$line->employee_id] - $line->store_deduction_cents)
+                    : null,
                 'deduction_note' => $line->deduction_note,
 
                 'zero_explanation' => $line->zeroExplanation(),
