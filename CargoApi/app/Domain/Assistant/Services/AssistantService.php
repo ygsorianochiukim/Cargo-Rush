@@ -147,7 +147,7 @@ class AssistantService
         return [
             'enabled' => $settings?->enabled ?? false,
             'paired' => $paired,
-            'chat_ready' => ($settings?->enabled ?? false) && filled($settings?->getRawOriginal('llm_api_key')),
+            'chat_ready' => ($settings?->enabled ?? false) && filled($settings?->readableCredential('llm_api_key')),
             'state' => $status['state'] ?? null,
             'reported_at' => $status['reported_at'] ?? null,
             'guilds' => $status['guilds'] ?? [],
@@ -168,7 +168,7 @@ class AssistantService
         return [
             ...$this->discordConfiguration($settings),
             'paired' => $paired,
-            'chat_configured' => $settings->llm_api_key !== null,
+            'chat_configured' => $settings->readableCredential('llm_api_key') !== null,
             'discord_status' => $paired ? $this->status() : null,
         ];
     }
@@ -189,16 +189,20 @@ class AssistantService
     {
         $settings = $this->settings()->load('botUser');
         $token = $settings->botUser?->tokens()->where('name', self::TOKEN_NAME)->latest()->first();
+        $hasKey = $settings->readableCredential('llm_api_key') !== null;
+        $hasDiscordToken = $settings->readableCredential('discord_token') !== null;
 
         return [
             ...$this->discordConfiguration($settings),
             'provider' => $settings->llm_provider,
             'model' => $settings->llm_model,
             'model_in_use' => $settings->modelName(),
-            'has_key' => $settings->llm_api_key !== null,
+            'has_key' => $hasKey,
+            'key_needs_replacement' => ! $hasKey && $settings->getRawOriginal('llm_api_key') !== null,
             'key_hint' => $settings->llm_key_hint,
             'thinking' => $settings->llm_thinking,
-            'has_discord_token' => $settings->discord_token !== null,
+            'has_discord_token' => $hasDiscordToken,
+            'discord_token_needs_replacement' => ! $hasDiscordToken && $settings->getRawOriginal('discord_token') !== null,
             'discord_token_hint' => $settings->discord_token_hint,
             'bot_role' => $settings->bot_role,
             'providers' => collect(AssistantSetting::PROVIDERS)

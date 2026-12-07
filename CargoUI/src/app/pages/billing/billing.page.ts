@@ -158,7 +158,7 @@ export class BillingPage {
       },
       error: (error) => {
         this.fuelUploading.set(false);
-        this.fuelUploadError.set(error.error?.message ?? 'Could not upload the fuel prices.');
+        this.fuelUploadError.set(error.error?.errors?.image?.[0] ?? error.error?.message ?? 'Could not upload the fuel prices.');
       },
     });
   }

@@ -12,8 +12,10 @@ use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
 use App\Domain\Trip\Models\Trip;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 beforeEach(function (): void {
@@ -96,6 +98,41 @@ it('accepts manual fuel prices for review without calling image reading', functi
         ->assertJsonPath('data.filename', 'Manual fuel prices')
         ->assertJsonPath('data.rows', $this->upload['rows']);
     Http::assertNothingSent();
+});
+
+it('lets an administrator replace credentials encrypted with a different application key and retry the image', function (): void {
+    $old = new Encrypter(random_bytes(32), 'AES-256-CBC');
+    $oldToken = $old->encryptString('old-discord-token');
+    DB::table('assistant_settings')->where('company_id', $this->company->id)->update([
+        'llm_provider' => 'openai',
+        'llm_api_key' => $old->encryptString('old-openai-key'),
+        'discord_token' => $oldToken,
+    ]);
+    Http::preventStrayRequests();
+    Http::fake(['https://api.openai.com/v1/chat/completions' => Http::response([
+        'choices' => [['message' => ['content' => json_encode(['rows' => $this->upload['rows'], 'unreadable' => false])]]],
+    ])]);
+
+    $trip = ($this->trip)('CDO', '2026-11-20');
+    $settings = '/api/v1/assistant/settings';
+    $upload = fn () => $this->postJson('/api/v1/billing/fuel-reviews', [
+        'cutoff' => '2026-11-16', 'image' => UploadedFile::fake()->image('diesel.png'),
+    ]);
+    $this->getJson($settings)->assertOk()
+        ->assertJsonPath('data.has_key', false)
+        ->assertJsonPath('data.key_needs_replacement', true)
+        ->assertJsonPath('data.discord_token_needs_replacement', true);
+    $upload()->assertUnprocessable()->assertJsonValidationErrors('image');
+    Http::assertNothingSent();
+    expect(BillingFuelReview::query()->count())->toBe(0);
+
+    $this->putJson($settings, ['api_key' => 'replacement-openai-key'])->assertOk()
+        ->assertJsonPath('data.has_key', true)
+        ->assertJsonPath('data.key_needs_replacement', false)
+        ->assertJsonPath('data.discord_token_needs_replacement', true);
+    expect(DB::table('assistant_settings')->where('company_id', $this->company->id)->value('discord_token'))->toBe($oldToken);
+    $upload()->assertCreated()->assertJsonPath('data.changes_count', 1);
+    expect(Trip::findOrFail($trip)->price_cents)->toBe(460_200);
 });
 
 it('shows the zone and approved diesel on an invoice when the zone rate stays the same', function (): void {

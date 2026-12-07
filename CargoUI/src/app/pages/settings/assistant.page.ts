@@ -67,7 +67,7 @@ const SECONDARY =
           <div class="mt-3">
             <app-field
               label="API KEY"
-              [hint]="s.has_key ? 'A key ending in …' + s.key_hint + ' is saved, encrypted. Leave blank to keep it.' : 'No key saved yet.'"
+              [hint]="s.key_needs_replacement ? 'The saved key could not be decrypted. Enter the key again and save.' : s.has_key ? 'A key ending in …' + s.key_hint + ' is saved, encrypted. Leave blank to keep it.' : 'No key saved yet.'"
               [error]="errorFor('api_key')"
             >
               <input
@@ -80,7 +80,7 @@ const SECONDARY =
                 (input)="apiKey.set($any($event.target).value)"
               />
             </app-field>
-            @if (s.has_key) {
+            @if (s.has_key || s.key_needs_replacement) {
               <button
                 type="button"
                 class="mt-1 text-[12px] font-semibold text-cr-red hover:underline disabled:opacity-60"
@@ -95,7 +95,7 @@ const SECONDARY =
           <div class="mt-3">
             <app-field
               label="DISCORD BOT TOKEN"
-              [hint]="s.has_discord_token ? 'A token ending in …' + s.discord_token_hint + ' is saved, encrypted. Leave blank to keep it.' : 'From the Discord Developer Portal → your app → Bot → Reset Token.'"
+              [hint]="s.discord_token_needs_replacement ? 'The saved token could not be decrypted. Enter the bot token again and save.' : s.has_discord_token ? 'A token ending in …' + s.discord_token_hint + ' is saved, encrypted. Leave blank to keep it.' : 'From the Discord Developer Portal → your app → Bot → Reset Token.'"
               [error]="errorFor('discord_token')"
             >
               <input
