@@ -262,6 +262,7 @@ class PayrollService
 
             $base = intdiv($data['amount_cents'], $term);
             $remainder = $data['amount_cents'] % $term;
+
             return $periods->map(function (PayPeriod $period, int $index) use ($employee, $data, $term, $runs, $base, $remainder): CrewCutoffDeduction {
                 $run = $runs->first(fn (PayRun $run): bool => $period->end->betweenIncluded($run->period_start, $run->period_end));
                 abort_if($run !== null && ! $run->isDraft(), 422, 'An installment falls in an approved crew payroll cutoff. Choose a later starting cutoff.');
