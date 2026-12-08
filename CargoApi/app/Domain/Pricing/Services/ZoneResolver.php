@@ -12,34 +12,25 @@ class ZoneResolver
 {
     public function __construct(private readonly PricingZoneRepository $zones) {}
 
-    public function resolve(?string $zoneId, int $km, bool $pinned = false): ?PricingZone
+    public function resolve(?string $zoneId, int $km, bool $pinned = false, ?string $truckCategoryId = null): ?PricingZone
     {
-        $chosen = $this->byId($zoneId);
-
-        if ($chosen !== null && $pinned) {
-            return $chosen;
+        if ($pinned && $zoneId !== null && $zoneId !== '') {
+            $chosen = $this->zones->query()->active()->whereKey($zoneId)
+                ->where(fn ($query) => $query->whereNull('truck_category_id')->orWhere('truck_category_id', $truckCategoryId))
+                ->first();
+            if ($chosen !== null) {
+                return $chosen;
+            }
         }
 
-        return $chosen !== null && $chosen->covers($km) ? $chosen : $this->default($km);
-    }
+        $covering = $this->covering($km, $truckCategoryId);
 
-    public function byId(?string $zoneId): ?PricingZone
-    {
-        if ($zoneId === null || $zoneId === '') {
-            return null;
-        }
-
-        return $this->zones->query()->active()->whereKey($zoneId)->first();
-    }
-
-    public function default(int $km): ?PricingZone
-    {
-        return $this->covering($km)->first();
+        return $covering->firstWhere('id', $zoneId) ?? $covering->first();
     }
 
     /** @return Collection<int, PricingZone> */
-    public function covering(int $km): Collection
+    public function covering(int $km, ?string $truckCategoryId): Collection
     {
-        return $this->zones->covering($km);
+        return $this->zones->covering($km, $truckCategoryId);
     }
 }

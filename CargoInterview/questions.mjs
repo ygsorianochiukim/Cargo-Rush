@@ -21,10 +21,17 @@ export const roles = {
   },
 };
 
-export function questionsFor(role) {
+export function questionsFor(role, positionTitle = roles[role]?.title) {
+  const specialty = Object.hasOwn(roles, role) ? role
+    : /\bdriver\b/i.test(positionTitle) ? 'driver'
+      : /\bdispatch(?:er)?\b/i.test(positionTitle) ? 'dispatcher'
+        : /\b(?:warehouse|helper)\b/i.test(positionTitle) ? 'warehouse' : null;
+  const scenario = specialty ? roles[specialty].scenario
+    : question('Work judgment', `In the ${positionTitle} role, you notice important information is missing just before a task is due. How would you verify what you need, decide what to do next, and communicate the delay?`);
+
   return [
     question('Relevant experience', 'Tell us about a task you have done that relates to this position. What did you personally do and what was the result? You can use an example from work, school, training, or volunteering.'),
-    roles[role].scenario,
+    scenario,
     question('Team communication', 'Describe a time you and a teammate disagreed on how to complete a task. How did you communicate and what happened next?'),
     question('Reliability and handover', 'You discover near the end of your shift that you cannot finish an important assignment. How would you hand it over and make sure it gets followed up?'),
   ];

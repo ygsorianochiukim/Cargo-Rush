@@ -7,7 +7,7 @@
 <app-distance-card />
 
 <app-list-toolbar
-  [count]="zones()?.length ?? null"
+  [count]="visibleZones()?.length ?? null"
   singular="band"
   plural="bands"
   actionLabel="Add band"
@@ -102,13 +102,24 @@
 
 <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
   <app-card heading="Bands" icon="map-pin" [padded]="false">
+    <div class="border-b border-cr-line p-3">
+      <app-field label="Filter by truck class">
+        <select #classFilter [value]="zoneClassFilter()" (change)="zoneClassFilter.set(classFilter.value)" [class]="inputClass">
+          <option value="">All truck classes</option>
+          <option value="shared">Shared zones</option>
+          @for (category of categories(); track category.id) {
+            <option [value]="category.id">{{ category.name }}</option>
+          }
+        </select>
+      </app-field>
+    </div>
     @if (loadError(); as message) {
       <app-error-state [message]="message" (retry)="refresh()" />
-    } @else if (zones(); as list) {
+    } @else if (visibleZones(); as list) {
       @if (list.length === 0 && !creating()) {
         <div class="px-4 py-10 text-center">
           <app-icon name="map-pin" [size]="28" class="text-cr-ink-muted" />
-          <h3 class="mt-2 text-[15px] font-semibold">No bands yet</h3>
+            <h3 class="mt-2 text-[15px] font-semibold">{{ zoneClassFilter() ? 'No bands for this selection' : 'No bands yet' }}</h3>
           <p class="mt-1 text-[13px] text-cr-ink-muted">
             Add a band to start pricing. Until one covers a run, bookings are saved unpriced.
           </p>
@@ -128,7 +139,7 @@
                     {{ zone.code }} · {{ zone.band }}
                   </span>
                   <span class="block truncate text-[12px] text-cr-ink-muted">
-                    {{ zone.bracket_count }} {{ zone.bracket_count === 1 ? 'rate' : 'rates' }}
+                    {{ zoneClassName(zone.truck_category_id) }} · {{ zone.bracket_count }} {{ zone.bracket_count === 1 ? 'rate' : 'rates' }}
                   </span>
                 </span>
                 <app-status-pill [status]="zone.status" />
@@ -215,6 +226,18 @@
 
         <app-field label="Name" required>
           <input type="text" formControlName="name" placeholder="Zone A1" [class]="inputClass" />
+        </app-field>
+
+        <app-field label="Truck class for this zone" class="sm:col-span-2"
+          hint="Active class zones form a separate distance table. Classes without their own zones use the shared table.">
+          <select formControlName="truck_category_id" [class]="inputClass">
+            <option value="">Shared zone</option>
+            @for (category of categories(); track category.id) {
+              @if (category.status === 'active' || category.id === typed().categoryId) {
+                <option [value]="category.id">{{ category.name }}</option>
+              }
+            }
+          </select>
         </app-field>
 
         <app-field label="From (km)" required hint="Inclusive.">
@@ -304,9 +327,11 @@
                       </td>
                       <td class="px-2 py-2">
                         <select aria-label="Truck class for rate" formControlName="truck_category_id" [class]="inputClass">
-                          <option value="">Current fleet</option>
+                          <option value="">{{ typed().categoryId ? zoneClassName(typed().categoryId) : 'Current fleet' }}</option>
                           @for (category of categories(); track category.id) {
-                            <option [value]="category.id">{{ category.name }}</option>
+                            @if ((!typed().categoryId && category.status === 'active') || category.id === bracket.value.truck_category_id) {
+                              <option [value]="category.id">{{ category.name }}</option>
+                            }
                           }
                         </select>
                       </td>

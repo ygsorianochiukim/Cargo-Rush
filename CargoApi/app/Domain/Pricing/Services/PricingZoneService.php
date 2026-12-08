@@ -115,7 +115,8 @@ class PricingZoneService extends CrudService
 
     public function deleteTruckCategory(TruckCategory $category): bool
     {
-        $inUse = $category->brackets()->exists() || $category->vehicles()->exists();
+        $inUse = $category->brackets()->exists() || $category->vehicles()->exists()
+            || PricingZone::withTrashed()->where('truck_category_id', $category->id)->exists();
 
         if ($inUse) {
             $category->update(['status' => StatusValue::Inactive->value]);

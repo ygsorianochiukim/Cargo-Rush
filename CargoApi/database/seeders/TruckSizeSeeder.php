@@ -19,7 +19,9 @@ class TruckSizeSeeder extends Seeder
     public function run(): void
     {
         foreach (self::SIZES as [$key, $name, $cbm]) {
-            TruckSize::updateOrCreate(['key' => $key], ['name' => $name, 'cbm' => $cbm]);
+            TruckSize::withTrashed()
+                ->where(fn ($query) => $query->where('key', $key)->orWhere('cbm', $cbm))
+                ->firstOrCreate([], ['key' => $key, 'name' => $name, 'cbm' => $cbm]);
         }
     }
 }

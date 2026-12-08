@@ -81,7 +81,7 @@ class PricingService
             );
         }
 
-        $zone = $this->zones->resolve($zoneId, $km, $pinned);
+        $zone = $this->zones->resolve($zoneId, $km, $pinned, $truckCategoryId);
         $pinned = $pinned && $zone !== null && $zone->id === $zoneId;
         $cardKm = $pinned ? $zone->clamp($km) : $km;
 
@@ -128,7 +128,7 @@ class PricingService
                 zoneName: $zone->name,
                 zoneCode: $zone->code,
                 zoneBand: $zone->band(),
-                zoneAlternatives: $this->alternatives($km, $zone),
+                zoneAlternatives: $this->alternatives($km, $zone, $truckCategoryId),
                 zonePinned: $pinned,
             );
         }
@@ -167,7 +167,7 @@ class PricingService
             dieselPesoSteps: $fuel['peso_steps'],
             fuelSurchargeCents: $fuel['stepped'] ? $fuel['cents'] : 0,
             fuelRule: $fuel['rule'],
-            zoneAlternatives: $this->alternatives($km, $zone),
+            zoneAlternatives: $this->alternatives($km, $zone, $truckCategoryId),
             cbm: $cbm,
             cardCbm: $cbm === null ? null : $cardCbm,
             zonePinned: $pinned,
@@ -238,9 +238,9 @@ class PricingService
     }
 
     /** @return array<int, array{id: string, code: string, name: string, band: string}> */
-    private function alternatives(int $km, ?PricingZone $priced): array
+    private function alternatives(int $km, ?PricingZone $priced, ?string $truckCategoryId): array
     {
-        return $this->zones->covering($km)
+        return $this->zones->covering($km, $truckCategoryId)
             ->reject(fn (PricingZone $zone): bool => $zone->id === $priced?->id)
             ->map(fn (PricingZone $zone): array => [
                 'id' => $zone->id,

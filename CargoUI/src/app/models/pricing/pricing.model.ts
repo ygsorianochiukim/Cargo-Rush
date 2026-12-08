@@ -28,6 +28,7 @@ export interface PricingZone extends Timestamped {
   id: string;
   name: string;
   code: string;
+  truck_category_id?: string | null;
   min_km: number;
   max_km: number | null;
   band: string;
@@ -92,12 +93,18 @@ export interface TruckSizePayload {
 export interface PricingZonePayload {
   name: string;
   code: string;
+  truck_category_id?: string | null;
   min_km: number;
   max_km: number | null;
   diesel_baseline_cents?: number | null;
   status?: StatusValue;
   notes?: string | null;
   brackets?: BracketPayload[];
+}
+
+export function pricingZonesForClass(zones: PricingZone[], categoryId: string | null): PricingZone[] {
+  const dedicated = categoryId ? zones.filter((zone) => zone.truck_category_id === categoryId) : [];
+  return dedicated.length ? dedicated : zones.filter((zone) => !zone.truck_category_id);
 }
 
 export interface DieselState {
@@ -139,6 +146,12 @@ export interface ZoneAlternative {
 }
 
 export interface QuoteBreakdown {
+  drops?: {
+    count: number;
+    additional_count: number;
+    rate_cents: number;
+    charge_cents: number | null;
+  };
   cents: number | null;
   net_cents?: number | null;
   vat_cents?: number | null;
@@ -176,6 +189,7 @@ export interface QuoteBreakdown {
 }
 
 export interface QuoteRequest {
+  drop_count?: number;
   trip_type?: TripType;
   distance_km?: number;
   origin?: { lat: number; lng: number };
@@ -184,4 +198,8 @@ export interface QuoteRequest {
   truck_category_id?: string | null;
   truck_size_id?: string | null;
   pricing_zone_id?: string | null;
+}
+
+export interface QuoteSettings {
+  additional_drop_cents: number;
 }

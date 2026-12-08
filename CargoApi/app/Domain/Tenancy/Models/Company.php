@@ -44,6 +44,7 @@ class Company extends Model
             'tariff_per_km_cents' => 'integer',
             'tariff_per_kg_cents' => 'integer',
             'tariff_minimum_cents' => 'integer',
+            'quote_additional_drop_cents' => 'integer',
             'billing_terms_days' => 'integer',            'payroll_deduct_on' => DeductionSchedule::class,
 
             'payroll_benefits_enabled' => 'boolean',

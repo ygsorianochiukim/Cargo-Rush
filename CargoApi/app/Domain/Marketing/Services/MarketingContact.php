@@ -16,9 +16,9 @@ final class MarketingContact
             return null;
         }
 
-        $email = 'cargorush.ssrvices@gmail.com';
+        $email = 'cargorush.services@gmail.com';
         $mobile = '09175407488';
-        $address = 'zone 1c, regency road, iponan, cagayan de oro city';
+        $address = 'Zone 1C, Regency Road, Iponan, Cagayan de Oro City';
         $website = 'https://www.cargorush-logistics.com/';
 
         return [

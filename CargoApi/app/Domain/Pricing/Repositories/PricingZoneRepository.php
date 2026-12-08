@@ -36,9 +36,14 @@ class PricingZoneRepository extends Repository
     }
 
     /** @return Collection<int, PricingZone> */
-    public function covering(int $km): Collection
+    public function covering(int $km, ?string $truckCategoryId): Collection
     {
-        return $this->query()->active()->covering($km)->get();
+        $zones = $this->query()->active();
+        $hasClassZones = $truckCategoryId !== null
+            && (clone $zones)->where('truck_category_id', $truckCategoryId)->exists();
+
+        return $zones->where('truck_category_id', $hasClassZones ? $truckCategoryId : null)
+            ->covering($km)->get();
     }
 
     public function findByCode(string $code): ?PricingZone
