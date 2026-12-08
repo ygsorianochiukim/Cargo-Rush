@@ -191,7 +191,7 @@ import { TableView } from '../../shared/table-view';
                               View eMart receipt
                             </summary>
                             <ul class="mt-1 space-y-1">
-                              @for (item of receipt.items; track item.barcode) {
+                              @for (item of receipt.items; track $index) {
                                 <li>
                                   {{ item.quantity }} × {{ item.name }} ·
                                   {{ fmt.pesos(item.price_cents) }} each

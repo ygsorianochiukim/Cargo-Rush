@@ -54,7 +54,7 @@ class EmartCheckout
             $lines = [];
             foreach ($products as $product) {
                 $item = $items->get($product->getKey());
-                abort_if($item['price_cents'] != $product->price_cents, 409, "The price of {$product->name} changed. Scan it again to review the new price.");
+                abort_if($item['price_cents'] != $product->price_cents, 409, "The price of {$product->name} changed. Select it again to review the new price.");
                 abort_if($product->stock < $item['quantity'], 409, "There is not enough stock for {$product->name}.");
 
                 $quantity = (int) $item['quantity'];

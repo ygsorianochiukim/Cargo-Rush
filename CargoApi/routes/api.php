@@ -258,6 +258,7 @@ Route::prefix('v1')->group(function (): void {
         Route::get('me/driver-pay', DriverPayController::class);
         Route::get('me/emart', [EmartController::class, 'overview']);
         Route::get('me/emart/product', [EmartController::class, 'lookup']);
+        Route::get('me/emart/products', [EmartController::class, 'availableProducts']);
         Route::post('me/emart/checkout', [EmartController::class, 'checkout'])
             ->middleware('throttle:20,1,emart-checkout');
         Route::prefix('emart')->middleware('permission:payroll.manage')->group(function (): void {

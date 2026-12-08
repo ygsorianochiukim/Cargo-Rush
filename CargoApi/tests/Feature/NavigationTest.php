@@ -57,6 +57,7 @@ describe('the groups', function (): void {
             'Custodian',
             'Support',
             'Administration',
+            'Coop',
             'Development',
         ]);
     });
@@ -128,6 +129,20 @@ describe('what the rows point at', function (): void {
         expect($pages->pluck('label')->values()->all())->toBe([
             'Office Payroll', 'Crew Payroll', 'Cash Advance', 'Loans', 'Mart Utang',
         ])->and($pages->pluck('permission')->unique()->values()->all())->toBe(['payroll.view']);
+    });
+
+    it('moves Mart Products into Coop and keeps its catalog permission', function (): void {
+        $migration = require database_path('migrations/2026_12_08_000400_move_mart_products_to_coop_navigation.php');
+        $id = NavItem::query()->where('key', 'emart')->sole()->id;
+        $migration->down();
+        expect(NavItem::findOrFail($id)->group)->toBe('Payroll');
+        $migration->up();
+
+        $mart = sidebarRows()->where('group', 'Coop')->sole();
+        expect($mart->id)->toBe($id)
+            ->and($mart->label)->toBe('Mart Products')
+            ->and($mart->route)->toBe('/emart')
+            ->and($mart->permission)->toBe('payroll.manage');
     });
 
     it('drops a module this seeder no longer defines', function (): void {
