@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 import { catchError, map, of, startWith, switchMap, timer } from 'rxjs';
 
 import { StoreCreditEmployee } from '../../models/hr/payroll.model';
 import { StoreCreditService } from '../../services/hr/payroll.service';
+import { IdentityService } from '../../services/identity/identity.service';
 import { Card } from '../../shared/card';
 import { fmt } from '../../shared/format';
 import { ErrorState, SkeletonRows } from '../../shared/states';
@@ -13,11 +15,13 @@ import { EmployeeStoreCredits } from '../employees/employee-store-credits';
 @Component({
   selector: 'app-mart-utang',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, EmployeeStoreCredits, ErrorState, SkeletonRows, TablePager],
+  imports: [Card, EmployeeStoreCredits, ErrorState, RouterLink, SkeletonRows, TablePager],
   templateUrl: './mart-utang.page.html',
 })
 export class MartUtangPage {
   private readonly store = inject(StoreCreditService);
+  private readonly identity = inject(IdentityService);
+  protected readonly canManageProducts = computed(() => this.identity.has('payroll.manage'));
   protected readonly fmt = fmt;
   protected readonly selected = signal<StoreCreditEmployee | null>(null);
   protected readonly search = signal('');

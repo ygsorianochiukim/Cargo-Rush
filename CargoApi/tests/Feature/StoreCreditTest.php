@@ -192,6 +192,46 @@ describe('what a payslip takes off the tab', function (): void {
     });
 });
 
+it('lists available products and checks out barcode-free items by product ID', function (): void {
+    $employee = Employee::findOrFail(($this->hire)()['id']);
+    $buyer = User::factory()->create(['company_id' => $employee->company_id, 'role' => 'dispatcher']);
+    $employee->update(['user_id' => $buyer->id]);
+    config(['emart.payroll_company_ids' => [$employee->company_id]]);
+    $products = '/api/v1/emart/products';
+    $catalog = '/api/v1/me/emart/products';
+    $otherCompany = $this->makeCompany('Private catalog');
+    $attributes = ['category' => 'Food', 'price_cents' => 2500, 'stock' => 4, 'active' => true];
+    $this->asCompany($otherCompany, fn () => EmartProduct::create([...$attributes, 'name' => 'Rice from another company']));
+
+    $product = $this->actingAs($this->admin)->postJson($products, [...$attributes, 'name' => 'Rice cup'])
+        ->assertCreated()->assertJsonPath('data.barcode', null)->json('data.id');
+    $second = $this->postJson($products, [...$attributes, 'name' => 'Rice bowl', 'barcode' => '  '])
+        ->assertCreated()->assertJsonPath('data.barcode', null)->json('data.id');
+    $this->postJson($products, [...$attributes, 'name' => 'Rice discontinued', 'active' => false])->assertCreated();
+    $this->postJson($products, [...$attributes, 'name' => 'Rice sold out', 'stock' => 0])->assertCreated();
+    $this->postJson($products, [...$attributes, 'name' => 'Coffee', 'barcode' => 'coffee-pack'])->assertCreated();
+    $this->patchJson($products.'/'.$second, [...$attributes, 'name' => 'Rice bowl', 'barcode' => 'coffee-pack', 'expected_stock' => 4])
+        ->assertUnprocessable()->assertJsonValidationErrors('barcode');
+    $this->patchJson($products.'/'.$second, [...$attributes, 'name' => 'Rice bowl', 'barcode' => null, 'expected_stock' => 4])
+        ->assertOk()->assertJsonPath('data.barcode', null);
+
+    $this->actingAs($buyer)->getJson($catalog.'?search=rice&per_page=1')->assertOk()
+        ->assertJsonPath('meta.last_page', 2)->assertJsonPath('data.0.id', $second);
+    $this->getJson($catalog.'?search=rice&page=2&per_page=1')->assertOk()->assertJsonPath('data.0.id', $product);
+    $this->postJson('/api/v1/me/emart/checkout', [
+        'checkout_key' => (string) Str::uuid(),
+        'authorization_text' => EmartCheckout::AUTHORIZATION,
+        'authorized' => true,
+        'items' => [
+            ['product_id' => $product, 'price_cents' => 2500, 'quantity' => 2],
+            ['product_id' => $second, 'price_cents' => 2500, 'quantity' => 1],
+        ],
+    ])->assertCreated()->assertJsonPath('data.amount_cents', 7500)
+        ->assertJsonPath('data.items.0.barcode', null)->assertJsonPath('data.items.1.barcode', null);
+    expect(EmartProduct::findOrFail($product)->stock)->toBe(2)
+        ->and(EmartProduct::findOrFail($second)->stock)->toBe(3);
+});
+
 it('records one authorized mobile purchase and carries excess into the next cutoff', function (): void {
     $this->travelTo(Carbon::parse('2026-09-05 12:00:00', 'Asia/Manila'));
     $employee = Employee::findOrFail(($this->hire)()['id']);

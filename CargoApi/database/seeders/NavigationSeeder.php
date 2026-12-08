@@ -50,7 +50,6 @@ class NavigationSeeder extends Seeder
             ['ledger', 'General Ledger', 'gauge', '/ledger', 520, false, true, 'Accounting', 'accounting.view', null],
             ['accounts', 'Chart of Accounts', 'tag', '/accounts', 530, false, true, 'Accounting', 'accounting.view', null],
             ['payment-sources', 'Wallets & Cards', 'wallet', '/payment-sources', 540, false, true, 'Accounting', 'accounting.view', null],
-            ['emart', 'eMart', 'tag', '/emart', 550, false, true, 'Accounting', 'payroll.manage', null],
 
             ['employees', 'Employees', 'badge', '/employees', 600, false, true, 'People', 'hr.view', null],
             ['applicants', 'Applicants', 'inbox', '/applicants', 610, false, true, 'People', 'hr.view', 'applicants.open'],
@@ -81,6 +80,8 @@ class NavigationSeeder extends Seeder
             ['printables', 'Printables', 'billing', '/printables', 1040, false, true, 'Administration', 'company.manage', null],
             ['assistant-settings', 'Assistant Settings', 'gauge', '/assistant-settings', 1050, false, true, 'Administration', 'company.manage', null],
             ['marketing', 'Marketing', 'tag', '/marketing', 1060, false, true, 'Administration', 'company.manage', null],
+
+            ['emart', 'Mart Products', 'tag', '/emart', 1250, false, true, 'Coop', 'payroll.manage', null],
 
             ['automation', 'Automation Dashboard', 'gauge', '/automation', 1300, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],
             ['developer-tickets', 'Reported Issues', 'inbox', '/developer-tickets', 1310, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],

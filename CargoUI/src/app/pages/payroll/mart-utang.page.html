@@ -1,4 +1,10 @@
 <app-card heading="Employee store balances" icon="tag" [padded]="false">
+  @if (canManageProducts()) {
+    <a card-actions routerLink="/emart"
+      class="ml-auto shrink-0 rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint">
+      Mart Products
+    </a>
+  }
   <div class="border-b border-cr-line px-4 py-3">
     <p class="mb-3 text-sm text-cr-ink-muted">Open an employee’s tab to see purchases, payments, and payroll deductions.</p>
     <label class="grid max-w-sm gap-1 text-sm font-semibold">

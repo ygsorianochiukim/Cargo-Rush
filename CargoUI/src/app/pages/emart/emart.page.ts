@@ -10,7 +10,7 @@ import { fmt } from '../../shared/format';
 
 interface Product {
   id: string;
-  barcode: string;
+  barcode: string | null;
   name: string;
   category: string;
   price_cents: number;
@@ -65,7 +65,7 @@ export class EmartPage {
     this.editing.set(product);
     this.error.set('');
     this.notice.set('');
-    this.form = product ? { ...product, price: product.price_cents / 100 } : this.newProduct();
+    this.form = product ? { ...product, barcode: product.barcode ?? '', price: product.price_cents / 100 } : this.newProduct();
   }
 
   protected save(): void {
@@ -74,7 +74,7 @@ export class EmartPage {
     const { name, barcode, category, price, stock, active } = this.form;
     const payload = {
       name: name.trim(),
-      barcode: barcode.trim(),
+      barcode: barcode.trim() || null,
       category,
       price_cents: Math.round((price ?? 0) * 100),
       stock,

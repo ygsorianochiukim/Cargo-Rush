@@ -355,8 +355,8 @@ export const routes: Routes = [
       },
       {
         path: 'emart',
-        title: 'eMart · Cargo Rush',
-        data: { title: 'eMart' },
+        title: 'Mart Products · Cargo Rush',
+        data: { title: 'Mart Products' },
         loadComponent: () => import('./pages/emart/emart.page').then((m) => m.EmartPage),
       },
       {
