@@ -10,6 +10,7 @@ import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
 import { MarketingConnections } from './marketing-connections';
+import { IdentityService } from '../../services/identity/identity.service';
 import { MarketingContact, PostContact, postCaption } from './post-contact';
 
 interface PlanDraft {
@@ -73,6 +74,7 @@ export class MarketingPlans {
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
+  protected readonly identity = inject(IdentityService);
   protected readonly publishingOnly = this.route.snapshot.data['publishingOnly'] === true;
 
   protected readonly settings = signal<Settings | null>(null);

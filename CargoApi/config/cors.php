@@ -30,6 +30,9 @@ return [
         'http://127.0.0.1:4200',
         env('MARKETING_URL'),
         env('SHAREHOLDER_URL'),
+        ...(env('APP_ENV') === 'local' ? ['http://localhost:4202'] : []),
+        env('INTERVIEW_URL', 'http://localhost:4175'),
+        ...(env('APP_ENV') === 'local' ? ['http://localhost:4175', 'http://127.0.0.1:4175'] : []),
 
         // cargoApp under `expo start --web`. Expo's dev server serves the
         // bundle on 8081, so that is the page's origin. Without this a

@@ -17,7 +17,7 @@ export const routes: Routes = [
       {
         path: '',
         title: 'Shareholder overview · Cargo Rush',
-        data: { title: 'Shareholder overview' },
+        data: { title: 'Shareholder dashboard' },
         loadComponent: () => import('./pages/overview/overview.page').then((page) => page.OverviewPage),
       },
     ],

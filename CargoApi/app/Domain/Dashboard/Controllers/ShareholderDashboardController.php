@@ -1,0 +1,109 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Dashboard\Controllers;
+
+use App\Domain\Accounting\Services\FinancialStatementService;
+use App\Domain\Billing\Models\Invoice;
+use App\Domain\Billing\Repositories\InvoiceRepository;
+use App\Domain\Billing\Support\BillingCutoff;
+use App\Domain\Shared\Enums\InvoiceDirection;
+use App\Domain\Shared\Enums\StatusValue;
+use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Tenancy\Models\Company;
+use App\Domain\Tenancy\Support\Tenant;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class ShareholderDashboardController extends ApiController
+{
+    public function show(Request $request, FinancialStatementService $statements, InvoiceRepository $invoices, Tenant $tenant): JsonResponse
+    {
+        $company = $tenant->company();
+        abort_if($company === null, 403);
+
+        $today = now(BillingCutoff::TIMEZONE)->startOfDay();
+        $dates = $request->validate([
+            'from' => ['required_with:to', 'date_format:Y-m-d'],
+            'to' => ['required_with:from', 'date_format:Y-m-d', 'after_or_equal:from', 'before_or_equal:'.$today->toDateString()],
+        ]);
+        $from = isset($dates['from']) ? Carbon::parse($dates['from'], $today->getTimezone()) : $today->copy()->startOfMonth();
+        $to = isset($dates['to']) ? Carbon::parse($dates['to'], $today->getTimezone()) : $today;
+        $previousTo = $from->copy()->subDay();
+        $previousFrom = $previousTo->copy()->subDays((int) $from->diffInDays($to));
+
+        $income = $statements->incomeStatement($from, $to);
+        $previous = $statements->incomeStatement($previousFrom, $previousTo);
+        $balance = $statements->balanceSheet($to);
+
+        $billed = Invoice::query()
+            ->where('direction', InvoiceDirection::Receivable->value)
+            ->where('status', '!=', StatusValue::Cancelled->value)
+            ->whereDate('issued_at', '>=', $from->toDateString())
+            ->whereDate('issued_at', '<=', $to->toDateString())
+            ->sum('amount_cents');
+
+        return $this->payload([
+            'today' => $today->toDateString(),
+            'income' => $income,
+            'previous' => [
+                'range' => $previous['range'],
+                'revenue_cents' => $previous['revenue']['total_cents'],
+                'expenses_cents' => $previous['expenses']['total_cents'],
+                'gross_profit_cents' => $previous['gross_profit_cents'],
+                'net_income_cents' => $previous['net_income_cents'],
+            ],
+            'balance_sheet' => $balance,
+            'billing' => [
+                'billed_cents' => (int) $billed,
+                'collected_cents' => $invoices->settledBetween(InvoiceDirection::Receivable, $from, $to),
+                'supplier_payments_cents' => $invoices->settledBetween(InvoiceDirection::Payable, $from, $to),
+            ],
+            'share_register' => $this->register($company->refresh()),
+        ]);
+    }
+
+    public function updateRegister(Request $request, Tenant $tenant): JsonResponse
+    {
+        $companyId = $tenant->company()?->getKey();
+        abort_if($companyId === null, 403);
+
+        $data = $request->validate([
+            'version' => ['required', 'integer', 'min:0'],
+            'holdings' => ['present', 'array', 'list', 'max:200'],
+            'holdings.*' => ['required', 'array:name,shares'],
+            'holdings.*.name' => ['required', 'string', 'max:150'],
+            'holdings.*.shares' => ['required', 'integer', 'min:1', 'max:1000000000000'],
+        ]);
+
+        return DB::transaction(function () use ($companyId, $data): JsonResponse {
+            $company = Company::query()->lockForUpdate()->findOrFail($companyId);
+            $current = $this->register($company);
+            abort_unless($current['version'] === (int) $data['version'], 409, 'The share register has changed. Refresh the dashboard and try again.');
+
+            $holdings = array_map(static fn (array $holding): array => [
+                'name' => $holding['name'],
+                'shares' => (int) $holding['shares'],
+            ], $data['holdings']);
+
+            $company->forceFill(['share_register' => [
+                'version' => $current['version'] + 1,
+                'holdings' => $holdings,
+                'updated_at' => now()->toIso8601String(),
+            ]])->save();
+
+            return $this->payload($this->register($company));
+        }, 3);
+    }
+
+    /** @return array{version: int, holdings: list<array{name: string, shares: int}>, updated_at: ?string, total_shares: int} */
+    private function register(Company $company): array
+    {
+        $register = $company->share_register ?? ['version' => 0, 'holdings' => [], 'updated_at' => null];
+
+        return [...$register, 'total_shares' => (int) array_sum(array_column($register['holdings'], 'shares'))];
+    }
+}

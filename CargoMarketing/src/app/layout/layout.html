@@ -53,11 +53,11 @@
     </header>
 
     <div #canvas class="cr-scroll min-h-0 flex-1 px-2 pb-2">
-      @if (identity.can('company.manage')) {
+      @if (identity.canAccessMarketing()) {
         <router-outlet />
       } @else {
         <p role="status" class="rounded-card bg-cr-surface p-4 shadow-card">
-          Your account needs the company management permission to access Marketing.
+          Your account needs access to the Marketing portal. Contact your company administrator.
         </p>
       }
     </div>

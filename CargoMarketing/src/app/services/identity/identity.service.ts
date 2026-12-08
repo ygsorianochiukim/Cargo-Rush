@@ -40,6 +40,10 @@ export class IdentityService {
     return held.includes('*') || held.includes(permission);
   }
 
+  canAccessMarketing(): boolean {
+    return this.meSignal()?.portal_access?.marketing === true;
+  }
+
   logout(): Observable<void> {
     return this.api.postVoid('logout').pipe(
       finalize(() => {

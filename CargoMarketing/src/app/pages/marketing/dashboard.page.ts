@@ -8,6 +8,7 @@ import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { monitorLeads } from './lead-monitor';
 import { LeadMonitorStatus } from './lead-monitor-status';
+import { PostingActivity, PostingActivityChart } from './posting-activity';
 
 interface LeadChannelIntake {
   configured: boolean;
@@ -16,6 +17,7 @@ interface LeadChannelIntake {
 
 interface Performance {
   days: number;
+  posting?: PostingActivity;
   lead_total: number;
   previous_lead_total: number;
   stages: { key: string; total: number }[];
@@ -49,7 +51,7 @@ interface MarketingOverview {
 @Component({
   selector: 'app-marketing-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, DecimalPipe, PercentPipe, LeadMonitorStatus, RouterLink],
+  imports: [Card, DatePipe, DecimalPipe, PercentPipe, LeadMonitorStatus, PostingActivityChart, RouterLink],
   templateUrl: './dashboard.page.html',
 })
 export class DashboardPage {

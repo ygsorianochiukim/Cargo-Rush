@@ -186,7 +186,8 @@ describe('what the rows point at', function (): void {
             'Assistant Settings',
             'Marketing',
         ])
-            ->and($pages->where('key', '!=', 'access')->pluck('permission')->unique()->all())->toBe(['company.manage']);
+            ->and($pages->whereNotIn('key', ['access', 'marketing'])->pluck('permission')->unique()->all())->toBe(['company.manage'])
+            ->and($pages->firstWhere('key', 'marketing')->permission)->toBe('marketing.access');
     });
 });
 

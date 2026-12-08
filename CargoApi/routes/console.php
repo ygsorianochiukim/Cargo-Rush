@@ -1,17 +1,72 @@
 <?php
 
 use App\Domain\Finance\Services\OwnerDocumentEmails;
+use App\Domain\Hr\Models\JobInterview;
 use App\Domain\Marketing\Jobs\PublishMarketingDraft;
 use App\Domain\Marketing\Jobs\ReviseMarketingDraft;
 use App\Domain\Marketing\Jobs\SyncMarketingInsights;
 use App\Domain\Marketing\Models\MarketingDraft;
+use App\Domain\Tenancy\Models\Company;
+use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Str;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Artisan::command('cargo:interviews-import {sqlite : Path to the former Cargo Interview database} {company : Destination company code}', function (Tenant $tenant): int {
+    $path = realpath($this->argument('sqlite'));
+    $company = Company::query()->active()->where('code', $this->argument('company'))->first();
+    if (! $path || ! is_file($path) || ! $company) {
+        $this->error('Provide an existing SQLite file and an active company code.');
+
+        return 1;
+    }
+
+    try {
+        $sqlite = new PDO('sqlite:'.$path, options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $sqlite->exec('PRAGMA query_only = ON');
+        $rows = $sqlite->query('SELECT * FROM interviews');
+        $count = $tenant->use($company, fn () => DB::transaction(function () use ($rows): int {
+            $count = 0;
+            while ($row = $rows->fetch(PDO::FETCH_ASSOC)) {
+                if (! Str::isUuid($row['id'])) {
+                    throw new UnexpectedValueException('Invalid interview identifier.');
+                }
+                $application = json_decode($row['application'], true, flags: JSON_THROW_ON_ERROR);
+                $application['positionTitle'] ??= match ($application['role']) {
+                    'driver' => 'Driver', 'dispatcher' => 'Dispatcher', 'warehouse' => 'Warehouse or helper',
+                    'office' => 'Office and operations', default => $application['role'],
+                };
+                $interview = JobInterview::query()->firstOrNew(['id' => $row['id']], [
+                    'application' => $application,
+                    'questions' => json_decode($row['questions'], true, flags: JSON_THROW_ON_ERROR),
+                    'answers' => json_decode($row['answers'], true, flags: JSON_THROW_ON_ERROR),
+                    'assessment' => $row['assessment'] === null ? null : json_decode($row['assessment'], true, flags: JSON_THROW_ON_ERROR),
+                    'decision' => $row['decision'], 'reviewer_note' => $row['reviewer_note'], 'submitted_at' => $row['submitted_at'],
+                ]);
+                if (! $interview->exists) {
+                    $interview->created_at = $row['created_at'];
+                    $interview->saveOrFail();
+                    $count++;
+                }
+            }
+
+            return $count;
+        }));
+    } catch (Throwable $error) {
+        $this->error('Interview import failed. Check the file, SQLite support, and the CargoApi migrations.');
+
+        return 1;
+    }
+    $this->info("Imported {$count} interviews.");
+
+    return 0;
+})->purpose('Import applications and transcripts from the former Cargo Interview portal');
 
 /*
 |--------------------------------------------------------------------------

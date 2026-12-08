@@ -15,7 +15,7 @@ beforeEach(function (): void {
     $this->seed(PermissionSeeder::class);
     app(CompanyProvisioner::class)->provision($this->company);
     $this->actingAs(User::create([
-        'name' => 'Reel admin', 'email' => 'reels@test.test', 'password' => 'password', 'role' => 'administrator',
+        'name' => 'Reel admin', 'email' => 'reels@test.test', 'password' => 'password', 'role' => 'owner',
     ]));
     AssistantSetting::query()->create(['llm_provider' => 'openai', 'llm_api_key' => 'test-key']);
 });

@@ -25,9 +25,10 @@ API_HOST="${2:-}"
 SPA_HOST="${3:-}"
 MARKETING_HOST="${4:-}"
 SHAREHOLDER_HOST="${5:-}"
+INTERVIEW_HOST="${6:-}"
 
 if [ -z "$ENV_NAME" ] || [ -z "$API_HOST" ] || [ -z "$SPA_HOST" ]; then
-  echo "usage: sudo $0 <staging|production> <api-host> <spa-host> [marketing-host] [shareholder-host]" >&2
+  echo "usage: sudo $0 <staging|production> <api-host> <spa-host> [marketing-host] [shareholder-host] [interview-host]" >&2
   exit 64
 fi
 
@@ -56,11 +57,13 @@ if [ "$ENV_NAME" = production ]; then
   SPA_PORT="${SPA_PORT:-3011}"
   MARKETING_PORT="${MARKETING_PORT:-3012}"
   SHAREHOLDER_PORT="${SHAREHOLDER_PORT:-3013}"
+  INTERVIEW_PORT="${INTERVIEW_PORT:-3014}"
 else
   API_PORT="${API_PORT:-3020}"
   SPA_PORT="${SPA_PORT:-3021}"
   MARKETING_PORT="${MARKETING_PORT:-3022}"
   SHAREHOLDER_PORT="${SHAREHOLDER_PORT:-3023}"
+  INTERVIEW_PORT="${INTERVIEW_PORT:-3024}"
 fi
 
 BIND_ADDR="${BIND_ADDR:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)}"
@@ -130,6 +133,20 @@ if [ -n "$SHAREHOLDER_HOST" ]; then
   shared="$(common_domain_suffix "${SESSION_DOMAIN#.}" "$SHAREHOLDER_HOST")"
   if [[ "$shared" != *.* ]]; then
     echo "Shareholders must share a parent domain with the API and CargoUI for session cookies." >&2
+    exit 78
+  fi
+  SESSION_DOMAIN=".$shared"
+fi
+if [ -n "$INTERVIEW_HOST" ]; then
+  if [[ "$INTERVIEW_HOST" == "$API_HOST" || "$INTERVIEW_HOST" == "$SPA_HOST" ||
+        "$INTERVIEW_HOST" == "$MARKETING_HOST" || "$INTERVIEW_HOST" == "$SHAREHOLDER_HOST" ||
+        ! "$INTERVIEW_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]; then
+    echo "Use a distinct hostname for Interview." >&2
+    exit 78
+  fi
+  shared="$(common_domain_suffix "${SESSION_DOMAIN#.}" "$INTERVIEW_HOST")"
+  if [[ "$shared" != *.* ]]; then
+    echo "Interview must share a parent domain with the API and CargoUI for session cookies." >&2
     exit 78
   fi
   SESSION_DOMAIN=".$shared"
@@ -310,6 +327,7 @@ if [ -f "$ENV_FILE" ]; then
 else
   marketing_origin=""
   shareholder_origin=""
+  interview_origin=""
   stateful_domains="$SPA_HOST"
   if [ -n "$MARKETING_HOST" ]; then
     marketing_origin="https://$MARKETING_HOST"
@@ -319,6 +337,10 @@ else
     shareholder_origin="https://$SHAREHOLDER_HOST"
     stateful_domains="$stateful_domains,$SHAREHOLDER_HOST"
   fi
+  if [ -n "$INTERVIEW_HOST" ]; then
+    interview_origin="https://$INTERVIEW_HOST"
+    stateful_domains="$stateful_domains,$INTERVIEW_HOST"
+  fi
   sed -e "s|__APP_ENV__|$APP_ENV|g" \
       -e "s|__APP_DEBUG__|$APP_DEBUG|g" \
       -e "s|__LOG_LEVEL__|$LOG_LEVEL|g" \
@@ -326,6 +348,7 @@ else
       -e "s|__SPA_HOST__|$SPA_HOST|g" \
       -e "s|__MARKETING_ORIGIN__|$marketing_origin|g" \
       -e "s|__SHAREHOLDER_ORIGIN__|$shareholder_origin|g" \
+      -e "s|__INTERVIEW_ORIGIN__|$interview_origin|g" \
       -e "s|__STATEFUL_DOMAINS__|$stateful_domains|g" \
       -e "s|__SESSION_DOMAIN__|$SESSION_DOMAIN|g" \
       -e "s|__DB_DATABASE__|$DB_DATABASE|g" \
@@ -400,6 +423,9 @@ if [ -n "$MARKETING_HOST" ]; then
 fi
 if [ -n "$SHAREHOLDER_HOST" ]; then
   install_vhost shareholder "$SHAREHOLDER_HOST" spa.conf.template "$SHAREHOLDER_PORT" CargoShareholders
+fi
+if [ -n "$INTERVIEW_HOST" ]; then
+  install_vhost interview "$INTERVIEW_HOST" spa.conf.template "$INTERVIEW_PORT" CargoInterview
 fi
 
 rm -f /etc/nginx/sites-enabled/default
@@ -489,6 +515,9 @@ fi
 if [ -n "$SHAREHOLDER_HOST" ]; then
 echo "       $SHAREHOLDER_HOST -> $BIND_ADDR:$SHAREHOLDER_PORT"
 fi
+if [ -n "$INTERVIEW_HOST" ]; then
+echo "       $INTERVIEW_HOST -> $BIND_ADDR:$INTERVIEW_PORT"
+fi
 echo ""
 echo "     For the Caddy on this box, that is:"
 echo "       $API_HOST {"
@@ -509,6 +538,11 @@ echo "       $SHAREHOLDER_HOST {"
 echo "           reverse_proxy $BIND_ADDR:$SHAREHOLDER_PORT"
 echo "       }"
 fi
+if [ -n "$INTERVIEW_HOST" ]; then
+echo "       $INTERVIEW_HOST {"
+echo "           reverse_proxy $BIND_ADDR:$INTERVIEW_PORT"
+echo "       }"
+fi
 echo "     Caddy issues the certificates itself; there is no certbot step."
 echo ""
 echo "  3. Check $ENV_FILE. DB_PASSWORD is set; MAIL_MAILER is still 'log',"
@@ -522,6 +556,9 @@ echo "       MARKETING_URL = https://$MARKETING_HOST"
 fi
 if [ -n "$SHAREHOLDER_HOST" ]; then
 echo "       SHAREHOLDER_URL = https://$SHAREHOLDER_HOST"
+fi
+if [ -n "$INTERVIEW_HOST" ]; then
+echo "       INTERVIEW_URL = https://$INTERVIEW_HOST"
 fi
 echo ""
 echo "  Session cookie domain for this environment: $SESSION_DOMAIN"
