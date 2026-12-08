@@ -16,8 +16,17 @@ class FinancialStatementService
     /** @return array<string, mixed> */
     public function incomeStatement(?Carbon $from = null, ?Carbon $to = null): array
     {
-        $income = $this->sections(AccountType::Income, $from, $to);
-        $expense = $this->sections(AccountType::Expense, $from, $to);
+        return $this->incomeFromBalances($this->ledger->balances($from, $to), $from, $to);
+    }
+
+    /**
+     * @param  array<string, array{debit: int, credit: int}>  $balances
+     * @return array<string, mixed>
+     */
+    private function incomeFromBalances(array $balances, ?Carbon $from, ?Carbon $to): array
+    {
+        $income = $this->sections(AccountType::Income, $balances);
+        $expense = $this->sections(AccountType::Expense, $balances);
 
         $revenue = $this->sum($income);
         $expenses = $this->sum($expense);
@@ -57,16 +66,17 @@ class FinancialStatementService
     public function balanceSheet(?Carbon $asOf = null): array
     {
         $asOf ??= Carbon::now();
+        $balances = $this->ledger->balances(null, $asOf);
 
-        $assets = $this->sections(AccountType::Asset, null, $asOf);
-        $liabilities = $this->sections(AccountType::Liability, null, $asOf);
-        $equity = $this->sections(AccountType::Equity, null, $asOf);
+        $assets = $this->sections(AccountType::Asset, $balances);
+        $liabilities = $this->sections(AccountType::Liability, $balances);
+        $equity = $this->sections(AccountType::Equity, $balances);
 
         $assetTotal = $this->sum($assets);
         $liabilityTotal = $this->sum($liabilities);
         $equityTotal = $this->sum($equity);
 
-        $earnings = $this->incomeStatement(null, $asOf)['net_income_cents'];
+        $earnings = $this->incomeFromBalances($balances, null, $asOf)['net_income_cents'];
 
         $equityWithEarnings = $equityTotal + $earnings;
 
@@ -90,15 +100,16 @@ class FinancialStatementService
         ];
     }
 
-    /** @return array<int, array<string, mixed>> */
-    private function sections(AccountType $type, ?Carbon $from, ?Carbon $to): array
+    /**
+     * @param  array<string, array{debit: int, credit: int}>  $balances
+     * @return array<int, array<string, mixed>>
+     */
+    private function sections(AccountType $type, array $balances): array
     {
-        $totals = $this->ledger->balances($from, $to);
-
         $groups = [];
 
         foreach (Account::query()->where('type', $type->value)->inChartOrder()->get() as $account) {
-            $balance = $totals[$account->getKey()] ?? ['debit' => 0, 'credit' => 0];
+            $balance = $balances[$account->getKey()] ?? ['debit' => 0, 'credit' => 0];
             $normal = $account->normalBalance();
 
             $signed = $normal->sign(BalanceSide::Debit) * $balance['debit']

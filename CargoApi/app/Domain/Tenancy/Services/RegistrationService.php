@@ -33,12 +33,18 @@ class RegistrationService
 
             $this->provisioner->provision($company);
 
-            $user = $this->tenant->use($company, fn (): User => User::create([
-                'name' => $data->name,
-                'email' => $data->email,
-                'password' => $data->password,
-                'role' => Role::Administrator->value,
-            ]));
+            $user = $this->tenant->use($company, function () use ($data): User {
+                $owner = new User([
+                    'name' => $data->name,
+                    'email' => $data->email,
+                    'password' => $data->password,
+                    'role' => Role::Administrator->value,
+                ]);
+                $owner->portal_access = ['shareholders' => true, 'marketing' => true];
+                $owner->saveOrFail();
+
+                return $owner;
+            });
 
             return ['company' => $company, 'user' => $user];
         });

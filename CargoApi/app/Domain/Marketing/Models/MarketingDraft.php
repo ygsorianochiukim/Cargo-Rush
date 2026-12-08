@@ -25,7 +25,7 @@ class MarketingDraft extends Model
 
     protected $appends = ['has_image'];
 
-    protected $casts = ['content' => 'array', 'trend' => 'array', 'publish_at' => 'immutable_datetime', 'original_publish_at' => 'immutable_datetime', 'archived_at' => 'immutable_datetime',
+    protected $casts = ['content' => 'array', 'trend' => 'array', 'publish_at' => 'immutable_datetime', 'published_at' => 'immutable_datetime', 'original_publish_at' => 'immutable_datetime', 'archived_at' => 'immutable_datetime',
         'campaign_link_clicks' => 'integer', 'facebook_views' => 'integer', 'facebook_clicks' => 'integer'];
 
     public function plan(): BelongsTo

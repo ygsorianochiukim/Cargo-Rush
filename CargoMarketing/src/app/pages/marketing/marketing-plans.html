@@ -22,7 +22,9 @@
     </p>
   }
   <div class="grid gap-4">
-    <app-marketing-connections />
+    @if (identity.can('company.manage')) {
+      <app-marketing-connections />
+    }
     <app-card heading="Discord review" icon="tag">
       <form class="grid gap-3" (ngSubmit)="saveChannel()">
         <app-field

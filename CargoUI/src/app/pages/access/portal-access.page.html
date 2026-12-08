@@ -1,0 +1,61 @@
+<div class="grid gap-4 lg:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
+  <app-card heading="Employee accounts" icon="profile">
+    @if (accounts() === null) {
+      @if (busy()) {
+        <p role="status">Loading accounts…</p>
+      } @else {
+        <p role="alert">{{ error() }}</p>
+        <button type="button" class="mt-2 font-semibold text-cr-blue" (click)="load()">Try again</button>
+      }
+    } @else {
+      <label class="grid gap-1 text-sm font-semibold">
+        Search by name or email
+        <input type="search" class="h-10 rounded-control border border-cr-line px-3 font-normal"
+          [ngModel]="search()" (ngModelChange)="search.set($event)" />
+      </label>
+      <ul class="cr-scroll mt-3 max-h-96 divide-y divide-cr-line">
+        @for (account of results(); track account.id) {
+          <li>
+            <button type="button" class="w-full rounded-control px-3 py-2 text-left hover:bg-cr-tint"
+              [class.bg-cr-tint]="selected()?.id === account.id"
+              [attr.aria-pressed]="selected()?.id === account.id"
+              [disabled]="busy()" (click)="select(account)">
+              <span class="block font-semibold">{{ account.name }}</span>
+              <span class="cr-meta block break-all">{{ account.email }} · {{ account.role }}</span>
+            </button>
+          </li>
+        } @empty {
+          <li class="py-2 text-cr-ink-muted">No matching accounts.</li>
+        }
+      </ul>
+    }
+  </app-card>
+
+  <app-card [heading]="selected()?.name ?? 'Portal permissions'" icon="shield">
+    @if (selected(); as account) {
+      <form class="grid gap-4" (ngSubmit)="save()">
+        @for (portal of portals; track portal.key) {
+          <label class="grid gap-1 text-sm font-semibold">
+            {{ portal.label }}
+            <select class="h-10 rounded-control border border-cr-line px-3 font-normal"
+              [name]="portal.key" [disabled]="busy()" [ngModel]="overrides()[portal.key]"
+              (ngModelChange)="setAccess(portal.key, $event)">
+              <option [ngValue]="null">Use role default</option>
+              <option [ngValue]="true">Grant access</option>
+              <option [ngValue]="false">Remove access</option>
+            </select>
+            <span class="cr-meta font-normal">{{ account.access[portal.key] ? 'Currently allowed' : 'Currently blocked' }}</span>
+          </label>
+        }
+        @if (error()) { <p role="alert" class="text-sm text-cr-red">{{ error() }}</p> }
+        @if (notice()) { <p role="status" class="text-sm text-cr-success">{{ notice() }}</p> }
+        <div>
+          <button type="submit" class="h-10 rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface disabled:opacity-50"
+            [disabled]="busy() || !dirty()">Save portal access</button>
+        </div>
+      </form>
+    } @else {
+      <p class="text-sm text-cr-ink-muted">Select an employee account to manage its portal access.</p>
+    }
+  </app-card>
+</div>

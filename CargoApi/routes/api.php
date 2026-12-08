@@ -22,6 +22,7 @@ use App\Domain\Customer\Controllers\CustomerController;
 use App\Domain\Customer\Controllers\PortalController;
 use App\Domain\Customer\Controllers\ShipperRegistrationController;
 use App\Domain\Dashboard\Controllers\DashboardController;
+use App\Domain\Dashboard\Controllers\ShareholderDashboardController;
 use App\Domain\Delivery\Controllers\DeliveryController;
 use App\Domain\DeveloperTicket\Controllers\DeveloperTicketController;
 use App\Domain\DeveloperTicket\Controllers\TicketRunnerController;
@@ -39,7 +40,9 @@ use App\Domain\Gps\Controllers\GpsController;
 use App\Domain\Hr\Controllers\ApplicantController;
 use App\Domain\Hr\Controllers\ContractController;
 use App\Domain\Hr\Controllers\EmployeeController;
+use App\Domain\Hr\Controllers\InterviewReviewController;
 use App\Domain\Hr\Controllers\PerformanceController;
+use App\Domain\Hr\Controllers\PublicInterviewController;
 use App\Domain\Hr\Controllers\TimeOffController;
 use App\Domain\Identity\Controllers\AccessController;
 use App\Domain\Identity\Controllers\AuthController;
@@ -47,6 +50,7 @@ use App\Domain\Identity\Controllers\DriverLoginController;
 use App\Domain\Identity\Controllers\MeController;
 use App\Domain\Identity\Controllers\NavigationController;
 use App\Domain\Identity\Controllers\PasswordController;
+use App\Domain\Identity\Controllers\PortalAccessController;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Incident\Controllers\DriverIncidentController;
 use App\Domain\Incident\Controllers\IncidentController;
@@ -89,6 +93,7 @@ use App\Domain\Vehicle\Controllers\VehicleController;
 use App\Domain\VirtualOperations\Controllers\OfficePresenceController;
 use App\Domain\VirtualOperations\Controllers\VirtualOperationsController;
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 
 /*
 |--------------------------------------------------------------------------
@@ -103,6 +108,14 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('v1')->group(function (): void {
+    Route::prefix('interview')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)
+        ->middleware('throttle:60,1,interview-public')->group(function (): void {
+            Route::get('positions', [PublicInterviewController::class, 'positions']);
+            Route::put('sessions/{id}', [PublicInterviewController::class, 'begin'])->whereUuid('id')->middleware('throttle:12,1,interview-begin');
+            Route::get('sessions/{id}', [PublicInterviewController::class, 'show'])->whereUuid('id');
+            Route::post('sessions/{id}/answers', [PublicInterviewController::class, 'answer'])->whereUuid('id');
+            Route::post('sessions/{id}/next-question', [PublicInterviewController::class, 'nextQuestion'])->whereUuid('id');
+        });
     Route::get('marketing/click/{id}/{link}', MarketingClickController::class)
         ->whereUlid('id')->whereIn('link', ['website', 'quote', 'messenger'])
         ->middleware(['signed:relative', 'throttle:240,1'])->name('marketing.click');
@@ -252,6 +265,14 @@ Route::prefix('v1')->group(function (): void {
      * after the other two; see `bootstrap/app.php`.
      */
     Route::middleware(['auth:sanctum', 'tenant', RestrictAssistantWrites::class, 'bindings'])->group(function (): void {
+        Route::prefix('interview')->group(function (): void {
+            Route::get('review', [InterviewReviewController::class, 'index'])->middleware('permission:hr.view');
+            Route::get('review/{id}', [InterviewReviewController::class, 'show'])->whereUuid('id')->middleware('permission:hr.view');
+            Route::post('review/{id}/decision', [InterviewReviewController::class, 'decide'])->whereUuid('id')->middleware('permission:hr.manage');
+            Route::post('review/{id}/assessment', [InterviewReviewController::class, 'assess'])->whereUuid('id')->middleware('permission:hr.manage');
+            Route::get('configuration', [InterviewReviewController::class, 'settings'])->middleware('permission:company.manage');
+            Route::put('configuration', [InterviewReviewController::class, 'saveSettings'])->middleware('permission:company.manage');
+        });
 
         // The two endpoints that make the shell data-driven (section 7.2, 7.3).
         Route::get('me', MeController::class);
@@ -267,8 +288,17 @@ Route::prefix('v1')->group(function (): void {
             Route::patch('products/{product}', [EmartController::class, 'updateProduct']);
         });
         Route::put('me/developer-access', [MeController::class, 'updateDeveloperAccess']);
+        Route::middleware('permission:'.Permission::DEVELOPER_ACCESS)->group(function (): void {
+            Route::get('access/portals', [PortalAccessController::class, 'index']);
+            Route::put('access/portals/{accountId}', [PortalAccessController::class, 'update'])->whereNumber('accountId');
+        });
         Route::get('navigation', NavigationController::class);
         Route::post('me/office-presence', OfficePresenceController::class);
+
+        Route::get('shareholders/dashboard', [ShareholderDashboardController::class, 'show'])
+            ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
+        Route::put('shareholders/register', [ShareholderDashboardController::class, 'updateRegister'])
+            ->middleware(['permission:'.Permission::SHAREHOLDERS_ACCESS, 'permission:company.manage']);
 
         /* ------------------------------------------------------ Operations */
 
@@ -1268,7 +1298,7 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('logo', [CompanyController::class, 'destroyLogo']);
         });
 
-        Route::prefix('marketing')->middleware('permission:company.manage')->group(function (): void {
+        Route::prefix('marketing')->middleware('permission:'.Permission::MARKETING_ACCESS)->group(function (): void {
             Route::get('/', [MarketingController::class, 'index']);
             Route::get('overview', [MarketingController::class, 'overview']);
             Route::get('analytics', MarketingAnalyticsController::class);

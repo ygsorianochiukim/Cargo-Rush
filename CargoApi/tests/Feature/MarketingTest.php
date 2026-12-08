@@ -36,6 +36,7 @@ beforeEach(function (): void {
         'name' => 'Marketing Admin', 'email' => 'marketing@test.test',
         'password' => 'password', 'role' => 'administrator',
     ]);
+    $this->admin->forceFill(['portal_access' => ['marketing' => true]])->save();
     $this->actingAs($this->admin);
     $this->brand = [
         'mission' => 'Make hauling easy for local businesses.',
@@ -616,7 +617,7 @@ it('scopes brand and drafts to the signed-in company', function (): void {
     app(CompanyProvisioner::class)->provision($other);
     $otherAdmin = $this->asCompany($other, fn () => User::create([
         'name' => 'Other Admin', 'email' => 'other-marketing@test.test',
-        'password' => 'password', 'role' => 'administrator',
+        'password' => 'password', 'role' => 'owner',
     ]));
 
     $this->actingAs($otherAdmin)->getJson('/api/v1/marketing')->assertOk()
@@ -1017,7 +1018,7 @@ it('attributes submitted quotes and Messenger messages to a published post only 
     $otherAdmin = $this->asCompany($other, function () use ($other): User {
         app(CompanyProvisioner::class)->provision($other);
 
-        return User::create(['name' => 'Other Admin', 'email' => 'other-leads@test.test', 'password' => 'password', 'role' => 'administrator']);
+        return User::create(['name' => 'Other Admin', 'email' => 'other-leads@test.test', 'password' => 'password', 'role' => 'owner']);
     });
     $this->actingAs($otherAdmin)->getJson($leadUrl)->assertNotFound();
     $this->getJson($allLeads)->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.total', 0);
@@ -1059,7 +1060,7 @@ it('creates and follows up on leads within the current company', function (): vo
     $otherAdmin = $this->asCompany($other, function () use ($other): User {
         app(CompanyProvisioner::class)->provision($other);
 
-        return User::create(['name' => 'Other Admin', 'email' => 'follow-up@test.test', 'password' => 'password', 'role' => 'administrator']);
+        return User::create(['name' => 'Other Admin', 'email' => 'follow-up@test.test', 'password' => 'password', 'role' => 'owner']);
     });
     $this->actingAs($otherAdmin)->patchJson($path.'/'.$id, ['status' => 'lost'])->assertNotFound();
     $this->getJson($path.'?search=maria')->assertOk()->assertJsonCount(0, 'data');
@@ -1096,7 +1097,7 @@ it('saves, previews, replaces and removes an image on a marketing draft', functi
     app(CompanyProvisioner::class)->provision($other);
     $otherAdmin = $this->asCompany($other, fn () => User::create([
         'name' => 'Other Image Admin', 'email' => 'other-image@test.test',
-        'password' => 'password', 'role' => 'administrator',
+        'password' => 'password', 'role' => 'owner',
     ]));
     $this->actingAs($otherAdmin)->get($path.'/image')->assertNotFound();
 

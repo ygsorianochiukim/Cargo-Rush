@@ -36,6 +36,7 @@ class MeResource extends ApiResource
             'role_label' => $this->roleLabel(),
             'avatar_url' => $this->avatar_url,
             'permissions' => $this->permissions(),
+            'portal_access' => $this->portalAccess(),
             'can_edit_developer_access' => $this->canEditOwnDeveloperAccess(),
             'developer_access' => (bool) $this->developer_access,
             'can_access_virtual_operations' => $this->canAccessVirtualOperations(),

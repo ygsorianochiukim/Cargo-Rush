@@ -49,6 +49,7 @@ jobs:
             CargoUI/package-lock.json
             CargoMarketing/package-lock.json
             CargoShareholders/package-lock.json
+            CargoInterview/package-lock.json
 
       # --no-dev is the point: Pest, Pint, Faker and Pail have no business on a
       # server. --optimize-autoloader builds a classmap so PHP is not stat-ing
@@ -99,6 +100,14 @@ jobs:
           npm ci
           npm run build -- --configuration "$NG_CONFIG"
 
+      - name: Build CargoInterview
+        working-directory: CargoInterview
+        env:
+          NG_CONFIG: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+        run: |
+          npm ci
+          npm run build -- --configuration "$NG_CONFIG"
+
       # The Discord assistant ships with its own Node runtime: the official
       # linux-x64 build, which targets an old glibc and so runs on any current
       # Ubuntu, unlike the runner's own binary. The server installs nothing.
@@ -124,7 +133,7 @@ jobs:
       - name: Assemble release payload
         run: |
           set -euo pipefail
-          mkdir -p release/CargoApi release/CargoUI release/CargoMarketing release/CargoShareholders release/bin release/discord-bot
+          mkdir -p release/CargoApi release/CargoUI release/CargoMarketing release/CargoShareholders release/CargoInterview release/bin release/discord-bot
 
           rsync -a \
             --exclude='.git' \
@@ -147,6 +156,7 @@ jobs:
           cp -r CargoUI/dist/CargoUI/browser release/CargoUI/browser
           cp -r CargoMarketing/dist/CargoMarketing/browser release/CargoMarketing/browser
           cp -r CargoShareholders/dist/CargoShareholders/browser release/CargoShareholders/browser
+          cp -r CargoInterview/dist/CargoInterview/browser release/CargoInterview/browser
 
           cp -r discord-bot/dist discord-bot/node_modules discord-bot/bin discord-bot/package.json release/discord-bot/
 
@@ -242,6 +252,7 @@ jobs:
           API_URL: ${{ vars.API_URL }}
           MARKETING_URL: ${{ vars.MARKETING_URL }}
           SHAREHOLDER_URL: ${{ vars.SHAREHOLDER_URL }}
+          INTERVIEW_URL: ${{ vars.INTERVIEW_URL }}
           MARKETING_FACEBOOK_TEST_PAGE_TOKEN: ${{ secrets.MARKETING_FACEBOOK_TEST_PAGE_TOKEN }}
           MARKETING_DISCORD_REVIEWER_ID: ${{ vars.MARKETING_DISCORD_REVIEWER_ID }}
           ENV_OVERRIDES: ${{ secrets.ENV_OVERRIDES }}
@@ -253,6 +264,8 @@ jobs:
           marketing_host="${marketing_origin#https://}"
           shareholder_origin="${SHAREHOLDER_URL%/}"
           shareholder_host="${shareholder_origin#https://}"
+          interview_origin="${INTERVIEW_URL%/}"
+          interview_host="${interview_origin#https://}"
           origins_regex='^https://[a-z0-9A-Z.-]+(:[0-9]+)?$'
           if [[ ! "${APP_URL%/}" =~ $origins_regex ]]; then
             echo "::error::APP_URL must be an HTTPS origin."
@@ -273,12 +286,20 @@ jobs:
             echo "::error::SHAREHOLDER_URL must be a distinct HTTPS origin."
             exit 1
           fi
+          if [[ -n "$interview_origin" ]] && {
+            [[ ! "$interview_origin" =~ $origins_regex ]] ||
+            [[ "${interview_host%%:*}" == "${api_host%%:*}" || "${interview_host%%:*}" == "${spa_host%%:*}" ||
+               "${interview_host%%:*}" == "${marketing_host%%:*}" || "${interview_host%%:*}" == "${shareholder_host%%:*}" ]];
+          }; then
+            echo "::error::INTERVIEW_URL must be a distinct HTTPS origin."
+            exit 1
+          fi
 
           # Find the parent domain the API and enabled SPAs share.
           stateful="$spa_host"
           session_domain=null
           portal_hosts=()
-          for host in "$marketing_host" "$shareholder_host"; do
+          for host in "$marketing_host" "$shareholder_host" "$interview_host"; do
             if [ -n "$host" ]; then
               stateful="$stateful,$host"
               portal_hosts+=("$host")
@@ -308,6 +329,7 @@ jobs:
             echo "FRONTEND_URL=${APP_URL%/}"
             echo "MARKETING_URL=$marketing_origin"
             echo "SHAREHOLDER_URL=$shareholder_origin"
+            echo "INTERVIEW_URL=$interview_origin"
             echo "SANCTUM_STATEFUL_DOMAINS=$stateful"
             echo "SESSION_DOMAIN=$session_domain"
             if [ -n "$MARKETING_FACEBOOK_TEST_PAGE_TOKEN" ]; then
@@ -368,6 +390,7 @@ jobs:
             sed -i -E 's|name=\"cargo-marketing-origin\" content(=\"\")?>|name=\"cargo-marketing-origin\" content=\"${MARKETING_URL%/}\">|' CargoUI/browser/index.html
             sed -i -E 's|name=\"cargo-app-origin\" content(=\"\")?>|name=\"cargo-app-origin\" content=\"${APP_URL%/}\">|' CargoMarketing/browser/index.html
             sed -i -E 's|name=\"cargo-app-origin\" content(=\"\")?>|name=\"cargo-app-origin\" content=\"${APP_URL%/}\">|' CargoShareholders/browser/index.html
+            sed -i -E 's|name=\"cargo-app-origin\" content(=\"\")?>|name=\"cargo-app-origin\" content=\"${APP_URL%/}\">|' CargoInterview/browser/index.html
             grep -Fq 'name=\"cargo-marketing-origin\" content=\"${MARKETING_URL%/}\"' CargoUI/browser/index.html
             grep -Fq 'name=\"cargo-app-origin\" content=\"${APP_URL%/}\"' CargoMarketing/browser/index.html
             grep -Fq 'name=\"cargo-app-origin\" content=\"${APP_URL%/}\"' CargoShareholders/browser/index.html
@@ -380,6 +403,7 @@ jobs:
           API_URL: ${{ vars.API_URL }}
           MARKETING_URL: ${{ vars.MARKETING_URL }}
           SHAREHOLDER_URL: ${{ vars.SHAREHOLDER_URL }}
+          INTERVIEW_URL: ${{ vars.INTERVIEW_URL }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
@@ -387,6 +411,7 @@ jobs:
           API_URL="${API_URL%/}"
           MARKETING_URL="${MARKETING_URL%/}"
           SHAREHOLDER_URL="${SHAREHOLDER_URL%/}"
+          INTERVIEW_URL="${INTERVIEW_URL%/}"
 
           # Laravel's health endpoint, registered by `health: '/up'` in
           # bootstrap/app.php. A 200 means PHP booted and read its config cache.
@@ -429,4 +454,10 @@ jobs:
             [[ "$shareholder_body" == *"<app-shareholders-root"* ]] || fail "Shareholders did not return its Angular shell"
             [[ "$shareholder_body" == *"name=\"cargo-app-origin\" content=\"$APP_URL\""* ]] || fail "Shareholders is missing the account recovery origin"
             check_cors "$SHAREHOLDER_URL"
+          fi
+          if [ -n "$INTERVIEW_URL" ]; then
+            interview_body=$(curl -fsS --retry 3 --retry-delay 5 "$INTERVIEW_URL/review")
+            [[ "$interview_body" == *"<app-root"* ]] || fail "Interview did not return its Angular shell"
+            [[ "$interview_body" == *"name=\"cargo-app-origin\" content=\"$APP_URL\""* ]] || fail "Interview is missing the account recovery origin"
+            check_cors "$INTERVIEW_URL"
           fi

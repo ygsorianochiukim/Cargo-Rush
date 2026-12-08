@@ -1,0 +1,61 @@
+export interface ReportRange {
+  from: string;
+  to: string;
+}
+
+export interface AccountGroup {
+  group: string;
+  total_cents: number;
+  accounts: { id: string; code: string; name: string; balance_cents: number }[];
+}
+
+export interface AccountSection {
+  groups: AccountGroup[];
+  total_cents: number;
+}
+
+export interface Shareholding {
+  name: string;
+  shares: number;
+}
+
+export interface ShareRegister {
+  version: number;
+  holdings: Shareholding[];
+  updated_at: string | null;
+  total_shares: number;
+}
+
+export interface ShareholderDashboard {
+  today: string;
+  income: {
+    range: ReportRange;
+    revenue: AccountSection;
+    expenses: AccountSection;
+    cost_of_services_cents: number | null;
+    gross_profit_cents: number | null;
+    net_income_cents: number;
+    gross_margin_pct: number | null;
+    net_margin_pct: number | null;
+  };
+  previous: {
+    range: ReportRange;
+    revenue_cents: number;
+    expenses_cents: number;
+    gross_profit_cents: number | null;
+    net_income_cents: number;
+  };
+  balance_sheet: {
+    as_of: string;
+    assets: AccountSection;
+    liabilities: AccountSection;
+    equity: AccountSection & { earnings_not_closed_cents: number };
+    balanced: boolean;
+  };
+  billing: {
+    billed_cents: number;
+    collected_cents: number;
+    supplier_payments_cents: number;
+  };
+  share_register: ShareRegister;
+}
