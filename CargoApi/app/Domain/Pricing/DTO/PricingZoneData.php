@@ -20,6 +20,7 @@ final class PricingZoneData extends Data
         public readonly ?string $notes = null,
         /** @var array<int, array<string, mixed>>|null */
         public readonly ?array $brackets = null,
+        public readonly ?string $truck_category_id = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -38,6 +39,7 @@ final class PricingZoneData extends Data
             status: isset($attributes['status']) ? StatusValue::from($attributes['status']) : null,
             notes: $attributes['notes'] ?? null,
             brackets: isset($attributes['brackets']) ? (array) $attributes['brackets'] : null,
+            truck_category_id: $attributes['truck_category_id'] ?? null,
         );
     }
 
@@ -52,6 +54,7 @@ final class PricingZoneData extends Data
             'position' => $this->position,
             'status' => $this->status?->value,
             'notes' => $this->notes,
+            'truck_category_id' => $this->truck_category_id,
         ];
     }
 }

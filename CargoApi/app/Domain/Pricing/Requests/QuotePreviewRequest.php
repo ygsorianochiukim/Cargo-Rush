@@ -13,6 +13,8 @@ class QuotePreviewRequest extends ApiFormRequest
     public function rules(): array
     {
         $hasRoute = $this->hasAny(['origin', 'destination']);
+        $category = $this->input('truck_category_id');
+        $category = is_string($category) ? $category : null;
 
         return [
             'distance_m' => ['sometimes', 'integer', 'min:0'],
@@ -24,6 +26,7 @@ class QuotePreviewRequest extends ApiFormRequest
             'destination.lat' => [Rule::requiredIf($hasRoute), 'numeric', 'between:-90,90'],
             'destination.lng' => [Rule::requiredIf($hasRoute), 'numeric', 'between:-180,180'],
             'weight_kg' => ['sometimes', 'integer', 'min:0'],
+            'drop_count' => ['sometimes', 'integer', 'between:1,1000'],
             'trip_type' => ['sometimes', Rule::in(['normal', 'stock_transfer', 'special'])],
 
             'truck_category_id' => [
@@ -44,9 +47,15 @@ class QuotePreviewRequest extends ApiFormRequest
                 'nullable', 'string',
                 Rule::exists('pricing_zones', 'id')
                     ->where('company_id', app(Tenant::class)->id())
+                    ->where(fn ($query) => $query->whereNull('truck_category_id')->orWhere('truck_category_id', $category))
                     ->whereNull('deleted_at'),
             ],
         ];
+    }
+
+    public function messages(): array
+    {
+        return ['pricing_zone_id.exists' => 'Choose a pricing zone for the selected truck class.'];
     }
 
     public function distanceMetres(): int

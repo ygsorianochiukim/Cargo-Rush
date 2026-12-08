@@ -15,13 +15,21 @@ it('offers a newly added owner when creating or editing a vehicle', async () => 
     trip_ticket_email: 'tickets@example.com', trip_ticket_cc_email: 'dispatch@example.com',
     billing_email: 'billing@example.com', billing_cc_email: 'accounting@example.com' };
   const vehicle = { id: 'truck', plate: 'NCR 4412', model: 'Isuzu', arrangement: 'owned', status: 'available',
-    capacity_kg: 4000, registration_no: 'LTO-4412', odometer_km: 120000, next_service_km: 0, km_to_service: -120000 };
+    capacity_kg: 4000, registration_no: 'LTO-4412', odometer_km: 120000, next_service_km: 0, km_to_service: -120000,
+    truck_category_id: 'old-type', truck_size_id: 'old-size' };
   const vehicleUpdate = vi.fn(() => of(vehicle));
   const empty = () => of({ data: [] });
   TestBed.configureTestingModule({ providers: [
     { provide: VehicleService, useValue: { list: () => of({ data: [vehicle] }), owners: empty, update: vehicleUpdate } },
     { provide: IdentityService, useValue: { can: () => true } },
-    { provide: RateCardService, useValue: { truckCategories: empty, truckSizes: empty } },
+    { provide: RateCardService, useValue: {
+      truckCategories: () => of({ data: [
+        { id: 'flatbed', name: 'Flatbed', status: 'active' }, { id: 'old-type', name: 'Old type', status: 'inactive' },
+      ] }),
+      truckSizes: () => of({ data: [
+        { id: 'trailer', name: 'Trailer', cbm: 60, status: 'active' }, { id: 'old-size', name: 'Old size', cbm: 18, status: 'inactive' },
+      ] }),
+    } },
     { provide: DriverService, useValue: { list: empty } },
     { provide: TruckerService, useValue: { createOwner: () => of(owner) } },
   ] });
@@ -58,11 +66,20 @@ it('offers a newly added owner when creating or editing a vehicle', async () => 
     expect(field?.options?.('')).toContainEqual({ value: owner.id, label: 'Ana Reyes · Reyes Hauling · 09171234567' });
   }
   const spec = dialog.spec()!;
+  for (const [key, active, archived] of [
+    ['truck_category_id', 'flatbed', 'old-type'], ['truck_size_id', 'trailer', 'old-size'],
+  ]) {
+    const options = spec.fields.find((field) => field.key === key)?.options;
+    expect(options?.('').map(({ value }) => value)).toEqual([active]);
+    expect(options?.(archived).map(({ value }) => value)).toEqual([active, archived]);
+  }
   spec.save(spec.toPayload({ ...spec.toForm?.(vehicle), owner_trucker_id: owner.id }), vehicle.id).subscribe();
   expect(spec.toForm?.(vehicle)['next_service_km']).toBe('');
   expect(vehicleUpdate).toHaveBeenCalledWith(vehicle.id, expect.objectContaining({
     plate: vehicle.plate,
     next_service_km: 0,
     owner_trucker_id: owner.id,
+    truck_category_id: 'old-type',
+    truck_size_id: 'old-size',
   }));
 });

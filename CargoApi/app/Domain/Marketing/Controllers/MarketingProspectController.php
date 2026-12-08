@@ -26,6 +26,8 @@ use Throwable;
 
 class MarketingProspectController extends ApiController
 {
+    private const OUTREACH_EMAIL = 'cargorush.ssrvices@gmail.com';
+
     public function index(Request $request, Tenant $tenant, GmailSentHistory $gmail): JsonResponse
     {
         $enabled = $this->enabled($tenant);
@@ -127,7 +129,7 @@ class MarketingProspectController extends ApiController
         abort_unless($this->enabled($tenant), 403);
         abort_unless($gmail->enabled(), 503, 'Connect the Cargo Rush Gmail mailbox to check messages sent outside Prospecting.');
         abort_if($prospect->email === null, 422, 'Save a published company inbox before checking Gmail Sent.');
-        $found = $prospect->sent_at !== null || $this->checkMailbox($tenant, $prospect, $prospect->email, $gmail);
+        $found = $prospect->sent_at !== null || $this->checkMailbox($prospect, $prospect->email, $gmail);
 
         return $this->payload(['found' => $found, 'prospect' => $prospect->refresh()->toArray()]);
     }
@@ -140,7 +142,7 @@ class MarketingProspectController extends ApiController
         $request->validate(['approved' => ['required', 'accepted'], 'email' => ['required']]);
         $message = $this->message($request, $prospect, $agent);
         abort_unless($prospect->status === 'draft', 409, 'This prospect has already been processed or another send is in progress.');
-        if ($gmail->enabled() && $this->checkMailbox($tenant, $prospect, $message['email'], $gmail)) {
+        if ($gmail->enabled() && $this->checkMailbox($prospect, $message['email'], $gmail)) {
             abort(409, 'Gmail Sent already contains a message to this company inbox.');
         }
         $claimed = Cache::lock('marketing-outreach:'.$tenant->id(), 10)->get(function () use ($prospect, $message): bool {
@@ -157,7 +159,7 @@ class MarketingProspectController extends ApiController
             ."\n\nIf you’d prefer not to receive further emails, reply with “unsubscribe”.";
         try {
             $sent = Mail::mailer($mailer)->raw($body, fn (Message $mail) => $mail
-                ->to($message['email'])->replyTo($contact['email'])->subject($message['subject']));
+                ->to($message['email'])->replyTo(self::OUTREACH_EMAIL)->subject($message['subject']));
             if ($sent === null) {
                 throw new RuntimeException('Mail delivery was not confirmed.');
             }
@@ -178,10 +180,9 @@ class MarketingProspectController extends ApiController
             && MarketingContact::forCompany($tenant->company()) !== null;
     }
 
-    private function checkMailbox(Tenant $tenant, MarketingProspect $prospect, string $email, GmailSentHistory $gmail): bool
+    private function checkMailbox(MarketingProspect $prospect, string $email, GmailSentHistory $gmail): bool
     {
-        $contact = MarketingContact::forCompany($tenant->company());
-        $sentAt = $gmail->lastSentTo($email, $contact['email']);
+        $sentAt = $gmail->lastSentTo($email, self::OUTREACH_EMAIL);
         if ($sentAt === null) {
             return false;
         }

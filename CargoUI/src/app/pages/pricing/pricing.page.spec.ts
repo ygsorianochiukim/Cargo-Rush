@@ -103,12 +103,26 @@ function mount(sizes: unknown[] = [], categories: unknown[] = [], zones = ZONES)
 }
 
 describe('the rate card editor', () => {
+  it('assigns a band to a truck class while keeping its size rates', () => {
+    const { el, fixture, update } = mount([], [{ id: 'cold', name: 'Reefer', status: 'active' }]);
+    const classField = el.querySelector<HTMLSelectElement>('form select[formcontrolname="truck_category_id"]')!;
+    classField.value = 'cold';
+    classField.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    fixture.componentInstance['save']();
+
+    expect(update).toHaveBeenCalledWith('a1', expect.objectContaining({
+      truck_category_id: 'cold',
+      brackets: [expect.objectContaining({ truck_category_id: null, base_cents: 416_500 })],
+    }));
+  });
+
   it('allows choosing the same truck class before picking a different size', () => {
     const { el, fixture, update } = mount([
       { id: 'small', name: 'Small Truck', cbm: 17, status: 'active' },
       { id: 'standard', name: 'Standard Truck', cbm: 28, status: 'active' },
       { id: 'ten', name: '10 Wheeler', cbm: 54, status: 'active' },
-    ], [{ id: 'dry', name: 'Dry Goods' }]);
+    ], [{ id: 'dry', name: 'Dry Goods', status: 'active' }]);
     const choose = (select: HTMLSelectElement, value: string) => {
       select.value = value;
       select.dispatchEvent(new Event('change'));

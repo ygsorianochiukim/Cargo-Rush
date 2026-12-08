@@ -12,6 +12,7 @@ import {
   PricingZonePayload,
   QuoteBreakdown,
   QuoteRequest,
+  QuoteSettings,
   TruckCategory,
   TruckCategoryPayload,
   TruckSize,
@@ -49,6 +50,14 @@ export class PricingService {
 
   quote(request: QuoteRequest): Observable<QuoteBreakdown> {
     return this.api.post<QuoteBreakdown>('pricing/quote', request);
+  }
+
+  quoteSettings(): Observable<QuoteSettings> {
+    return this.api.get<QuoteSettings>('pricing/quote-settings');
+  }
+
+  saveQuoteSettings(settings: QuoteSettings): Observable<QuoteSettings> {
+    return this.api.put<QuoteSettings>('pricing/quote-settings', settings);
   }
 }
 

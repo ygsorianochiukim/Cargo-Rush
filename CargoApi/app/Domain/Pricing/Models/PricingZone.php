@@ -18,7 +18,7 @@ class PricingZone extends Model
 
     protected $fillable = [
         'name', 'code', 'min_km', 'max_km', 'diesel_baseline_cents',
-        'position', 'status', 'notes',
+        'position', 'status', 'notes', 'truck_category_id',
     ];
 
     protected function casts(): array

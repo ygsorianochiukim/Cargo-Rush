@@ -767,7 +767,7 @@ it('reviews individual Discord days and publishes them immediately or at their s
     $settings = ['page_id' => $page, 'reviewer_id' => $reviewer];
     $credential = [...$settings, 'page_access_token' => 'test-page-token'];
     $this->getJson('/api/v1/marketing/plans')->assertOk()
-        ->assertJsonPath('data.contact.email', 'cargorush.ssrvices@gmail.com')
+        ->assertJsonPath('data.contact.email', 'cargorush.services@gmail.com')
         ->assertJsonPath('data.contact.website', 'https://www.cargorush-logistics.com/')
         ->assertJsonPath('data.publishing.publish_time', '09:00')
         ->assertJsonPath('data.publishing.enabled', false);
@@ -793,14 +793,14 @@ it('reviews individual Discord days and publishes them immediately or at their s
     expect($first->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-05 08:30')
         ->and($second->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-06 08:30');
     Http::assertSent(fn (Request $request): bool => $request->url() === $discordUrl
-        && str_contains($request->body(), 'cargorush.ssrvices@gmail.com')
+        && str_contains($request->body(), 'cargorush.services@gmail.com')
         && str_contains($request->body(), '09175407488')
         && str_contains($request->body(), "marketing:{$first->id}:1:confirm")
         && str_contains($request->body(), "marketing:{$first->id}:1:post_now")
         && str_contains($request->body(), "marketing:{$first->id}:1:reject")
         && str_contains($request->body(), "marketing:{$first->id}:1:retry"));
     $originalImage = $third->image_path;
-    $legacyImage = str_replace('-layout4-trucking-panel-contact.jpg', '-layout3-trucking-panel-contact.jpg', $originalImage);
+    $legacyImage = str_replace('-contact-v2.jpg', '-contact.jpg', $originalImage);
     Storage::disk('local')->move($originalImage, $legacyImage);
     $third->forceFill(['image_path' => $legacyImage])->saveOrFail();
     $image = $this->get('/api/v1/marketing/drafts/'.$third->id.'/image')->assertOk()->streamedContent();
@@ -840,7 +840,7 @@ it('reviews individual Discord days and publishes them immediately or at their s
     expect($second->refresh()->topic)->toBe('Securely loading pallets')
         ->and($second->review_status)->toBe('pending')
         ->and($second->review_revision)->toBe(2)
-        ->and($second->image_path)->toEndWith('day-2-v2-layout4-trucking-panel-contact.jpg')
+        ->and($second->image_path)->toEndWith('day-2-v2-layout4-trucking-panel-contact-v2.jpg')
         ->and($second->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-06 08:30');
     expect(MarketingDraft::query()->findOrFail($drafts[2]['id'])->topic)->toBe('Idea 3');
     Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.openai.com/v1/chat/completions'
@@ -871,9 +871,9 @@ it('reviews individual Discord days and publishes them immediately or at their s
         && str_contains($request->body(), 'Request a quote: https://www.cargorush-logistics.com/quote?utm_source=facebook')
         && str_contains($request->body(), 'utm_content='.$third->id)
         && ! str_contains($request->body(), '/marketing/click/')
-        && str_contains($request->body(), 'cargorush.ssrvices@gmail.com')
+        && str_contains($request->body(), 'cargorush.services@gmail.com')
         && str_contains($request->body(), '09175407488')
-        && str_contains($request->body(), 'zone 1c, regency road, iponan, cagayan de oro city'));
+        && str_contains($request->body(), 'Zone 1C, Regency Road, Iponan, Cagayan de Oro City'));
     expect($third->refresh()->campaign_link_clicks)->toBeNull();
     $third->forceFill(['campaign_link_clicks' => 0])->saveOrFail();
     $websiteLink = app(MarketingLeadTracking::class)->clickUrl($third, 'website');

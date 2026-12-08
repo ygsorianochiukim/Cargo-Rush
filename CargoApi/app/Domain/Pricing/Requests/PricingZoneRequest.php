@@ -35,6 +35,10 @@ class PricingZoneRequest extends ApiFormRequest
 
             'min_km' => [$required, 'integer', 'min:0', 'max:100000'],
             'max_km' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'truck_category_id' => [
+                'nullable', 'string',
+                Rule::exists('truck_categories', 'id')->where('company_id', app(Tenant::class)->id())->whereNull('deleted_at'),
+            ],
 
             'diesel_baseline_cents' => ['nullable', 'integer', 'min:1'],
             'position' => ['sometimes', 'integer', 'min:0', 'max:999'],
@@ -85,7 +89,14 @@ class PricingZoneRequest extends ApiFormRequest
             }
 
             $seen = [];
-            $existingSizes = $this->route('zone')?->brackets()->pluck('truck_size_id', 'id');
+            $zone = $this->route('zone');
+            $class = $validator->errors()->has('truck_category_id') ? null : $this->input('truck_category_id', $zone?->truck_category_id);
+            if ($class !== null && ! $this->has('brackets') && $class !== $zone?->truck_category_id
+                && $zone?->brackets()->where('truck_category_id', '!=', $class)->exists()) {
+                $validator->errors()->add('truck_category_id', 'Move the rates for other truck classes to their own zones first.');
+            }
+
+            $existingSizes = $zone?->brackets()->pluck('truck_size_id', 'id');
 
             foreach ((array) $this->input('brackets', []) as $i => $bracket) {
                 if (! is_array($bracket) || $validator->errors()->hasAny(["brackets.{$i}.id", "brackets.{$i}.truck_category_id", "brackets.{$i}.truck_size_id"])) {
@@ -93,7 +104,11 @@ class PricingZoneRequest extends ApiFormRequest
                 }
 
                 $size = array_key_exists('truck_size_id', $bracket) ? $bracket['truck_size_id'] : $existingSizes?->get($bracket['id'] ?? '');
-                $key = ($bracket['truck_category_id'] ?? '*').'|'.($size ?? '*');
+                $rateClass = $bracket['truck_category_id'] ?? null;
+                if ($class !== null && $rateClass !== null && $class !== $rateClass) {
+                    $validator->errors()->add("brackets.{$i}.truck_category_id", 'This rate must use the truck class assigned to the zone.');
+                }
+                $key = ($class ?? $rateClass ?? '*').'|'.($size ?? '*');
 
                 if (isset($seen[$key])) {
                     $validator->errors()->add(

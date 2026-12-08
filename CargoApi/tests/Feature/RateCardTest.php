@@ -125,6 +125,66 @@ describe('the band editor', function (): void {
 });
 
 describe('quoting from a band', function (): void {
+    it('keeps each truck class in its own distance zones and preserves shared rates for other classes', function (): void {
+        $dry = TruckCategory::create(['key' => 'zone-dry-test', 'name' => 'Dry class']);
+        $reefer = TruckCategory::create(['key' => 'zone-reefer-test', 'name' => 'Reefer class']);
+        $flatbed = TruckCategory::create(['key' => 'zone-flat-test', 'name' => 'Flatbed class']);
+        $shared = ($this->createBand)()->assertCreated()->json('data.id');
+        $cold = ($this->createBand)([
+            'name' => 'Cold zone', 'code' => 'COLD', 'truck_category_id' => $reefer->id,
+            'max_km' => 21, 'brackets' => [['label' => 'Cold', 'base_cents' => 920_000]],
+        ])->assertCreated()->assertJsonPath('data.truck_category_id', $reefer->id)->json('data.id');
+        $dryZone = ($this->createBand)([
+            'name' => 'Dry zone', 'code' => 'DRY', 'truck_category_id' => $dry->id,
+            'brackets' => [['label' => 'Dry', 'base_cents' => 550_000]],
+        ])->assertCreated()->json('data.id');
+
+        ($this->quote)(['distance_km' => 15, 'truck_category_id' => $reefer->id])->assertOk()
+            ->assertJsonPath('data.zone.id', $cold)->assertJsonPath('data.cents', 920_000)
+            ->assertJsonCount(0, 'data.zone_alternatives');
+        ($this->quote)(['distance_km' => 30, 'truck_category_id' => $reefer->id])->assertOk()
+            ->assertJsonPath('data.needs_zone', true);
+        ($this->quote)(['distance_km' => 30, 'truck_category_id' => $dry->id])->assertOk()
+            ->assertJsonPath('data.zone.id', $dryZone);
+        ($this->quote)(['distance_km' => 30, 'truck_category_id' => $flatbed->id])->assertOk()
+            ->assertJsonPath('data.zone.id', $shared);
+        ($this->quote)(['distance_km' => 30, 'truck_category_id' => $dry->id, 'pricing_zone_id' => $cold])
+            ->assertUnprocessable()->assertJsonValidationErrors('pricing_zone_id');
+        ($this->quote)(['distance_km' => 30, 'truck_category_id' => $reefer->id, 'pricing_zone_id' => $cold])
+            ->assertOk()->assertJsonPath('data.zone.id', $cold)->assertJsonPath('data.zone_pinned', true);
+    });
+
+    it('adds the saved fee for each delivery after the first and includes it in VAT', function (): void {
+        ($this->createBand)()->assertCreated();
+        $path = '/api/v1/pricing/quote-settings';
+        $this->getJson($path)->assertOk()->assertJsonPath('data.additional_drop_cents', 0);
+        $this->putJson($path, ['additional_drop_cents' => -1])->assertUnprocessable()
+            ->assertJsonValidationErrors('additional_drop_cents');
+        $this->putJson($path, ['additional_drop_cents' => 25_000])->assertOk()
+            ->assertJsonPath('data.additional_drop_cents', 25_000);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.additional_drop_cents', 25_000);
+
+        $trip = ['distance_km' => 20];
+        ($this->quote)($trip)->assertOk()
+            ->assertJsonPath('data.cents', 416_500)
+            ->assertJsonPath('data.drops.count', 1)
+            ->assertJsonPath('data.drops.charge_cents', 0);
+        ($this->quote)([...$trip, 'drop_count' => 3])->assertOk()
+            ->assertJsonPath('data.card_cents', 416_500)
+            ->assertJsonPath('data.fuel_adjustment_cents', 0)
+            ->assertJsonPath('data.drops.additional_count', 2)
+            ->assertJsonPath('data.drops.rate_cents', 25_000)
+            ->assertJsonPath('data.drops.charge_cents', 50_000)
+            ->assertJsonPath('data.cents', 466_500)
+            ->assertJsonPath('data.vat_cents', 55_980)
+            ->assertJsonPath('data.total_cents', 522_480);
+        ($this->quote)([...$trip, 'drop_count' => 0])->assertUnprocessable()
+            ->assertJsonValidationErrors('drop_count');
+        ($this->quote)(['distance_km' => 700, 'drop_count' => 3])->assertOk()
+            ->assertJsonPath('data.cents', null)
+            ->assertJsonPath('data.drops.charge_cents', null);
+    });
+
     it('uses size-specific rates and diesel steps and scales the fallback for other sizes', function (): void {
         $class = TruckCategory::create(['key' => 'size-rate-test', 'name' => 'Size rate test']);
         $sizes = TruckSize::query()->whereIn('cbm', [17, 28, 54])->get()->keyBy('cbm');

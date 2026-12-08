@@ -20,7 +20,7 @@ class TruckCategorySeeder extends Seeder
     public function run(): void
     {
         foreach (self::CATEGORIES as $position => [$key, $name, $description]) {
-            TruckCategory::updateOrCreate(
+            TruckCategory::withTrashed()->firstOrCreate(
                 ['key' => $key],
                 ['name' => $name, 'description' => $description, 'position' => $position],
             );
