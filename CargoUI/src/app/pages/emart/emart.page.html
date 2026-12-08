@@ -31,7 +31,7 @@
               <td class="py-3 pr-3">
                 <p class="font-semibold">{{ product.name }}</p>
                 <p class="cr-num text-xs text-cr-ink-muted">
-                  {{ product.barcode }}
+                  {{ product.barcode || 'No barcode' }}
                   @if (!product.active) {
                     · Inactive
                   }
@@ -99,13 +99,12 @@
       <app-field label="Product name">
         <input [class]="inputClass" name="name" [(ngModel)]="form.name" maxlength="120" required />
       </app-field>
-      <app-field label="Package barcode">
+      <app-field label="Package barcode (optional)">
         <input
           [class]="inputClass"
           name="barcode"
           [(ngModel)]="form.barcode"
           maxlength="64"
-          required
         />
       </app-field>
       <app-field label="Category">
@@ -149,7 +148,7 @@
         <button
           type="submit"
           class="rounded-control bg-cr-blue px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-          [disabled]="saving() || productForm.invalid || !form.name.trim() || !form.barcode.trim()"
+          [disabled]="saving() || productForm.invalid || !form.name.trim()"
         >
           {{ saving() ? 'Saving…' : 'Save product' }}
         </button>

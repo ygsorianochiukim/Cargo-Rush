@@ -45,6 +45,20 @@ class EmartController extends ApiController
         return $this->payload($product->toArray());
     }
 
+    public function availableProducts(Request $request): JsonResponse
+    {
+        $this->employee($request);
+        $search = $request->validate(['search' => ['nullable', 'string', 'max:120']])['search'] ?? '';
+        $products = EmartProduct::query()->where('active', true)->where('stock', '>', 0)
+            ->when($search !== '', fn ($query) => $query->whereLike('name', '%'.$search.'%'))
+            ->orderBy('name')->orderBy('id')->paginate($this->perPage($request));
+
+        return $this->payload($products->items(), [
+            'page' => $products->currentPage(),
+            'last_page' => $products->lastPage(),
+        ]);
+    }
+
     public function checkout(Request $request, EmartCheckout $checkout): JsonResponse
     {
         $employee = $this->employee($request);
@@ -77,7 +91,7 @@ class EmartController extends ApiController
     {
         $input = $this->productInput($request, $tenant);
         try {
-            $product = EmartProduct::create($input);
+            $product = EmartProduct::create(['barcode' => null, ...$input]);
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['barcode' => 'This barcode is already in the catalog.']);
         }
@@ -114,12 +128,13 @@ class EmartController extends ApiController
     private function productInput(Request $request, Tenant $tenant, ?EmartProduct $product = null): array
     {
         if (is_string($request->input('barcode'))) {
-            $request->merge(['barcode' => EmartProduct::barcode($request->input('barcode'))]);
+            $barcode = EmartProduct::barcode($request->input('barcode'));
+            $request->merge(['barcode' => $barcode === '' ? null : $barcode]);
         }
         $unique = Rule::unique('emart_products', 'barcode')->where('company_id', $tenant->id());
 
         return $request->validate([
-            'barcode' => ['required', 'string', 'max:64', $product ? $unique->ignore($product) : $unique],
+            'barcode' => ['nullable', 'string', 'max:64', $product ? $unique->ignore($product) : $unique],
             'name' => ['required', 'string', 'max:120'],
             'category' => ['required', Rule::in(EmartProduct::CATEGORIES)],
             'price_cents' => ['required', 'integer', 'min:1', 'max:1000000'],

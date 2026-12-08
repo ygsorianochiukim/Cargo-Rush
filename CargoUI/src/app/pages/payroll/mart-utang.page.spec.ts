@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
@@ -16,12 +17,14 @@ it('opens the existing store tab from the balance list with read-only payroll ac
     meta: { total: 1 },
   }));
   TestBed.configureTestingModule({ providers: [
+    provideRouter([]),
     { provide: IdentityService, useValue: { has: () => false } },
     { provide: StoreCreditService, useValue: { employees, forEmployee } },
   ] });
   const fixture = TestBed.createComponent(MartUtangPage);
   const page = fixture.nativeElement as HTMLElement;
   fixture.detectChanges();
+  expect(page.querySelector('a[href="/emart"]')).toBeNull();
   await vi.waitFor(() => {
     fixture.detectChanges();
     expect(page.textContent).toContain('EMP-001');
@@ -47,6 +50,7 @@ it('adds an existing balance using only the amount and refreshes the ledger tota
     return of({});
   });
   TestBed.configureTestingModule({ providers: [
+    provideRouter([]),
     { provide: IdentityService, useValue: { has: () => true } },
     { provide: StoreCreditService, useValue: {
       employees: () => of({ data: [{ ...employee, balance_cents: balance }], meta: { total: 1 } }),
@@ -57,6 +61,7 @@ it('adds an existing balance using only the amount and refreshes the ledger tota
   const fixture = TestBed.createComponent(MartUtangPage);
   const page = fixture.nativeElement as HTMLElement;
   fixture.detectChanges();
+  expect(page.querySelector('a[href="/emart"]')?.textContent?.trim()).toBe('Mart Products');
   await vi.waitFor(() => {
     fixture.detectChanges();
     expect(page.textContent).toContain(employee.employee_no);

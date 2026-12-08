@@ -22,7 +22,8 @@ import { api, ApiRequestError } from "@/services/shared/api.service";
 interface Product {
   id: string;
   name: string;
-  barcode: string;
+  category: string;
+  barcode: string | null;
   price_cents: number;
   stock: number;
 }
@@ -38,7 +39,7 @@ interface Receipt {
   amount_cents: number;
   items: {
     name: string;
-    barcode: string;
+    barcode: string | null;
     quantity: number;
     price_cents: number;
   }[];
@@ -70,12 +71,20 @@ export function EmartPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [page, setPage] = useState(1);
+  const [productName, setProductName] = useState("");
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogPage, setCatalogPage] = useState(1);
   const scanConsumed = useRef(false);
   const busy = useRef(false);
   const overview = useApi(
     () => api.envelope<Overview>("me/emart", { page, per_page: 10 }),
     [page],
   );
+  const catalog = useApi(
+    () => api.envelope<Product[]>("me/emart/products", { search: catalogSearch, page: catalogPage, per_page: 10 }),
+    [catalogSearch, catalogPage],
+  );
+  const catalogLastPage = Number(catalog.data?.meta?.["last_page"] ?? 1);
   const data = overview.data?.data;
   const total = cart.reduce(
     (sum, item) => sum + item.product.price_cents * item.quantity,
@@ -85,6 +94,30 @@ export function EmartPage() {
   const invalidCart = cart.some(
     ({ product, quantity }) => quantity > product.stock,
   );
+
+  function searchProducts() {
+    setCatalogPage(1);
+    setCatalogSearch(productName.trim());
+  }
+
+  function addProduct(product: Product) {
+    const existing = cart.find((item) => item.product.id === product.id);
+    if (existing) {
+      const canAdd = existing.product.price_cents === product.price_cents
+        && existing.quantity < Math.min(product.stock, 20);
+      setCart(cart.map((item) => item === existing
+        ? { product, quantity: existing.quantity + Number(canAdd) }
+        : item));
+      if (existing.quantity >= product.stock) setError("Check the stock for this item before checkout.");
+    } else if (product.stock === 0 || cart.length >= 20) {
+      setError(product.stock === 0 ? "This product is out of stock." : "A cart can hold up to 20 different products.");
+      return false;
+    } else {
+      setCart([...cart, { product, quantity: 1 }]);
+    }
+    setApproved(false);
+    return true;
+  }
 
   async function openScanner() {
     setError("");
@@ -115,33 +148,7 @@ export function EmartPage() {
       const product = await api.get<Product>("me/emart/product", {
         barcode: value.trim(),
       });
-      const existing = cart.find((item) => item.product.id === product.id);
-      if (existing) {
-        const limit = Math.min(product.stock, 20);
-        const canAdd =
-          existing.product.price_cents === product.price_cents &&
-          existing.quantity < limit;
-        setCart(
-          cart.map((item) =>
-            item === existing
-              ? { product, quantity: existing.quantity + Number(canAdd) }
-              : item,
-          ),
-        );
-        if (existing.quantity >= product.stock)
-          setError("Check the stock for this item before checkout.");
-      } else if (product.stock === 0 || cart.length >= 20) {
-        setError(
-          product.stock === 0
-            ? "This product is out of stock."
-            : "A cart can hold up to 20 different products.",
-        );
-        return;
-      } else {
-        setCart([...cart, { product, quantity: 1 }]);
-      }
-      setBarcode("");
-      setApproved(false);
+      if (addProduct(product)) setBarcode("");
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Could not look up this barcode.",
@@ -203,6 +210,7 @@ export function EmartPage() {
       );
       setPage(1);
       overview.reload();
+      catalog.reload();
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Checkout could not be confirmed.",
@@ -211,6 +219,7 @@ export function EmartPage() {
         setPending(null);
         setApproved(false);
         overview.reload();
+        catalog.reload();
       }
     } finally {
       busy.current = false;
@@ -219,7 +228,10 @@ export function EmartPage() {
   }
 
   return (
-    <Screen title="eMart" subtitle="Employee store" onRefresh={overview.reload}>
+    <Screen title="eMart" subtitle="Employee store" onRefresh={() => {
+      overview.reload();
+      catalog.reload();
+    }}>
       <Card heading="Outstanding store balance" icon="wallet">
         {data ? (
           <Text style={styles.total}>{fmt.money(data.balance_cents)}</Text>
@@ -240,7 +252,67 @@ export function EmartPage() {
         ) : null}
       </Card>
 
-      <Card heading="Find a product" icon="camera">
+      <Card heading="Choose a product" icon="tag">
+        <View style={styles.row}>
+          <TextInput
+            accessibilityLabel="Product name"
+            placeholder="Search by product name"
+            placeholderTextColor={Brand.inkMuted}
+            maxLength={120}
+            returnKeyType="search"
+            value={productName}
+            onChangeText={setProductName}
+            onSubmitEditing={searchProducts}
+            style={[styles.input, styles.grow]}
+          />
+          <PrimaryButton label="Search" onPress={searchProducts} />
+        </View>
+        {catalog.loading ? (
+          <SkeletonRows count={2} />
+        ) : catalog.error ? (
+          <>
+            <Text style={styles.error} accessibilityRole="alert">{catalog.error.message}</Text>
+            <PrimaryButton label="Retry catalog" onPress={catalog.reload} />
+          </>
+        ) : catalog.data?.data.length ? (
+          catalog.data.data.map((product) => (
+            <View key={product.id} style={styles.row}>
+              <View style={styles.grow}>
+                <Text style={styles.name}>{product.name}</Text>
+                <Text style={styles.note}>
+                  {product.category} · {fmt.money(product.price_cents)} · {product.stock} in stock
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Add ${product.name} to cart`}
+                disabled={locked}
+                onPress={() => {
+                  if (busy.current || pending) return;
+                  setError("");
+                  setNotice("");
+                  addProduct(product);
+                }}
+                style={[styles.quantity, locked && styles.disabled]}
+              >
+                <Text style={styles.name}>Add</Text>
+              </Pressable>
+            </View>
+          ))
+        ) : (
+          <Text style={styles.note}>No in-stock products found.</Text>
+        )}
+        {!catalog.loading && !catalog.error && (catalogPage > 1 || catalogLastPage > 1) ? (
+          <View style={styles.row}>
+            <PrimaryButton label="Previous products" disabled={catalogPage <= 1}
+              onPress={() => setCatalogPage(catalogPage - 1)} />
+            <PrimaryButton label="Next products" disabled={catalogPage >= catalogLastPage}
+              onPress={() => setCatalogPage(catalogPage + 1)} />
+          </View>
+        ) : null}
+      </Card>
+
+      <Card heading="Find by barcode" icon="camera">
         <PrimaryButton
           label="Scan barcode"
           icon="camera"
@@ -270,7 +342,7 @@ export function EmartPage() {
 
       <Card heading="Your cart" icon="shipments">
         {cart.length === 0 ? (
-          <Text style={styles.note}>Scan an item to start your cart.</Text>
+          <Text style={styles.note}>Choose or scan a product to start your cart.</Text>
         ) : null}
         {cart.map((item) => (
           <View key={item.product.id} style={styles.row}>
@@ -364,8 +436,8 @@ export function EmartPage() {
               </Text>
               <Text style={styles.name}>{fmt.money(receipt.amount_cents)}</Text>
             </View>
-            {receipt.items.map((item) => (
-              <Text key={item.barcode} style={styles.note}>
+            {receipt.items.map((item, index) => (
+              <Text key={index} style={styles.note}>
                 {item.quantity} × {item.name}
               </Text>
             ))}
@@ -444,6 +516,7 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: "row", alignItems: "center", gap: Spacing.two },
   grow: { flex: 1 },
+  disabled: { opacity: 0.5 },
   quantity: {
     minWidth: 44,
     minHeight: 44,

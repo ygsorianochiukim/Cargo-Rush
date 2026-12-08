@@ -217,7 +217,7 @@ export interface StoreCredit {
   from_payroll: boolean;
   from_emart?: boolean;
   emart_receipt?: {
-    items: { name: string; barcode: string; price_cents: number; quantity: number }[];
+    items: { name: string; barcode: string | null; price_cents: number; quantity: number }[];
     authorization: string;
     authorized_at: string;
     authorized_by: string;
