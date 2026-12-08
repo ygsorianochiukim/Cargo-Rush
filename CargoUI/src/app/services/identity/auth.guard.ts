@@ -38,11 +38,11 @@ export const developerGuard: CanActivateFn = () => {
     : router.createUrlTree(['/dashboard']);
 };
 
-export const companyManagerGuard: CanActivateFn = () => {
+export const marketingGuard: CanActivateFn = () => {
   const identity = inject(IdentityService);
   const router = inject(Router);
 
-  return identity.can('company.manage') || router.createUrlTree(['/dashboard']);
+  return identity.me()?.portal_access?.marketing === true || router.createUrlTree(['/dashboard']);
 };
 
 export const virtualOperationsGuard: CanActivateFn = () => {

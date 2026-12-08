@@ -100,6 +100,9 @@
       </app-card>
     </section>
 
+    @if (stats.posting; as activity) {
+      <app-posting-activity class="mt-4 block" [activity]="activity" />
+    }
     <div class="mt-4 grid items-start gap-4 xl:grid-cols-3">
       <app-card heading="Daily activity" icon="trend" class="xl:col-span-2">
         <div card-actions class="ml-auto flex gap-1" role="group" aria-label="Chart metric">

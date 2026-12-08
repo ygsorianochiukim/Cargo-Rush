@@ -32,7 +32,7 @@ export class Sidebar {
   readonly collapsed = input(false);
   readonly navigate = output<void>();
   protected readonly me = this.identity.me;
-  protected readonly canManageMarketing = computed(() => this.identity.can('company.manage'));
+  protected readonly canManageMarketing = computed(() => this.identity.canAccessMarketing());
   protected readonly accountOpen = signal(false);
   protected readonly signingOut = signal(false);
   protected readonly signOutFailed = signal(false);

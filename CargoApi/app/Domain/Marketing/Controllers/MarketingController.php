@@ -260,7 +260,7 @@ class MarketingController extends ApiController
 
         try {
             $id = $facebook->publish($current, $input['page_id']);
-            $current->forceFill(['review_status' => 'published', 'facebook_post_id' => $id])->saveOrFail();
+            $current->forceFill(['review_status' => 'published', 'facebook_post_id' => $id, 'published_at' => now()])->saveOrFail();
         } catch (Throwable $error) {
             report($error);
             $current->update(['review_status' => 'publish_failed']);

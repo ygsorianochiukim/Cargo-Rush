@@ -14,6 +14,7 @@ use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Models\TruckerDriver;
 use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -25,6 +26,8 @@ use Laravel\Sanctum\HasApiTokens;
 class User extends Authenticatable
 {
     public const INTERNAL_DRIVER_EMAIL_SUFFIX = '@drivers.invalid';
+
+    private const EXTERNAL_ROLES = [Role::Customer, Role::Trucker, Role::TruckerDriver];
 
     /** @use HasFactory<UserFactory> */
     use BelongsToCompany, HasApiTokens, HasFactory, Notifiable;
@@ -42,6 +45,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'chooses_carrier' => 'boolean',
             'developer_access' => 'boolean',
+            'portal_access' => 'array',
         ];
     }
 
@@ -169,6 +173,36 @@ class User extends Authenticatable
             return $this->canAccessVirtualOperations();
         }
 
+        if ($permission === Permission::SHAREHOLDERS_ACCESS || $permission === Permission::MARKETING_ACCESS) {
+            $portal = $permission === Permission::SHAREHOLDERS_ACCESS ? 'shareholders' : 'marketing';
+
+            return $this->portalAccess()[$portal];
+        }
+
         return Permission::allows($this->permissions(), $permission);
+    }
+
+    /** @return array{shareholders: bool, marketing: bool} */
+    public function portalAccess(): array
+    {
+        $role = $this->roleRecord;
+        if (! $this->company_id || in_array($this->systemRole(), self::EXTERNAL_ROLES, true)
+            || ($role && ! $role->isActive())) {
+            return ['shareholders' => false, 'marketing' => false];
+        }
+
+        $permissions = $role?->permissionKeys() ?? [];
+        $overrides = $this->portal_access ?? [];
+        $owner = in_array($this->role, ['owner', 'company-owner'], true);
+
+        return [
+            'shareholders' => $overrides['shareholders'] ?? ($owner || Permission::allows($permissions, Permission::SHAREHOLDERS_ACCESS)),
+            'marketing' => $overrides['marketing'] ?? ($owner || in_array($this->role, ['ceo', 'chief-executive-officer', 'general-manager'], true)),
+        ];
+    }
+
+    public function scopePortalAccounts(Builder $query): Builder
+    {
+        return $query->whereNotIn('role', array_column(self::EXTERNAL_ROLES, 'value'));
     }
 }

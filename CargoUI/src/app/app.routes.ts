@@ -2,7 +2,7 @@ import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
 
 import { Layout } from './layout/layout';
-import { authGuard, companyManagerGuard, developerGuard, guestGuard, virtualOperationsGuard } from './services/identity/auth.guard';
+import { authGuard, developerGuard, guestGuard, marketingGuard, virtualOperationsGuard } from './services/identity/auth.guard';
 
 export const routes: Routes = [
   {
@@ -439,10 +439,17 @@ export const routes: Routes = [
       },
       {
         path: 'marketing',
-        canActivate: [companyManagerGuard],
+        canActivate: [marketingGuard],
         title: 'Marketing · Cargo Rush',
         data: { title: 'Marketing' },
         loadComponent: () => import('./pages/marketing-link.page').then((m) => m.MarketingLinkPage),
+      },
+      {
+        path: 'portal-access',
+        canActivate: [developerGuard],
+        title: 'Portal access · Cargo Rush',
+        data: { title: 'Portal access' },
+        loadComponent: () => import('./pages/access/portal-access.page').then((m) => m.PortalAccessPage),
       },
       {
         path: 'automation',

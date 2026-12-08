@@ -6,6 +6,7 @@ namespace App\Domain\Marketing\Controllers;
 
 use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Marketing\Models\MarketingLead;
+use App\Domain\Marketing\Services\MarketingPostingActivity;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -14,13 +15,14 @@ use Illuminate\Support\Facades\DB;
 
 class MarketingAnalyticsController extends ApiController
 {
-    public function __invoke(Request $request, Tenant $tenant): JsonResponse
+    public function __invoke(Request $request, Tenant $tenant, MarketingPostingActivity $posting): JsonResponse
     {
         $input = $request->validate(['days' => ['sometimes', 'integer', 'in:7,30,90']]);
         abort_if($tenant->id() === null, 403);
 
         $days = (int) ($input['days'] ?? 30);
-        $today = now('Asia/Manila')->toImmutable()->startOfDay();
+        $now = now('Asia/Manila')->toImmutable();
+        $today = $now->startOfDay();
         $start = $today->subDays($days - 1);
         $previousLeadTotal = MarketingLead::query()
             ->where('created_at', '>=', $start->subDays($days)->utc())
@@ -57,6 +59,7 @@ class MarketingAnalyticsController extends ApiController
 
         return $this->payload([
             'days' => $days,
+            'posting' => $posting->forRange($start, $days, $now),
             'engagement' => MarketingDraft::publishedEngagement(),
             'lead_total' => $total,
             'previous_lead_total' => $previousLeadTotal,

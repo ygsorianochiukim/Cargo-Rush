@@ -20,6 +20,8 @@ class Company extends Model
 {
     use HasUlids, SoftDeletes;
 
+    protected $hidden = ['share_register'];
+
     protected $fillable = [
         'name', 'code', 'logo_path', 'contact_name', 'contact_email', 'contact_phone', 'address', 'status',
         'latitude', 'longitude',
@@ -55,6 +57,7 @@ class Company extends Model
             'payroll_pay_dates' => 'array',
             'payroll_auto_drafts' => 'boolean',
             'virtual_operations_layout' => 'array',
+            'share_register' => 'array',
         ];
     }
 

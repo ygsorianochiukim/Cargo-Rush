@@ -58,6 +58,7 @@ class PublishMarketingDraft implements ShouldBeUnique, ShouldQueue
                 $draft->forceFill([
                     'review_status' => 'published',
                     'facebook_post_id' => $id,
+                    'published_at' => now(),
                     ...($postedNow ? ['plan_day' => null, 'posted_now_day' => $day] : []),
                 ])->saveOrFail();
 

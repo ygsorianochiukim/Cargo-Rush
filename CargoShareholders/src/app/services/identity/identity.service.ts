@@ -40,6 +40,10 @@ export class IdentityService {
     return held.includes('*') || held.includes(permission);
   }
 
+  canViewShareholders(): boolean {
+    return this.meSignal()?.portal_access?.shareholders === true;
+  }
+
   logout(): Observable<void> {
     return this.api.postVoid('logout').pipe(
       finalize(() => {

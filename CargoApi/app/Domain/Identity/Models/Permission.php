@@ -16,6 +16,10 @@ class Permission extends Model
 
     public const VIRTUAL_OPERATIONS_ACCESS = 'virtual-operations.view';
 
+    public const SHAREHOLDERS_ACCESS = 'shareholders.view';
+
+    public const MARKETING_ACCESS = 'marketing.access';
+
     protected $fillable = ['key', 'name', 'description', 'group', 'position'];
 
     protected function casts(): array
@@ -32,7 +36,7 @@ class Permission extends Model
     public static function allows(array $held, string $permission): bool
     {
         return in_array($permission, $held, true)
-            || (! in_array($permission, [self::DEVELOPER_ACCESS, self::VIRTUAL_OPERATIONS_ACCESS], true)
+            || (! in_array($permission, [self::DEVELOPER_ACCESS, self::VIRTUAL_OPERATIONS_ACCESS, self::SHAREHOLDERS_ACCESS, self::MARKETING_ACCESS], true)
                 && in_array('*', $held, true));
     }
 }

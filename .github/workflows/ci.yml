@@ -95,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [CargoMarketing, CargoShareholders]
+        project: [CargoMarketing, CargoShareholders, CargoInterview]
     defaults:
       run:
         working-directory: ${{ matrix.project }}

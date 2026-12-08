@@ -8,6 +8,7 @@ import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { monitorLeads } from './lead-monitor';
 import { LeadMonitorStatus } from './lead-monitor-status';
+import { PostingActivity, PostingActivityChart } from './posting-activity';
 
 interface Count {
   key: string;
@@ -16,6 +17,7 @@ interface Count {
 
 interface Analytics {
   days: number;
+  posting?: PostingActivity;
   lead_total: number;
   previous_lead_total?: number;
   unattributed: number;
@@ -44,7 +46,7 @@ interface Analytics {
 @Component({
   selector: 'app-marketing-analytics',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, DecimalPipe, LeadMonitorStatus, PercentPipe, RouterLink],
+  imports: [Card, DatePipe, DecimalPipe, LeadMonitorStatus, PercentPipe, PostingActivityChart, RouterLink],
   templateUrl: './analytics.page.html',
 })
 export class AnalyticsPage {

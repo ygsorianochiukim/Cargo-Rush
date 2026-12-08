@@ -1,6 +1,7 @@
 import { PayrollCalendar } from '../hr/payroll.model';
 
 export interface Me {
+  portal_access?: { shareholders: boolean; marketing: boolean };
   id: number;
   name: string;
   email: string;

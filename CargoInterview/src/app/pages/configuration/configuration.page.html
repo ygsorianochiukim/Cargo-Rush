@@ -1,0 +1,30 @@
+<main class="review-layout">
+  <div class="review-heading"><h1>Interview configuration</h1><button class="secondary" type="button" (click)="signOut()" [disabled]="busy()">Sign out</button></div>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (settings(); as configuration) {
+    <section class="panel">
+      <div class="panel-heading"><h2>Interview AI</h2></div>
+      <form #settingsForm="ngForm" (ngSubmit)="save()" autocomplete="off">
+        <fieldset [disabled]="busy()">
+          <div class="settings-fields">
+            <label class="acknowledgement"><input type="checkbox" name="interviewEnabled" [(ngModel)]="interviewEnabled">
+              <span>Adapt interview questions to each reply and prepare a verdict for HR on submission</span></label>
+            <label class="acknowledgement"><input type="checkbox" name="reviewEnabled" [(ngModel)]="reviewEnabled">
+              <span>Allow on-demand assessments in Recruiter review</span></label>
+            <label>OpenAI model ID<input name="model" [(ngModel)]="model" maxlength="120" required></label>
+            <label>OpenAI API token<input type="password" name="apiToken" [(ngModel)]="apiToken" maxlength="512" aria-describedby="api-token-status"></label>
+            <p id="api-token-status" class="hint">{{ configuration.apiTokenSet ? 'A token is saved. Leave this field blank to keep it.' : 'Add a token to use AI follow-ups and assessments.' }}</p>
+            @if (configuration.apiTokenSet) {
+              <label class="acknowledgement"><input type="checkbox" name="removeToken" [(ngModel)]="removeToken"><span>Remove the saved token</span></label>
+            }
+          </div>
+        </fieldset>
+        <div class="form-footer"><div class="actions">
+          @if (saved()) { <p class="hint" role="status">Settings saved.</p> }
+          <button type="submit" [disabled]="busy() || settingsForm.invalid || (removeToken && !!apiToken.trim())">Save settings</button>
+        </div></div>
+      </form>
+    </section>
+  } @else if (busy()) { <p role="status">Loading settings…</p> }
+  @else { <button class="secondary" type="button" (click)="load()">Retry</button> }
+</main>

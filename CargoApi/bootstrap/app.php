@@ -92,7 +92,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['page_access_token']);
+        $exceptions->dontFlash(['page_access_token', 'apiToken']);
         // Both clients speak JSON only; an HTML error page would be unusable
         // in either one.
         $exceptions->shouldRenderJsonWhen(

@@ -32,7 +32,7 @@ export class Sidebar {
   readonly collapsed = input(false);
   readonly navigate = output<void>();
   protected readonly me = this.identity.me;
-  protected readonly canViewShareholders = computed(() => this.identity.can('company.manage'));
+  protected readonly canViewShareholders = computed(() => this.identity.canViewShareholders());
   protected readonly accountOpen = signal(false);
   protected readonly signingOut = signal(false);
   protected readonly signOutFailed = signal(false);
@@ -47,7 +47,7 @@ export class Sidebar {
   );
 
   protected readonly navigation = [
-    { path: '/shareholder', label: 'Overview', icon: 'dashboard' },
+    { path: '/shareholder', label: 'Dashboard', icon: 'dashboard' },
   ];
   protected readonly activeOptions: IsActiveMatchOptions = {
     paths: 'exact',
