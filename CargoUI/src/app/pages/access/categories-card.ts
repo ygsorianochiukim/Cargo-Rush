@@ -5,6 +5,7 @@ import { Observable, map } from 'rxjs';
 import { AssetService } from '../../services/asset/asset.service';
 import { ExpenseService } from '../../services/expense/expense.service';
 import { IdentityService } from '../../services/identity/identity.service';
+import { RateCardService } from '../../services/pricing/pricing.service';
 import { SupplierService } from '../../services/supplier/supplier.service';
 import { TripService } from '../../services/trip/trip.service';
 import { Card } from '../../shared/card';
@@ -15,17 +16,19 @@ interface CategoryRow {
   name: string;
   active: boolean;
   used: number | null;
+  cbm?: number;
 }
 
 interface CategoryList {
-  key: 'supplier' | 'expense' | 'asset' | 'trip';
+  key: 'supplier' | 'expense' | 'asset' | 'trip' | 'truck-category' | 'truck-size';
   label: string;
   noun: string;
   placeholder: string;
   load: () => Observable<CategoryRow[]>;
-  create: (name: string) => Observable<unknown>;
+  create: (name: string, cbm: number) => Observable<unknown>;
   maxLength?: number;
-  update?: (id: string, changes: { name?: string; status?: string }) => Observable<unknown>;
+  archive?: boolean;
+  update?: (id: string, changes: { name?: string; status?: string; cbm?: number }) => Observable<unknown>;
   remove?: (id: string) => Observable<unknown>;
 }
 
@@ -71,13 +74,18 @@ interface CategoryList {
               (input)="draft.set(name.value)"
             />
           </label>
+          @if (current().key === 'truck-size') {
+            <input #capacity type="number" min="1" max="200" step="1" required aria-label="Capacity (CBM)"
+              placeholder="Capacity (CBM)" [value]="draftCbm()" (input)="draftCbm.set(capacity.value)"
+              class="h-10 w-36 rounded-control border border-cr-line bg-cr-surface px-3 text-sm focus:border-cr-blue focus:outline-none" />
+          }
           <button
             type="submit"
             class="inline-flex h-10 items-center gap-1 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
-            [disabled]="busy() || loading() || loadFailed() || draft().trim() === ''"
+            [disabled]="busy() || loading() || loadFailed() || draft().trim() === '' || (current().key === 'truck-size' && !validCbm(draftCbm()))"
           >
             <app-icon name="plus" [size]="16" />
-            Add category
+            {{ current().key === 'truck-size' ? 'Add size' : 'Add category' }}
           </button>
         </form>
 
@@ -87,7 +95,7 @@ interface CategoryList {
           </p>
         }
 
-        @if (current().key === 'trip') {
+        @if (current().archive) {
           <button type="button" class="mt-3 rounded-control border border-cr-line px-3 py-1.5 text-xs font-semibold text-cr-blue hover:bg-cr-tint"
             [attr.aria-pressed]="showArchived()" (click)="showArchived.set(!showArchived())">
             {{ showArchived() ? 'Show active categories' : 'Show archived categories' }}
@@ -111,13 +119,21 @@ interface CategoryList {
                   class="h-9 min-w-[180px] flex-1 rounded-control border border-cr-blue bg-cr-surface px-3 text-[14px] focus:outline-none"
                   [value]="row.name"
                   [attr.aria-label]="'Rename ' + row.name"
-                  (keydown.enter)="saveName(row, rename.value)"
+                  (keydown.enter)="saveDetails(row, rename.value)"
                   (keydown.escape)="editing.set(null)"
                 />
+                @if (row.cbm !== undefined) {
+                  <input #editCapacity type="number" min="1" max="200" step="1"
+                    [attr.aria-label]="'Capacity (CBM) for ' + row.name" [value]="editingCbm()"
+                    (input)="editingCbm.set(editCapacity.value)" (keydown.enter)="saveDetails(row, rename.value)"
+                    (keydown.escape)="editing.set(null)"
+                    class="h-9 w-32 rounded-control border border-cr-line bg-cr-surface px-3 text-sm focus:border-cr-blue focus:outline-none" />
+                }
                 <button
                   type="button"
                   class="text-[12px] font-semibold text-cr-blue hover:underline"
-                  (click)="saveName(row, rename.value)"
+                  [disabled]="busy()"
+                  (click)="saveDetails(row, rename.value)"
                 >
                   Save
                 </button>
@@ -135,14 +151,21 @@ interface CategoryList {
                   </span>
                   <span class="cr-meta ml-2">
                     @if (!row.active) {
-                      {{ current().key === 'trip' ? 'Archived' : 'Off' }}
+                      {{ current().archive ? 'Archived' : 'Off' }}
+                    }
+                    @if (row.cbm !== undefined) {
+                      {{ row.cbm }} CBM
                     }
                     @if (row.used !== null) {
                       {{ row.used }} {{ current().noun }}{{ row.used === 1 ? '' : 's' }}
                     }
                   </span>
                 </div>
-                @if (current().key === 'trip') {
+                @if (current().archive) {
+                  @if (current().key !== 'trip') {
+                    <button type="button" class="text-xs font-semibold text-cr-blue hover:underline disabled:opacity-60"
+                      [disabled]="busy()" [attr.aria-label]="'Edit ' + row.name" (click)="startEditing(row)">Edit</button>
+                  }
                   <button type="button" class="text-xs font-semibold text-cr-blue hover:underline disabled:opacity-60"
                     [disabled]="busy()" [attr.aria-label]="(row.active ? 'Archive ' : 'Restore ') + row.name"
                     (click)="toggle(row)">{{ row.active ? 'Archive' : 'Restore' }}</button>
@@ -152,7 +175,7 @@ interface CategoryList {
                     type="button"
                     class="text-[12px] font-semibold text-cr-blue hover:underline disabled:opacity-60"
                     [disabled]="busy()"
-                    (click)="editing.set(row.id)"
+                    (click)="startEditing(row)"
                   >
                     Rename
                   </button>
@@ -200,6 +223,7 @@ export class CategoriesCard {
   private readonly expenses = inject(ExpenseService);
   private readonly assets = inject(AssetService);
   private readonly trips = inject(TripService);
+  private readonly rateCard = inject(RateCardService);
   private readonly identity = inject(IdentityService);
 
   protected readonly lists: CategoryList[] = [
@@ -285,6 +309,7 @@ export class CategoriesCard {
           noun: 'trip',
           placeholder: 'e.g. Returns',
           maxLength: 48,
+          archive: true,
           load: () => this.trips.categoryCatalog().pipe(
             map((rows) => rows.map(({ name, archived }) => ({ id: name, name, active: !archived, used: null }))),
           ),
@@ -292,19 +317,54 @@ export class CategoriesCard {
           update: (name: string, changes: { status?: string }) => this.trips.setCategoryArchived(name, changes.status === 'inactive'),
         }]
       : []),
+    ...(this.identity.has('pricing.manage') ? [
+      {
+        key: 'truck-category' as const,
+        label: 'Truck categories',
+        noun: 'truck',
+        placeholder: 'e.g. Flatbed',
+        archive: true,
+        load: () => this.rateCard.truckCategories().pipe(map(({ data }) => data.map((category) => ({
+          id: category.id,
+          name: category.name,
+          active: category.status === 'active',
+          used: category.vehicle_count ?? null,
+        })))),
+        create: (name: string) => this.rateCard.createCategory({ name }),
+        update: (id: string, changes: { name?: string; status?: string }) => this.rateCard.updateCategory(id, changes),
+      },
+      {
+        key: 'truck-size' as const,
+        label: 'Truck sizes',
+        noun: 'truck',
+        placeholder: 'e.g. 10 Wheeler',
+        archive: true,
+        load: () => this.rateCard.truckSizes().pipe(map(({ data }) => data.map((size) => ({
+          id: size.id,
+          name: size.name,
+          cbm: size.cbm,
+          active: size.status === 'active',
+          used: size.vehicle_count ?? null,
+        })))),
+        create: (name: string, cbm: number) => this.rateCard.createSize({ name, cbm }),
+        update: (id: string, changes: { name?: string; status?: string; cbm?: number }) => this.rateCard.updateSize(id, changes),
+      },
+    ] : []),
   ];
 
   protected readonly current = signal<CategoryList>(this.lists[0]);
   protected readonly rows = signal<CategoryRow[]>([]);
   protected readonly showArchived = signal(false);
-  protected readonly displayedRows = computed(() => this.current()?.key === 'trip'
+  protected readonly displayedRows = computed(() => this.current()?.archive
     ? this.rows().filter((row) => row.active !== this.showArchived())
     : this.rows());
   protected readonly loading = signal(true);
   protected readonly loadFailed = signal(false);
   protected readonly busy = signal(false);
   protected readonly draft = signal('');
+  protected readonly draftCbm = signal('');
   protected readonly editing = signal<string | null>(null);
+  protected readonly editingCbm = signal('');
 
   protected readonly notice = signal<string | null>(null);
   private readonly noticeIsError = signal(false);
@@ -323,6 +383,7 @@ export class CategoriesCard {
     this.showArchived.set(false);
     this.editing.set(null);
     this.draft.set('');
+    this.draftCbm.set('');
     this.say(null);
     this.reload();
   }
@@ -332,27 +393,47 @@ export class CategoriesCard {
 
     const name = this.draft().trim();
 
-    if (name === '' || this.busy() || this.loading() || this.loadFailed()) return;
+    const list = this.current();
+    if (name === '' || this.busy() || this.loading() || this.loadFailed()
+      || (list.key === 'truck-size' && !this.validCbm(this.draftCbm()))) return;
 
-    this.run(this.current().create(name), `Added ${name}.`, () => {
+    this.run(list.create(name, Number(this.draftCbm())), `Added ${name}.`, () => {
       this.draft.set('');
+      this.draftCbm.set('');
       this.showArchived.set(false);
     });
   }
 
-  protected saveName(row: CategoryRow, value: string): void {
-    const name = value.trim();
+  protected validCbm(value: string): boolean {
+    const cbm = Number(value);
+    return Number.isInteger(cbm) && cbm >= 1 && cbm <= 200;
+  }
 
-    if (name === '' || name === row.name) {
+  protected startEditing(row: CategoryRow): void {
+    this.editing.set(row.id);
+    this.editingCbm.set(row.cbm?.toString() ?? '');
+  }
+
+  protected saveDetails(row: CategoryRow, value: string): void {
+    if (this.busy()) return;
+    const name = value.trim();
+    const cbm = row.cbm === undefined ? undefined : Number(this.editingCbm());
+
+    if (name === '' || (name === row.name && cbm === row.cbm)) {
       this.editing.set(null);
 
       return;
     }
 
+    if (cbm !== undefined && !this.validCbm(this.editingCbm())) {
+      this.say('Enter a whole capacity from 1 to 200 CBM.', true);
+      return;
+    }
+
     const update = this.current().update;
     if (!update) return;
-    this.run(update(row.id, { name }), `Renamed to ${name}.`, () =>
-      this.editing.set(null),
+    this.run(update(row.id, { name, ...(cbm === undefined ? {} : { cbm }) }),
+      name === row.name ? `Updated ${name}.` : `Renamed to ${name}.`, () => this.editing.set(null),
     );
   }
 
@@ -361,7 +442,7 @@ export class CategoriesCard {
     if (!update) return;
     this.run(
       update(row.id, { status: row.active ? 'inactive' : 'active' }),
-      this.current().key === 'trip'
+      this.current().archive
         ? `${row.active ? 'Archived' : 'Restored'} ${row.name}.`
         : row.active ? `${row.name} is switched off.` : `${row.name} is back on.`,
     );

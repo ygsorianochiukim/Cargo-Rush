@@ -460,8 +460,8 @@ export const routes: Routes = [
       },
       {
         path: 'categories',
-        title: 'Trip Categories · Cargo Rush',
-        data: { title: 'Trip Categories' },
+        title: 'Categories · Cargo Rush',
+        data: { title: 'Categories' },
         loadComponent: () =>
           import('./pages/settings/categories.page').then((m) => m.CategoriesPage),
       },

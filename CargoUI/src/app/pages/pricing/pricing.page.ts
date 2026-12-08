@@ -65,6 +65,12 @@ export class PricingPage {
   protected readonly dieselSaving = signal(false);
   protected readonly dieselError = signal<string | null>(null);
   protected readonly categories = signal<TruckCategory[]>([]);
+  protected readonly zoneClassFilter = signal('');
+  protected readonly visibleZones = computed(() => {
+    const zones = this.zones();
+    const filter = this.zoneClassFilter();
+    return filter ? zones?.filter((zone) => (zone.truck_category_id ?? 'shared') === filter) ?? null : zones;
+  });
   protected readonly allSizes = signal<TruckSize[]>([]);
   protected readonly sizes = computed(() => this.allSizes().filter((size) => size.status === 'active'));
 
@@ -75,11 +81,12 @@ export class PricingPage {
 
   protected readonly creating = signal(false);
 
-  private readonly typed = signal<{ code: string; name: string; from: number; to: number | null }>({
+  protected readonly typed = signal<{ code: string; name: string; from: number; to: number | null; categoryId: string }>({
     code: '',
     name: '',
     from: 0,
     to: null,
+    categoryId: '',
   });
 
   protected readonly duplicate = computed(() => {
@@ -100,12 +107,12 @@ export class PricingPage {
   });
 
   protected readonly overlapping = computed(() => {
-    const { from, to } = this.typed();
+    const { from, to, categoryId } = this.typed();
     const mine = this.selectedId();
     const end = to === null ? Number.POSITIVE_INFINITY : to + 1;
 
     return (this.zones() ?? []).filter((zone) => {
-      if (zone.id === mine) return false;
+      if (zone.id === mine || (zone.truck_category_id ?? '') !== categoryId) return false;
 
       const otherEnd = zone.max_km ?? Number.POSITIVE_INFINITY;
 
@@ -114,8 +121,11 @@ export class PricingPage {
   });
 
   protected readonly blocked = computed(() => {
-    const keys = this.rateLines().lines.map((line) => `${line.categoryId}|${line.sizeId}`);
-    return this.duplicate() !== null || new Set(keys).size < keys.length;
+    const { categoryId } = this.typed();
+    const lines = this.rateLines().lines;
+    const keys = lines.map((line) => `${categoryId || line.categoryId}|${line.sizeId}`);
+    return this.duplicate() !== null || new Set(keys).size < keys.length
+      || (!!categoryId && lines.some((line) => line.categoryId && line.categoryId !== categoryId));
   });
 
   protected blockedReason(): string {
@@ -127,12 +137,18 @@ export class PricingPage {
         : `“${clash.zone.name}” is already a band. Open it and edit it rather than adding a second.`;
     }
 
+    const { categoryId } = this.typed();
+    if (categoryId && this.rateLines().lines.some((line) => line.categoryId && line.categoryId !== categoryId)) {
+      return 'Move rates for other truck classes to their own zones first.';
+    }
+
     return 'Two rate rows use the same truck class and size.';
   }
 
   protected readonly form: FormGroup = this.fb.group({
     name: ['', Validators.required],
     code: ['', Validators.required],
+    truck_category_id: [''],
     min_km: [0, [Validators.required, Validators.min(0)]],
     max_km: [null as number | null],
     status: ['active'],
@@ -164,6 +180,7 @@ export class PricingPage {
       name: String(values['name'] ?? ''),
       from: Number(values['min_km'] ?? 0),
       to: to === null || to === '' ? null : Number(to),
+      categoryId: String(values['truck_category_id'] ?? ''),
     });
 
     const baseline = Math.round(Number(values['diesel_baseline_cents'] ?? 0) * 100);
@@ -254,12 +271,13 @@ export class PricingPage {
 
     return {
       code: zone.code,
+      truck_category_id: zone.truck_category_id ?? '',
       cents: this.rateAtDiesel(fleet, today, baseline, state),
     };
   });
 
   protected reloadCategories(): void {
-    this.rateCard.truckCategories(true).subscribe({
+    this.rateCard.truckCategories().subscribe({
       next: (envelope) => this.categories.set(envelope.data),
       error: () => this.categories.set([]),
     });
@@ -330,11 +348,15 @@ export class PricingPage {
     this.selectedId.set(null);
     this.saveError.set(null);
 
-    const last = this.zones()?.reduce((furthest, zone) => Math.max(furthest, zone.max_km ?? 0), 0);
+    const filter = this.zoneClassFilter();
+    const categoryId = this.categories().some((category) => category.id === filter && category.status === 'active') ? filter : '';
+    const last = this.zones()?.filter((zone) => (zone.truck_category_id ?? '') === categoryId)
+      .reduce((furthest, zone) => Math.max(furthest, zone.max_km ?? 0), 0);
 
     this.form.reset({
       name: '',
       code: '',
+      truck_category_id: categoryId,
       min_km: last ?? 0,
       max_km: null,
       status: 'active',
@@ -365,7 +387,9 @@ export class PricingPage {
   }
 
   protected addBracket(): void {
-    const classes = [...this.categories(), { id: '', name: 'Current fleet' }];
+    const categoryId = this.typed().categoryId;
+    const classes = categoryId ? [{ id: '', name: this.zoneClassName(categoryId) }]
+      : [...this.categories().filter((category) => category.status === 'active'), { id: '', name: 'Current fleet' }];
     const next = [{ id: '', name: '' }, ...this.sizes()].flatMap((size) =>
       classes.map((category) => ({ category, size })),
     ).find(({ category, size }) => !this.rateTakenElsewhere(-1, category.id, size.id));
@@ -391,9 +415,13 @@ export class PricingPage {
 
   protected rateTakenElsewhere(index: number, categoryId: string, sizeId: string): boolean {
     return this.brackets.controls.some(
-      (group, at) =>
-        at !== index && group.value.truck_category_id === categoryId && group.value.truck_size_id === sizeId,
+      (group, at) => at !== index && group.value.truck_size_id === sizeId
+        && (this.typed().categoryId || group.value.truck_category_id === categoryId),
     );
+  }
+
+  protected zoneClassName(id: string | null | undefined): string {
+    return id ? this.categories().find((category) => category.id === id)?.name ?? 'Truck class' : 'Shared';
   }
 
   protected save(): void {
@@ -419,6 +447,7 @@ export class PricingPage {
     const payload = {
       name: String(values['name']),
       code: String(values['code']),
+      truck_category_id: String(values['truck_category_id'] ?? '') || null,
       min_km: Number(values['min_km'] ?? 0),
       max_km: to === null || to === '' ? null : Number(to) + 1,
       status: values['status'] as PricingZone['status'],

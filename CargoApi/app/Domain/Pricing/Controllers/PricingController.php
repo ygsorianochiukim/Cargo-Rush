@@ -22,6 +22,7 @@ use App\Domain\Pricing\Resources\TruckCategoryResource;
 use App\Domain\Pricing\Resources\TruckSizeResource;
 use App\Domain\Pricing\Services\PricingZoneService;
 use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trip\Services\RoadDistance;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,6 +33,7 @@ class PricingController extends ApiController
     public function __construct(
         private readonly PricingZoneService $zones,
         private readonly PricingService $pricing,
+        private readonly Tenant $tenant,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -181,6 +183,24 @@ class PricingController extends ApiController
         return $this->item(new DieselPriceResource($price), status: 201);
     }
 
+    public function quoteSettings(): JsonResponse
+    {
+        return $this->payload([
+            'additional_drop_cents' => $this->tenant->company()?->quote_additional_drop_cents ?? 0,
+        ]);
+    }
+
+    public function saveQuoteSettings(Request $request): JsonResponse
+    {
+        $company = $this->tenant->company();
+        abort_if($company === null, 403);
+
+        $settings = $request->validate(['additional_drop_cents' => ['required', 'integer', 'between:0,100000000']]);
+        $company->forceFill(['quote_additional_drop_cents' => $settings['additional_drop_cents']])->saveOrFail();
+
+        return $this->quoteSettings();
+    }
+
     public function quote(QuotePreviewRequest $request, RoadDistance $roads, TaxService $tax): JsonResponse
     {
         $distance = ['metres' => $request->distanceMetres(), 'source' => 'manual'];
@@ -210,10 +230,22 @@ class PricingController extends ApiController
             tripType: $request->validated('trip_type'),
         );
 
-        $charges = $breakdown->cents === null ? null : $tax->on($breakdown->cents);
+        $dropCount = (int) $request->integer('drop_count', 1);
+        $additionalDrops = $dropCount - 1;
+        $dropRate = $this->tenant->company()?->quote_additional_drop_cents ?? 0;
+        $dropCharge = $additionalDrops * $dropRate;
+        $cents = $breakdown->cents === null ? null : $breakdown->cents + $dropCharge;
+        $charges = $cents === null ? null : $tax->on($cents);
 
         return $this->payload([
             ...$breakdown->toArray(),
+            'cents' => $cents,
+            'drops' => [
+                'count' => $dropCount,
+                'additional_count' => $additionalDrops,
+                'rate_cents' => $dropRate,
+                'charge_cents' => $cents === null ? null : $dropCharge,
+            ],
             'distance_m' => $distance['metres'],
             'distance_source' => $distance['source'],
             'net_cents' => $charges?->net_cents,

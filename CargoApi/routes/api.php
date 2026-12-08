@@ -1052,6 +1052,8 @@ Route::prefix('v1')->group(function (): void {
             // Quoting is a read of the card, not a change to it — the desk
             // needs it to answer a customer on the phone.
             Route::post('quote', [PricingController::class, 'quote'])->middleware('permission:pricing.view');
+            Route::get('quote-settings', [PricingController::class, 'quoteSettings'])->middleware('permission:pricing.manage');
+            Route::put('quote-settings', [PricingController::class, 'saveQuoteSettings'])->middleware('permission:pricing.manage');
             Route::get('diesel', [PricingController::class, 'diesel'])->middleware('permission:pricing.view');
             Route::post('diesel', [PricingController::class, 'storeDiesel'])->middleware('permission:pricing.manage');
 
@@ -1074,7 +1076,7 @@ Route::prefix('v1')->group(function (): void {
              * price distance forced the desk to quote it off-system.
              */
             Route::get('truck-categories', [PricingController::class, 'truckCategories'])
-                ->middleware('permission:pricing.view');
+                ->middleware('permission:pricing.view,pricing.manage,vehicles.manage');
 
             Route::middleware('permission:pricing.manage')->group(function (): void {
                 Route::post('truck-categories', [PricingController::class, 'storeTruckCategory']);
@@ -1083,7 +1085,7 @@ Route::prefix('v1')->group(function (): void {
             });
 
             Route::get('truck-sizes', [PricingController::class, 'truckSizes'])
-                ->middleware('permission:pricing.view');
+                ->middleware('permission:pricing.view,pricing.manage,vehicles.manage');
 
             Route::middleware('permission:pricing.manage')->group(function (): void {
                 Route::post('truck-sizes', [PricingController::class, 'storeTruckSize']);

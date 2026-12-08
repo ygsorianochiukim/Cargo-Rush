@@ -94,7 +94,7 @@ class MarketingImages
     private function brandingSuffix(Company $company): string
     {
         $logo = MarketingBrand::appliesTo($company->name) ? '-trucking-panel' : '';
-        $contact = MarketingContact::forCompany($company) === null ? '' : '-contact';
+        $contact = MarketingContact::forCompany($company) === null ? '' : '-contact-v2';
 
         return self::LAYOUT_VERSION.$logo.$contact;
     }

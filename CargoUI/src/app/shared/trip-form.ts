@@ -17,7 +17,7 @@ import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
 import { Customer } from '../models/customer/customer.model';
 import { Driver } from '../models/driver/driver.model';
 import { CustomerService } from '../services/customer/customer.service';
-import { PricingZone, QuoteBreakdown, QuoteRequest, TruckCategory } from '../models/pricing/pricing.model';
+import { PricingZone, QuoteBreakdown, QuoteRequest, TruckCategory, pricingZonesForClass } from '../models/pricing/pricing.model';
 import { IdentityService } from '../services/identity/identity.service';
 import { PricingService, RateCardService } from '../services/pricing/pricing.service';
 import { fmt } from './format';
@@ -452,7 +452,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                   @if (savedZoneOption(); as zone) {
                     <option [value]="zone.id">{{ zone.name }}</option>
                   }
-                  @for (zone of zones(); track zone.id) {
+                  @for (zone of selectableZones(); track zone.id) {
                     <option [value]="zone.id">{{ zone.name }} · {{ zone.band }}</option>
                   }
                 </select>
@@ -759,7 +759,10 @@ export class TripForm {
     const trip = this.trip();
     const id = trip?.zone_pinned ? trip.pricing_zone_id : null;
 
-    return id && !this.zones().some((zone) => zone.id === id)
+    const zone = this.zones().find((option) => option.id === id);
+    const compatible = !zone?.truck_category_id || zone.truck_category_id === this.truckClass().category;
+
+    return id && compatible && !this.selectableZones().some((option) => option.id === id)
       ? { id, name: trip?.pricing_zone ?? 'Saved pricing zone' }
       : null;
   });
@@ -1019,6 +1022,7 @@ export class TripForm {
       size: vehicle ? vehicle.truck_size_id ?? null : saved?.truck_size_id ?? null,
     };
   });
+  protected readonly selectableZones = computed(() => pricingZonesForClass(this.zones(), this.truckClass().category));
 
   protected readonly pricingClassName = computed(() => this.categoryName(this.truckClass().category));
 
@@ -1118,6 +1122,17 @@ export class TripForm {
     });
     effect(() => this.form.get('origin')?.setValue(this.origin().place));
     effect(() => this.form.get('destination')?.setValue(this.destination().place));
+
+    effect(() => {
+      if (!this.open()) return;
+      const id = this.zoneId();
+      if (!id || !this.zones().length || this.savedZoneOption()?.id === id) return;
+      if (!this.selectableZones().some((zone) => zone.id === id)) {
+        const field = this.form.controls.zone_id;
+        field.markAsDirty();
+        field.setValue('');
+      }
+    });
 
     allPages((query) => this.vehiclesApi.list(query)).pipe(takeUntilDestroyed()).subscribe((vehicles) => {
       this.vehicles.set(vehicles);

@@ -1,5 +1,6 @@
-import { computed, inject } from '@angular/core';
+import { computed, inject, signal } from '@angular/core';
 
+import { TruckCategory, TruckSize } from '../../models/pricing/pricing.model';
 import { TruckOwner } from '../../models/trucker/trucker.model';
 import { Vehicle } from '../../models/vehicle/vehicle.model';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
@@ -40,22 +41,16 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
     label: [owner.name, owner.business_name, owner.phone].filter(Boolean).join(' · '),
   })));
 
-  const types: { value: string; label: string }[] = [];
-  rateCard.truckCategories(true).subscribe({
-    next: (res) => {
-      types.length = 0;
-      types.push(...res.data.map((c) => ({ value: c.id, label: c.name })));
-    },
-    error: () => (types.length = 0),
+  const types = signal<TruckCategory[]>([]);
+  rateCard.truckCategories().subscribe({
+    next: ({ data }) => types.set(data),
+    error: () => types.set([]),
   });
 
-  const sizes: { value: string; label: string }[] = [];
-  rateCard.truckSizes(true).subscribe({
-    next: (res) => {
-      sizes.length = 0;
-      sizes.push(...res.data.map((s) => ({ value: s.id, label: `${s.name} · ${s.cbm} cbm` })));
-    },
-    error: () => (sizes.length = 0),
+  const sizes = signal<TruckSize[]>([]);
+  rateCard.truckSizes().subscribe({
+    next: ({ data }) => sizes.set(data),
+    error: () => sizes.set([]),
   });
 
   return {
@@ -75,16 +70,20 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
       { key: 'capacity_kg', label: 'Capacity (kg)', kind: 'number', required: true, min: 0, max: 60000 },
       {
         key: 'truck_category_id',
-        label: 'Truck type',
+        label: 'Truck category',
         kind: 'select',
-        options: () => types,
+        options: (current) => types()
+          .filter((type) => type.status === 'active' || type.id === current)
+          .map((type) => ({ value: type.id, label: type.name })),
         hint: 'Picks the rate-card line, e.g. Freezer or Brand New Truck.',
       },
       {
         key: 'truck_size_id',
         label: 'Truck size',
         kind: 'select',
-        options: () => sizes,
+        options: (current) => sizes()
+          .filter((size) => size.status === 'active' || size.id === current)
+          .map((size) => ({ value: size.id, label: `${size.name} · ${size.cbm} cbm` })),
         hint: 'Leave empty for a standard 28 CBM truck. Rates use the selected size when configured.',
       },
       { key: 'odometer_km', label: 'Odometer (km)', kind: 'number', min: 0 },

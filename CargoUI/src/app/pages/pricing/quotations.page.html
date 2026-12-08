@@ -1,4 +1,53 @@
 <div class="max-w-3xl">
+  @if (canEditSettings()) {
+    <div role="tablist" aria-label="Quotations" class="mb-3 inline-flex rounded-control border border-cr-line bg-cr-surface p-0.5"
+      (keydown)="navigateTabs($event, quoteTab, settingsTab)">
+      <button #quoteTab id="trip-quote-tab" type="button" role="tab" aria-controls="trip-quote-panel"
+        [attr.aria-selected]="activeTab() === 'quote'" [tabIndex]="activeTab() === 'quote' ? 0 : -1"
+        class="rounded-control px-3 py-2 text-sm font-semibold text-cr-ink-muted hover:bg-cr-tint aria-selected:bg-cr-tint aria-selected:text-cr-blue"
+        (click)="selectTab('quote')">Trip quote</button>
+      <button #settingsTab id="quote-settings-tab" type="button" role="tab" aria-controls="quote-settings-panel"
+        [attr.aria-selected]="activeTab() === 'settings'" [tabIndex]="activeTab() === 'settings' ? 0 : -1"
+        class="rounded-control px-3 py-2 text-sm font-semibold text-cr-ink-muted hover:bg-cr-tint aria-selected:bg-cr-tint aria-selected:text-cr-blue"
+        (click)="selectTab('settings')">Quote settings</button>
+    </div>
+
+    <div id="quote-settings-panel" role="tabpanel" aria-labelledby="quote-settings-tab"
+      [hidden]="activeTab() !== 'settings'">
+      <app-card heading="Quote settings">
+        @if (settingsLoading()) {
+          <p role="status" class="text-sm">Loading quote settings…</p>
+        } @else if (settingsLoaded()) {
+          <form [formGroup]="settingsForm" (ngSubmit)="saveSettings()" class="flex flex-wrap items-start gap-2">
+            <app-field [label]="'Fee per additional drop (' + (options()?.currency ?? 'PHP') + ')'"
+              hint="The trip rate includes the first drop." class="min-w-48 flex-1">
+              <input type="number" min="0" max="1000000" step="0.01" formControlName="dropRate"
+                [readOnly]="settingsSaving()" [class]="inputClass + ' cr-num'"
+                (input)="settingsSaved.set(false)" />
+            </app-field>
+            <button type="submit" [disabled]="settingsSaving()"
+              class="mt-5 h-10 rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-60">
+              {{ settingsSaving() ? 'Saving…' : 'Save rate' }}
+            </button>
+          </form>
+        }
+        @if (settingsError()) {
+          <p role="alert" class="mt-2 text-sm text-cr-red">{{ settingsError() }}</p>
+          @if (!settingsLoaded()) {
+            <button type="button" class="mt-2 text-sm font-semibold text-cr-blue hover:underline" (click)="loadSettings()">Retry</button>
+          }
+        }
+        @if (settingsSaved()) {
+          <p role="status" class="mt-2 text-sm text-cr-success">Rate saved.</p>
+        }
+        <a routerLink="/pricing" class="mt-2 inline-block text-sm font-semibold text-cr-blue hover:underline">Open rate card</a>
+      </app-card>
+    </div>
+  }
+
+  <div id="trip-quote-panel" [attr.role]="canEditSettings() ? 'tabpanel' : null"
+    [attr.aria-labelledby]="canEditSettings() ? 'trip-quote-tab' : null"
+    [hidden]="canEditSettings() && activeTab() !== 'quote'">
   @if (loadError()) {
     <app-error-state message="Could not load truck types and sizes." (retry)="loadOptions()" />
   } @else if (!options()) {
@@ -22,32 +71,61 @@
             [value]="delivery()" placeholder="Search using the map"
             (changed)="changeLocation('delivery', $event)" />
         } @else {
-          <app-field label="Road distance (km)" [required]="true">
+          <app-field label="Total road distance (km)" [required]="true">
             <input type="number" min="0" step="any" formControlName="distance_km"
               [class]="inputClass + ' cr-num'" />
           </app-field>
         }
-        <app-field label="Truck type" [required]="distanceMode() === 'map'">
-          <select formControlName="truck_category_id" [class]="inputClass">
-            <option value="">{{ distanceMode() === 'map' ? 'Select a truck type' : 'Current fleet' }}</option>
-            @for (category of options()?.categories ?? []; track category.id) {
-              <option [value]="category.id">{{ category.name }}</option>
+        <app-field label="Pricing zone" hint="Available zones depend on the selected vehicle type.">
+          <select formControlName="pricing_zone_id" [class]="inputClass">
+            <option value="">Automatic (by distance)</option>
+            @for (zone of selectableZones(); track zone.id) {
+              <option [value]="zone.id">{{ zone.name }} · {{ zone.band }}</option>
             }
           </select>
         </app-field>
-        <app-field label="Truck size" [required]="distanceMode() === 'map'">
-          <select formControlName="truck_size_id" [class]="inputClass">
-            <option value="">
-              {{ distanceMode() === 'map' ? 'Select a truck size' : (options()?.cardCbm ?? 28) + ' cbm (the card)' }}
-            </option>
-            @for (size of options()?.sizes ?? []; track size.id) {
-              <option [value]="size.id">{{ size.name }} · {{ size.cbm }} cbm</option>
-            }
-          </select>
-        </app-field>
-        <app-field label="Cargo weight (kg)" hint="Optional. Enter weight if the rate card charges by the kilo.">
-          <input type="number" min="0" step="1" formControlName="weight_kg" [class]="inputClass + ' cr-num'" />
-        </app-field>
+        @if (zoneLoadError()) {
+          <p class="text-sm text-cr-red" role="status">
+            Could not load pricing zones.
+            <button type="button" class="font-semibold text-cr-blue hover:underline" (click)="loadZones()">Retry</button>
+          </p>
+        } @else if (!zones()) {
+          <p class="cr-meta" role="status">Loading pricing zones…</p>
+        }
+        <div class="grid gap-3 sm:grid-cols-2">
+          <app-field label="Vehicle type" [required]="true">
+            <select formControlName="truck_category_id" required [class]="inputClass">
+              <option value="">Select a vehicle type</option>
+              @if (distanceMode() === 'manual') {
+                <option [value]="cardDefault">Current fleet</option>
+              }
+              @for (category of options()?.categories ?? []; track category.id) {
+                <option [value]="category.id">{{ category.name }}</option>
+              }
+            </select>
+          </app-field>
+          <app-field label="Truck size" [required]="true">
+            <select formControlName="truck_size_id" required [class]="inputClass">
+              <option value="">Select a truck size</option>
+              @if (distanceMode() === 'manual') {
+                <option [value]="cardDefault">{{ options()?.cardCbm ?? 28 }} cbm (card default)</option>
+              }
+              @for (size of options()?.sizes ?? []; track size.id) {
+                <option [value]="size.id">{{ size.name }} · {{ size.cbm }} cbm</option>
+              }
+            </select>
+          </app-field>
+          <app-field label="Delivery drops" [required]="true" hint="Includes the first delivery.">
+            <input type="number" min="1" max="1000" step="1" required formControlName="drop_count"
+              [class]="inputClass + ' cr-num'" />
+          </app-field>
+          <app-field label="Cargo weight (kg)" hint="Optional. Enter weight if the rate card charges by the kilo.">
+            <input type="number" min="0" step="1" formControlName="weight_kg" [class]="inputClass + ' cr-num'" />
+          </app-field>
+        </div>
+        @if (distanceMode() === 'map' && (previewForm.controls.drop_count.value ?? 1) > 1) {
+          <p class="cr-meta">Map distance covers the two pins. Enter the total road distance if the other drops change the route.</p>
+        }
         @if (quoteError()) {
           <p role="alert" class="text-sm text-cr-red">{{ quoteError() }}</p>
         }
@@ -109,6 +187,16 @@
                 </dd>
               </div>
             }
+            @if (q.drops; as drops) {
+              @if (drops.additional_count > 0 && drops.charge_cents !== null) {
+                <div class="flex justify-between">
+                  <dt class="text-cr-ink-muted">
+                    Additional drops · {{ drops.additional_count }} × {{ fmt.pesos(drops.rate_cents, q.currency) }}
+                  </dt>
+                  <dd class="cr-num">{{ fmt.pesos(drops.charge_cents, q.currency) }}</dd>
+                </div>
+              }
+            }
             @if (q.vat_cents) {
               <div class="flex justify-between">
                 <dt class="text-cr-ink-muted">VAT in total</dt>
@@ -145,11 +233,11 @@
             </div>
           }
 
-          @if (previewZoneId() !== null) {
+          @if (previewForm.controls.pricing_zone_id.value) {
             <button
               type="button"
               class="mt-2 text-[12px] font-semibold text-cr-blue hover:underline"
-              (click)="previewUnpinned()"
+              (click)="previewIn('')"
             >
               Let the distance choose the band
             </button>
@@ -158,4 +246,5 @@
       }
     </app-card>
   }
+  </div>
 </div>

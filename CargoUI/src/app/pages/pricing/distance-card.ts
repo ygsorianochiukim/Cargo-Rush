@@ -83,12 +83,14 @@ import { TableView } from '../../shared/table-view';
                         >
                           <option value="">Any truck</option>
                           @for (category of categories(); track category.id) {
-                            <option
-                              [value]="category.id"
-                              [selected]="category.id === line.truck_category_id"
-                            >
-                              {{ category.name }}
-                            </option>
+                            @if (category.status === 'active' || category.id === line.truck_category_id) {
+                              <option
+                                [value]="category.id"
+                                [selected]="category.id === line.truck_category_id"
+                              >
+                                {{ category.name }}
+                              </option>
+                            }
                           }
                         </select>
                       </td>
@@ -239,7 +241,7 @@ export class DistanceCard {
       error: () => this.failure.set('Could not load the distance card.'),
     });
 
-    this.rateCard.truckCategories(true).subscribe({
+    this.rateCard.truckCategories().subscribe({
       next: (envelope) => this.categories.set(envelope.data),
       error: () => this.categories.set([]),
     });
