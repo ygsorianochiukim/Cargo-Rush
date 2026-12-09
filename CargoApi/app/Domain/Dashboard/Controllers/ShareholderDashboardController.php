@@ -56,15 +56,16 @@ class ShareholderDashboardController extends ApiController
         $filters = $request->validate([
             'type' => ['sometimes', Rule::in(['receivables', 'payables', 'expenses', 'payments'])],
             'page' => ['sometimes', 'integer', 'min:1', 'max:100000'],
+            'per_page' => ['sometimes', 'integer', Rule::in([10, 25, 50])],
         ]);
         $page = (int) ($filters['page'] ?? 1);
+        $perPage = (int) ($filters['per_page'] ?? 25);
 
         return $this->payload([
             'today' => $today->toDateString(),
             'range' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
             'updated_at' => $asOf->toIso8601String(),
-            'page' => $page,
-            ...$finance->records($filters['type'] ?? 'receivables', $asOf, $from, $to, $page),
+            ...$finance->records($filters['type'] ?? 'receivables', $asOf, $from, $to, $page, $perPage),
         ]);
     }
 

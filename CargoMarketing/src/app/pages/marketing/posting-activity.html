@@ -1,25 +1,35 @@
 <app-card heading="Posting activity" icon="trend">
   @let stats = summary();
-  <dl class="grid gap-3 sm:grid-cols-3">
-    <div class="rounded-control bg-cr-tint p-3">
-      <dt class="text-sm text-cr-ink-muted">Published this period</dt>
-      <dd class="cr-num mt-1 text-3xl font-semibold text-cr-blue">{{ stats.current | number }}</dd>
+  <dl class="posting-kpis">
+    <div class="posting-now">
+      <dt>Published this period</dt>
+      <dd class="cr-num posting-value">{{ stats.current | number }}</dd>
     </div>
-    <div class="rounded-control border border-cr-line p-3">
-      <dt class="text-sm text-cr-ink-muted">Published last period</dt>
-      <dd class="cr-num mt-1 text-3xl font-semibold">{{ stats.previous | number }}</dd>
+    <div>
+      <dt>Published last period</dt>
+      <dd class="cr-num posting-value">{{ stats.previous | number }}</dd>
     </div>
-    <div class="rounded-control border border-cr-line p-3">
-      <dt class="text-sm text-cr-ink-muted">Change in posts</dt>
-      <dd class="cr-num mt-1 text-3xl font-semibold"
-        [class.text-cr-success]="stats.difference > 0" [class.text-cr-red]="stats.difference < 0">
+    <div
+      class="posting-change"
+      [class.posting-decrease]="stats.difference < 0"
+      [class.posting-flat]="stats.difference === 0"
+    >
+      <dt>Change in posts</dt>
+      <dd
+        class="cr-num posting-value"
+        [class.text-cr-success]="stats.difference > 0"
+        [class.text-cr-red]="stats.difference < 0"
+      >
         {{ stats.difference > 0 ? '+' : '' }}{{ stats.difference | number }}
       </dd>
       <dd class="mt-1 text-xs text-cr-ink-muted">
         @if (stats.difference === 0) {
           No change
         } @else if (stats.percentChange !== null) {
-          {{ stats.difference > 0 ? 'Up' : 'Down' }} {{ (stats.difference > 0 ? stats.percentChange : -stats.percentChange) | percent:'1.0-1' }}
+          {{ stats.difference > 0 ? 'Up' : 'Down' }}
+          {{
+            (stats.difference > 0 ? stats.percentChange : -stats.percentChange) | percent: '1.0-1'
+          }}
         } @else {
           Up from zero posts
         }
@@ -27,73 +37,185 @@
     </div>
   </dl>
 
-  <div class="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-    <h3 class="text-sm font-semibold">{{ bucketSize() === 1 ? 'Daily posts' : 'Posts by seven-day interval' }}</h3>
-    <div class="flex gap-4 text-cr-ink-muted">
-      <span><span aria-hidden="true" class="mr-1 inline-block size-2 rounded-sm bg-cr-blue"></span>This period</span>
-      <span><span aria-hidden="true" class="mr-1 inline-block size-2 rounded-sm border border-cr-blue/60 bg-cr-tint"></span>Previous period</span>
+  @if (stats.current > 0 || stats.previous > 0) {
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <h3 class="text-sm font-semibold">
+        {{ bucketSize() === 1 ? 'Daily posts' : 'Posts by seven-day interval' }}
+      </h3>
+      <div class="flex gap-4 text-cr-ink-muted">
+        <span
+          ><span aria-hidden="true" class="mr-1 inline-block size-2 rounded-sm bg-cr-blue"></span
+          >This period</span
+        >
+        <span
+          ><span
+            aria-hidden="true"
+            class="mr-1 inline-block size-2 rounded-sm border border-cr-blue/60 bg-cr-tint"
+          ></span
+          >Previous period</span
+        >
+      </div>
     </div>
-  </div>
-  <div class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
-    <div class="cr-num flex h-40 flex-col justify-between text-right text-xs text-cr-ink-muted" aria-hidden="true">
-      <span>{{ maximum() | number }}</span><span>0</span>
+    <div class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
+      <div
+        class="cr-num flex h-32 flex-col justify-between text-right text-xs text-cr-ink-muted"
+        aria-hidden="true"
+      >
+        <span>{{ maximum() | number }}</span
+        ><span>0</span>
+      </div>
+      <div
+        class="posting-plot flex h-32 border-b border-cr-line"
+        role="group"
+        aria-label="Published posts by interval, current and previous periods"
+      >
+        @for (guide of [25, 50, 75]; track guide) {
+          <span aria-hidden="true" class="posting-guide" [style.top.%]="guide"></span>
+        }
+        @for (bucket of buckets(); track bucket.start) {
+          <button
+            type="button"
+            class="flex min-w-0 flex-1 items-end justify-center gap-px rounded-t px-0.5 hover:bg-cr-tint sm:gap-1"
+            [class.bg-cr-tint]="selected()?.start === bucket.start"
+            [attr.aria-pressed]="selected()?.start === bucket.start"
+            [attr.aria-label]="
+              (bucket.start | date: 'MMM d') +
+              ' to ' +
+              (bucket.end | date: 'MMM d') +
+              ', ' +
+              bucket.current +
+              ' posts, ' +
+              bucket.previous +
+              ' in previous period'
+            "
+            [attr.title]="
+              (bucket.start | date: 'MMM d') +
+              ' to ' +
+              (bucket.end | date: 'MMM d') +
+              ' · ' +
+              bucket.current +
+              ' vs ' +
+              bucket.previous
+            "
+            (click)="selectedDate.set(bucket.start)"
+          >
+            <span
+              aria-hidden="true"
+              class="w-2/5 max-w-8 rounded-t-sm bg-cr-blue"
+              [style.height.%]="(100 * bucket.current) / maximum()"
+            ></span>
+            <span
+              aria-hidden="true"
+              class="w-2/5 max-w-8 rounded-t-sm border-cr-blue/60 bg-cr-tint"
+              [class.border]="bucket.previous > 0"
+              [style.height.%]="(100 * bucket.previous) / maximum()"
+            ></span>
+          </button>
+        }
+      </div>
+      <div class="posting-labels col-start-2 mt-1 flex text-cr-ink-muted">
+        @for (bucket of buckets(); track bucket.start; let i = $index) {
+          <span>
+            @if (axisLabels().has(i)) {
+              {{ bucket.start | date: 'MMM d' }}
+            }
+          </span>
+        }
+      </div>
     </div>
-    <div class="flex h-40 border-b border-cr-line bg-[linear-gradient(to_top,var(--color-cr-line)_1px,transparent_1px)] bg-[length:100%_25%]"
-      role="group" aria-label="Published posts by interval, current and previous periods">
-      @for (bucket of buckets(); track bucket.start) {
-        <button type="button"
-          class="flex min-w-0 flex-1 items-end justify-center gap-px rounded-t px-0.5 hover:bg-cr-tint sm:gap-1"
-          [class.bg-cr-tint]="selected()?.start === bucket.start"
-          [attr.aria-pressed]="selected()?.start === bucket.start"
-          [attr.aria-label]="(bucket.start | date:'MMM d') + ' to ' + (bucket.end | date:'MMM d') + ', ' + bucket.current + ' posts, ' + bucket.previous + ' in previous period'"
-          [attr.title]="(bucket.start | date:'MMM d') + ' to ' + (bucket.end | date:'MMM d') + ' · ' + bucket.current + ' vs ' + bucket.previous"
-          (click)="selectedDate.set(bucket.start)">
-          <span aria-hidden="true" class="w-2/5 max-w-8 rounded-t-sm bg-cr-blue"
-            [style.height.%]="100 * bucket.current / maximum()"></span>
-          <span aria-hidden="true" class="w-2/5 max-w-8 rounded-t-sm border-cr-blue/60 bg-cr-tint"
-            [class.border]="bucket.previous > 0" [style.height.%]="100 * bucket.previous / maximum()"></span>
-        </button>
-      }
-    </div>
-    <div class="col-start-2 mt-1 flex justify-between text-xs text-cr-ink-muted">
-      <span>{{ activity().current[0].date | date:'MMM d' }}</span>
-      <span>{{ activity().current[activity().current.length - 1].date | date:'MMM d, y' }} PHT</span>
-    </div>
-  </div>
-  @if (selected(); as bucket) {
-    <p role="status" class="mt-3 rounded-control bg-cr-tint px-3 py-2 text-sm">
-      <strong>{{ bucket.current | number }}</strong> published {{ bucket.start | date:'MMM d' }}@if (bucket.start !== bucket.end) {–{{ bucket.end | date:'MMM d' }}}
-      · <strong>{{ bucket.previous | number }}</strong> published {{ bucket.previousStart | date:'MMM d' }}@if (bucket.previousStart !== bucket.previousEnd) {–{{ bucket.previousEnd | date:'MMM d' }}}
+    @if (selected(); as bucket) {
+      <p role="status" class="mt-3 rounded-control bg-cr-tint px-3 py-2 text-sm">
+        <strong>{{ bucket.current | number }}</strong> published {{ bucket.start | date: 'MMM d' }}
+        @if (bucket.start !== bucket.end) {
+          –{{ bucket.end | date: 'MMM d' }}
+        }
+        · <strong>{{ bucket.previous | number }}</strong> published
+        {{ bucket.previousStart | date: 'MMM d' }}
+        @if (bucket.previousStart !== bucket.previousEnd) {
+          –{{ bucket.previousEnd | date: 'MMM d' }}
+        }
+      </p>
+    }
+  } @else {
+    <p class="mt-3 rounded-control bg-cr-tint p-3 text-sm text-cr-ink-muted">
+      No posts were published in either period.
     </p>
   }
 
+  @if (stats.current > 0) {
+    <div class="posting-mix mt-4">
+      <div class="posting-mix-track" aria-hidden="true">
+        @for (row of stats.byType; track row.key) {
+          <span
+            [attr.data-kind]="row.key"
+            [style.width.%]="(100 * row.current) / stats.current"
+          ></span>
+        }
+      </div>
+      <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        @for (row of stats.byType; track row.key) {
+          @if (row.current > 0) {
+            <li class="flex items-center gap-1.5">
+              <span class="posting-mix-key" [attr.data-kind]="row.key" aria-hidden="true"></span>
+              {{ row.label }} <strong class="cr-num">{{ row.current | number }}</strong>
+            </li>
+          }
+        }
+      </ul>
+    </div>
+  }
+
   <details class="mt-4 text-sm">
-    <summary class="cursor-pointer font-semibold text-cr-blue">View posting breakdown and daily counts</summary>
+    <summary class="cursor-pointer font-semibold text-cr-blue">
+      View posting breakdown and daily counts
+    </summary>
     <div class="mt-3 overflow-x-auto">
       <table class="w-full text-left">
         <thead class="border-b border-cr-line text-cr-ink-muted">
-          <tr><th scope="col" class="py-2">Post type</th><th scope="col" class="px-2 text-right">This period</th><th scope="col" class="text-right">Previous period</th></tr>
+          <tr>
+            <th scope="col" class="py-2">Post type</th>
+            <th scope="col" class="px-2 text-right">This period</th>
+            <th scope="col" class="text-right">Previous period</th>
+          </tr>
         </thead>
         <tbody class="divide-y divide-cr-line">
           @for (row of stats.byType; track row.label) {
-            <tr><th scope="row" class="py-2 font-medium">{{ row.label }}</th><td class="px-2 text-right">{{ row.current | number }}</td><td class="text-right">{{ row.previous | number }}</td></tr>
+            <tr>
+              <th scope="row" class="py-2 font-medium">{{ row.label }}</th>
+              <td class="px-2 text-right">{{ row.current | number }}</td>
+              <td class="text-right">{{ row.previous | number }}</td>
+            </tr>
           }
         </tbody>
       </table>
     </div>
-    <div class="mt-3 max-h-64 overflow-auto" tabindex="0" role="region" aria-label="Daily posting counts">
+    <div
+      class="mt-3 max-h-64 overflow-auto"
+      tabindex="0"
+      role="region"
+      aria-label="Daily posting counts"
+    >
       <table class="w-full text-left">
         <thead class="sticky top-0 border-b border-cr-line bg-cr-surface text-cr-ink-muted">
-          <tr><th scope="col" class="py-2">This period</th><th scope="col" class="px-2 text-right">Posts</th><th scope="col" class="pl-4">Previous period</th><th scope="col" class="text-right">Posts</th></tr>
+          <tr>
+            <th scope="col" class="py-2">This period</th>
+            <th scope="col" class="px-2 text-right">Posts</th>
+            <th scope="col" class="pl-4">Previous period</th>
+            <th scope="col" class="text-right">Posts</th>
+          </tr>
         </thead>
         <tbody class="divide-y divide-cr-line">
           @for (day of activity().current; track day.date; let i = $index) {
             @let prior = activity().previous[i];
             <tr>
-              <th scope="row" class="py-2 font-medium">{{ day.date | date:'MMM d' }}</th>
-              <td class="px-2 text-right">{{ day.campaign_posts + day.single_posts + day.reels | number }}</td>
-              <td class="pl-4">{{ prior.date | date:'MMM d' }}</td>
-              <td class="text-right">{{ prior.campaign_posts + prior.single_posts + prior.reels | number }}</td>
+              <th scope="row" class="py-2 font-medium">{{ day.date | date: 'MMM d' }}</th>
+              <td class="px-2 text-right">
+                {{ day.campaign_posts + day.single_posts + day.reels | number }}
+              </td>
+              <td class="pl-4">{{ prior.date | date: 'MMM d' }}</td>
+              <td class="text-right">
+                {{ prior.campaign_posts + prior.single_posts + prior.reels | number }}
+              </td>
             </tr>
           }
         </tbody>
@@ -106,7 +228,8 @@
       Uses the scheduled time for {{ activity().estimated_posts | number }} older posts.
     }
     @if (activity().undated_posts > 0) {
-      Omits {{ activity().undated_posts | number }} published items without a recorded or scheduled date.
+      Omits {{ activity().undated_posts | number }} published items without a recorded or scheduled
+      date.
     }
   </p>
 </app-card>

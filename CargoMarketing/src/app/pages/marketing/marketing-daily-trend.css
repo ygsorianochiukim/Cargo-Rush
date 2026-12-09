@@ -1,0 +1,187 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.trend {
+  --series: var(--color-cr-blue);
+  --series-tint: var(--color-cr-tint);
+}
+
+.trend-views {
+  --series: var(--color-cr-success);
+  --series-tint: var(--color-cr-success-bg);
+}
+
+.trend-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: auto;
+  gap: 0.15rem;
+  border-radius: var(--radius-control);
+  background: var(--color-cr-tint);
+  padding: 0.2rem;
+}
+
+.trend-toggle button {
+  border-radius: 0.35rem;
+  padding: 0.25rem 0.55rem;
+  color: var(--color-cr-blue-hover);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.trend-toggle button[aria-pressed='true'] {
+  background: var(--color-cr-blue-hover);
+  color: var(--color-cr-surface);
+}
+
+.trend-readout {
+  display: flex;
+  margin-bottom: 1.1rem;
+}
+
+.trend-readout > div {
+  border-radius: var(--radius-control);
+  background: var(--series-tint);
+  padding: 0.55rem 0.8rem;
+}
+
+.trend-readout p,
+.trend-inspector {
+  color: var(--color-cr-ink-muted);
+  font-size: 0.75rem;
+}
+
+.trend-readout strong {
+  color: var(--series);
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.trend-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: clamp(8.75rem, 14vw, 12rem) auto;
+  gap: 0.45rem;
+  padding-inline-end: 0.3rem;
+}
+
+.trend-scale,
+.trend-dates {
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-cr-ink-muted);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-scale {
+  flex-direction: column;
+  margin-block: -0.45rem;
+  padding-right: 0.2rem;
+  text-align: right;
+}
+
+.trend-dates {
+  grid-column: 2;
+  position: relative;
+  height: 1rem;
+}
+
+.trend-dates span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.trend-dates:not(.only-date) span:first-child {
+  transform: none;
+}
+
+.trend-dates:not(.only-date) span:last-child {
+  transform: translateX(-100%);
+}
+
+.trend-plot {
+  position: relative;
+}
+
+.trend-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.trend-guide {
+  position: absolute;
+  inset-inline: 0;
+  border-top: 1px solid var(--color-cr-line);
+}
+
+.trend-area {
+  fill: var(--series-tint);
+  fill-opacity: 0.85;
+}
+
+.trend-line {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.trend-cursor {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px dashed var(--series);
+  opacity: 0.7;
+}
+
+.trend-dot {
+  position: absolute;
+  width: 0.7rem;
+  height: 0.7rem;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--series);
+  border-radius: 50%;
+  background: var(--color-cr-surface);
+}
+
+.trend-inspector {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 0.8rem;
+}
+
+.trend-inspector input {
+  min-width: 3rem;
+  flex: 1;
+  accent-color: var(--series);
+}
+
+.trend-counts {
+  margin-top: 0.65rem;
+  color: var(--color-cr-blue);
+  font-size: 0.8125rem;
+}
+
+.trend-counts summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.trend-counts tbody {
+  color: var(--color-cr-ink);
+}
+
+.trend-empty {
+  border-radius: var(--radius-control);
+  background: var(--color-cr-tint);
+  padding: 1rem;
+  color: var(--color-cr-ink-muted);
+  text-align: center;
+}

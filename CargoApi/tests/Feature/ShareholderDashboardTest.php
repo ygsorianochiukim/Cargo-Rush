@@ -137,6 +137,7 @@ it('updates shareholder balances from company finance records without exposing c
     $this->actingAs($this->shareholder)->getJson($this->activityPath)
         ->assertOk()
         ->assertJsonPath('data.updated_at', '2026-06-08T02:00:00+08:00')
+        ->assertJsonPath('data.total', 1)
         ->assertJsonCount(1, 'data.records')
         ->assertJsonPath('data.records.0.reference', Invoice::findOrFail($customerInvoice)->number)
         ->assertJsonPath('data.records.0.amount_cents', $customerDue)
@@ -146,6 +147,7 @@ it('updates shareholder balances from company finance records without exposing c
 
     $this->getJson($this->activityPath.'?type=payables')
         ->assertOk()
+        ->assertJsonPath('data.total', 2)
         ->assertJsonCount(2, 'data.records')
         ->assertJsonFragment(['category' => 'Supplier bills', 'amount_cents' => 80_000, 'status' => 'Overdue'])
         ->assertJsonFragment(['category' => 'Other spend', 'amount_cents' => 12_000, 'status' => 'Open'])
@@ -197,9 +199,20 @@ it('returns bounded pages of payment records', function (): void {
         ]);
     }
     $this->actingAs($this->shareholder)->getJson($this->activityPath.'?type=payments&page=1')
-        ->assertOk()->assertJsonCount(25, 'data.records')->assertJsonPath('data.has_more', true);
+        ->assertOk()->assertJsonCount(25, 'data.records')
+        ->assertJsonPath('data.per_page', 25)->assertJsonPath('data.has_more', true);
     $this->getJson($this->activityPath.'?type=payments&page=2')
         ->assertOk()->assertJsonCount(1, 'data.records')->assertJsonPath('data.has_more', false);
+    $this->getJson($this->activityPath.'?type=payments&page=2&per_page=10')
+        ->assertOk()->assertJsonCount(10, 'data.records')
+        ->assertJsonPath('data.page', 2)->assertJsonPath('data.per_page', 10)
+        ->assertJsonPath('data.total', 26)->assertJsonPath('data.last_page', 3);
+    $this->getJson($this->activityPath.'?type=payments&page=4&per_page=10')
+        ->assertOk()->assertJsonCount(6, 'data.records')->assertJsonPath('data.page', 3);
+    $this->getJson($this->activityPath.'?type=expenses&page=4&per_page=10')
+        ->assertOk()->assertJsonCount(0, 'data.records')
+        ->assertJsonPath('data.total', 0)->assertJsonPath('data.page', 1);
+    $this->getJson($this->activityPath.'?type=payments&per_page=100')->assertUnprocessable()->assertJsonValidationErrors('per_page');
     $this->getJson($this->activityPath.'?type=invalid')->assertUnprocessable();
 });
 

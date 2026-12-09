@@ -1,0 +1,126 @@
+:host {
+  display: block;
+}
+
+.report-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-radius: var(--radius-panel);
+  background: var(--color-cr-blue-hover);
+  padding: clamp(1rem, 2.1vw, 1.5rem);
+  color: var(--color-cr-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.report-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.report-title h2 {
+  font-size: clamp(1.15rem, 2vw, 1.5rem);
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.report-title p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 1rem;
+  margin-top: 0.35rem;
+  color: var(--color-cr-tint);
+  font-size: 0.8125rem;
+}
+
+.report-mark {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: var(--color-cr-tint);
+  color: var(--color-cr-blue-hover);
+}
+
+.report-actions,
+.report-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.report-filter {
+  width: 100%;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  border-top: 1px solid rgb(255 255 255 / 0.28);
+  padding-top: 0.8rem;
+}
+
+.report-filter p {
+  color: var(--color-cr-tint);
+  font-size: 0.75rem;
+}
+
+.report-action,
+.range-selector button {
+  border-radius: var(--radius-control);
+  padding: 0.45rem 0.7rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.report-action {
+  border: 1px solid var(--color-cr-tint);
+}
+
+.range-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+}
+
+.range-selector button:hover,
+.report-action:hover {
+  background: var(--color-cr-blue);
+}
+
+.range-selector button[aria-pressed='true'] {
+  background: var(--color-cr-surface);
+  color: var(--color-cr-blue-hover);
+}
+
+.report-banner button:focus-visible {
+  outline-color: var(--color-cr-surface);
+}
+
+@media (max-width: 480px) {
+  .report-banner {
+    gap: 0.75rem;
+  }
+  .report-actions {
+    gap: 0.35rem;
+  }
+  .report-action {
+    padding: 0.35rem 0.45rem;
+    font-size: 0.72rem;
+  }
+  .report-filter p {
+    display: none;
+  }
+  .report-title p:empty {
+    display: none;
+  }
+  .report-mark {
+    width: 2rem;
+    height: 2rem;
+  }
+}
