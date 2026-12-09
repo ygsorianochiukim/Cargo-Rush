@@ -1,0 +1,114 @@
+.statistics {
+  display: grid;
+  min-width: 0;
+  gap: clamp(0.75rem, 1.35vw, 1.125rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.statistics-toolbar,
+.toolbar-actions,
+.snapshot-date,
+.records-link,
+.statistics-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.statistics-toolbar {
+  justify-content: space-between;
+}
+
+.snapshot-date,
+.statistics-status,
+.period-range {
+  color: var(--color-cr-ink-muted);
+  font-size: 0.8125rem;
+}
+
+.snapshot-date app-icon {
+  color: var(--color-cr-blue);
+}
+
+.statistics-error {
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  color: var(--color-cr-red);
+}
+
+.statistics .report-button,
+.statistics .report-input {
+  font-size: 0.8125rem;
+}
+
+.period {
+  overflow: hidden;
+}
+
+.period summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 1rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.period summary::-webkit-details-marker {
+  display: none;
+}
+
+.period summary:hover {
+  background: var(--color-cr-tint);
+}
+
+.period summary:focus-visible {
+  outline-offset: -3px;
+}
+
+.period-title {
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.period-arrow {
+  color: var(--color-cr-blue);
+  transform: rotate(90deg);
+}
+
+details[open] > summary .period-arrow {
+  transform: rotate(-90deg);
+}
+
+.period app-report-period-picker {
+  display: block;
+  margin: 0 0.5rem 0.5rem;
+}
+
+.metric-grid {
+  display: grid;
+  gap: inherit;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 48rem) {
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 28rem) {
+  .period summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.5rem;
+    row-gap: 0.2rem;
+  }
+  .period-range {
+    grid-row: 2;
+  }
+  .period-arrow {
+    grid-area: 1 / 2 / 3;
+  }
+}

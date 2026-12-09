@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Dashboard\Services;
 
 use App\Domain\Accounting\Models\JournalLine;
+use App\Domain\Accounting\Services\FinancialStatementService;
 use App\Domain\Accounting\Services\GeneralLedgerService;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\Payment;
@@ -14,6 +15,7 @@ use App\Domain\Finance\Services\ReceivablesService;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\StatusValue;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -25,6 +27,7 @@ class ShareholderFinanceService
         private readonly ReceivablesService $receivables,
         private readonly PayablesService $payables,
         private readonly GeneralLedgerService $ledger,
+        private readonly FinancialStatementService $statements,
     ) {}
 
     /** @return array{billed_cents: int, collected_cents: int, supplier_payments_cents: int} */
@@ -84,10 +87,59 @@ class ShareholderFinanceService
         ]);
     }
 
-    private function payableRecords(CarbonInterface $asOf, int $page, int $perPage): LengthAwarePaginator
+    public function statistics(CarbonInterface $asOf, Carbon $from, Carbon $to): array
+    {
+        $receivables = collect($this->receivables->linesAsOf($asOf));
+        $payables = $this->payableLines($asOf);
+        $expenses = $this->statements->incomeStatement($from, $to)['expenses'];
+        $payments = $this->paymentsBetween($from, $to)
+            ->select('currency', 'direction')
+            ->selectRaw('SUM(amount_cents) AS amount_total')
+            ->groupBy('currency', 'direction')
+            ->get()
+            ->groupBy('currency')
+            ->map(static fn (Collection $rows, string $currency): array => [
+                'currency' => $currency,
+                'received_cents' => (int) $rows->firstWhere('direction', InvoiceDirection::Receivable)?->amount_total,
+                'paid_cents' => (int) $rows->firstWhere('direction', InvoiceDirection::Payable)?->amount_total,
+            ])
+            ->values()->all();
+
+        return [
+            'receivables' => $this->balanceTotals($receivables, static fn (array $line): bool => $line['overdue']),
+            'payables' => $this->balanceTotals($payables, static fn (array $line): bool => $line['status'] === 'Overdue'),
+            'expenses' => [
+                'currency' => 'PHP',
+                'total_cents' => $expenses['total_cents'],
+                'groups' => array_map(static fn (array $group): array => [
+                    'label' => $group['group'],
+                    'amount_cents' => $group['total_cents'],
+                ], $expenses['groups']),
+            ],
+            'payments' => $payments,
+        ];
+    }
+
+    private function balanceTotals(Collection $records, callable $isOverdue): array
+    {
+        return $records->groupBy('currency')
+            ->map(static function (Collection $lines, string $currency) use ($isOverdue): array {
+                $overdue = $lines->filter($isOverdue)->sum('amount_cents');
+
+                return [
+                    'currency' => $currency,
+                    'overdue_cents' => $overdue,
+                    'not_overdue_cents' => $lines->sum('amount_cents') - $overdue,
+                ];
+            })
+            ->values()->all();
+    }
+
+    private function payableLines(CarbonInterface $asOf): Collection
     {
         $today = $asOf->toDateString();
-        $records = collect($this->payables->overview(businessTime: $asOf)['groups'])
+
+        return collect($this->payables->overview(businessTime: $asOf)['groups'])
             ->flatMap(static fn (array $group): array => array_map(static fn (array $line): array => [
                 'key' => $group['key'].':'.$line['id'],
                 'reference' => $line['reference'] ?? $line['id'],
@@ -98,7 +150,12 @@ class ShareholderFinanceService
                 'currency' => $line['currency'] ?? 'PHP',
                 'status' => $line['due_on'] !== null && $line['due_on'] < $today ? 'Overdue' : 'Open',
                 'processing_cents' => (int) $line['in_flight_cents'],
-            ], $group['lines']))
+            ], $group['lines']));
+    }
+
+    private function payableRecords(CarbonInterface $asOf, int $page, int $perPage): LengthAwarePaginator
+    {
+        $records = $this->payableLines($asOf)
             ->sortBy(static fn (array $record): array => [$record['due_date'] === null, $record['due_date'], $record['key']]);
 
         return $this->paginateCollection($records, $page, $perPage);
@@ -128,10 +185,8 @@ class ShareholderFinanceService
 
     private function paymentRecords(Carbon $from, Carbon $to, int $page, int $perPage): LengthAwarePaginator
     {
-        return Payment::query()
+        return $this->paymentsBetween($from, $to)
             ->with(['invoices' => fn ($query) => $query->select('invoices.id', 'invoices.number')->orderBy('invoices.number')])
-            ->whereDate('paid_on', '>=', $from->toDateString())
-            ->whereDate('paid_on', '<=', $to->toDateString())
             ->orderByDesc('paid_on')
             ->orderByDesc('id')
             ->paginate($perPage, ['id', 'paid_on', 'amount_cents', 'direction', 'currency'], 'page', $page)
@@ -145,5 +200,12 @@ class ShareholderFinanceService
                 'currency' => $payment->currency,
                 'status' => $payment->direction === InvoiceDirection::Receivable ? 'Received' : 'Paid',
             ]);
+    }
+
+    private function paymentsBetween(Carbon $from, Carbon $to): Builder
+    {
+        return Payment::query()
+            ->whereDate('paid_on', '>=', $from->toDateString())
+            ->whereDate('paid_on', '<=', $to->toDateString());
     }
 }

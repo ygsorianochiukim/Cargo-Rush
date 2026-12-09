@@ -69,6 +69,21 @@ class ShareholderDashboardController extends ApiController
         ]);
     }
 
+    public function showStatistics(Request $request, ShareholderFinanceService $finance, Tenant $tenant): JsonResponse
+    {
+        abort_if($tenant->company() === null, 403);
+
+        $asOf = now(BillingCutoff::TIMEZONE);
+        $today = $asOf->copy()->startOfDay();
+        [$from, $to] = $this->periods($request, $today);
+
+        return $this->payload([
+            'today' => $today->toDateString(),
+            'range' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
+            ...$finance->statistics($asOf, $from, $to),
+        ]);
+    }
+
     /** @return array{Carbon, Carbon, Carbon, Carbon} */
     private function periods(Request $request, Carbon $today): array
     {
