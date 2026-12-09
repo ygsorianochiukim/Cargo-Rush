@@ -1,0 +1,135 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.cash-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(7rem, 43%);
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cash-table {
+  overflow-x: auto;
+  border: 1px solid var(--color-cr-line);
+  border-radius: var(--radius-card);
+}
+
+.cash-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.cash-table caption {
+  padding: 0.9rem 1rem;
+  text-align: left;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.cash-table thead {
+  background: color-mix(in srgb, var(--color-cr-tint) 48%, var(--color-cr-surface));
+  color: var(--color-cr-ink-muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.cash-table :is(th, td) {
+  padding: 0.65rem 0.8rem;
+  border-bottom: 1px solid var(--color-cr-line);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cash-table :is(th, td):first-child {
+  min-width: 9rem;
+  text-align: left;
+  white-space: normal;
+}
+
+.cash-table tbody th {
+  font-weight: inherit;
+}
+
+.cash-table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+.cash-total {
+  background: color-mix(in srgb, var(--color-cr-tint) 48%, var(--color-cr-surface));
+  font-weight: 600;
+}
+
+.cash-meta {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-bottom: 1rem;
+  color: var(--color-cr-ink-muted);
+  font-size: 0.8125rem;
+}
+
+.cash-graphs,
+.cash-kpis {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.cash-kpis {
+  margin-bottom: 1rem;
+}
+
+.cash-kpi dt {
+  color: var(--color-cr-ink-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.cash-kpi-note {
+  margin-top: 0.35rem;
+  color: var(--color-cr-ink-muted);
+  font-size: 0.75rem;
+}
+
+.cash-kpi-risk {
+  border-color: color-mix(in srgb, var(--color-cr-warning) 30%, var(--color-cr-line));
+  background: var(--color-cr-warning-bg);
+}
+
+.cash-kpi-risk .cash-kpi-value {
+  color: var(--color-cr-red);
+}
+
+@media (370px <= width < 740px) {
+  .cash-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cash-kpi:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .cash-kpi {
+    padding: 0.7rem;
+  }
+
+  .cash-kpi:not(:first-child) .cash-kpi-value {
+    font-size: 1.125rem;
+  }
+}
+
+@media (min-width: 740px) {
+  .cash-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1180px) {
+  .cash-graphs {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}

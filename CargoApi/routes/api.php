@@ -22,6 +22,7 @@ use App\Domain\Customer\Controllers\CustomerController;
 use App\Domain\Customer\Controllers\PortalController;
 use App\Domain\Customer\Controllers\ShipperRegistrationController;
 use App\Domain\Dashboard\Controllers\DashboardController;
+use App\Domain\Dashboard\Controllers\ShareholderCashReportController;
 use App\Domain\Dashboard\Controllers\ShareholderDashboardController;
 use App\Domain\Delivery\Controllers\DeliveryController;
 use App\Domain\DeveloperTicket\Controllers\DeveloperTicketController;
@@ -297,7 +298,13 @@ Route::prefix('v1')->group(function (): void {
 
         Route::get('shareholders/dashboard', [ShareholderDashboardController::class, 'show'])
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
+        Route::get('shareholders/financial-activity', [ShareholderDashboardController::class, 'showActivity'])
+            ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::put('shareholders/register', [ShareholderDashboardController::class, 'updateRegister'])
+            ->middleware(['permission:'.Permission::SHAREHOLDERS_ACCESS, 'permission:company.manage']);
+        Route::get('shareholders/cash-report', [ShareholderCashReportController::class, 'show'])
+            ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
+        Route::put('shareholders/cash-report', [ShareholderCashReportController::class, 'update'])
             ->middleware(['permission:'.Permission::SHAREHOLDERS_ACCESS, 'permission:company.manage']);
 
         /* ------------------------------------------------------ Operations */

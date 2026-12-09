@@ -1,0 +1,399 @@
+<app-card [heading]="heading()">
+  @if (!draft()) {
+    <div card-actions class="ml-auto flex flex-wrap items-center gap-2">
+      <button type="button" class="report-button" (click)="refreshRequested.emit()">Refresh</button>
+      @if (canPublish()) {
+        <button type="button" class="report-button" (click)="edit()">
+          {{ report() ? 'Edit cash report' : 'Prepare cash report' }}
+        </button>
+      }
+    </div>
+  }
+
+  @if (saved()) {
+    <p class="mb-3 text-cr-success" role="status">Cash report published.</p>
+  }
+
+  @if (draft(); as editor) {
+    <form #cashForm ngNativeValidate (ngSubmit)="publish(editor, cashForm)">
+      <fieldset class="grid min-w-0 gap-4" [disabled]="saving()">
+        <legend class="mb-2 text-base font-semibold">Prepare the shareholder cash report</legend>
+        <p class="text-sm text-cr-ink-muted">
+          Enter Philippine pesos, using zero for no activity. Publishing replaces the report
+          shareholders see.
+        </p>
+        <div class="grid gap-3 sm:grid-cols-3">
+          <label class="grid gap-1">
+            Minimum cash reserve
+            <input
+              class="report-input"
+              type="number"
+              name="reserve"
+              min="0"
+              step="0.01"
+              required
+              [(ngModel)]="editor.reserve"
+            />
+          </label>
+          <label class="grid gap-1">
+            Week 1 payment delayed to Week 3
+            <input
+              class="report-input"
+              type="number"
+              name="delay"
+              min="0"
+              step="0.01"
+              required
+              [(ngModel)]="editor.delayed_receipt"
+            />
+          </label>
+          <label class="grid gap-1">
+            First forecast week ending
+            <input
+              class="report-input"
+              type="date"
+              name="firstWeek"
+              required
+              [(ngModel)]="editor.first_week_ending"
+            />
+          </label>
+        </div>
+        <div class="grid gap-4 lg:grid-cols-2">
+          @for (month of editor.months; track $index; let i = $index) {
+            <fieldset class="grid min-w-0 gap-2 rounded-control border border-cr-line p-3">
+              <legend class="px-1 font-semibold">
+                {{ i === 0 ? 'Previous month' : 'Latest completed month' }}
+              </legend>
+              <label class="cash-field">
+                Month
+                <input
+                  class="report-input"
+                  type="month"
+                  [name]="'month-' + i"
+                  required
+                  [(ngModel)]="month.month"
+                />
+              </label>
+              @for (field of monthly; track field[0]) {
+                <label class="cash-field">
+                  {{ field[1] }}
+                  <input
+                    class="report-input"
+                    type="number"
+                    [name]="'month-' + i + '-' + field[0]"
+                    [min]="field[0] === 'opening' || field[0] === 'book_cash' ? null : 0"
+                    step="0.01"
+                    required
+                    [(ngModel)]="month[field[0]]"
+                  />
+                </label>
+              }
+            </fieldset>
+          }
+        </div>
+        <div class="grid gap-4 lg:grid-cols-2">
+          @for (week of editor.weeks; track $index; let i = $index) {
+            <fieldset class="grid min-w-0 gap-2 rounded-control border border-cr-line p-3">
+              <legend class="px-1 font-semibold">Week {{ i + 1 }}</legend>
+              @for (field of weekly; track field[0]) {
+                <label class="cash-field">
+                  {{ field[1] }}
+                  <input
+                    class="report-input"
+                    type="number"
+                    [name]="'week-' + i + '-' + field[0]"
+                    min="0"
+                    step="0.01"
+                    required
+                    [(ngModel)]="week[field[0]]"
+                  />
+                </label>
+              }
+            </fieldset>
+          }
+        </div>
+        @if (saveError()) {
+          <p class="text-cr-red" role="alert">{{ saveError() }}</p>
+        }
+        <div class="flex flex-wrap gap-2">
+          <button type="submit" class="report-button report-primary">
+            {{ saving() ? 'Publishing…' : 'Publish cash report' }}
+          </button>
+          <button type="button" class="report-button" (click)="draft.set(null)">Cancel</button>
+        </div>
+      </fieldset>
+    </form>
+  } @else if (report(); as published) {
+    @if (data(); as cash) {
+      <div class="cash-meta">
+        <span
+          >Published
+          <time [attr.datetime]="published.published_at">{{
+            published.published_at | date: 'MMM d, y' : '+0800'
+          }}</time></span
+        >
+        <span>Philippine pesos</span>
+      </div>
+      @if (view() === 'overview') {
+        <dl class="cash-kpis">
+          <div class="portal-metric cash-kpi">
+            <dt>Latest month-end cash</dt>
+            <dd class="portal-metric-value cash-kpi-value">
+              {{ cash.months[1].closing / 100 | currency: 'PHP' : '₱' }}
+            </dd>
+            <dd class="cash-kpi-note">
+              {{ cash.months[1].month + '-01T00:00:00Z' | date: 'MMMM y' : 'UTC' }}
+            </dd>
+          </div>
+          <div class="portal-metric cash-kpi">
+            <dt>Minimum cash reserve</dt>
+            <dd class="portal-metric-value cash-kpi-value">
+              {{ published.reserve / 100 | currency: 'PHP' : '₱' }}
+            </dd>
+            <dd class="cash-kpi-note">Forecast target</dd>
+          </div>
+          <div class="portal-metric cash-kpi" [class.cash-kpi-risk]="cash.delayedShortfall > 0">
+            <dt>Reserve shortfall if payment is late</dt>
+            <dd class="portal-metric-value cash-kpi-value">
+              {{ cash.delayedShortfall / 100 | currency: 'PHP' : '₱' }}
+            </dd>
+            <dd class="cash-kpi-note">
+              {{ cash.onScheduleShortfall / 100 | currency: 'PHP' : '₱' }} if payments arrive on
+              schedule
+            </dd>
+          </div>
+        </dl>
+
+        @if (charts(); as chart) {
+          <div class="cash-graphs">
+            <app-financial-chart
+              heading="Four-week cash outlook"
+              kind="lines"
+              [categories]="chart.weekLabels"
+              [series]="chart.forecast"
+              [reserve]="published.reserve"
+            />
+            <app-financial-chart
+              heading="Month-end cash"
+              kind="columns"
+              [categories]="chart.monthLabels"
+              [series]="chart.months"
+            />
+          </div>
+        }
+
+        <div class="mt-5 grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div class="cash-table">
+            <table>
+              <caption>
+                Where the cash went
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Cash position</th>
+                  @for (month of cash.months; track month.month) {
+                    <th scope="col">{{ month.month + '-01T00:00:00Z' | date: 'MMM y' : 'UTC' }}</th>
+                  }
+                  <th scope="col">Change</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of monthRows; track row[0]) {
+                  <tr
+                    [class.cash-total]="row[0] === 'closing'"
+                    [class.font-semibold]="row[0] === 'change'"
+                  >
+                    <th scope="row">{{ row[1] }}</th>
+                    <td>{{ cash.months[0][row[0]] / 100 | currency: 'PHP' : '₱' }}</td>
+                    <td>{{ cash.months[1][row[0]] / 100 | currency: 'PHP' : '₱' }}</td>
+                    <td>
+                      {{
+                        (cash.months[1][row[0]] - cash.months[0][row[0]]) / 100
+                          | currency: 'PHP' : '₱'
+                      }}
+                    </td>
+                  </tr>
+                }
+                <tr>
+                  <th scope="row">Cash close check</th>
+                  @for (month of cash.months; track month.month) {
+                    <td [class.text-cr-red]="month.difference !== 0">
+                      {{ month.difference === 0 ? 'Reconciled' : 'Review cash close' }}
+                    </td>
+                  }
+                  <td></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="cash-table">
+            <table>
+              <caption>
+                Collections and unpaid bills
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Balance</th>
+                  <th scope="col">
+                    {{ cash.months[1].month + '-01T00:00:00Z' | date: 'MMM y' : 'UTC' }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (field of collectionRows; track field) {
+                  <tr>
+                    <th scope="row">{{ monthlyFields[field] }}</th>
+                    <td>{{ cash.months[1][field] / 100 | currency: 'PHP' : '₱' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="cash-table mt-5">
+          <table>
+            <caption>
+              What happens if a payment is late?
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Cash outlook</th>
+                <th scope="col">On schedule</th>
+                <th scope="col">Payment delayed</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Lowest cash over four weeks</th>
+                <td>{{ cash.onScheduleLow / 100 | currency: 'PHP' : '₱' }}</td>
+                <td>{{ cash.delayedLow / 100 | currency: 'PHP' : '₱' }}</td>
+              </tr>
+              <tr class="cash-total">
+                <th scope="row">Cash needed to restore reserve</th>
+                <td [class.text-cr-red]="cash.onScheduleShortfall > 0">
+                  {{ cash.onScheduleShortfall / 100 | currency: 'PHP' : '₱' }}
+                </td>
+                <td [class.text-cr-red]="cash.delayedShortfall > 0">
+                  {{ cash.delayedShortfall / 100 | currency: 'PHP' : '₱' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="mt-2 text-sm text-cr-ink-muted">
+          The delay scenario moves {{ published.delayed_receipt / 100 | currency: 'PHP' : '₱' }} in
+          customer payments from Week 1 to Week 3.
+        </p>
+      } @else if (view() === 'monthly') {
+        @if (charts(); as chart) {
+          <app-financial-chart
+            class="mb-5"
+            heading="Month-end cash"
+            kind="columns"
+            [categories]="chart.monthLabels"
+            [series]="chart.months"
+          />
+        }
+        <div class="cash-table">
+          <table aria-label="Monthly cash detail">
+            <thead>
+              <tr>
+                <th scope="col">Cash and unpaid balances</th>
+                @for (month of cash.months; track month.month) {
+                  <th scope="col">{{ month.month + '-01T00:00:00Z' | date: 'MMM y' : 'UTC' }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (field of monthly; track field[0]) {
+                <tr>
+                  <th scope="row">{{ field[1] }}</th>
+                  @for (month of cash.months; track month.month) {
+                    <td>{{ month[field[0]] / 100 | currency: 'PHP' : '₱' }}</td>
+                  }
+                </tr>
+              }
+              @for (row of monthRows.slice(1); track row[0]) {
+                <tr class="font-semibold">
+                  <th scope="row">{{ row[1] }}</th>
+                  @for (month of cash.months; track month.month) {
+                    <td>{{ month[row[0]] / 100 | currency: 'PHP' : '₱' }}</td>
+                  }
+                </tr>
+              }
+              <tr>
+                <th scope="row">Difference from reconciled cash</th>
+                @for (month of cash.months; track month.month) {
+                  <td>{{ month.difference / 100 | currency: 'PHP' : '₱' }}</td>
+                }
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        @if (charts(); as chart) {
+          <app-financial-chart
+            class="mb-3"
+            heading="Forecast cash by week ending"
+            kind="lines"
+            [categories]="chart.weekLabels"
+            [series]="chart.forecast"
+            [reserve]="published.reserve"
+          />
+        }
+        <p class="mb-4 text-sm text-cr-ink-muted">
+          The delay scenario moves {{ published.delayed_receipt / 100 | currency: 'PHP' : '₱' }} in
+          customer payments from Week 1 to Week 3. The reserve target is
+          {{ published.reserve / 100 | currency: 'PHP' : '₱' }}.
+        </p>
+        <div class="cash-table">
+          <table aria-label="Four-week forecast detail">
+            <thead>
+              <tr>
+                <th scope="col">Week ending</th>
+                @for (week of cash.weeks; track week.ending) {
+                  <th scope="col">{{ week.ending | date: 'MMM d, y' : 'UTC' }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (field of weekly; track field[0]) {
+                <tr>
+                  <th scope="row">{{ field[1] }}</th>
+                  @for (week of cash.weeks; track week.ending) {
+                    <td>{{ week[field[0]] / 100 | currency: 'PHP' : '₱' }}</td>
+                  }
+                </tr>
+              }
+              <tr>
+                <th scope="row">Net cash change on schedule</th>
+                @for (week of cash.weeks; track week.ending) {
+                  <td>{{ week.change / 100 | currency: 'PHP' : '₱' }}</td>
+                }
+              </tr>
+              @for (row of outlookRows; track row[0]) {
+                <tr class="font-semibold">
+                  <th scope="row">{{ row[1] }}</th>
+                  @for (week of cash.weeks; track week.ending) {
+                    <td>{{ week[row[0]] / 100 | currency: 'PHP' : '₱' }}</td>
+                  }
+                </tr>
+              }
+              <tr>
+                <th scope="row">Reserve target</th>
+                @for (week of cash.weeks; track week.ending) {
+                  <td>{{ published.reserve / 100 | currency: 'PHP' : '₱' }}</td>
+                }
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+  } @else {
+    <p class="text-sm text-cr-ink-muted">
+      A cash flow report has yet to be published for this company.
+    </p>
+  }
+</app-card>

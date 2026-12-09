@@ -37,14 +37,15 @@ class PayablesService
     ) {}
 
     /** @return array<string, mixed> */
-    public function overview(bool $includePayrollDrafts = false): array
+    public function overview(bool $includePayrollDrafts = false, ?CarbonInterface $businessTime = null): array
     {
+        $businessTime ??= now();
         $groups = [
             $this->truckers(),
             $this->truckOwners(),
             $this->rentedTrucks(),
-            $this->supplierBills(),
-            $this->payrollOwed(),
+            $this->supplierBills($businessTime),
+            $this->payrollOwed($businessTime),
             $this->otherSpend(),
         ];
 
@@ -341,6 +342,8 @@ class PayablesService
             ->map(static fn (Expense $expense): array => [
                 'id' => $expense->getKey(),
                 'name' => $expense->vehicle?->plate ?? 'Rented truck',
+                'currency' => $expense->currency,
+                'recorded_on' => $expense->date?->toDateString(),
                 'detail' => trim(($expense->payee ?? 'Owner not recorded').' · '.($expense->note ?? '')),
                 'amount_cents' => (int) $expense->amount_cents,
                 'in_flight_cents' => 0,
@@ -354,12 +357,15 @@ class PayablesService
     }
 
     /** @return array<string, mixed> */
-    private function supplierBills(): array
+    private function supplierBills(CarbonInterface $businessTime): array
     {
-        $lines = $this->billsOwedAsOf(now())
+        $lines = $this->billsOwedAsOf($businessTime)
             ->map(static fn (array $bill): array => [
                 'id' => $bill['invoice']->getKey(),
                 'name' => $bill['invoice']->payee ?? $bill['invoice']->number,
+                'reference' => $bill['invoice']->number,
+                'currency' => $bill['invoice']->currency,
+                'recorded_on' => $bill['invoice']->issued_at?->toDateString(),
                 'detail' => $bill['invoice']->number,
                 'amount_cents' => $bill['owed_cents'],
                 'in_flight_cents' => 0,
@@ -373,7 +379,7 @@ class PayablesService
     }
 
     /** @return array<string, mixed> */
-    private function payrollOwed(): array
+    private function payrollOwed(CarbonInterface $businessTime): array
     {
         $lines = array_map(static fn (array $line): array => [
             'id' => $line['id'],
@@ -383,7 +389,7 @@ class PayablesService
             'in_flight_cents' => 0,
             'due_on' => $line['due_on'],
             'settle_at' => $line['settle_at'] ?? '/payroll',
-        ], $this->payroll->owedAsOf(now(), current: true));
+        ], $this->payroll->owedAsOf($businessTime, current: true));
 
         return $this->group('payroll', 'Payroll', 'badge', $lines);
     }
@@ -416,6 +422,8 @@ class PayablesService
             ->map(static fn (Expense $expense): array => [
                 'id' => $expense->getKey(),
                 'name' => $expense->payee ?? $expense->category?->name ?? 'Expense',
+                'currency' => $expense->currency,
+                'recorded_on' => $expense->date?->toDateString(),
                 'detail' => $expense->note ?? $expense->category?->name ?? '',
                 'scheduled' => $expense->scheduled_expense_id !== null,
                 'amount_cents' => (int) $expense->amount_cents,

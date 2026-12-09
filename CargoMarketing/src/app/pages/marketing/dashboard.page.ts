@@ -6,8 +6,7 @@ import { Subject, switchMap } from 'rxjs';
 
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
-import { monitorLeads } from './lead-monitor';
-import { LeadMonitorStatus } from './lead-monitor-status';
+import { LEAD_REFRESH_SECONDS, monitorLeads } from './lead-monitor';
 import { PostingActivity, PostingActivityChart } from './posting-activity';
 
 interface LeadChannelIntake {
@@ -51,7 +50,7 @@ interface MarketingOverview {
 @Component({
   selector: 'app-marketing-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, DecimalPipe, PercentPipe, LeadMonitorStatus, PostingActivityChart, RouterLink],
+  imports: [Card, DatePipe, DecimalPipe, PercentPipe, PostingActivityChart, RouterLink],
   templateUrl: './dashboard.page.html',
 })
 export class DashboardPage {
@@ -59,6 +58,7 @@ export class DashboardPage {
   private readonly document = inject(DOCUMENT);
   private readonly refresh = new Subject<void>();
   protected readonly days = signal(30);
+  protected readonly refreshInterval = LEAD_REFRESH_SECONDS;
   protected readonly chartMetric = signal<'leads' | 'views'>('leads');
   protected readonly performance = toSignal(
     toObservable(this.days).pipe(
@@ -81,7 +81,7 @@ export class DashboardPage {
   );
   protected readonly overview = computed(() => this.monitor().data);
   protected readonly chartMax = computed(() =>
-    Math.max(1, ...(this.performance()?.data?.daily ?? []).map((day) => day[this.chartMetric()])),
+    Math.max(0, ...(this.performance()?.data?.daily ?? []).map((day) => day[this.chartMetric()])),
   );
   protected readonly sourceLabels: Record<string, string> = {
     website: 'Website forms',

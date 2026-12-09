@@ -21,19 +21,26 @@ import { finalize } from 'rxjs';
 import { IdentityService } from '../../services/identity/identity.service';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
-import {
-  ReportRange,
-  ShareRegister,
-  ShareholderDashboard,
-  Shareholding,
-} from './shareholder-dashboard.model';
+import { FinancialChart } from '../../shared/financial-chart';
+import { ReportPeriodPicker, ReportRange } from '../../shared/report-period-picker';
+import { ShareRegister, ShareholderDashboard, Shareholding } from './shareholder-dashboard.model';
 
 @Component({
   selector: 'app-shareholder-overview',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, CurrencyPipe, DatePipe, DecimalPipe, FormsModule, NgTemplateOutlet, PercentPipe],
+  imports: [
+    Card,
+    CurrencyPipe,
+    DatePipe,
+    DecimalPipe,
+    FinancialChart,
+    FormsModule,
+    NgTemplateOutlet,
+    PercentPipe,
+    ReportPeriodPicker,
+  ],
   templateUrl: './overview.page.html',
-  styleUrl: './overview.page.css',
+  styleUrls: ['../../shared/report-controls.css', './overview.page.css'],
 })
 export class OverviewPage {
   private readonly api = inject(ApiService);
@@ -44,6 +51,7 @@ export class OverviewPage {
   protected readonly me = this.identity.me;
   protected readonly canEdit = computed(() => this.identity.can('company.manage'));
   protected readonly dashboard = signal<ShareholderDashboard | null>(null);
+  protected readonly displayedRange = computed(() => this.dashboard()?.income.range ?? null);
   protected readonly today = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
@@ -89,16 +97,16 @@ export class OverviewPage {
     ];
   });
 
-  protected readonly scale = computed(() =>
-    Math.max(
-      1,
-      ...this.metrics().flatMap((metric) => [
-        Math.abs(metric.value ?? 0),
-        Math.abs(metric.previous ?? 0),
-      ]),
-    ),
-  );
-
+  protected readonly comparisonLabels = ['Revenue', 'Expenses', 'Gross profit', 'Net income'];
+  protected readonly comparisonSeries = computed(() => [
+    { label: 'Selected period', values: this.metrics().map((metric) => metric.value) },
+    { label: 'Previous period', values: this.metrics().map((metric) => metric.previous) },
+  ]);
+  protected readonly billingRows = [
+    ['billed_cents', 'Customer invoices issued', 'Gross totals before withholding'],
+    ['collected_cents', 'Customer collections', 'Payments applied to customer invoices'],
+    ['supplier_payments_cents', 'Supplier payments', 'Payments applied to supplier bills'],
+  ] as const;
   protected readonly canSave = computed(
     () =>
       this.editing()?.every(
@@ -115,28 +123,12 @@ export class OverviewPage {
     this.load();
   }
 
-  protected applyDates(): void {
-    if (!this.from() || !this.to() || this.loading() || this.editing()) return;
-    this.load({ from: this.from(), to: this.to() });
-  }
-
-  protected toDate(preset: 'month' | 'year'): void {
-    const today = this.today();
-    if (!today || this.loading() || this.editing()) return;
-    const from = preset === 'year' ? `${today.slice(0, 4)}-01-01` : `${today.slice(0, 7)}-01`;
-    this.load({ from, to: today });
-  }
-
   protected retry(): void {
     this.load(this.lastRange);
   }
 
   protected refresh(): void {
-    this.load(this.dashboard()?.income.range);
-  }
-
-  protected barWidth(cents: number | null): number {
-    return (Math.abs(cents ?? 0) / this.scale()) * 100;
+    this.load(this.lastRange);
   }
 
   protected editRegister(register: ShareRegister): void {
@@ -190,7 +182,11 @@ export class OverviewPage {
       )
       .subscribe({
         next: (register) => {
-          this.dashboard.set({ ...report, share_register: register });
+          this.dashboard.update((current) =>
+            current && register.version >= current.share_register.version
+              ? { ...current, share_register: register }
+              : current,
+          );
           this.editing.set(null);
           this.saved.set(true);
         },
@@ -206,7 +202,8 @@ export class OverviewPage {
       });
   }
 
-  private load(range?: ReportRange): void {
+  protected load(range?: ReportRange): void {
+    if (this.loading() || this.editing()) return;
     this.lastRange = range;
     this.error.set('');
     this.saved.set(false);

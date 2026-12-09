@@ -82,6 +82,77 @@ app-shareholders-root {
   height: 100%;
 }
 
+.portal-shell {
+  gap: clamp(0.75rem, 1.6vw, 1.5rem);
+  padding: clamp(0.6rem, 1.6vw, 1.5rem);
+}
+
+.portal-workspace {
+  border-radius: var(--radius-panel);
+}
+
+.portal-toolbar {
+  padding: 0.35rem 0.25rem 1rem;
+}
+
+.portal-toolbar .cr-page-title {
+  font-size: clamp(1.15rem, 2vw, 1.5rem);
+}
+
+.portal-content {
+  padding: 0.15rem 0.25rem 0.5rem;
+}
+
+.portal-control,
+.portal-surface {
+  border: 1px solid var(--color-cr-line);
+  box-shadow: var(--shadow-card);
+}
+
+.portal-surface {
+  min-width: 0;
+  border-radius: var(--radius-card);
+  background: var(--color-cr-surface);
+}
+
+.portal-rail {
+  background: var(--color-cr-blue);
+  color: var(--color-cr-surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.portal-rail-rule {
+  border-color: var(--color-cr-surface);
+  opacity: 0.3;
+}
+
+.portal-rail .portal-rail-link:hover,
+.portal-rail .portal-rail-active {
+  background: var(--color-cr-surface);
+  color: var(--color-cr-blue);
+}
+
+.portal-rail .portal-rail-link:focus-visible,
+.portal-rail-brand:focus-visible {
+  outline-color: var(--color-cr-surface);
+}
+
+.portal-metric {
+  min-width: 0;
+  border: 1px solid var(--color-cr-line);
+  border-radius: var(--radius-card);
+  padding: 0.9rem 1rem;
+}
+
+.portal-metric-value {
+  margin-top: 0.25rem;
+  font-size: clamp(1.35rem, 2vw, 1.85rem);
+  line-height: 1.15;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 /* tabular figures for anything numeric — keeps table columns aligned */
 .cr-num {
   font-variant-numeric: tabular-nums;

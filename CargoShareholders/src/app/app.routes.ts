@@ -16,9 +16,23 @@ export const routes: Routes = [
     children: [
       {
         path: '',
+        pathMatch: 'full',
         title: 'Shareholder overview · Cargo Rush',
         data: { title: 'Shareholder dashboard' },
         loadComponent: () => import('./pages/overview/overview.page').then((page) => page.OverviewPage),
+      },
+      {
+        path: 'financial-activity',
+        title: 'Financial Activity · Cargo Rush',
+        data: { title: 'Financial Activity' },
+        loadComponent: () =>
+          import('./pages/financial-activity/financial-activity.page').then((page) => page.FinancialActivityPage),
+      },
+      {
+        path: 'cash-flow',
+        title: 'Cash Flow · Cargo Rush',
+        data: { title: 'Cash Flow' },
+        loadComponent: () => import('./pages/cash-flow/cash-flow.page').then((page) => page.CashFlowPage),
       },
     ],
   },

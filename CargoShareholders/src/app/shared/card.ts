@@ -9,9 +9,9 @@ import { Icon } from './icon';
   host: { class: 'block' },
   template: `
     <section
-      class="flex h-full min-h-0 flex-col rounded-card bg-cr-surface shadow-card ring-1 ring-cr-line/60">
+      class="portal-surface flex h-full min-h-0 flex-col">
       @if (heading()) {
-        <header class="flex items-center gap-3 border-b border-cr-line px-4 py-3">
+        <header class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-cr-line px-4 py-3">
           @if (icon()) {
             <app-icon [name]="icon()!" [size]="18" class="text-cr-blue" />
           }

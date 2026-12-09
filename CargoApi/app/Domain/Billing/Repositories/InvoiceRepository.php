@@ -90,19 +90,22 @@ class InvoiceRepository extends Repository
 
     public function settledBetween(InvoiceDirection $direction, CarbonInterface $from, CarbonInterface $to): int
     {
-        return (int) $this->settlementsBetween($direction, $from, $to)->sum('amount_cents');
+        return (int) $this->settlementQuery($direction, $from, $to)->sum('amount_cents');
     }
 
     /** @return Collection<int, PaymentAllocation> */
     public function settlementsBetween(InvoiceDirection $direction, CarbonInterface $from, CarbonInterface $to): Collection
     {
+        return $this->settlementQuery($direction, $from, $to)->with('payment:id,paid_on')->get();
+    }
+
+    private function settlementQuery(InvoiceDirection $direction, CarbonInterface $from, CarbonInterface $to): Builder
+    {
         return PaymentAllocation::query()
-            ->with('payment:id,paid_on')
             ->whereHas('invoice', static fn (Builder $q) => $q->where('direction', $direction->value))
             ->whereHas('payment', static fn (Builder $q) => $q
                 ->whereDate('paid_on', '>=', $from->toDateString())
-                ->whereDate('paid_on', '<=', $to->toDateString()))
-            ->get();
+                ->whereDate('paid_on', '<=', $to->toDateString()));
     }
 
     public function vatRaisedBetween(CarbonInterface $from, CarbonInterface $to): int
