@@ -1,0 +1,82 @@
+<section class="portal-surface p-4 sm:p-5" aria-labelledby="report-heading">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h2 id="report-heading" class="text-xl font-semibold">{{ heading() }}</h2>
+      @if (period(); as range) {
+        <p class="mt-1 text-sm text-cr-ink-muted">
+          {{ range.from + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }} –
+          {{ range.to + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }}
+          @if (currencyNote()) {
+            <span class="mx-1" aria-hidden="true">·</span> {{ currencyNote() }}
+          }
+        </p>
+      }
+    </div>
+    @if (today()) {
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="report-button"
+          [disabled]="disabled()"
+          (click)="toDate('month')"
+        >
+          Month to date
+        </button>
+        <button
+          type="button"
+          class="report-button"
+          [disabled]="disabled()"
+          (click)="toDate('year')"
+        >
+          Year to date
+        </button>
+      </div>
+    }
+  </div>
+  @if (today()) {
+    <form
+      class="mt-4 flex flex-wrap items-end gap-3 border-t border-cr-line pt-4"
+      (ngSubmit)="applyDates()"
+      ngNativeValidate
+    >
+      <label class="grid gap-1 font-medium">
+        From
+        <input
+          class="report-input"
+          type="date"
+          name="from"
+          required
+          [max]="to() || today()"
+          [disabled]="disabled()"
+          [ngModel]="from()"
+          (ngModelChange)="from.set($event)"
+        />
+      </label>
+      <label class="grid gap-1 font-medium">
+        To
+        <input
+          class="report-input"
+          type="date"
+          name="to"
+          required
+          [min]="from()"
+          [max]="today()"
+          [disabled]="disabled()"
+          [ngModel]="to()"
+          (ngModelChange)="to.set($event)"
+        />
+      </label>
+      <button type="submit" class="report-button report-primary" [disabled]="disabled()">
+        Apply dates
+      </button>
+      <button
+        type="button"
+        class="report-button"
+        [disabled]="disabled()"
+        (click)="refreshRequested.emit()"
+      >
+        Refresh
+      </button>
+    </form>
+  }
+</section>

@@ -1,104 +1,22 @@
-<div class="grid min-w-0 gap-5">
-  <section
-    class="rounded-card bg-cr-surface p-4 shadow-card sm:p-5"
-    aria-labelledby="report-heading"
-  >
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2 id="report-heading" class="text-xl font-semibold">
-          {{ me()?.company_name || 'Cargo Rush' }}
-        </h2>
-        @if (dashboard(); as report) {
-          <p class="mt-1 text-sm text-cr-ink-muted">
-            {{ report.income.range.from | date: 'MMM d, y' }} –
-            {{ report.income.range.to | date: 'MMM d, y' }}
-            <span class="mx-1" aria-hidden="true">·</span> Philippine pesos (PHP)
-          </p>
-        }
-      </div>
-      @if (today()) {
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="report-button"
-            [disabled]="loading() || editing() !== null"
-            (click)="toDate('month')"
-          >
-            Month to date
-          </button>
-          <button
-            type="button"
-            class="report-button"
-            [disabled]="loading() || editing() !== null"
-            (click)="toDate('year')"
-          >
-            Year to date
-          </button>
-        </div>
-      }
-    </div>
-
-    @if (today()) {
-      <form
-        class="mt-4 flex flex-wrap items-end gap-3 border-t border-cr-line pt-4"
-        (ngSubmit)="applyDates()"
-        ngNativeValidate
-      >
-        <label class="grid gap-1 font-medium">
-          From
-          <input
-            class="report-input"
-            type="date"
-            name="from"
-            required
-            [max]="to() || today()"
-            [disabled]="loading() || editing() !== null"
-            [ngModel]="from()"
-            (ngModelChange)="from.set($event)"
-          />
-        </label>
-        <label class="grid gap-1 font-medium">
-          To
-          <input
-            class="report-input"
-            type="date"
-            name="to"
-            required
-            [min]="from()"
-            [max]="today()"
-            [disabled]="loading() || editing() !== null"
-            [ngModel]="to()"
-            (ngModelChange)="to.set($event)"
-          />
-        </label>
-        <button
-          type="submit"
-          class="report-button report-primary"
-          [disabled]="loading() || editing() !== null"
-        >
-          Apply dates
-        </button>
-        <button
-          type="button"
-          class="report-button"
-          [disabled]="loading() || editing() !== null"
-          (click)="refresh()"
-        >
-          Refresh
-        </button>
-      </form>
-    }
-  </section>
+<div class="grid min-w-0 grid-cols-1 gap-4">
+  <app-report-period-picker
+    [heading]="me()?.company_name || 'Cargo Rush'"
+    [period]="displayedRange()"
+    [today]="today()"
+    [disabled]="loading() || editing() !== null"
+    [(from)]="from"
+    [(to)]="to"
+    (rangeSelected)="load($event)"
+    (refreshRequested)="refresh()"
+  />
 
   @if (loading()) {
-    <p role="status" class="rounded-card bg-cr-surface px-4 py-3 shadow-card">
-      Loading company figures…
-    </p>
+    <p role="status" class="portal-surface px-4 py-3">Loading company figures…</p>
   }
   @if (error()) {
     <div
       role="alert"
-      class="flex flex-wrap items-center gap-3 rounded-card bg-cr-surface px-4 py-3 text-cr-red shadow-card"
+      class="portal-surface flex flex-wrap items-center gap-3 px-4 py-3 text-cr-red"
     >
       <p>{{ error() }}</p>
       <button type="button" class="report-button" [disabled]="editing() !== null" (click)="retry()">
@@ -108,16 +26,12 @@
   }
 
   @if (dashboard(); as report) {
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <h2 class="px-1 text-base font-semibold">Selected-period results</h2>
+    <div class="grid grid-cols-1 gap-3 min-[390px]:grid-cols-2 xl:grid-cols-4">
       @for (metric of metrics(); track metric.label) {
-        <section
-          class="min-w-0 rounded-card border-t-2 border-cr-blue bg-cr-surface p-4 shadow-card"
-        >
+        <section class="portal-surface portal-metric">
           <h2 class="text-sm font-semibold text-cr-ink-muted">{{ metric.label }}</h2>
-          <p
-            class="cr-num mt-2 break-words text-2xl font-semibold tracking-tight"
-            [class.text-cr-red]="(metric.value ?? 0) < 0"
-          >
+          <p class="portal-metric-value" [class.text-cr-red]="(metric.value ?? 0) < 0">
             @if (metric.value !== null) {
               {{ metric.value / 100 | currency: 'PHP' : '₱' }}
             } @else {
@@ -134,82 +48,36 @@
       }
     </div>
 
-    <div class="grid min-w-0 gap-5 xl:grid-cols-3">
-      <app-card class="min-w-0 xl:col-span-2" heading="Period comparison">
-        <div class="mb-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-cr-ink-muted">
-          <span class="flex items-center gap-2"
-            ><span class="size-2.5 rounded-sm bg-cr-blue" aria-hidden="true"></span>Selected
-            period</span
-          >
-          <span class="flex items-center gap-2"
-            ><span class="size-2.5 rounded-sm bg-cr-blue/45" aria-hidden="true"></span>
-            {{ report.previous.range.from | date: 'MMM d, y' }} –
-            {{ report.previous.range.to | date: 'MMM d, y' }}
-          </span>
-        </div>
-        <dl class="grid gap-4">
-          @for (metric of metrics(); track metric.label) {
-            <div class="grid gap-1.5">
-              <dt class="font-semibold">{{ metric.label }}</dt>
-              @for (bar of [metric.value, metric.previous]; track $index; let i = $index) {
-                <dd class="grid grid-cols-[minmax(0,1fr)_minmax(6rem,auto)] items-center gap-2">
-                  <div aria-hidden="true" class="h-2 overflow-hidden rounded-full bg-cr-tint">
-                    <div
-                      class="h-full rounded-full"
-                      [class.bg-cr-red]="(bar ?? 0) < 0"
-                      [class.bg-cr-blue]="(bar ?? 0) >= 0"
-                      [class.opacity-45]="i === 1"
-                      [style.width.%]="barWidth(bar)"
-                    ></div>
-                  </div>
-                  <span class="cr-num text-right text-xs" [class.text-cr-red]="(bar ?? 0) < 0">
-                    <span class="sr-only">{{
-                      i === 0 ? 'Selected period' : 'Previous period'
-                    }}</span>
-                    {{ bar === null ? 'Unavailable' : (bar / 100 | currency: 'PHP' : '₱') }}
-                  </span>
-                </dd>
-              }
-            </div>
-          }
-        </dl>
-      </app-card>
+    <div class="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <app-financial-chart
+        heading="Period comparison"
+        kind="columns"
+        [description]="
+          'Previous period · ' +
+          (report.previous.range.from | date: 'MMM d, y') +
+          ' – ' +
+          (report.previous.range.to | date: 'MMM d, y')
+        "
+        [categories]="comparisonLabels"
+        [series]="comparisonSeries()"
+      />
 
       <app-card class="min-w-0" heading="Billing & payments">
         <dl class="divide-y divide-cr-line">
-          @for (
-            item of [
-              {
-                label: 'Gross customer invoices',
-                value: report.billing.billed_cents,
-                detail: 'Invoice totals before withholding',
-              },
-              {
-                label: 'Customer payments applied',
-                value: report.billing.collected_cents,
-                detail: 'To customer invoices during the period',
-              },
-              {
-                label: 'Supplier payments applied',
-                value: report.billing.supplier_payments_cents,
-                detail: 'To supplier bills during the period',
-              },
-            ];
-            track item.label
-          ) {
+          @for (row of billingRows; track row[0]) {
             <div class="py-3 first:pt-0">
-              <dt class="font-medium">{{ item.label }}</dt>
+              <dt class="font-medium">{{ row[1] }}</dt>
               <dd class="cr-num mt-0.5 break-words text-lg font-semibold">
-                {{ item.value / 100 | currency: 'PHP' : '₱' }}
+                {{ report.billing[row[0]] / 100 | currency: 'PHP' : '₱' }}
               </dd>
-              <p class="text-xs text-cr-ink-muted">{{ item.detail }}</p>
+              <dd class="text-xs text-cr-ink-muted">{{ row[2] }}</dd>
             </div>
           }
         </dl>
       </app-card>
     </div>
 
-    <div class="grid min-w-0 items-start gap-5 lg:grid-cols-2">
+    <div class="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <app-card class="min-w-0" heading="Income & expense breakdown">
         @for (
           row of [

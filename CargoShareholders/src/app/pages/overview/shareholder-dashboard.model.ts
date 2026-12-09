@@ -1,7 +1,4 @@
-export interface ReportRange {
-  from: string;
-  to: string;
-}
+import type { ReportRange } from '../../shared/report-period-picker';
 
 export interface AccountGroup {
   group: string;
@@ -24,6 +21,12 @@ export interface ShareRegister {
   holdings: Shareholding[];
   updated_at: string | null;
   total_shares: number;
+}
+
+export interface BillingTotals {
+  billed_cents: number;
+  collected_cents: number;
+  supplier_payments_cents: number;
 }
 
 export interface ShareholderDashboard {
@@ -52,10 +55,6 @@ export interface ShareholderDashboard {
     equity: AccountSection & { earnings_not_closed_cents: number };
     balanced: boolean;
   };
-  billing: {
-    billed_cents: number;
-    collected_cents: number;
-    supplier_payments_cents: number;
-  };
+  billing: BillingTotals;
   share_register: ShareRegister;
 }

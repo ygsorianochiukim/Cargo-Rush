@@ -1,0 +1,32 @@
+.record-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.record-table table {
+  width: 100%;
+  min-width: 41rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-table :is(th, td) {
+  border-bottom: 1px solid var(--color-cr-line);
+  padding: 0.65rem 0.5rem;
+  text-align: left;
+}
+
+.record-table .record-amount {
+  text-align: right;
+}
+
+.record-table thead {
+  background: var(--color-cr-tint);
+  font-size: 0.75rem;
+}
+
+.record-reference {
+  min-width: 8rem;
+  max-width: 13rem;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}

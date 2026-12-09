@@ -1,0 +1,129 @@
+<figure class="chart portal-surface">
+  <figcaption class="chart-heading">{{ heading() }}</figcaption>
+  @if (description()) {
+    <p class="chart-description">{{ description() }}</p>
+  }
+  @if (kind() === 'lines' || grouped()) {
+    <ul class="chart-key" aria-hidden="true">
+      @for (item of marks(); track item.label; let i = $index) {
+        <li>
+          <span
+            class="key-line"
+            [class.is-delay]="kind() === 'lines' && i === 1"
+            [class.key-column]="grouped()"
+            [class.key-prior]="grouped() && i === 1"
+          ></span
+          >{{ item.label }}
+        </li>
+      }
+      @if (reserve() !== null) {
+        <li><span class="key-line is-reserve"></span>Reserve target</li>
+      }
+    </ul>
+  }
+
+  <div class="chart-layout" aria-hidden="true">
+    <div class="chart-y">
+      @for (value of axis().ticks; track value) {
+        <span [style.top.%]="y(value)">{{ tick(value) }}</span>
+      }
+    </div>
+    <div class="chart-plot">
+      @if (reserve() !== null) {
+        <div class="plot-deficit" [style.top.%]="y(reserve()!)"></div>
+      }
+      @for (value of axis().ticks; track value) {
+        <span class="plot-guide" [class.zero]="value === 0" [style.top.%]="y(value)"></span>
+      }
+      @if (kind() === 'columns') {
+        @for (item of marks(); track item.label; let i = $index) {
+          @for (point of item.points; track point.x) {
+            <span
+              class="plot-column"
+              [class.grouped-column]="grouped()"
+              [class.prior]="grouped() ? i === 1 : point.index === 0"
+              [class.negative]="point.value < 0"
+              [style.left.%]="point.x"
+              [style.top.%]="point.value < 0 ? y(0) : point.y"
+              [style.height.%]="point.value < 0 ? point.y - y(0) : y(0) - point.y"
+              [attr.title]="
+                categories()[point.index] + ' · ' + item.label + ' · ' + currency(point.value)
+              "
+            ></span>
+            @if (!grouped()) {
+              <span
+                class="plot-column-label"
+                [style.left.%]="point.x"
+                [style.top.%]="point.value < 0 ? y(0) : point.y"
+                >{{ currency(point.value) }}</span
+              >
+            }
+          }
+        }
+      } @else {
+        @if (reserve() !== null) {
+          <span class="plot-reserve" [style.top.%]="y(reserve()!)"></span>
+        }
+        <svg class="plot-lines" viewBox="0 0 100 100" preserveAspectRatio="none">
+          @for (item of marks(); track item.label; let i = $index) {
+            <polyline
+              [class.is-delay]="i === 1"
+              [attr.points]="item.line"
+              vector-effect="non-scaling-stroke"
+            />
+          }
+        </svg>
+        @for (item of marks(); track item.label; let i = $index) {
+          @for (point of item.points; track point.x) {
+            <span
+              class="plot-point"
+              [class.is-delay]="i === 1"
+              [style.left.%]="point.x"
+              [style.top.%]="point.y"
+              [attr.title]="
+                categories()[point.index] + ' · ' + item.label + ' · ' + currency(point.value)
+              "
+            ></span>
+          }
+        }
+      }
+    </div>
+    <div class="chart-x">
+      @for (label of categories(); track $index) {
+        <span>{{ label }}</span>
+      }
+    </div>
+  </div>
+
+  @if (kind() === 'lines' || grouped()) {
+    <details class="chart-data">
+      <summary>{{ grouped() ? 'Chart values' : 'Weekly chart values' }}</summary>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{ grouped() ? 'Measure' : 'Week ending' }}</th>
+            @for (item of marks(); track item.label) {
+              <th scope="col">{{ item.label }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (label of categories(); track $index; let i = $index) {
+            <tr>
+              <th scope="row">{{ label }}</th>
+              @for (item of marks(); track item.label) {
+                <td>{{ currency(item.values[i]) }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </details>
+  } @else {
+    <ul class="sr-only">
+      @for (label of categories(); track $index; let i = $index) {
+        <li>{{ label }} {{ currency(marks()[0].values[i]) }}</li>
+      }
+    </ul>
+  }
+</figure>

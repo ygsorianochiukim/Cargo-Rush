@@ -52,7 +52,7 @@ export class Layout {
     { requireSync: true },
   );
   protected readonly overlay = computed(() => this.width() < 1024);
-  protected readonly collapsed = computed(() => this.sidebarPreference() ?? this.width() < 1280);
+  protected readonly collapsed = computed(() => this.sidebarPreference() ?? true);
   protected readonly navigationExpanded = computed(() =>
     this.overlay() ? this.drawerOpen() : !this.collapsed(),
   );

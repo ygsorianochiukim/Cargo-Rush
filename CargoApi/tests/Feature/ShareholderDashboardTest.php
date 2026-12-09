@@ -3,6 +3,11 @@
 declare(strict_types=1);
 
 use App\Domain\Accounting\Models\Account;
+use App\Domain\Billing\Models\Invoice;
+use App\Domain\Billing\Models\Payment;
+use App\Domain\Customer\Models\Customer;
+use App\Domain\Finance\Models\Expense;
+use App\Domain\Finance\Models\ExpenseCategory;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Identity\Models\Role;
 use App\Domain\Identity\Models\User;
@@ -18,6 +23,7 @@ beforeEach(function (): void {
     $role->permissions()->attach(Permission::query()->where('key', 'shareholders.view')->firstOrFail());
     $this->shareholder = User::factory()->create(['role' => $role->key]);
     $this->dashboardPath = '/api/v1/shareholders/dashboard';
+    $this->activityPath = '/api/v1/shareholders/financial-activity';
     $this->registerPath = '/api/v1/shareholders/register';
 });
 
@@ -37,6 +43,7 @@ it('reads posted accounts for the selected and prior periods and uses Manila dat
         ])->assertCreated();
 
     $post('2026-05-31', '1100', '4010', 20_000);
+    $post('2026-05-31', '5200', '2010', 10_000);
     $post('2026-06-08', '1100', '4010', 100_000);
     $post('2026-06-08', '5010', '2010', 40_000);
     $post('2026-06-08', '5200', '2010', 10_000);
@@ -52,7 +59,19 @@ it('reads posted accounts for the selected and prior periods and uses Manila dat
         ->assertJsonPath('data.income.net_income_cents', 50_000)
         ->assertJsonPath('data.previous.revenue_cents', 20_000)
         ->assertJsonPath('data.balance_sheet.assets.total_cents', 120_000)
-        ->assertJsonPath('data.balance_sheet.equity.total_cents', 70_000);
+        ->assertJsonPath('data.balance_sheet.equity.total_cents', 60_000)
+        ->assertJsonMissingPath('data.outstanding');
+
+    $this->getJson($this->activityPath.'?type=expenses')
+        ->assertOk()
+        ->assertJsonCount(2, 'data.records')
+        ->assertJsonFragment(['category' => '5200 · Office salaries', 'amount_cents' => 10_000, 'date' => '2026-06-08', 'status' => 'Posted'])
+        ->assertDontSee('Shareholder report fixture');
+    $this->getJson($this->activityPath.'?type=expenses&from=2026-05-31&to=2026-05-31')
+        ->assertOk()
+        ->assertJsonCount(1, 'data.records')
+        ->assertJsonPath('data.records.0.date', '2026-05-31');
+    $this->getJson($this->activityPath.'?from=2026-06-01&to=2026-06-09')->assertUnprocessable();
 
     $this->getJson($this->dashboardPath.'?from=2026-05-31&to=2026-05-31')
         ->assertOk()->assertJsonPath('data.income.revenue.total_cents', 20_000);
@@ -85,9 +104,152 @@ it('restricts register edits to company managers and rejects stale updates', fun
 
     $driver = $this->asCompany($this->company, fn () => User::factory()->create(['role' => 'driver']));
     $this->actingAs($driver)->getJson($this->dashboardPath)->assertForbidden();
+    $this->getJson($this->activityPath)->assertForbidden();
 
     $other = $this->makeCompany('Other operator');
     $otherManager = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
     $this->actingAs($otherManager)->getJson($this->dashboardPath)
         ->assertOk()->assertJsonPath('data.share_register.holdings', []);
+});
+
+it('requires sign-in for financial activity', function (): void {
+    $this->getJson($this->activityPath)->assertUnauthorized();
+});
+
+it('updates shareholder balances from company finance records without exposing counterparties', function (): void {
+    $this->seed(ChartOfAccountsSeeder::class);
+    $customer = Customer::create(['name' => 'Private customer account', 'contact' => 'customer@example.test']);
+    $category = ExpenseCategory::create(['name' => 'Test transport fees', 'key' => 'test-transport-fees']);
+    Expense::create([
+        'category_id' => $category->id, 'date' => '2026-06-08', 'amount_cents' => 12_000,
+        'currency' => 'PHP', 'status' => 'pending', 'payee' => 'Private expense payee',
+    ]);
+    $invoice = fn (array $fields): string => $this->actingAs($this->manager)
+        ->postJson('/api/v1/billing', [
+            'customer_id' => $customer->id, 'direction' => 'receivable', 'issued_at' => '2026-05-30',
+            'due_at' => '2026-06-07', 'amount_cents' => 100_000, ...$fields,
+        ])->assertCreated()->json('data.id');
+    $customerInvoice = $invoice([]);
+    $futureInvoice = $invoice(['issued_at' => '2026-06-09', 'due_at' => '2026-06-10']);
+    $bill = $invoice(['direction' => 'payable', 'payee' => 'Private supplier', 'amount_cents' => 80_000]);
+    $customerDue = Invoice::findOrFail($customerInvoice)->dueCents();
+
+    $this->actingAs($this->shareholder)->getJson($this->activityPath)
+        ->assertOk()
+        ->assertJsonPath('data.updated_at', '2026-06-08T02:00:00+08:00')
+        ->assertJsonCount(1, 'data.records')
+        ->assertJsonPath('data.records.0.reference', Invoice::findOrFail($customerInvoice)->number)
+        ->assertJsonPath('data.records.0.amount_cents', $customerDue)
+        ->assertJsonPath('data.records.0.status', 'Overdue')
+        ->assertDontSee('Private customer account')
+        ->assertDontSee($futureInvoice);
+
+    $this->getJson($this->activityPath.'?type=payables')
+        ->assertOk()
+        ->assertJsonCount(2, 'data.records')
+        ->assertJsonFragment(['category' => 'Supplier bills', 'amount_cents' => 80_000, 'status' => 'Overdue'])
+        ->assertJsonFragment(['category' => 'Other spend', 'amount_cents' => 12_000, 'status' => 'Open'])
+        ->assertDontSee('Private expense payee')
+        ->assertDontSee('Private supplier');
+
+    $pay = fn (string $invoiceId, string $direction, int $cents) => $this->actingAs($this->manager)
+        ->postJson('/api/v1/payments', [
+            'customer_id' => $customer->id, 'direction' => $direction, 'paid_on' => '2026-06-08',
+            'amount_cents' => $cents, 'method' => 'bank_transfer',
+            'reference' => 'Private bank reference', 'notes' => 'Private payment note',
+            'allocations' => [['invoice_id' => $invoiceId, 'amount_cents' => $cents]],
+        ])->assertCreated();
+    $pay($customerInvoice, 'receivable', 30_000);
+    $pay($bill, 'payable', 20_000);
+
+    $this->actingAs($this->shareholder)->getJson($this->activityPath)
+        ->assertOk()
+        ->assertJsonPath('data.records.0.amount_cents', $customerDue - 30_000);
+
+    $this->getJson($this->activityPath.'?type=payables')
+        ->assertOk()
+        ->assertJsonFragment(['category' => 'Supplier bills', 'amount_cents' => 60_000, 'status' => 'Overdue']);
+
+    $this->getJson($this->activityPath.'?type=payments')
+        ->assertOk()
+        ->assertJsonCount(2, 'data.records')
+        ->assertJsonFragment(['category' => 'Customer collection', 'amount_cents' => 30_000, 'status' => 'Received'])
+        ->assertJsonFragment(['category' => 'Supplier payment', 'amount_cents' => 20_000, 'status' => 'Paid'])
+        ->assertJsonFragment(['invoice_references' => [Invoice::findOrFail($customerInvoice)->number]])
+        ->assertDontSee('Private bank reference')
+        ->assertDontSee('Private payment note');
+    $this->getJson($this->activityPath.'?type=payments&from=2026-05-24&to=2026-05-31')
+        ->assertOk()->assertJsonCount(0, 'data.records');
+
+    $other = $this->makeCompany('Another company');
+    $otherOwner = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
+    $this->actingAs($otherOwner)->getJson($this->activityPath)
+        ->assertOk()->assertJsonCount(0, 'data.records');
+    $this->getJson($this->activityPath.'?type=payables')->assertOk()->assertJsonCount(0, 'data.records');
+    $this->getJson($this->activityPath.'?type=payments')->assertOk()->assertJsonCount(0, 'data.records');
+});
+
+it('returns bounded pages of payment records', function (): void {
+    for ($i = 1; $i <= 26; $i++) {
+        Payment::create([
+            'direction' => 'receivable', 'amount_cents' => $i * 100,
+            'currency' => 'PHP', 'paid_on' => '2026-06-08', 'method' => 'cash',
+        ]);
+    }
+    $this->actingAs($this->shareholder)->getJson($this->activityPath.'?type=payments&page=1')
+        ->assertOk()->assertJsonCount(25, 'data.records')->assertJsonPath('data.has_more', true);
+    $this->getJson($this->activityPath.'?type=payments&page=2')
+        ->assertOk()->assertJsonCount(1, 'data.records')->assertJsonPath('data.has_more', false);
+    $this->getJson($this->activityPath.'?type=invalid')->assertUnprocessable();
+});
+
+it('publishes cash inputs only to shareholders in the company and rejects invalid or stale reports', function (): void {
+    $path = '/api/v1/shareholders/cash-report';
+    $month = array_fill_keys(explode(' ', 'opening customer_receipts other_receipts fuel_tolls crew_pay subcontractors repairs overhead equipment_purchases asset_sales contributions new_loans principal_paid dividends book_cash invoices_issued customer_unpaid customer_overdue supplier_unpaid supplier_overdue'), 0);
+    $week = [
+        'customer_receipts' => 290_000_00,
+        'other_receipts' => 0,
+        'fuel_tolls_crew' => 185_000_00,
+        'subcontractors' => 180_000_00,
+        'other_payments' => 55_000_00,
+        'principal_equipment' => 0,
+    ];
+    $data = [
+        'version' => 0,
+        'reserve' => 500_000_00,
+        'delayed_receipt' => 180_000_00,
+        'first_week_ending' => '2026-06-07',
+        'months' => [
+            [...$month, 'month' => '2026-04'],
+            [...$month, 'month' => '2026-05', 'opening' => -1],
+        ],
+        'weeks' => array_fill(0, 4, $week),
+    ];
+
+    $this->getJson($path)->assertUnauthorized();
+    $this->actingAs($this->shareholder)->getJson($path)
+        ->assertOk()->assertJsonPath('data.report', null);
+    $this->putJson($path, $data)->assertForbidden();
+
+    $this->actingAs($this->manager)->putJson($path, [...$data, 'delayed_receipt' => 290_000_01])
+        ->assertUnprocessable()->assertJsonValidationErrors('delayed_receipt');
+    $this->putJson($path, [...$data, 'first_week_ending' => '2026-05-31'])
+        ->assertUnprocessable()->assertJsonValidationErrors('first_week_ending');
+    $this->putJson($path, $data)->assertOk()
+        ->assertJsonPath('data.version', 1)->assertJsonPath('data.reserve', 500_000_00);
+    $this->putJson($path, $data)->assertConflict();
+
+    $this->actingAs($this->shareholder)->getJson($path)
+        ->assertOk()
+        ->assertJsonPath('data.report.delayed_receipt', 180_000_00)
+        ->assertJsonPath('data.report.months.1.opening', -1)
+        ->assertJsonCount(4, 'data.report.weeks');
+
+    $driver = $this->asCompany($this->company, fn () => User::factory()->create(['role' => 'driver']));
+    $this->actingAs($driver)->getJson($path)->assertForbidden();
+
+    $other = $this->makeCompany('Another haulier');
+    $otherOwner = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
+    $this->actingAs($otherOwner)->getJson($path)
+        ->assertOk()->assertJsonPath('data.report', null);
 });

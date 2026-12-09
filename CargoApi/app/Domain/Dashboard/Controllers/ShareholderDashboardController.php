@@ -5,11 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Dashboard\Controllers;
 
 use App\Domain\Accounting\Services\FinancialStatementService;
-use App\Domain\Billing\Models\Invoice;
-use App\Domain\Billing\Repositories\InvoiceRepository;
 use App\Domain\Billing\Support\BillingCutoff;
-use App\Domain\Shared\Enums\InvoiceDirection;
-use App\Domain\Shared\Enums\StatusValue;
+use App\Domain\Dashboard\Services\ShareholderFinanceService;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
@@ -17,34 +14,21 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ShareholderDashboardController extends ApiController
 {
-    public function show(Request $request, FinancialStatementService $statements, InvoiceRepository $invoices, Tenant $tenant): JsonResponse
+    public function show(Request $request, FinancialStatementService $statements, ShareholderFinanceService $finance, Tenant $tenant): JsonResponse
     {
         $company = $tenant->company();
         abort_if($company === null, 403);
 
         $today = now(BillingCutoff::TIMEZONE)->startOfDay();
-        $dates = $request->validate([
-            'from' => ['required_with:to', 'date_format:Y-m-d'],
-            'to' => ['required_with:from', 'date_format:Y-m-d', 'after_or_equal:from', 'before_or_equal:'.$today->toDateString()],
-        ]);
-        $from = isset($dates['from']) ? Carbon::parse($dates['from'], $today->getTimezone()) : $today->copy()->startOfMonth();
-        $to = isset($dates['to']) ? Carbon::parse($dates['to'], $today->getTimezone()) : $today;
-        $previousTo = $from->copy()->subDay();
-        $previousFrom = $previousTo->copy()->subDays((int) $from->diffInDays($to));
+        [$from, $to, $previousFrom, $previousTo] = $this->periods($request, $today);
 
         $income = $statements->incomeStatement($from, $to);
         $previous = $statements->incomeStatement($previousFrom, $previousTo);
         $balance = $statements->balanceSheet($to);
-
-        $billed = Invoice::query()
-            ->where('direction', InvoiceDirection::Receivable->value)
-            ->where('status', '!=', StatusValue::Cancelled->value)
-            ->whereDate('issued_at', '>=', $from->toDateString())
-            ->whereDate('issued_at', '<=', $to->toDateString())
-            ->sum('amount_cents');
 
         return $this->payload([
             'today' => $today->toDateString(),
@@ -57,13 +41,46 @@ class ShareholderDashboardController extends ApiController
                 'net_income_cents' => $previous['net_income_cents'],
             ],
             'balance_sheet' => $balance,
-            'billing' => [
-                'billed_cents' => (int) $billed,
-                'collected_cents' => $invoices->settledBetween(InvoiceDirection::Receivable, $from, $to),
-                'supplier_payments_cents' => $invoices->settledBetween(InvoiceDirection::Payable, $from, $to),
-            ],
+            'billing' => $finance->billingBetween($from, $to),
             'share_register' => $this->register($company->refresh()),
         ]);
+    }
+
+    public function showActivity(Request $request, ShareholderFinanceService $finance, Tenant $tenant): JsonResponse
+    {
+        abort_if($tenant->company() === null, 403);
+
+        $asOf = now(BillingCutoff::TIMEZONE);
+        $today = $asOf->copy()->startOfDay();
+        [$from, $to] = $this->periods($request, $today);
+        $filters = $request->validate([
+            'type' => ['sometimes', Rule::in(['receivables', 'payables', 'expenses', 'payments'])],
+            'page' => ['sometimes', 'integer', 'min:1', 'max:100000'],
+        ]);
+        $page = (int) ($filters['page'] ?? 1);
+
+        return $this->payload([
+            'today' => $today->toDateString(),
+            'range' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
+            'updated_at' => $asOf->toIso8601String(),
+            'page' => $page,
+            ...$finance->records($filters['type'] ?? 'receivables', $asOf, $from, $to, $page),
+        ]);
+    }
+
+    /** @return array{Carbon, Carbon, Carbon, Carbon} */
+    private function periods(Request $request, Carbon $today): array
+    {
+        $dates = $request->validate([
+            'from' => ['required_with:to', 'date_format:Y-m-d'],
+            'to' => ['required_with:from', 'date_format:Y-m-d', 'after_or_equal:from', 'before_or_equal:'.$today->toDateString()],
+        ]);
+        $from = isset($dates['from']) ? Carbon::parse($dates['from'], $today->getTimezone()) : $today->copy()->startOfMonth();
+        $to = isset($dates['to']) ? Carbon::parse($dates['to'], $today->getTimezone()) : $today;
+        $previousTo = $from->copy()->subDay();
+        $previousFrom = $previousTo->copy()->subDays((int) $from->diffInDays($to));
+
+        return [$from, $to, $previousFrom, $previousTo];
     }
 
     public function updateRegister(Request $request, Tenant $tenant): JsonResponse

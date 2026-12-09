@@ -1,19 +1,19 @@
-<nav class="flex h-full flex-col rounded-panel bg-cr-surface shadow-panel" aria-label="Shareholder portal">
-  <div class="flex flex-col p-4" [class.items-center]="collapsed()">
+<nav class="portal-rail flex h-full flex-col rounded-panel" aria-label="Shareholder portal">
+  <div class="flex flex-col px-3 py-4" [class.items-center]="collapsed()">
     <a
       routerLink="/shareholder"
       aria-label="Cargo Rush shareholder overview"
-      class="rounded-control"
+      class="portal-rail-brand rounded-control bg-cr-surface px-2 py-2"
       (click)="navigate.emit()"
     >
       @if (collapsed()) {
         <app-wordmark variant="mark" [size]="20" />
       } @else {
-        <app-wordmark [maxWidth]="208" />
+        <app-wordmark [maxWidth]="184" />
       }
     </a>
   </div>
-  <div class="mx-4 border-b border-cr-line"></div>
+  <div class="portal-rail-rule mx-3 border-b"></div>
 
   <div class="cr-scroll min-h-0 flex-1 px-3 py-3">
     @if (canViewShareholders()) {
@@ -23,26 +23,16 @@
             <a
               [routerLink]="item.path"
               [routerLinkActiveOptions]="activeOptions"
-              routerLinkActive="bg-cr-tint text-cr-blue"
+              routerLinkActive="portal-rail-active"
               #active="routerLinkActive"
               ariaCurrentWhenActive="page"
               [attr.title]="item.label"
               (click)="navigate.emit()"
-              class="relative flex h-10 items-center gap-2.5 rounded-control px-2 text-[13px] transition-colors hover:bg-cr-tint"
+              class="portal-rail-link flex h-10 items-center gap-2.5 rounded-control px-2 text-[13px] transition-colors"
               [class.justify-center]="collapsed()"
               [class.font-semibold]="active.isActive"
             >
-              @if (active.isActive) {
-                <span
-                  aria-hidden="true"
-                  class="absolute left-0 h-5 w-[3px] rounded-r-full bg-cr-blue"
-                ></span>
-              }
-              <app-icon
-                [name]="item.icon"
-                [size]="18"
-                [class.text-cr-ink-muted]="!active.isActive"
-              />
+              <app-icon [name]="item.icon" [size]="18" />
               <span class="min-w-0 truncate" [class.sr-only]="collapsed()">{{ item.label }}</span>
             </a>
           </li>
@@ -51,14 +41,14 @@
     }
   </div>
 
-  <div class="mx-4 border-t border-cr-line"></div>
-  <div class="p-4">
+  <div class="portal-rail-rule mx-3 border-t"></div>
+  <div class="p-3">
     <div class="relative" (keydown.escape)="dismissAccount($event)">
       @if (accountOpen()) {
         <div class="fixed inset-0 z-40" aria-hidden="true" (click)="accountOpen.set(false)"></div>
         <div
           id="cr-account-actions"
-          class="absolute bottom-full left-0 z-50 mb-2 w-[248px] max-w-[calc(100vw-4rem)] overflow-hidden rounded-panel bg-cr-surface shadow-panel ring-1 ring-cr-line"
+          class="absolute bottom-full left-0 z-50 mb-2 w-[248px] max-w-[calc(100vw-4rem)] overflow-hidden rounded-panel bg-cr-surface text-cr-ink shadow-panel ring-1 ring-cr-line"
         >
           <div class="border-b border-cr-line px-4 py-3">
             <p class="truncate font-semibold">{{ me()?.name || 'Cargo Rush account' }}</p>
@@ -87,9 +77,9 @@
       <button
         #accountButton
         type="button"
-        class="relative flex w-full items-center rounded-control p-1 text-left transition-colors hover:bg-cr-tint"
+        class="portal-rail-link relative flex w-full items-center rounded-control p-1 text-left transition-colors"
         [class.justify-center]="collapsed()"
-        [class.bg-cr-tint]="accountOpen()"
+        [class.portal-rail-active]="accountOpen()"
         [class.z-50]="accountOpen()"
         [attr.aria-label]="'Account menu for ' + (me()?.name || 'Cargo Rush')"
         [attr.title]="collapsed() ? me()?.name || 'Cargo Rush account' : null"
@@ -98,7 +88,7 @@
         (click)="accountOpen.set(!accountOpen())"
       >
         <span
-          class="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-cr-blue text-[11px] font-semibold text-cr-surface"
+          class="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-cr-surface text-[11px] font-semibold text-cr-blue"
         >
           {{ initials() }}
         </span>
@@ -108,13 +98,13 @@
               me()?.name || 'Cargo Rush account'
             }}</span>
             @if (me()?.role_label; as role) {
-              <span class="cr-meta block truncate">{{ role }}</span>
+              <span class="cr-meta block truncate text-inherit">{{ role }}</span>
             }
           </span>
           <app-icon
             name="chevron-right"
             [size]="16"
-            class="text-cr-ink-muted transition-transform"
+            class="transition-transform"
             [class.-rotate-90]="!accountOpen()"
             [class.rotate-90]="accountOpen()"
           />
