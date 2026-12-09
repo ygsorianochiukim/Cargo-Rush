@@ -21,5 +21,8 @@ export interface FinancialActivity {
   updated_at: string;
   records: FinancialRecord[];
   page: number;
+  per_page: number;
+  total: number;
+  last_page: number;
   has_more: boolean;
 }

@@ -10,7 +10,7 @@ use App\Domain\Accounting\Models\JournalLine;
 use App\Domain\Shared\Enums\AccountType;
 use App\Domain\Shared\Enums\BalanceSide;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Pagination\Paginator;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -212,7 +212,7 @@ class GeneralLedgerService
             ->all();
     }
 
-    public function postedExpenseRecords(Carbon $from, Carbon $to, int $perPage, int $page): Paginator
+    public function postedExpenseRecords(Carbon $from, Carbon $to, int $perPage, int $page): LengthAwarePaginator
     {
         return $this->postings()
             ->whereHas('entry')
@@ -224,7 +224,7 @@ class GeneralLedgerService
             ->orderBy('journal_lines.line_no')
             ->orderBy('journal_lines.id')
             ->with(['entry:id,reference,entry_date', 'account:id,code,name,type'])
-            ->simplePaginate($perPage, ['journal_lines.*'], 'page', $page);
+            ->paginate($perPage, ['journal_lines.*'], 'page', $page);
     }
 
     private function openingBalance(Account $account, ?Carbon $from): int

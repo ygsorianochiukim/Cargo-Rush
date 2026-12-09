@@ -57,9 +57,25 @@
           Refresh
         </button>
       }
-      <p class="mb-3 text-xs text-cr-ink-muted">
-        Updated {{ report.updated_at | date: 'MMM d, y, h:mm a' : '+0800' }} Manila time
-      </p>
+      <div class="record-toolbar">
+        <p class="text-xs text-cr-ink-muted">
+          Updated {{ report.updated_at | date: 'MMM d, y, h:mm a' : '+0800' }} Manila time
+        </p>
+        <label class="record-page-size">
+          Rows per page
+          <select
+            #rowsPerPage
+            class="report-input"
+            [value]="pageSize()"
+            [disabled]="loading()"
+            (change)="changePageSize(rowsPerPage.value)"
+          >
+            @for (size of pageSizes; track size) {
+              <option [value]="size">{{ size }}</option>
+            }
+          </select>
+        </label>
+      </div>
       @if (autoRefreshFailed()) {
         <p role="status" class="mb-3 text-sm text-cr-ink-muted">
           Automatic refresh is temporarily unavailable. Showing the last successful update.
@@ -67,31 +83,27 @@
       }
 
       @if (report.records.length) {
-        <div
-          class="record-table"
-          tabindex="0"
-          role="region"
-          [attr.aria-label]="view().heading + ' table'"
-        >
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Reference</th>
-                <th scope="col" class="record-amount">
+        <div class="record-table">
+          <table role="table" [attr.aria-label]="view().heading" [attr.aria-busy]="loading()">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Reference</th>
+                <th role="columnheader" scope="col">Category</th>
+                <th role="columnheader" scope="col">{{ view().date }}</th>
+                @if (!dated()) {
+                  <th role="columnheader" scope="col">Due date</th>
+                }
+                <th role="columnheader" scope="col">Status</th>
+                <th role="columnheader" scope="col" class="record-amount">
                   {{ dated() ? 'Amount' : 'Outstanding amount' }}
                 </th>
-                <th scope="col">Category</th>
-                <th scope="col">{{ view().date }}</th>
-                @if (!dated()) {
-                  <th scope="col">Due date</th>
-                }
-                <th scope="col">Status</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               @for (record of report.records; track record.key) {
-                <tr>
-                  <th scope="row" class="record-reference">
+                <tr role="row">
+                  <th role="rowheader" scope="row" class="record-reference">
+                    <span class="record-label" aria-hidden="true">Reference</span>
                     {{ record.reference }}
                     @if (record.invoice_references?.length) {
                       <span class="block text-xs text-cr-ink-muted">
@@ -99,22 +111,19 @@
                       </span>
                     }
                   </th>
-                  <td class="record-amount whitespace-nowrap">
-                    {{ record.currency }} {{ record.amount_cents / 100 | number: '1.2-2' }}
-                    @if (record.processing_cents; as processing) {
-                      <span class="block text-xs text-cr-ink-muted">
-                        {{ record.currency }} {{ processing / 100 | number: '1.2-2' }} processing
-                      </span>
-                    }
+                  <td role="cell" class="record-category">
+                    <span class="record-label" aria-hidden="true">Category</span>
+                    {{ record.category }}
                   </td>
-                  <td>{{ record.category }}</td>
-                  <td>
+                  <td role="cell" class="record-date">
+                    <span class="record-label" aria-hidden="true">{{ view().date }}</span>
                     {{
                       record.date ? (record.date + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC') : '—'
                     }}
                   </td>
                   @if (!dated()) {
-                    <td>
+                    <td role="cell" class="record-due">
+                      <span class="record-label" aria-hidden="true">Due date</span>
                       {{
                         record.due_date
                           ? (record.due_date + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC')
@@ -122,50 +131,84 @@
                       }}
                     </td>
                   }
-                  <td [class.text-cr-red]="record.status === 'Overdue'">{{ record.status }}</td>
+                  <td role="cell" class="record-state">
+                    <span class="record-label" aria-hidden="true">Status</span>
+                    <span
+                      class="record-status"
+                      [class.record-status-overdue]="record.status === 'Overdue'"
+                      [class.record-status-settled]="record.status === 'Paid' || record.status === 'Received' || record.status === 'Posted'"
+                    >
+                      {{ record.status }}
+                    </span>
+                  </td>
+                  <td role="cell" class="record-amount">
+                    <span class="record-label" aria-hidden="true">{{ dated() ? 'Amount' : 'Outstanding' }}</span>
+                    {{ record.currency }} {{ record.amount_cents / 100 | number: '1.2-2' }}
+                    @if (record.processing_cents; as processing) {
+                      <span class="block text-xs text-cr-ink-muted">
+                        {{ record.currency }} {{ processing / 100 | number: '1.2-2' }} processing
+                      </span>
+                    }
+                  </td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
       } @else {
-        <p class="text-sm text-cr-ink-muted">
-          {{
-            report.page > 1
-              ? 'No records on this page.'
-              : dated()
-                ? 'No records for these dates.'
-                : 'No open records.'
-          }}
+        <p class="record-empty text-sm text-cr-ink-muted">
+          {{ dated() ? 'No records for these dates.' : 'No open records.' }}
         </p>
       }
 
-      @if (report.page > 1 || report.has_more) {
-        <nav
-          class="mt-4 flex flex-wrap items-center justify-between gap-2"
-          aria-label="Record pages"
-        >
-          <p class="text-sm text-cr-ink-muted">Page {{ report.page }}</p>
-          <div class="flex gap-2">
+      <div class="record-footer">
+        <p class="text-sm text-cr-ink-muted" role="status">
+          @if (report.total) {
+            Showing {{ (report.page - 1) * report.per_page + 1 | number }}–{{ (report.page - 1) * report.per_page + report.records.length | number }} of {{ report.total | number }} {{ report.total === 1 ? 'record' : 'records' }}
+          } @else {
+            0 records
+          }
+        </p>
+        @if (report.last_page > 1) {
+          <nav class="record-pages" aria-label="Record pages">
             <button
               type="button"
               class="report-button"
-              [disabled]="loading() || report.page === 1"
-              (click)="load(report.page - 1)"
+              [attr.aria-disabled]="loading() || report.page === 1"
+              (click)="report.page > 1 && goToPage(report.page - 1)"
             >
               Previous
             </button>
+            <div class="record-page-numbers">
+              @for (page of pages(); track page) {
+                @if (typeof page === 'number') {
+                  <button
+                    type="button"
+                    class="report-button"
+                    [class.report-primary]="page === report.page"
+                    [attr.aria-current]="page === report.page ? 'page' : null"
+                    [attr.aria-label]="'Page ' + page"
+                    [attr.aria-disabled]="loading()"
+                    (click)="goToPage(page)"
+                  >
+                    {{ page }}
+                  </button>
+                } @else {
+                  <span aria-hidden="true">…</span>
+                }
+              }
+            </div>
             <button
               type="button"
               class="report-button"
-              [disabled]="loading() || !report.has_more"
-              (click)="load(report.page + 1)"
+              [attr.aria-disabled]="loading() || report.page === report.last_page"
+              (click)="report.page < report.last_page && goToPage(report.page + 1)"
             >
               Next
             </button>
-          </div>
-        </nav>
-      }
+          </nav>
+        }
+      </div>
     </app-card>
   }
 </div>
