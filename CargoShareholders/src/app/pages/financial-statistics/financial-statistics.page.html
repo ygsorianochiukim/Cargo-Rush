@@ -1,0 +1,150 @@
+<div class="statistics">
+  @if (loading()) {
+    <p role="status" class="statistics-status">Loading financial statistics…</p>
+  }
+  @if (error()) {
+    <div class="portal-surface statistics-error">
+      <p role="alert">{{ error() }}</p>
+      <button type="button" class="report-button" (click)="refresh()">Try again</button>
+    </div>
+  }
+
+  @if (report(); as data) {
+    <div class="statistics-toolbar">
+      <p class="snapshot-date">
+        <app-icon name="calendar" [size]="16" />
+        Balances as of {{ data.today + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }} (Manila)
+      </p>
+      <div class="toolbar-actions">
+        @if (currencies().length > 1) {
+          <label class="currency-select">
+            <span class="sr-only">Currency</span>
+            <select
+              #currencySelect
+              class="report-input"
+              [value]="currency()"
+              (change)="currency.set(currencySelect.value)"
+            >
+              @for (code of currencies(); track code) {
+                <option [value]="code">{{ code }}</option>
+              }
+            </select>
+          </label>
+        }
+        <a class="report-button records-link" routerLink="/shareholder/financial-activity">
+          View financial records <app-icon name="chevron-right" [size]="15" />
+        </a>
+      </div>
+    </div>
+
+    <details class="portal-surface period">
+      <summary>
+        <span class="period-title">Expense and payment dates</span>
+        <span class="period-range">
+          {{ data.range.from + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }} –
+          {{ data.range.to + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }}
+        </span>
+        <app-icon class="period-arrow" name="chevron-right" [size]="16" />
+      </summary>
+      <app-report-period-picker
+        heading="Set reporting period"
+        [currencyNote]="''"
+        [today]="data.today"
+        [disabled]="loading()"
+        [(from)]="from"
+        [(to)]="to"
+        (rangeSelected)="applyRange($event)"
+        (refreshRequested)="refresh()"
+      />
+    </details>
+
+    <section
+      class="portal-surface consolidated"
+      aria-labelledby="consolidated-heading"
+      [attr.aria-busy]="loading()"
+    >
+      <h2 id="consolidated-heading">Consolidated totals</h2>
+      <dl class="consolidated-totals">
+        @for (statistic of statistics(); track statistic.id) {
+          <div>
+            <dt>
+              {{ statistic.title }}
+              <span>{{ statistic.totalLabel }}</span>
+            </dt>
+            <dd class="metric-value">
+              @if (statistic.breakdown.length) {
+                <span class="metric-currency">{{ currency() }}</span>
+                <strong>{{ statistic.total / 100 | currency: currency() : '' : '1.2-2' }}</strong>
+              } @else {
+                <span aria-label="No data">—</span>
+              }
+            </dd>
+          </div>
+        }
+      </dl>
+    </section>
+
+    <div
+      class="metric-grid"
+      role="group"
+      aria-label="Financial statistics"
+      [attr.aria-busy]="loading()"
+    >
+      @for (statistic of statistics(); track statistic.id) {
+        <section class="metric portal-surface" [attr.aria-label]="statistic.title">
+          <div class="metric-heading">
+            <h2>{{ statistic.title }}</h2>
+            <span class="metric-icon"><app-icon [name]="statistic.icon" [size]="19" /></span>
+          </div>
+          @if (statistic.breakdown.length) {
+            <div
+              class="metric-detail"
+              [class.balance-detail]="statistic.overdueShare !== undefined"
+            >
+              @if (statistic.overdueShare !== undefined) {
+                <div
+                  class="balance-ring"
+                  [style.--overdue-share]="statistic.overdueShare * 100 + '%'"
+                >
+                  <span class="balance-ring-label">
+                    <strong>{{ statistic.overdueShare | percent: '1.0-1' }}</strong>
+                    overdue
+                  </span>
+                </div>
+              }
+              <dl class="metric-breakdown">
+                @for (item of statistic.breakdown; track item.label) {
+                  <div
+                    [class.metric-overdue]="item.overdue"
+                    [class.has-overdue-amount]="item.overdue && item.cents > 0"
+                    [class.metric-bar-row]="statistic.overdueShare === undefined"
+                  >
+                    <dt>{{ item.label }}</dt>
+                    <dd>
+                      {{ item.cents / 100 | currency: currency() : currency() + ' ' : '1.2-2' }}
+                      @if (statistic.overdueShare === undefined) {
+                        <span class="metric-bar" aria-hidden="true">
+                          <span
+                            class="metric-bar-fill"
+                            [class.metric-bar-credit]="item.cents < 0"
+                            [style.left.%]="item.offset"
+                            [style.width.%]="item.width"
+                          ></span>
+                          @if (statistic.zero > 0 && statistic.zero < 100) {
+                            <span class="metric-bar-zero" [style.left.%]="statistic.zero"></span>
+                          }
+                        </span>
+                      }
+                    </dd>
+                  </div>
+                }
+              </dl>
+            </div>
+          } @else {
+            <p class="metric-empty">{{ statistic.empty }}</p>
+          }
+        </section>
+      }
+    </div>
+  }
+</div>

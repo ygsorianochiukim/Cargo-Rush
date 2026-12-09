@@ -24,6 +24,7 @@ beforeEach(function (): void {
     $this->shareholder = User::factory()->create(['role' => $role->key]);
     $this->dashboardPath = '/api/v1/shareholders/dashboard';
     $this->activityPath = '/api/v1/shareholders/financial-activity';
+    $this->statisticsPath = '/api/v1/shareholders/financial-statistics';
     $this->registerPath = '/api/v1/shareholders/register';
 });
 
@@ -73,6 +74,16 @@ it('reads posted accounts for the selected and prior periods and uses Manila dat
         ->assertJsonPath('data.records.0.date', '2026-05-31');
     $this->getJson($this->activityPath.'?from=2026-06-01&to=2026-06-09')->assertUnprocessable();
 
+    $this->getJson($this->statisticsPath)
+        ->assertOk()
+        ->assertJsonPath('data.expenses.currency', 'PHP')
+        ->assertJsonPath('data.expenses.total_cents', 50_000)
+        ->assertJsonFragment(['label' => 'Cost of services', 'amount_cents' => 40_000])
+        ->assertDontSee('Shareholder report fixture');
+    $this->getJson($this->statisticsPath.'?from=2026-05-31&to=2026-05-31')
+        ->assertOk()->assertJsonPath('data.expenses.total_cents', 10_000);
+    $this->getJson($this->statisticsPath.'?from=2026-06-01&to=2026-06-09')->assertUnprocessable();
+
     $this->getJson($this->dashboardPath.'?from=2026-05-31&to=2026-05-31')
         ->assertOk()->assertJsonPath('data.income.revenue.total_cents', 20_000);
     $this->getJson($this->dashboardPath.'?from=2026-06-01')->assertUnprocessable();
@@ -105,6 +116,7 @@ it('restricts register edits to company managers and rejects stale updates', fun
     $driver = $this->asCompany($this->company, fn () => User::factory()->create(['role' => 'driver']));
     $this->actingAs($driver)->getJson($this->dashboardPath)->assertForbidden();
     $this->getJson($this->activityPath)->assertForbidden();
+    $this->getJson($this->statisticsPath)->assertForbidden();
 
     $other = $this->makeCompany('Other operator');
     $otherManager = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
@@ -183,12 +195,25 @@ it('updates shareholder balances from company finance records without exposing c
     $this->getJson($this->activityPath.'?type=payments&from=2026-05-24&to=2026-05-31')
         ->assertOk()->assertJsonCount(0, 'data.records');
 
+    $this->getJson($this->statisticsPath)
+        ->assertOk()
+        ->assertJsonFragment(['currency' => 'PHP', 'overdue_cents' => $customerDue - 30_000, 'not_overdue_cents' => 0])
+        ->assertJsonFragment(['currency' => 'PHP', 'overdue_cents' => 60_000, 'not_overdue_cents' => 12_000])
+        ->assertJsonPath('data.payments', [['currency' => 'PHP', 'received_cents' => 30_000, 'paid_cents' => 20_000]])
+        ->assertDontSee('Private bank reference');
+    $this->getJson($this->statisticsPath.'?from=2026-05-24&to=2026-05-31')
+        ->assertOk()->assertJsonPath('data.payments', [])
+        ->assertJsonPath('data.receivables.0.overdue_cents', $customerDue - 30_000);
+
     $other = $this->makeCompany('Another company');
     $otherOwner = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
     $this->actingAs($otherOwner)->getJson($this->activityPath)
         ->assertOk()->assertJsonCount(0, 'data.records');
     $this->getJson($this->activityPath.'?type=payables')->assertOk()->assertJsonCount(0, 'data.records');
     $this->getJson($this->activityPath.'?type=payments')->assertOk()->assertJsonCount(0, 'data.records');
+    $this->getJson($this->statisticsPath)->assertOk()
+        ->assertJsonPath('data.receivables', [])->assertJsonPath('data.payables', [])
+        ->assertJsonPath('data.expenses.total_cents', 0)->assertJsonPath('data.payments', []);
 });
 
 it('returns bounded pages of payment records', function (): void {
@@ -214,6 +239,14 @@ it('returns bounded pages of payment records', function (): void {
         ->assertJsonPath('data.total', 0)->assertJsonPath('data.page', 1);
     $this->getJson($this->activityPath.'?type=payments&per_page=100')->assertUnprocessable()->assertJsonValidationErrors('per_page');
     $this->getJson($this->activityPath.'?type=invalid')->assertUnprocessable();
+
+    Payment::create([
+        'direction' => 'payable', 'amount_cents' => 2_500,
+        'currency' => 'USD', 'paid_on' => '2026-06-08', 'method' => 'cash',
+    ]);
+    $this->getJson($this->statisticsPath)->assertOk()
+        ->assertJsonFragment(['currency' => 'PHP', 'received_cents' => 35_100, 'paid_cents' => 0])
+        ->assertJsonFragment(['currency' => 'USD', 'received_cents' => 0, 'paid_cents' => 2_500]);
 });
 
 it('publishes cash inputs only to shareholders in the company and rejects invalid or stale reports', function (): void {
