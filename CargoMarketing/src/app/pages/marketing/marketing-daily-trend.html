@@ -1,0 +1,101 @@
+<app-card [heading]="heading()" icon="trend">
+  <div card-actions class="trend-toggle" role="group" aria-label="Chart metric">
+    <button type="button" [attr.aria-pressed]="metric() === 'leads'" (click)="pickMetric('leads')">
+      Leads
+    </button>
+    <button type="button" [attr.aria-pressed]="metric() === 'views'" (click)="pickMetric('views')">
+      Page views
+    </button>
+  </div>
+  @if (metric() === 'views' && !websiteTracked()) {
+    <p class="trend-empty">Waiting for activity from the public website.</p>
+  } @else if (peak() === 0) {
+    <p class="trend-empty">
+      {{
+        metric() === 'leads'
+          ? 'No leads were received in this period.'
+          : 'No page views were recorded in this period.'
+      }}
+    </p>
+  } @else if (selected(); as point) {
+    <div class="trend" [class.trend-views]="metric() === 'views'">
+      <div class="trend-readout">
+        <div>
+          <p>{{ label() }} on {{ point.date | date: 'MMM d' }}</p>
+          <strong class="cr-num">{{ point.value | number }}</strong>
+        </div>
+      </div>
+      <div class="trend-chart" aria-hidden="true">
+        <div class="trend-scale">
+          @for (tick of ticks(); track tick) {
+            <span>{{ tick | number }}</span>
+          }
+        </div>
+        <div class="trend-plot">
+          @for (tick of ticks(); track tick; let i = $index) {
+            <span class="trend-guide" [style.top.%]="(100 * i) / (ticks().length - 1)"></span>
+          }
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+            @if (plot().area) {
+              <polygon class="trend-area" [attr.points]="plot().area" />
+            }
+            <polyline
+              class="trend-line"
+              [attr.points]="plot().line"
+              vector-effect="non-scaling-stroke"
+            />
+          </svg>
+          <span class="trend-cursor" [style.left.%]="point.x"></span>
+          <span class="trend-dot" [style.left.%]="point.x" [style.top.%]="point.y"></span>
+        </div>
+        <div class="trend-dates" [class.only-date]="dateLabels().length === 1">
+          @for (tick of dateLabels(); track tick.date) {
+            <span [style.left.%]="tick.x">{{ tick.date | date: 'MMM d' }}</span>
+          }
+        </div>
+      </div>
+      @if (plot().points.length > 1) {
+        <label class="trend-inspector">
+          Inspect date
+          <input
+            #slider
+            type="range"
+            min="0"
+            [max]="plot().points.length - 1"
+            [value]="point.index"
+            [attr.aria-valuetext]="
+              (point.date | date: 'MMM d, y') + ', ' + point.value + ' ' + label()
+            "
+            (input)="inspect(+slider.value)"
+          />
+        </label>
+      }
+      <details class="trend-counts">
+        <summary>Daily counts</summary>
+        <div
+          class="mt-2 max-h-52 overflow-auto"
+          tabindex="0"
+          role="region"
+          aria-label="Daily counts table"
+        >
+          <table class="w-full text-left text-sm">
+            <thead class="sticky top-0 bg-cr-surface text-cr-ink-muted">
+              <tr>
+                <th scope="col" class="py-1.5">Date</th>
+                <th scope="col" class="text-right">{{ label() }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-cr-line">
+              @for (row of rows(); track row.date) {
+                <tr>
+                  <th scope="row" class="py-1.5 font-normal">{{ row.date | date: 'MMM d, y' }}</th>
+                  <td class="cr-num text-right">{{ row[metric()] | number }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  }
+</app-card>

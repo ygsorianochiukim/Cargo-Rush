@@ -1,0 +1,97 @@
+.posting-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.posting-kpis > div {
+  border: 1px solid var(--color-cr-line);
+  border-radius: var(--radius-control);
+  padding: clamp(0.5rem, 1.1vw, 0.8rem);
+  background: var(--color-cr-surface);
+}
+
+.posting-kpis dt {
+  color: var(--color-cr-ink-muted);
+  font-size: clamp(0.6875rem, 1vw, 0.8125rem);
+}
+
+.posting-kpis .posting-now {
+  background: var(--color-cr-tint);
+  color: var(--color-cr-blue-hover);
+}
+
+.posting-kpis .posting-change {
+  background: var(--color-cr-success-bg);
+}
+
+.posting-kpis .posting-decrease {
+  background: var(--color-cr-red-bg);
+}
+.posting-kpis .posting-flat {
+  background: var(--color-cr-surface);
+}
+
+.posting-value {
+  margin-top: 0.2rem;
+  font-size: clamp(1.3rem, 2vw, 1.8rem);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.posting-plot {
+  position: relative;
+}
+
+.posting-guide {
+  position: absolute;
+  inset-inline: 0;
+  border-top: 1px solid var(--color-cr-line);
+  pointer-events: none;
+}
+
+.posting-plot button {
+  position: relative;
+}
+
+.posting-labels span {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 0.65625rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.posting-labels span:first-child {
+  text-align: left;
+}
+.posting-labels span:last-child {
+  text-align: right;
+}
+.posting-labels span:only-child {
+  text-align: center;
+}
+
+.posting-mix-track {
+  display: flex;
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-cr-line);
+}
+
+.posting-mix-key {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 0.15rem;
+}
+
+.posting-mix [data-kind='campaign_posts'] {
+  background: var(--color-cr-blue);
+}
+.posting-mix [data-kind='single_posts'] {
+  background: var(--color-cr-success);
+}
+.posting-mix [data-kind='reels'] {
+  background: var(--color-cr-warning);
+}

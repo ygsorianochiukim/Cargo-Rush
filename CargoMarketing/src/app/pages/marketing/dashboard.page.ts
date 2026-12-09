@@ -6,7 +6,10 @@ import { Subject, switchMap } from 'rxjs';
 
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
-import { LEAD_REFRESH_SECONDS, monitorLeads } from './lead-monitor';
+import { Icon } from '../../shared/icon';
+import { monitorLeads } from './lead-monitor';
+import { DailyMarketingCount, MarketingDailyTrend } from './marketing-daily-trend';
+import { MarketingReportHeader } from './marketing-report-header';
 import { PostingActivity, PostingActivityChart } from './posting-activity';
 
 interface LeadChannelIntake {
@@ -21,7 +24,7 @@ interface Performance {
   previous_lead_total: number;
   stages: { key: string; total: number }[];
   sources: { key: string; total: number }[];
-  daily: { date: string; leads: number; views: number }[];
+  daily: DailyMarketingCount[];
   website: { received_data: boolean; views: number };
 }
 
@@ -50,16 +53,25 @@ interface MarketingOverview {
 @Component({
   selector: 'app-marketing-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, DecimalPipe, PercentPipe, PostingActivityChart, RouterLink],
+  imports: [
+    Card,
+    DatePipe,
+    DecimalPipe,
+    Icon,
+    MarketingDailyTrend,
+    MarketingReportHeader,
+    PercentPipe,
+    PostingActivityChart,
+    RouterLink,
+  ],
   templateUrl: './dashboard.page.html',
+  styleUrl: './marketing-report.css',
 })
 export class DashboardPage {
   private readonly api = inject(ApiService);
   private readonly document = inject(DOCUMENT);
   private readonly refresh = new Subject<void>();
   protected readonly days = signal(30);
-  protected readonly refreshInterval = LEAD_REFRESH_SECONDS;
-  protected readonly chartMetric = signal<'leads' | 'views'>('leads');
   protected readonly performance = toSignal(
     toObservable(this.days).pipe(
       switchMap((days) =>
@@ -80,9 +92,6 @@ export class DashboardPage {
     { requireSync: true },
   );
   protected readonly overview = computed(() => this.monitor().data);
-  protected readonly chartMax = computed(() =>
-    Math.max(0, ...(this.performance()?.data?.daily ?? []).map((day) => day[this.chartMetric()])),
-  );
   protected readonly sourceLabels: Record<string, string> = {
     website: 'Website forms',
     messenger: 'Messenger',

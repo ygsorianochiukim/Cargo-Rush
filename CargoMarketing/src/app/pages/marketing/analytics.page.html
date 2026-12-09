@@ -1,178 +1,97 @@
-<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-  <div class="flex gap-2" role="group" aria-label="Date range in Philippine time">
-    @for (range of [7, 30, 90]; track range) {
-      <button
-        type="button"
-        [attr.aria-pressed]="days() === range"
-        [class]="
-          days() === range
-            ? 'border-cr-blue bg-cr-blue text-cr-surface'
-            : 'border-cr-line bg-cr-surface text-cr-blue'
-        "
-        class="rounded-control border px-3 py-2 text-sm font-semibold"
-        (click)="days.set(range)"
-      >
-        Last {{ range }} days
-      </button>
-    }
-  </div>
-  @if (monitor(); as state) {
-    @if (state.checkedAt; as checkedAt) {
-      <app-lead-monitor-status
-        [checkedAt]="checkedAt"
-        [failed]="state.failed"
-        (refresh)="refresh.next()"
-      />
-    }
-  }
-</div>
-
+@let daily = monitor()?.data?.daily ?? [];
+<app-marketing-report-header
+  class="mb-4"
+  heading="Marketing results"
+  [days]="days()"
+  [firstDate]="daily.at(0)?.date"
+  [lastDate]="daily.at(-1)?.date"
+  [checkedAt]="monitor()?.checkedAt"
+  (daysChange)="days.set($event)"
+  (refresh)="refresh.next()"
+>
+</app-marketing-report-header>
+@if (monitor()?.failed && monitor()?.data) {
+  <p role="status" class="mb-3 rounded-control bg-cr-red-bg p-3 text-sm text-cr-red">
+    Refresh failed. Showing the last successful update.
+  </p>
+}
 @if (monitor()?.data; as data) {
   @if (summary(); as metrics) {
-    <section
-      aria-label="Marketing performance"
-      class="overflow-hidden rounded-card bg-cr-surface shadow-card ring-1 ring-cr-line/60"
-    >
-      <div
-        class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-cr-line px-5 py-4"
-      >
-        <h2 class="text-base font-semibold">Performance overview</h2>
-        <p class="text-xs text-cr-ink-muted">
-          {{ data.daily[0].date | date: 'MMM d' }} –
-          {{ data.daily[data.daily.length - 1].date | date: 'MMM d, y' }} PHT
-        </p>
+    <dl aria-label="Marketing performance" class="metric-grid analytics-metrics">
+      <div class="metric-tile" data-tone="blue">
+        <dt class="metric-label"><app-icon name="inbox" [size]="15" />New leads received</dt>
+        <dd>
+          <a
+            routerLink="/marketing/leads"
+            [queryParams]="{ days: data.days }"
+            class="metric-value"
+            >{{ data.lead_total | number }}</a
+          >
+        </dd>
+        <dd class="metric-note">
+          @if (metrics.leadChange !== null) {
+            <span
+              [class.text-cr-success]="metrics.leadChange > 0"
+              [class.text-cr-red]="metrics.leadChange < 0"
+              class="font-semibold"
+            >
+              {{ metrics.leadChange > 0 ? '+' : '' }}{{ metrics.leadChange | percent: '1.0-1' }}
+            </span>
+            vs. the previous {{ data.days }} days
+          } @else if (data.previous_lead_total === 0) {
+            No leads in the previous {{ data.days }} days
+          }
+        </dd>
       </div>
-      <dl class="grid grid-cols-1 gap-px bg-cr-line sm:grid-cols-2 xl:grid-cols-4">
-        <div class="bg-cr-surface p-5">
-          <dt class="text-sm font-medium text-cr-ink-muted">New leads received</dt>
-          <dd class="mt-2">
-            <a
-              routerLink="/marketing/leads"
-              [queryParams]="{ days: data.days }"
-              class="cr-num text-4xl leading-none font-semibold text-cr-blue hover:underline"
-              >{{ data.lead_total | number }}</a
-            >
-          </dd>
-          <dd class="mt-2 text-xs text-cr-ink-muted">
-            @if (metrics.leadChange !== null) {
-              <span
-                [class.text-cr-success]="metrics.leadChange > 0"
-                [class.text-cr-red]="metrics.leadChange < 0"
-                class="font-semibold"
-              >
-                {{ metrics.leadChange > 0 ? '+' : '' }}{{ metrics.leadChange | percent: '1.0-1' }}
-              </span>
-              vs. the previous {{ data.days }} days
-            } @else if (data.previous_lead_total === 0) {
-              No leads in the previous {{ data.days }} days
-            }
-          </dd>
-        </div>
-        <div class="bg-cr-surface p-5">
-          <dt class="text-sm font-medium text-cr-ink-muted">Open leads</dt>
-          <dd class="cr-num mt-2 text-4xl leading-none font-semibold">
-            {{ metrics.open | number }}
-          </dd>
-          <dd class="mt-2 text-xs text-cr-ink-muted">New, contacted, or qualified</dd>
-        </div>
-        <div class="bg-cr-surface p-5">
-          <dt class="text-sm font-medium text-cr-ink-muted">Leads won</dt>
-          <dd class="mt-2">
-            <a
-              routerLink="/marketing/leads"
-              [queryParams]="{ days: data.days, status: 'won' }"
-              class="cr-num text-4xl leading-none font-semibold text-cr-blue hover:underline"
-              >{{ metrics.won | number }}</a
-            >
-          </dd>
-          <dd class="mt-2 text-xs text-cr-ink-muted">
-            @if (metrics.winRate !== null) {
-              {{ metrics.winRate | percent: '1.0-1' }} of {{ metrics.closed | number }} closed leads
-            } @else {
-              No leads closed
-            }
-          </dd>
-        </div>
-        <div class="bg-cr-surface p-5">
-          <dt class="text-sm font-medium text-cr-ink-muted">Website page views</dt>
-          <dd class="cr-num mt-2 text-4xl leading-none font-semibold">
-            {{ data.website.received_data ? (data.website.views | number) : '—' }}
-          </dd>
-          <dd class="mt-2 text-xs text-cr-ink-muted">
-            {{ data.website.received_data ? 'Public website' : 'Waiting for website activity' }}
-          </dd>
-        </div>
-      </dl>
-    </section>
+      <div class="metric-tile" data-tone="warning">
+        <dt class="metric-label"><app-icon name="clipboard" [size]="15" />Open leads</dt>
+        <dd class="metric-value">
+          {{ metrics.open | number }}
+        </dd>
+        <dd class="metric-note">New, contacted, or qualified</dd>
+      </div>
+      <div class="metric-tile" data-tone="success">
+        <dt class="metric-label"><app-icon name="check" [size]="15" />Leads won</dt>
+        <dd>
+          <a
+            routerLink="/marketing/leads"
+            [queryParams]="{ days: data.days, status: 'won' }"
+            class="metric-value"
+            >{{ metrics.won | number }}</a
+          >
+        </dd>
+        <dd class="metric-note">
+          @if (metrics.winRate !== null) {
+            {{ metrics.winRate | percent: '1.0-1' }} of {{ metrics.closed | number }} closed leads
+          } @else {
+            No leads closed
+          }
+        </dd>
+      </div>
+      <div class="metric-tile" data-tone="solid">
+        <dt class="metric-label"><app-icon name="trend" [size]="15" />Website page views</dt>
+        <dd class="metric-value">
+          {{ data.website.received_data ? (data.website.views | number) : '—' }}
+        </dd>
+        <dd class="metric-note">
+          {{ data.website.received_data ? 'Public website' : 'Waiting for website activity' }}
+        </dd>
+      </div>
+    </dl>
   }
 
-  @if (data.posting; as activity) {
-    <app-posting-activity class="mt-5 block" [activity]="activity" />
-  }
-  <div class="mt-5 grid items-start gap-4 xl:grid-cols-3">
-    <app-card heading="Daily trend" icon="trend" class="xl:col-span-2">
-      <div card-actions class="ml-auto flex gap-2" role="group" aria-label="Chart metric">
-        <button
-          type="button"
-          [attr.aria-pressed]="series() === 'leads'"
-          [class.bg-cr-tint]="series() === 'leads'"
-          class="rounded-control px-2 py-1 text-sm text-cr-blue"
-          (click)="series.set('leads')"
-        >
-          Leads
-        </button>
-        <button
-          type="button"
-          [attr.aria-pressed]="series() === 'views'"
-          [class.bg-cr-tint]="series() === 'views'"
-          class="rounded-control px-2 py-1 text-sm text-cr-blue"
-          (click)="series.set('views')"
-        >
-          Page views
-        </button>
-      </div>
-      @if (series() === 'views' && !data.website.received_data) {
-        <p class="text-sm text-cr-ink-muted">Waiting for activity from the public website.</p>
-      } @else {
-        <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
-          <div
-            class="cr-num flex h-44 flex-col justify-between text-right text-xs text-cr-ink-muted"
-            aria-hidden="true"
-          >
-            <span>{{ maxDay() | number }}</span>
-            <span>0</span>
-          </div>
-          <ul
-            class="flex h-44 items-end gap-px border-b border-cr-line bg-[linear-gradient(to_top,var(--color-cr-line)_1px,transparent_1px)] bg-[length:100%_25%]"
-            aria-label="Daily totals in Philippine time"
-          >
-            @for (day of data.daily; track day.date) {
-              <li
-                class="min-w-0 flex-1 rounded-t bg-cr-blue"
-                [style.height.%]="(100 * day[series()]) / maxDay()"
-                [attr.title]="(day.date | date: 'MMM d') + ': ' + day[series()]"
-                [attr.aria-label]="(day.date | date: 'MMM d') + ': ' + day[series()]"
-              ></li>
-            }
-          </ul>
-          <div class="col-start-2 mt-2 flex justify-between text-xs text-cr-ink-muted">
-            <span>{{ data.daily[0].date | date: 'MMM d' }}</span>
-            <span>{{ data.daily[data.daily.length - 1].date | date: 'MMM d' }} PHT</span>
-          </div>
-        </div>
-        <details class="mt-3 text-sm">
-          <summary class="cursor-pointer font-medium text-cr-blue">View daily totals</summary>
-          <ul class="mt-2 grid gap-2 sm:grid-cols-3">
-            @for (day of data.daily; track day.date) {
-              <li class="flex justify-between rounded-control border border-cr-line px-2 py-1">
-                <span>{{ day.date | date: 'MMM d' }}</span
-                ><strong>{{ day[series()] | number }}</strong>
-              </li>
-            }
-          </ul>
-        </details>
-      }
-    </app-card>
+  <div class="marketing-chart-pair mt-4" [class.single-visual]="!data.posting">
+    <app-marketing-daily-trend
+      heading="Daily trend"
+      [rows]="data.daily"
+      [websiteTracked]="data.website.received_data"
+    />
+    @if (data.posting; as activity) {
+      <app-posting-activity [activity]="activity" />
+    }
+  </div>
+
+  <div class="mt-5 grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
     <app-card heading="Lead pipeline" icon="clipboard">
       <p class="mb-3 text-xs text-cr-ink-muted">Current status of leads received in this period</p>
       <div class="space-y-3">
@@ -186,11 +105,12 @@
               <span class="group-hover:underline">{{ labels[stage.key] }}</span
               ><strong class="cr-num">{{ stage.total | number }}</strong>
             </span>
-            <span class="block h-1.5 overflow-hidden rounded-full bg-cr-line" aria-hidden="true">
+            <span class="block h-2 overflow-hidden rounded-full bg-cr-tint" aria-hidden="true">
               <span
-                class="block h-full rounded-full"
-                [class.bg-cr-blue]="stage.key !== 'won'"
+                class="pipeline-bar block h-full rounded-full"
                 [class.bg-cr-success]="stage.key === 'won'"
+                [class.bg-cr-warning]="stage.key === 'qualified'"
+                [class.bg-cr-red]="stage.key === 'lost'"
                 [style.width.%]="data.lead_total ? (100 * stage.total) / data.lead_total : 0"
               ></span>
             </span>
@@ -198,9 +118,6 @@
         }
       </div>
     </app-card>
-  </div>
-
-  <div class="mt-5 grid items-start gap-4 lg:grid-cols-2">
     <app-card heading="Lead sources" icon="inbox">
       <div class="divide-y divide-cr-line">
         @for (source of rankedSources(); track source.key) {
@@ -352,9 +269,6 @@
   </app-card>
 } @else if (monitor()?.failed) {
   <p role="alert" class="text-cr-red">Analytics could not be loaded.</p>
-  <button type="button" class="mt-2 font-semibold text-cr-blue underline" (click)="refresh.next()">
-    Try again
-  </button>
 } @else {
   <p role="status" class="text-sm text-cr-ink-muted">Loading analytics…</p>
 }

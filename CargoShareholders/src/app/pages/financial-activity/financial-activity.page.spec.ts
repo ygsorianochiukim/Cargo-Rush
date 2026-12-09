@@ -32,14 +32,18 @@ describe('Financial Activity records', () => {
       },
     ],
     page: 1,
+    per_page: 10,
+    total: 1,
+    last_page: 1,
     has_more: false,
   };
-  const request = (http: HttpTestingController, type: string, page = 1) =>
+  const request = (http: HttpTestingController, type: string, page = 1, size = 10) =>
     http.expectOne(
       (req) =>
         req.url === endpoint &&
         req.params.get('type') === type &&
-        req.params.get('page') === String(page),
+        req.params.get('page') === String(page) &&
+        req.params.get('per_page') === String(size),
     );
   const button = (page: HTMLElement, label: string) =>
     Array.from(page.querySelectorAll('button')).find((node) => node.textContent?.trim() === label)!;
@@ -68,6 +72,8 @@ describe('Financial Activity records', () => {
     expect(page.querySelector(`a[href="${url}"]`)?.getAttribute('aria-current')).toBe('page');
     expect(page.querySelector('tbody')?.textContent).toContain('INV-001');
     expect(page.querySelector('tbody')?.textContent).toContain('PHP 900.00');
+    expect(page.textContent).toContain('Showing 1–1 of 1 record');
+    expect(page.querySelector('nav[aria-label="Record pages"]')).toBeNull();
     expect(page.querySelector('app-financial-chart')).toBeNull();
 
     button(page, 'Payables').click();
@@ -101,6 +107,8 @@ describe('Financial Activity records', () => {
     const fixture = TestBed.createComponent(FinancialActivityPage);
     const payment = {
       ...report,
+      total: 11,
+      last_page: 2,
       has_more: true,
       records: [
         {
@@ -138,12 +146,22 @@ describe('Financial Activity records', () => {
       first.flush({ data: filtered });
       fixture.detectChanges();
 
-      button(page, 'Next').click();
+      page.querySelector<HTMLButtonElement>('button[aria-label="Page 2"]')!.click();
       const next = request(http, 'payments', 2);
       expect(next.request.params.get('from')).toBe('2026-06-03');
       next.flush({ data: { ...filtered, page: 2, has_more: false } });
       fixture.detectChanges();
-      expect(page.textContent).toContain('Page 2');
+      expect(page.querySelector('button[aria-current="page"]')?.textContent?.trim()).toBe('2');
+      expect(page.textContent).toContain('Showing 11–11 of 11 records');
+
+      const size = page.querySelector<HTMLSelectElement>('select')!;
+      size.value = '25';
+      size.dispatchEvent(new Event('change'));
+      const resized = request(http, 'payments', 1, 25);
+      expect(resized.request.params.get('from')).toBe('2026-06-03');
+      resized.flush({ data: { ...filtered, per_page: 25, total: 1, last_page: 1, has_more: false } });
+      fixture.detectChanges();
+      expect(page.querySelector('nav[aria-label="Record pages"]')).toBeNull();
 
       visibility.mockReturnValue('hidden');
       vi.advanceTimersByTime(120_000);

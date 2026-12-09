@@ -1,4 +1,4 @@
-import { DatePipe, DecimalPipe, DOCUMENT, PercentPipe } from '@angular/common';
+import { DecimalPipe, DOCUMENT, PercentPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
@@ -6,8 +6,10 @@ import { Subject, switchMap } from 'rxjs';
 
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
+import { Icon } from '../../shared/icon';
 import { monitorLeads } from './lead-monitor';
-import { LeadMonitorStatus } from './lead-monitor-status';
+import { DailyMarketingCount, MarketingDailyTrend } from './marketing-daily-trend';
+import { MarketingReportHeader } from './marketing-report-header';
 import { PostingActivity, PostingActivityChart } from './posting-activity';
 
 interface Count {
@@ -32,7 +34,7 @@ interface Analytics {
   };
   stages: Count[];
   sources: Count[];
-  daily: { date: string; leads: number; views: number }[];
+  daily: DailyMarketingCount[];
   website: {
     received_data: boolean;
     views: number;
@@ -46,15 +48,24 @@ interface Analytics {
 @Component({
   selector: 'app-marketing-analytics',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, DecimalPipe, LeadMonitorStatus, PercentPipe, PostingActivityChart, RouterLink],
+  imports: [
+    Card,
+    DecimalPipe,
+    Icon,
+    MarketingDailyTrend,
+    MarketingReportHeader,
+    PercentPipe,
+    PostingActivityChart,
+    RouterLink,
+  ],
   templateUrl: './analytics.page.html',
+  styleUrl: './marketing-report.css',
 })
 export class AnalyticsPage {
   private readonly api = inject(ApiService);
   private readonly document = inject(DOCUMENT);
   protected readonly refresh = new Subject<void>();
   protected readonly days = signal(30);
-  protected readonly series = signal<'leads' | 'views'>('leads');
   protected readonly monitor = toSignal(
     toObservable(this.days).pipe(
       switchMap((days) =>
@@ -65,9 +76,6 @@ export class AnalyticsPage {
         ),
       ),
     ),
-  );
-  protected readonly maxDay = computed(() =>
-    Math.max(1, ...(this.monitor()?.data?.daily ?? []).map((day) => day[this.series()])),
   );
   protected readonly summary = computed(() => {
     const data = this.monitor()?.data;

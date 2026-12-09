@@ -14,13 +14,12 @@ use App\Domain\Finance\Services\ReceivablesService;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\StatusValue;
 use Carbon\CarbonInterface;
-use Illuminate\Pagination\Paginator;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 class ShareholderFinanceService
 {
-    private const PAGE_SIZE = 25;
-
     public function __construct(
         private readonly InvoiceRepository $invoices,
         private readonly ReceivablesService $receivables,
@@ -45,24 +44,35 @@ class ShareholderFinanceService
         ];
     }
 
-    /** @return array{records: array, has_more: bool} */
-    public function records(string $type, CarbonInterface $asOf, Carbon $from, Carbon $to, int $page): array
+    /** @return array{records: array, page: int, per_page: int, total: int, last_page: int, has_more: bool} */
+    public function records(string $type, CarbonInterface $asOf, Carbon $from, Carbon $to, int $page, int $perPage): array
     {
-        $records = match ($type) {
-            'receivables' => $this->receivableRecords($asOf, $page),
-            'payables' => $this->payableRecords($asOf, $page),
-            'expenses' => $this->expenseRecords($from, $to, $page),
-            'payments' => $this->paymentRecords($from, $to, $page),
+        $paginate = fn (int $page): LengthAwarePaginator => match ($type) {
+            'receivables' => $this->receivableRecords($asOf, $page, $perPage),
+            'payables' => $this->payableRecords($asOf, $page, $perPage),
+            'expenses' => $this->expenseRecords($from, $to, $page, $perPage),
+            'payments' => $this->paymentRecords($from, $to, $page, $perPage),
         };
+        $records = $paginate($page);
+        if ($records->currentPage() > $records->lastPage()) {
+            $records = $paginate($records->lastPage());
+        }
 
-        return ['records' => $records->items(), 'has_more' => $records->hasMorePages()];
+        return [
+            'records' => $records->items(),
+            'page' => $records->currentPage(),
+            'per_page' => $records->perPage(),
+            'total' => $records->total(),
+            'last_page' => $records->lastPage(),
+            'has_more' => $records->hasMorePages(),
+        ];
     }
 
-    private function receivableRecords(CarbonInterface $asOf, int $page): Paginator
+    private function receivableRecords(CarbonInterface $asOf, int $page, int $perPage): LengthAwarePaginator
     {
-        $records = array_slice($this->receivables->linesAsOf($asOf), ($page - 1) * self::PAGE_SIZE, self::PAGE_SIZE + 1);
+        $records = collect($this->receivables->linesAsOf($asOf));
 
-        return (new Paginator($records, self::PAGE_SIZE, $page))->through(static fn (array $line): array => [
+        return $this->paginateCollection($records, $page, $perPage)->through(static fn (array $line): array => [
             'key' => $line['key'],
             'reference' => $line['reference'] ?? $line['record_id'],
             'category' => $line['source'] === 'invoice' ? 'Customer invoice' : 'Trucker balance',
@@ -74,7 +84,7 @@ class ShareholderFinanceService
         ]);
     }
 
-    private function payableRecords(CarbonInterface $asOf, int $page): Paginator
+    private function payableRecords(CarbonInterface $asOf, int $page, int $perPage): LengthAwarePaginator
     {
         $today = $asOf->toDateString();
         $records = collect($this->payables->overview(businessTime: $asOf)['groups'])
@@ -89,15 +99,22 @@ class ShareholderFinanceService
                 'status' => $line['due_on'] !== null && $line['due_on'] < $today ? 'Overdue' : 'Open',
                 'processing_cents' => (int) $line['in_flight_cents'],
             ], $group['lines']))
-            ->sortBy(static fn (array $record): array => [$record['due_date'] === null, $record['due_date'], $record['key']])
-            ->slice(($page - 1) * self::PAGE_SIZE, self::PAGE_SIZE + 1)->values();
+            ->sortBy(static fn (array $record): array => [$record['due_date'] === null, $record['due_date'], $record['key']]);
 
-        return new Paginator($records, self::PAGE_SIZE, $page);
+        return $this->paginateCollection($records, $page, $perPage);
     }
 
-    private function expenseRecords(Carbon $from, Carbon $to, int $page): Paginator
+    private function paginateCollection(Collection $records, int $page, int $perPage): LengthAwarePaginator
     {
-        return $this->ledger->postedExpenseRecords($from, $to, self::PAGE_SIZE, $page)
+        $total = $records->count();
+        $page = min($page, max(1, (int) ceil($total / $perPage)));
+
+        return new LengthAwarePaginator($records->forPage($page, $perPage)->values(), $total, $perPage, $page);
+    }
+
+    private function expenseRecords(Carbon $from, Carbon $to, int $page, int $perPage): LengthAwarePaginator
+    {
+        return $this->ledger->postedExpenseRecords($from, $to, $perPage, $page)
             ->through(static fn (JournalLine $line): array => [
                 'key' => $line->getKey(),
                 'reference' => $line->entry->reference,
@@ -109,7 +126,7 @@ class ShareholderFinanceService
             ]);
     }
 
-    private function paymentRecords(Carbon $from, Carbon $to, int $page): Paginator
+    private function paymentRecords(Carbon $from, Carbon $to, int $page, int $perPage): LengthAwarePaginator
     {
         return Payment::query()
             ->with(['invoices' => fn ($query) => $query->select('invoices.id', 'invoices.number')->orderBy('invoices.number')])
@@ -117,7 +134,7 @@ class ShareholderFinanceService
             ->whereDate('paid_on', '<=', $to->toDateString())
             ->orderByDesc('paid_on')
             ->orderByDesc('id')
-            ->simplePaginate(self::PAGE_SIZE, ['id', 'paid_on', 'amount_cents', 'direction', 'currency'], 'page', $page)
+            ->paginate($perPage, ['id', 'paid_on', 'amount_cents', 'direction', 'currency'], 'page', $page)
             ->through(static fn (Payment $payment): array => [
                 'key' => $payment->getKey(),
                 'reference' => $payment->getKey(),

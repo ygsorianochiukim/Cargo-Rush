@@ -29,6 +29,7 @@ export class FinancialActivityPage {
   private readonly document = inject(DOCUMENT);
   private pending?: Subscription;
   private lastRange?: ReportRange;
+  private requestedPage = 1;
 
   protected readonly views = {
     receivables: { label: 'Receivables', heading: 'Open receivables', date: 'Issued' },
@@ -43,6 +44,15 @@ export class FinancialActivityPage {
     () => this.type() === 'expenses' || this.type() === 'payments',
   );
   protected readonly activity = signal<FinancialActivity | null>(null);
+  protected readonly pageSizes = [10, 25, 50] as const;
+  protected readonly pageSize = signal<number>(this.pageSizes[0]);
+  protected readonly pages = computed(() => {
+    const { page = 1, last_page: last = 1 } = this.activity() ?? {};
+    if (last <= 7) return Array.from({ length: last }, (_, index) => index + 1);
+    if (page <= 4) return [1, 2, 3, 4, 5, 'after', last];
+    if (page >= last - 3) return [1, 'before', last - 4, last - 3, last - 2, last - 1, last];
+    return [1, 'before', page - 1, page, page + 1, 'after', last];
+  });
   protected readonly from = signal('');
   protected readonly to = signal('');
   protected readonly loading = signal(false);
@@ -74,14 +84,24 @@ export class FinancialActivityPage {
     this.load();
   }
 
-  protected refresh(): void {
-    this.load(this.activity()?.page ?? 1);
+  protected changePageSize(value: string): void {
+    this.pageSize.set(Number(value));
+    this.load();
   }
 
-  protected load(page = 1, background = false): void {
+  protected goToPage(page: number): void {
+    if (!this.loading() && page !== this.activity()?.page) this.load(page);
+  }
+
+  protected refresh(): void {
+    this.load(this.requestedPage);
+  }
+
+  private load(page = 1, background = false): void {
     if (background && this.pending && !this.pending.closed) return;
     this.pending?.unsubscribe();
     if (!background) {
+      this.requestedPage = page;
       this.error.set('');
       this.loading.set(true);
     }
@@ -89,6 +109,7 @@ export class FinancialActivityPage {
       .get<FinancialActivity>('shareholders/financial-activity', {
         type: this.type(),
         page,
+        per_page: this.pageSize(),
         ...(this.dated() ? this.lastRange : undefined),
       })
       .pipe(
@@ -100,6 +121,7 @@ export class FinancialActivityPage {
           const prior = this.activity()?.range;
           const dateInputsEdited = prior && (prior.from !== this.from() || prior.to !== this.to());
           this.activity.set(report);
+          this.requestedPage = report.page;
           this.autoRefreshFailed.set(false);
           if (this.dated() && (!background || !dateInputsEdited)) {
             this.from.set(report.range.from);
