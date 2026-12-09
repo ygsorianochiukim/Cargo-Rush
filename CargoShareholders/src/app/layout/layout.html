@@ -4,7 +4,7 @@
   >Skip to content</a
 >
 
-<div class="flex h-full gap-4 bg-cr-tint p-4">
+<div class="portal-shell flex h-full bg-cr-tint">
   @if (overlay()) {
     <dialog
       #drawer
@@ -30,17 +30,17 @@
     <div
       id="cr-navigation"
       class="flex-none transition-[width] duration-200 motion-reduce:transition-none"
-      [style.width.px]="collapsed() ? 72 : 240"
+      [style.width.px]="collapsed() ? 68 : 232"
     >
       <app-sidebar [collapsed]="collapsed()" />
     </div>
   }
 
-  <main id="cr-main" tabindex="-1" class="flex min-w-0 flex-1 flex-col overflow-hidden">
-    <header class="flex flex-none items-center gap-3 px-2 pt-1 pb-5">
+  <main id="cr-main" tabindex="-1" class="portal-workspace flex min-w-0 flex-1 flex-col overflow-hidden">
+    <header class="portal-toolbar flex flex-none items-center gap-3">
       <button
         type="button"
-        class="flex h-10 w-10 flex-none items-center justify-center rounded-control bg-cr-surface transition-colors hover:text-cr-blue"
+        class="portal-control flex size-10 flex-none items-center justify-center rounded-control bg-cr-surface transition-colors hover:text-cr-blue"
         (click)="toggleNavigation()"
         [attr.aria-label]="navigationLabel()"
         [attr.title]="navigationLabel()"
@@ -52,7 +52,7 @@
       <h1 class="cr-page-title min-w-0 truncate" [attr.title]="title()">{{ title() }}</h1>
     </header>
 
-    <div #canvas class="cr-scroll min-h-0 flex-1 px-2 pb-2">
+    <div #canvas class="portal-content cr-scroll min-h-0 flex-1">
       @if (identity.canViewShareholders()) {
         <router-outlet />
       } @else {

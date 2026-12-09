@@ -17,6 +17,7 @@ export interface ApiError {
 export interface ListQuery {
   before?: number;
   page?: number;
+  type?: string;
   per_page?: number;
   channel?: string;
   attribution?: string;

@@ -1,0 +1,171 @@
+<div class="grid min-w-0 grid-cols-1 gap-4">
+  <div
+    class="portal-surface flex w-fit max-w-full flex-wrap gap-1 p-1"
+    role="group"
+    aria-label="Financial record type"
+  >
+    @for (item of types; track item) {
+      <button
+        type="button"
+        class="report-button max-sm:px-2! max-sm:text-xs!"
+        [class.report-primary]="type() === item"
+        [attr.aria-pressed]="type() === item"
+        (click)="select(item)"
+      >
+        {{ views[item].label }}
+      </button>
+    }
+  </div>
+
+  @if (loading()) {
+    <p role="status" class="portal-surface px-4 py-3">Loading financial records…</p>
+  }
+  @if (error()) {
+    <div
+      role="alert"
+      class="portal-surface flex flex-wrap items-center gap-3 px-4 py-3 text-cr-red"
+    >
+      <p>{{ error() }}</p>
+      <button type="button" class="report-button" (click)="refresh()">Try again</button>
+    </div>
+  }
+
+  @if (activity(); as report) {
+    @if (dated()) {
+      <app-report-period-picker
+        heading="Record dates"
+        [currencyNote]="''"
+        [period]="report.range"
+        [today]="report.today"
+        [disabled]="loading()"
+        [(from)]="from"
+        [(to)]="to"
+        (rangeSelected)="applyRange($event)"
+        (refreshRequested)="refresh()"
+      />
+    }
+
+    <app-card [heading]="view().heading">
+      @if (!dated()) {
+        <button
+          card-actions
+          type="button"
+          class="report-button ml-auto"
+          [disabled]="loading()"
+          (click)="refresh()"
+        >
+          Refresh
+        </button>
+      }
+      <p class="mb-3 text-xs text-cr-ink-muted">
+        Updated {{ report.updated_at | date: 'MMM d, y, h:mm a' : '+0800' }} Manila time
+      </p>
+      @if (autoRefreshFailed()) {
+        <p role="status" class="mb-3 text-sm text-cr-ink-muted">
+          Automatic refresh is temporarily unavailable. Showing the last successful update.
+        </p>
+      }
+
+      @if (report.records.length) {
+        <div
+          class="record-table"
+          tabindex="0"
+          role="region"
+          [attr.aria-label]="view().heading + ' table'"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Reference</th>
+                <th scope="col" class="record-amount">
+                  {{ dated() ? 'Amount' : 'Outstanding amount' }}
+                </th>
+                <th scope="col">Category</th>
+                <th scope="col">{{ view().date }}</th>
+                @if (!dated()) {
+                  <th scope="col">Due date</th>
+                }
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (record of report.records; track record.key) {
+                <tr>
+                  <th scope="row" class="record-reference">
+                    {{ record.reference }}
+                    @if (record.invoice_references?.length) {
+                      <span class="block text-xs text-cr-ink-muted">
+                        Invoices {{ record.invoice_references?.join(', ') }}
+                      </span>
+                    }
+                  </th>
+                  <td class="record-amount whitespace-nowrap">
+                    {{ record.currency }} {{ record.amount_cents / 100 | number: '1.2-2' }}
+                    @if (record.processing_cents; as processing) {
+                      <span class="block text-xs text-cr-ink-muted">
+                        {{ record.currency }} {{ processing / 100 | number: '1.2-2' }} processing
+                      </span>
+                    }
+                  </td>
+                  <td>{{ record.category }}</td>
+                  <td>
+                    {{
+                      record.date ? (record.date + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC') : '—'
+                    }}
+                  </td>
+                  @if (!dated()) {
+                    <td>
+                      {{
+                        record.due_date
+                          ? (record.due_date + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC')
+                          : '—'
+                      }}
+                    </td>
+                  }
+                  <td [class.text-cr-red]="record.status === 'Overdue'">{{ record.status }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="text-sm text-cr-ink-muted">
+          {{
+            report.page > 1
+              ? 'No records on this page.'
+              : dated()
+                ? 'No records for these dates.'
+                : 'No open records.'
+          }}
+        </p>
+      }
+
+      @if (report.page > 1 || report.has_more) {
+        <nav
+          class="mt-4 flex flex-wrap items-center justify-between gap-2"
+          aria-label="Record pages"
+        >
+          <p class="text-sm text-cr-ink-muted">Page {{ report.page }}</p>
+          <div class="flex gap-2">
+            <button
+              type="button"
+              class="report-button"
+              [disabled]="loading() || report.page === 1"
+              (click)="load(report.page - 1)"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              class="report-button"
+              [disabled]="loading() || !report.has_more"
+              (click)="load(report.page + 1)"
+            >
+              Next
+            </button>
+          </div>
+        </nav>
+      }
+    </app-card>
+  }
+</div>

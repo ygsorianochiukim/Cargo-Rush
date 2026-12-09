@@ -1,0 +1,233 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.chart {
+  height: 100%;
+  min-width: 0;
+  padding: clamp(0.85rem, 2vw, 1.25rem);
+}
+
+.chart-heading {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.chart-description {
+  margin-top: 0.2rem;
+  color: var(--color-cr-ink-muted);
+  font-size: 0.75rem;
+}
+
+.chart-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  margin-top: 0.45rem;
+  font-size: 0.75rem;
+  color: var(--color-cr-ink-muted);
+}
+
+.key-line {
+  display: inline-block;
+  width: 1.15rem;
+  margin-right: 0.35rem;
+  vertical-align: 0.2em;
+  border-top: 2px solid var(--color-cr-blue);
+}
+
+.key-line.is-delay {
+  border-color: var(--color-cr-warning);
+  border-top-style: dashed;
+}
+
+.key-line.key-column {
+  width: 0.65rem;
+  height: 0.6rem;
+  border: 0;
+  border-radius: 0.1rem;
+  background: var(--color-cr-blue);
+  vertical-align: baseline;
+}
+
+.key-line.key-prior {
+  opacity: 0.45;
+}
+
+.key-line.is-reserve,
+.plot-reserve {
+  border-top: 1px dashed var(--color-cr-ink-muted);
+}
+
+.chart-layout {
+  display: grid;
+  grid-template-columns: 4.2rem minmax(0, 1fr);
+  grid-template-rows: 10.4rem auto;
+  column-gap: 0.55rem;
+  margin-top: 2.5rem;
+}
+
+.chart-key + .chart-layout {
+  margin-top: 1.15rem;
+}
+
+.chart-y,
+.chart-plot {
+  position: relative;
+}
+
+.chart-y > span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+.chart-y,
+.chart-x,
+.plot-column-label {
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-y,
+.chart-x {
+  color: var(--color-cr-ink-muted);
+}
+
+.chart-x {
+  display: flex;
+  grid-column: 2;
+  margin-top: 0.55rem;
+  text-align: center;
+}
+
+.chart-x > span {
+  min-width: 0;
+  flex: 1 1 0;
+  padding-inline: 0.12rem;
+  overflow-wrap: anywhere;
+}
+
+.plot-guide,
+.plot-reserve,
+.plot-deficit {
+  position: absolute;
+  inset-inline: 0;
+}
+
+.plot-guide {
+  border-top: 1px solid var(--color-cr-line);
+}
+
+.plot-guide.zero {
+  border-color: var(--color-cr-ink-muted);
+}
+
+.plot-deficit {
+  bottom: 0;
+  background: var(--color-cr-warning-bg);
+}
+
+.plot-column,
+.plot-column-label {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.plot-column {
+  width: min(36%, 5.5rem);
+  border-radius: 0.25rem 0.25rem 0 0;
+  background: var(--color-cr-blue);
+}
+
+.plot-column.prior {
+  opacity: 0.45;
+}
+
+.plot-column.grouped-column {
+  width: min(7.5%, 2.75rem);
+}
+
+.plot-column.negative {
+  border-radius: 0 0 0.25rem 0.25rem;
+  background: var(--color-cr-red);
+}
+
+.plot-column-label {
+  transform: translate(-50%, calc(-100% - 0.3rem));
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.plot-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.plot-lines polyline {
+  fill: none;
+  stroke: var(--color-cr-blue);
+  stroke-width: 2.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.plot-lines .is-delay {
+  stroke: var(--color-cr-warning);
+  stroke-dasharray: 5px 4px;
+}
+
+.plot-point {
+  position: absolute;
+  z-index: 1;
+  width: 0.65rem;
+  height: 0.65rem;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--color-cr-blue);
+  border-radius: 50%;
+  background: var(--color-cr-surface);
+}
+
+.plot-point.is-delay {
+  width: 0.44rem;
+  height: 0.44rem;
+  border: 0;
+  border-radius: 0.08rem;
+  background: var(--color-cr-warning);
+}
+
+.chart-data {
+  margin-top: 0.85rem;
+  color: var(--color-cr-ink-muted);
+  font-size: 0.75rem;
+}
+
+.chart-data summary {
+  cursor: pointer;
+}
+
+.chart-data table {
+  width: 100%;
+  margin-top: 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-data :is(th, td) {
+  padding: 0.25rem 0.15rem;
+  text-align: right;
+}
+
+.chart-data :is(th, td):first-child {
+  text-align: left;
+}
+
+@media (max-width: 420px) {
+  .chart-layout {
+    grid-template-columns: 3.3rem minmax(0, 1fr);
+    column-gap: 0.35rem;
+  }
+}

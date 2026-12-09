@@ -48,6 +48,8 @@ export class Sidebar {
 
   protected readonly navigation = [
     { path: '/shareholder', label: 'Dashboard', icon: 'dashboard' },
+    { path: '/shareholder/financial-activity', label: 'Financial Activity', icon: 'billing' },
+    { path: '/shareholder/cash-flow', label: 'Cash Flow', icon: 'trend' },
   ];
   protected readonly activeOptions: IsActiveMatchOptions = {
     paths: 'exact',

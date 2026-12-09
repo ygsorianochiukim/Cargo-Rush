@@ -17,7 +17,10 @@ describe('Shareholder overview', () => {
     income: {
       range: { from: '2026-06-01', to: '2026-06-08' },
       revenue: { ...zero, total_cents: 100_000 },
-      expenses: { ...zero, total_cents: 50_000 },
+      expenses: {
+        groups: [{ group: 'Operating expenses', total_cents: 50_000, accounts: [] }],
+        total_cents: 50_000,
+      },
       cost_of_services_cents: 40_000,
       gross_profit_cents: 60_000,
       net_income_cents: 50_000,
@@ -27,7 +30,7 @@ describe('Shareholder overview', () => {
     previous: {
       range: { from: '2026-05-24', to: '2026-05-31' },
       revenue_cents: 20_000,
-      expenses_cents: 0,
+      expenses_cents: 10_000,
       gross_profit_cents: null,
       net_income_cents: 20_000,
     },
@@ -84,6 +87,9 @@ describe('Shareholder overview', () => {
     expect(page.textContent).toContain('₱600.00');
     expect(page.textContent).toContain('75%');
     expect(button('Edit register')).toBeUndefined();
+    expect(page.querySelectorAll('app-financial-chart .plot-column')).toHaveLength(7);
+    expect(page.querySelector('app-financial-chart details')?.textContent).toContain('Unavailable');
+    expect(page.querySelector('#outstanding-heading')).toBeNull();
 
     button('Year to date')?.click();
     const request = http.expectOne(`${endpoint}?from=2026-01-01&to=2026-06-08`);
