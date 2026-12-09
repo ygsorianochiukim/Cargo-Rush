@@ -29,6 +29,13 @@ export const routes: Routes = [
           import('./pages/financial-activity/financial-activity.page').then((page) => page.FinancialActivityPage),
       },
       {
+        path: 'financial-statistics',
+        title: 'Financial Statistics · Cargo Rush',
+        data: { title: 'Financial Statistics' },
+        loadComponent: () =>
+          import('./pages/financial-statistics/financial-statistics.page').then((page) => page.FinancialStatisticsPage),
+      },
+      {
         path: 'cash-flow',
         title: 'Cash Flow · Cargo Rush',
         data: { title: 'Cash Flow' },

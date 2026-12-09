@@ -300,6 +300,8 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::get('shareholders/financial-activity', [ShareholderDashboardController::class, 'showActivity'])
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
+        Route::get('shareholders/financial-statistics', [ShareholderDashboardController::class, 'showStatistics'])
+            ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::put('shareholders/register', [ShareholderDashboardController::class, 'updateRegister'])
             ->middleware(['permission:'.Permission::SHAREHOLDERS_ACCESS, 'permission:company.manage']);
         Route::get('shareholders/cash-report', [ShareholderCashReportController::class, 'show'])
