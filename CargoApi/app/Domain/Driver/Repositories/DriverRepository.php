@@ -19,7 +19,7 @@ class DriverRepository extends Repository
 
     public function query(): Builder
     {
-        return Driver::query()->with('employee:id,driver_id,employee_no')->orderBy('name');
+        return Driver::query()->with('employee:id,driver_id,employee_no,birth_date')->orderBy('name');
     }
 
     protected function searchable(): array

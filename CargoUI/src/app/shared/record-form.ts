@@ -66,7 +66,8 @@ export class RecordForm {
   private readonly initialValues = computed(() => {
     const spec = this.spec();
     const record = this.record();
-    return record && spec?.toForm ? spec.toForm(record) : {};
+    if (record) return spec?.toForm?.(record) ?? {};
+    return this.dialog.defaults();
   });
 
   protected readonly visibleFields = computed(() => {

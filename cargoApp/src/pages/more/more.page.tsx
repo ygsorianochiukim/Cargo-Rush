@@ -29,7 +29,7 @@ import { useMe } from '@/hooks/use-me';
  * deliveries live on their own tab, where they can be shown properly rather
  * than as a driver's history with the wrong labels.
  */
-export function MorePage() {
+export function MorePage({ title }: { title?: string }) {
   // Straight from the session rather than a fresh fetch: it was already
   // verified on launch, and a second call would show a skeleton for data the
   // app is holding.
@@ -62,7 +62,7 @@ export function MorePage() {
   const delivered = (logs.data ?? []).filter((l) => l.status === 'delivered').length;
 
   return (
-    <Screen title={payrollOnly ? 'Account' : 'More'}>
+    <Screen title={title ?? (payrollOnly ? 'Account' : 'More')}>
       {fleetDriver && me.data?.can_access_emart ? (
         <PrimaryButton label="Open eMart" icon="shipments" onPress={() => router.push('/emart')} />
       ) : null}

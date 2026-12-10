@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Domain\Payroll\Services;
 
 use App\Domain\Hr\Models\Employee;
+use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Models\CrewCutoffDeduction;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\PayRunLine;
 use App\Domain\Payroll\Models\StoreCredit;
 use App\Domain\Payroll\Support\PayPeriod;
+use App\Domain\Shared\Enums\Role;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 
@@ -19,6 +22,24 @@ class DriverPayService
         private readonly CrewPayReportService $crew,
         private readonly StoreCreditService $store,
     ) {}
+
+    /** @return Collection<int, Employee> */
+    public static function employeesFor(User $user): Collection
+    {
+        $role = $user->systemRole();
+        if ($user->company_id === null || in_array($role, [Role::Customer, Role::Trucker, Role::TruckerDriver], true)) {
+            return new Collection;
+        }
+
+        return Employee::query()->where('company_id', $user->company_id)
+            ->where(function ($employees) use ($user, $role): void {
+                $employees->where('user_id', $user->id);
+                if ($role === Role::Driver) {
+                    $employees->orWhere(fn ($legacy) => $legacy->whereNull('user_id')
+                        ->whereHas('driver', fn ($driver) => $driver->where('user_id', $user->id)));
+                }
+            })->limit(2)->get();
+    }
 
     /** @return array<string, mixed> */
     public function forMonth(Employee $employee, Carbon $month, bool $includeTrips): array

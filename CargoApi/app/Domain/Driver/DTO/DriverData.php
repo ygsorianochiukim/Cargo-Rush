@@ -21,6 +21,7 @@ final class DriverData extends Data
         public readonly ?string $licence_expiry = null,
         public readonly ?int $violations = null,
         public readonly ?StatusValue $status = null,
+        public readonly ?string $birth_date = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -35,6 +36,7 @@ final class DriverData extends Data
             licence_expiry: $attributes['licence_expiry'] ?? null,
             violations: isset($attributes['violations']) ? (int) $attributes['violations'] : null,
             status: isset($attributes['status']) ? StatusValue::from($attributes['status']) : null,
+            birth_date: $attributes['birth_date'] ?? null,
         );
     }
 
@@ -45,6 +47,7 @@ final class DriverData extends Data
             'role' => $this->role?->value,
             'employment' => $this->employment?->value,
             'name' => $this->name,
+            'birth_date' => $this->birth_date,
             'contact' => $this->contact,
             'licence_no' => $this->licence_no,
             'licence_expiry' => $this->licence_expiry,

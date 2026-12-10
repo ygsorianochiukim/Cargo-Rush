@@ -14,6 +14,7 @@ export function helperSpec(): RecordSpec<Driver> {
 
     fields: [
       { key: 'name', label: 'Full name', kind: 'text', required: true, wide: true, placeholder: 'Pedro Santos' },
+      { key: 'birth_date', label: 'Birthday', kind: 'date', required: true },
       { key: 'contact', label: 'Contact number', kind: 'text', placeholder: '0917 555 0202' },
       {
         key: 'employment',
@@ -35,6 +36,7 @@ export function helperSpec(): RecordSpec<Driver> {
 
     toForm: (helper) => ({
       name: helper.name,
+      birth_date: helper.birth_date ?? '',
       contact: helper.contact ?? '',
       employment: helper.employment ?? 'company',
       status: helper.status,
@@ -44,6 +46,7 @@ export function helperSpec(): RecordSpec<Driver> {
       role: 'helper',
       employment: (values['employment'] || 'company') as CrewEmployment,
       name: values['name'],
+      birth_date: values['birth_date'] || null,
       contact: values['contact'] || null,
       status: values['status'] || 'available',
     }),

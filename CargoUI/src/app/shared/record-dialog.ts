@@ -10,19 +10,22 @@ export class RecordDialog {
   readonly spec = signal<RecordSpec<any> | null>(null);
 
   readonly record = signal<any | null>(null);
+  readonly defaults = signal<Record<string, unknown>>({});
 
   private readonly savedSubject = new Subject<{ spec: RecordSpec<any>; record: unknown }>();
   private readonly deletedSubject = new Subject<{ spec: RecordSpec<any>; id: string }>();
 
-  create<T>(spec: RecordSpec<T>): void {
+  create<T>(spec: RecordSpec<T>, defaults: Record<string, unknown> = {}): void {
     this.spec.set(spec);
     this.record.set(null);
+    this.defaults.set(defaults);
     this.open.set(true);
   }
 
   edit<T>(spec: RecordSpec<T>, record: T): void {
     this.spec.set(spec);
     this.record.set(record);
+    this.defaults.set({});
     this.open.set(true);
   }
 

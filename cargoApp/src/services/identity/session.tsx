@@ -21,6 +21,7 @@ export type SessionState = {
   me: Me | null;
   /** True while restoring on launch — the app shows nothing rather than a flash of the sign-in form. */
   restoring: boolean;
+  linkAdministrator: () => Promise<void>;
   /**
    * `remember` is the tick on the sign-in form. True keeps the session across
    * launches — which is what a driver wants and what the box is ticked to by
@@ -212,9 +213,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await identityService.logout().catch(() => undefined);
   }, []);
 
+  const linkAdministrator = useCallback(async () => {
+    const token = api.token;
+    const user = await identityService.linkAdministrator();
+    if (token !== api.token) return;
+
+    setMe(user);
+    await tokenStore.cache(user);
+  }, []);
+
   const value = useMemo<SessionState>(
-    () => ({ me, restoring, signIn, register, registerTrucker, signOut }),
-    [me, restoring, signIn, register, registerTrucker, signOut],
+    () => ({ me, restoring, signIn, register, registerTrucker, signOut, linkAdministrator }),
+    [me, restoring, signIn, register, registerTrucker, signOut, linkAdministrator],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

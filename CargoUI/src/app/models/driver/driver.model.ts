@@ -12,6 +12,7 @@ export interface Driver extends Timestamped {
   employment_label: string;
   on_payroll: boolean;
   name: string;
+  birth_date?: string | null;
   contact: string | null;
   licence_no: string | null;
   licence_expiry: string | null;
@@ -35,6 +36,7 @@ export interface DriverPayload {
   role?: CrewRole;
   employment?: CrewEmployment;
   name: string;
+  birth_date: string;
   contact?: string | null;
   licence_no?: string | null;
   licence_expiry?: string | null;

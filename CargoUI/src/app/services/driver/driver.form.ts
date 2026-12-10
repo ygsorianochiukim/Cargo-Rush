@@ -18,6 +18,7 @@ export function driverSpec(): RecordSpec<Driver> {
 
     fields: [
       { key: 'name', label: 'Full name', kind: 'text', required: true, wide: true, placeholder: 'Juan Dela Cruz' },
+      { key: 'birth_date', label: 'Birthday', kind: 'date', required: true },
       {
         key: 'contact',
         label: 'Contact number',
@@ -55,6 +56,7 @@ export function driverSpec(): RecordSpec<Driver> {
 
     toForm: (driver) => ({
       name: driver.name,
+      birth_date: driver.birth_date ?? '',
       contact: driver.contact ?? '',
       licence_no: driver.licence_no,
       licence_expiry: driver.licence_expiry,
@@ -67,6 +69,7 @@ export function driverSpec(): RecordSpec<Driver> {
       role: 'driver',
       employment: (values['employment'] || 'company') as CrewEmployment,
       name: values['name'],
+      birth_date: values['birth_date'] || null,
       contact: values['contact'] || null,
       licence_no: values['licence_no'],
       licence_expiry: values['licence_expiry'],
