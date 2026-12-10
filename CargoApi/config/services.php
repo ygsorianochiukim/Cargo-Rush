@@ -48,6 +48,8 @@ return [
         'leads_company_id' => env('MARKETING_LEADS_COMPANY_ID'),
         'quote_url' => env('MARKETING_QUOTE_URL', 'https://www.cargorush-logistics.com/quote'),
         'quote_webhook_token' => env('MARKETING_QUOTE_WEBHOOK_TOKEN'),
+        'website_quotation_mailer' => env('MARKETING_WEBSITE_QUOTATION_MAILER'),
+        'website_quotation_bounds' => env('MARKETING_WEBSITE_QUOTATION_BOUNDS'),
         'messenger_app_secret' => env('MARKETING_MESSENGER_APP_SECRET'),
         'messenger_verify_token' => env('MARKETING_MESSENGER_VERIFY_TOKEN'),
         'brave_search_key' => env('MARKETING_BRAVE_SEARCH_KEY'),

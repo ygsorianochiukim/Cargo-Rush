@@ -28,7 +28,7 @@ beforeEach(function (): void {
     $this->iligan = ['lat' => 8.2280, 'lng' => 124.2452];
 
     $this->road = fn (int $metres) => Http::fake([
-        'api.openrouteservice.org/*' => Http::response(['routes' => [['summary' => ['distance' => $metres]]]]),
+        'api.heigit.org/openrouteservice/*' => Http::response(['routes' => [['summary' => ['distance' => $metres]]]]),
     ]);
 
     $this->pins = fn (array $from, array $to) => [
@@ -81,13 +81,13 @@ it('quotes the desk’s own booking on the road too, asking for a truck’s rout
         ->and($trip['distance_source'])->toBe('road')
         ->and(($this->zoneOf)($trip['id']))->toBe('C');
 
-    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/v2/directions/driving-hgv')
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.heigit.org/openrouteservice/v2/directions/driving-hgv'
         && $request->hasHeader('Authorization', 'test-key')
         && $request['coordinates'] === [[124.6319, 8.4542], [124.2452, 8.2280]]);
 });
 
 it('measures again, and re-quotes, when a pin is moved', function (): void {
-    Http::fakeSequence('api.openrouteservice.org/*')
+    Http::fakeSequence('api.heigit.org/openrouteservice/*')
         ->push(['routes' => [['summary' => ['distance' => 89_600]]]])
         ->push(['routes' => [['summary' => ['distance' => 60_000]]]]);
 
@@ -125,7 +125,7 @@ it('keeps a distance the desk typed, and says it was typed', function (): void {
 });
 
 it('falls back to an estimate, marked as one, when the service cannot answer', function (): void {
-    Http::fake(['api.openrouteservice.org/*' => Http::response(['error' => 'quota'], 429)]);
+    Http::fake(['api.heigit.org/openrouteservice/*' => Http::response(['error' => 'quota'], 429)]);
 
     $trip = ($this->book)()->assertCreated()->json('data');
 

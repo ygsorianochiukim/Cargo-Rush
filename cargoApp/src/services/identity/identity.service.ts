@@ -19,6 +19,10 @@ export const identityService = {
     return api.get<Me>('me');
   },
 
+  linkAdministrator(): Promise<Me> {
+    return api.post<Me>('me/employee-link', {});
+  },
+
   /** The driver tabs, already filtered by permission and sorted. */
   navigation(): Promise<NavItem[]> {
     return api.get<NavItem[]>('navigation?client=mobile');

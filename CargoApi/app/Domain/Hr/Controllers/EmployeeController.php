@@ -12,6 +12,9 @@ use App\Domain\Hr\Requests\StaffAccountRequest;
 use App\Domain\Hr\Resources\EmployeeResource;
 use App\Domain\Hr\Services\EmployeeService;
 use App\Domain\Hr\Services\StaffAccountService;
+use App\Domain\Identity\Models\User;
+use App\Domain\Identity\Resources\MeResource;
+use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -72,6 +75,32 @@ class EmployeeController extends ApiController
         return $this->payload($this->employees->overview());
     }
 
+    public function unlinkedLogins(Request $request): JsonResponse
+    {
+        $accounts = User::query()->portalAccounts()
+            ->where('company_id', $request->user()->company_id)
+            ->whereDoesntHave('employee')
+            ->where(function ($users): void {
+                $users->where('role', '!=', Role::Driver->value)
+                    ->orWhereDoesntHave('driver.employee', fn ($employee) => $employee->whereNull('user_id'));
+            })
+            ->with('roleRecord')
+            ->orderBy('name')->orderBy('id')
+            ->paginate($this->perPage($request))
+            ->through(fn (User $user): array => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->usesInternalDriverLogin() ? null : $user->email,
+                'role_label' => $user->roleLabel(),
+            ]);
+
+        return $this->payload($accounts->items(), [
+            'page' => $accounts->currentPage(),
+            'per_page' => $accounts->perPage(),
+            'total' => $accounts->total(),
+        ]);
+    }
+
     public function createAccount(StaffAccountRequest $request, Employee $employee): JsonResponse
     {
         $credentials = $this->accounts->createFor(
@@ -86,6 +115,21 @@ class EmployeeController extends ApiController
             ['credentials' => $credentials],
             status: 201,
         );
+    }
+
+    public function linkOwnAdministratorLogin(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $this->accounts->linkOwnAdministratorLogin($user);
+
+        return $this->item(new MeResource($user->refresh()));
+    }
+
+    public function linkAdministrator(Request $request, Employee $employee): JsonResponse
+    {
+        $linked = $this->accounts->linkAdministrator($employee, $request->user());
+
+        return $this->item(new EmployeeResource($linked->load(['user', 'driver'])));
     }
 
     public function assignRole(RoleAssignmentRequest $request, Employee $employee): JsonResponse

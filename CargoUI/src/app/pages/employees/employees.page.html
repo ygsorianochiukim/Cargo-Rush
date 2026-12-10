@@ -60,139 +60,176 @@
     }
   </app-card>
 </div>
+
+<div class="mt-4 flex flex-wrap items-end gap-2">
+  <label class="grid w-full max-w-md gap-1 text-sm font-semibold">
+    Search people
+    <span class="relative">
+      <app-icon name="search" [size]="16" class="pointer-events-none absolute left-3 top-3 text-cr-ink-muted" />
+      <input type="search" maxlength="120" placeholder="Name, email, role or employee number"
+        [value]="search()" (input)="search.set($any($event.target).value)"
+        class="h-10 w-full rounded-control border border-cr-line bg-cr-surface pl-9 pr-3 text-sm focus:border-cr-blue focus:outline-none" />
+    </span>
+  </label>
+  @if (search()) {
+    <button type="button" class="h-10 rounded-control px-3 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+      (click)="search.set('')">Clear search</button>
+  }
+</div>
 }
 
-<app-card
-  [heading]="profileId ? 'Employee profile' : 'Employee roster'"
-  icon="badge"
-  class="mt-4 block"
->
+<app-card [heading]="profileId ? 'Employee profile' : 'Employee roster'" icon="badge" [padded]="false" class="mt-4">
   @if (list.error(); as message) {
     <app-error-state [message]="message" (retry)="list.refresh()" />
-  } @else if (rows(); as staff) {
-    @if (isEmpty()) {
-      <div class="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
-        <app-icon name="badge" [size]="32" class="text-cr-ink-muted" />
-        <h3 class="mt-1 text-[16px] font-semibold">Nobody on the roster yet</h3>
-        <p class="max-w-sm text-[14px] text-cr-ink-muted">
-          Register drivers, helpers, mechanics and office staff here.
-        </p>
-      </div>
-    } @else {
-      <ul class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-        @for (employee of staff; track employee.id) {
-          <li class="flex min-w-0 flex-col rounded-card border border-cr-line p-4">
-            <div class="flex items-start gap-3">
-              @if (employee.photo_url) {
-                <img
-                  [src]="employee.photo_url"
-                  [alt]="employee.full_name"
-                  class="h-12 w-12 flex-none rounded-full object-cover ring-1 ring-cr-line"
-                />
-              } @else {
-                <span
-                  class="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-cr-tint text-[15px] font-semibold text-cr-blue"
-                >
-                  {{ initials(employee) }}
-                </span>
-              }
-
-              <div class="min-w-0 flex-1">
-                <p class="break-words text-[16px] font-semibold leading-tight">{{ employee.full_name }}</p>
-                <p class="mt-1 break-words text-[13px] text-cr-ink-muted">
-                  {{ employee.position }}@for (job of employee.additional_positions ?? []; track job.id) {, {{ job.name }}}
+  } @else if (visibleEmployees(); as staff) {
+    @if (staff.length) {
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[800px] text-left text-sm" aria-label="Employee roster">
+          <thead class="border-b border-cr-line bg-cr-tint/30 text-xs font-semibold text-cr-ink-muted">
+            <tr>
+              <th scope="col" class="px-4 py-3">Employee</th>
+              <th scope="col" class="px-4 py-3">Position</th>
+              <th scope="col" class="px-4 py-3">Contact</th>
+              <th scope="col" class="px-4 py-3">Status</th>
+              <th scope="col" class="px-4 py-3">Sign-in</th>
+              <th scope="col" class="px-4 py-3">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-cr-line">
+            @for (employee of staff; track employee.id) {
+              <tr class="align-top hover:bg-cr-tint/20">
+                <th scope="row" class="px-4 py-3 font-normal">
+                  <div class="flex items-center gap-3">
+                    @if (employee.photo_url) {
+                      <img [src]="employee.photo_url" alt="" class="h-9 w-9 shrink-0 rounded-full object-cover" />
+                    } @else {
+                      <span aria-hidden="true" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cr-tint text-xs font-semibold text-cr-blue">
+                        {{ initials(employee) }}
+                      </span>
+                    }
+                    <div>
+                      @if (profileId) {
+                        <p class="font-semibold">{{ employee.full_name }}</p>
+                      } @else {
+                        <a [routerLink]="['/employees', employee.id]" class="font-semibold text-cr-blue hover:underline">
+                          {{ employee.full_name }}
+                        </a>
+                      }
+                      <p class="cr-num text-xs text-cr-ink-muted">{{ employee.employee_no }}</p>
+                    </div>
+                  </div>
+                </th>
+                <td class="px-4 py-3">
+                  <p>{{ employee.position }}@for (job of employee.additional_positions ?? []; track job.id) {, {{ job.name }}}</p>
                   @if (employee.department) {
-                    · {{ employee.department }}
+                    <p class="text-xs text-cr-ink-muted">{{ employee.department }}</p>
                   }
-                </p>
-                <p class="cr-num mt-0.5 text-[12px] text-cr-ink-muted">
-                  {{ employee.employee_no }}
-                </p>
-              </div>
-
-              <app-status-pill [status]="employee.status" />
-            </div>
-
-            <dl class="my-4 flex-1 space-y-2 rounded-control bg-cr-tint/40 p-3 text-[13px] [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-right">
-              <div class="flex justify-between gap-2">
-                <dt class="text-cr-ink-muted">Hire date</dt>
-                <dd class="cr-num">{{ fmt.date(employee.hired_on) }}</dd>
-              </div>
-              <div class="flex justify-between gap-2">
-                <dt class="text-cr-ink-muted">Contact</dt>
-                <dd class="break-words">{{ employee.contact || 'Not provided' }}</dd>
-              </div>
-              <div class="flex justify-between gap-2">
-                <dt class="text-cr-ink-muted">Sign-in access</dt>
-                <dd class="break-words" [class.text-cr-ink-muted]="!employee.has_account">
+                  @if (employee.licence_no) {
+                    <p class="text-xs text-cr-ink-muted">Licence {{ employee.licence_no }}</p>
+                  }
+                </td>
+                <td class="px-4 py-3">
+                  <p class="whitespace-nowrap">{{ employee.contact || 'Not provided' }}</p>
+                  @if (employee.email) {
+                    <p class="break-all text-xs text-cr-ink-muted">{{ employee.email }}</p>
+                  }
+                </td>
+                <td class="px-4 py-3">
+                  <app-status-pill [status]="employee.status" />
+                  <p class="mt-1 whitespace-nowrap text-xs text-cr-ink-muted">Hired {{ fmt.date(employee.hired_on) }}</p>
+                  @if (employee.has_statutory_exemption) {
+                    <p class="text-xs font-semibold text-cr-warning">No {{ missingContributions(employee) }}</p>
+                  }
+                </td>
+                <td class="px-4 py-3">
                   {{ employee.has_account ? employee.role_label : 'No account' }}
-                </dd>
-              </div>
-              @if (employee.licence_no) {
-                <div class="flex justify-between gap-2">
-                  <dt class="text-cr-ink-muted">Licence</dt>
-                  <dd class="cr-num break-words">{{ employee.licence_no }}</dd>
-                </div>
-              }
-              @if (employee.has_statutory_exemption) {
-                <div class="flex justify-between gap-2">
-                  <dt class="text-cr-ink-muted">Benefits</dt>
-                  <dd class="break-words font-semibold text-cr-warning">
-                    No {{ missingContributions(employee) }}
-                  </dd>
-                </div>
-              }
-            </dl>
-
-            <div class="flex items-center gap-2 border-t border-cr-line pt-3">
-              <button
-                type="button"
-                class="h-9 flex-1 rounded-control border border-cr-line text-[13px] font-semibold transition-colors hover:bg-cr-tint"
-                (click)="list.edit(employee)"
-              >
-                Edit profile
-              </button>
-              <button
-                type="button"
-                class="h-9 flex-1 rounded-control border border-cr-blue text-[13px] font-semibold text-cr-blue transition-colors hover:bg-cr-tint"
-                (click)="openAccess(employee)"
-              >
-                {{ employee.has_account ? 'Manage access' : 'Create login' }}
-              </button>
-              <button
-                type="button"
-                aria-label="Remove employee"
-                class="h-9 w-9 flex-none rounded-control text-cr-ink-muted transition-colors hover:bg-cr-red-bg hover:text-cr-red"
-                (click)="list.remove(employee)"
-              >
-                <app-icon name="close" [size]="16" class="mx-auto" />
-              </button>
-            </div>
-
-            <div class="mt-2 flex items-center gap-2">
-              <button
-                type="button"
-                class="h-8 flex-1 rounded-control text-[12px] font-semibold text-cr-blue transition-colors hover:bg-cr-tint"
-                (click)="openPay(employee)"
-              >
-                Allowances
-              </button>
-              <button
-                type="button"
-                class="h-8 flex-1 rounded-control text-[12px] font-semibold text-cr-blue transition-colors hover:bg-cr-tint"
-                (click)="openTab(employee)"
-              >
-                Store tab
-              </button>
-            </div>
-          </li>
-        }
-      </ul>
+                  @if (employee.account_email && employee.account_email !== employee.email) {
+                    <p class="break-all text-xs text-cr-ink-muted">{{ employee.account_email }}</p>
+                  }
+                </td>
+                <td class="px-4 py-3">
+                  <div class="flex min-w-44 max-w-64 flex-wrap gap-x-3 gap-y-2 text-xs font-semibold">
+                    <button type="button" class="text-cr-blue hover:underline" (click)="list.edit(employee)">Edit profile</button>
+                    <button type="button" class="text-cr-blue hover:underline" (click)="openAccess(employee)">
+                      {{ employee.has_account ? 'Manage access' : 'Create login' }}
+                    </button>
+                    <button type="button" class="text-cr-blue hover:underline" (click)="openPay(employee)">Allowances</button>
+                    <button type="button" class="text-cr-blue hover:underline" (click)="openTab(employee)">Store tab</button>
+                    <button type="button" class="text-cr-red hover:underline"
+                      [attr.aria-label]="'Remove ' + employee.full_name" (click)="list.remove(employee)">Remove</button>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (!profileId) {
+        <app-table-pager [total]="employeeCount()" [index]="employeePage()" [size]="employeePageSize()"
+          (indexChange)="employeePage.set($event)" (sizeChange)="employeePageSize.set($event)" />
+      }
+    } @else {
+      <p class="p-4 text-sm text-cr-ink-muted">
+        {{ search().trim() ? 'No employees match this search.' : 'Nobody on the employee roster yet.' }}
+      </p>
     }
   } @else {
-    <app-skeleton-rows [count]="4" />
+    <div class="p-4"><app-skeleton-rows [count]="4" /></div>
   }
 </app-card>
+
+@if (!profileId) {
+  @if (unlinkedLoginsError()) {
+    <app-card heading="Company logins without an employee record" icon="profile" class="mt-4">
+      <app-error-state message="Could not load company logins." (retry)="refreshUnlinkedLogins()" />
+    </app-card>
+  } @else if (unlinkedLogins().length) {
+    <app-card heading="Company logins without an employee record" icon="profile" [padded]="false" class="mt-4">
+      @if (visibleLogins(); as logins) {
+        @if (logins.length) {
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[420px] text-left text-sm" aria-label="Company logins without an employee record">
+              <thead class="border-b border-cr-line bg-cr-tint/30 text-xs font-semibold text-cr-ink-muted">
+                <tr>
+                  <th scope="col" class="px-4 py-3">Name</th>
+                  <th scope="col" class="px-4 py-3">Role</th>
+                  <th scope="col" class="px-4 py-3">Sign-in email</th>
+                  <th scope="col" class="px-4 py-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-cr-line">
+                @for (login of logins; track login.id) {
+                  <tr class="hover:bg-cr-tint/20">
+                    <th scope="row" class="px-4 py-3 font-semibold">
+                      {{ login.name }}@if (login.id === identity.me()?.id) { <span class="ml-1 text-cr-blue">(you)</span> }
+                    </th>
+                    <td class="px-4 py-3">{{ login.role_label }}</td>
+                    <td class="break-all px-4 py-3 text-cr-ink-muted">{{ login.email || 'Not provided' }}</td>
+                    <td class="px-4 py-3">
+                      @if (login.id === identity.me()?.id && identity.me()?.role === 'administrator' && identity.can('hr.manage')) {
+                        <button type="button" class="rounded-control border border-cr-line px-3 py-1.5 text-xs font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+                          [disabled]="rows() === null" (click)="setupMyEmployeeRecord()">
+                          Set up my employee record
+                        </button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (employeeSetupError()) {
+            <p role="alert" class="border-t border-cr-line px-4 py-3 text-sm text-cr-red">{{ employeeSetupError() }}</p>
+          }
+          <app-table-pager [total]="loginCount()" [index]="loginPage()" [size]="loginPageSize()"
+            (indexChange)="loginPage.set($event)" (sizeChange)="loginPageSize.set($event)" />
+        } @else {
+          <p class="p-4 text-sm text-cr-ink-muted">No company logins match this search.</p>
+        }
+      }
+    </app-card>
+  }
+}
 
 @if (payFor(); as employee) {
   <app-employee-pay-components [employee]="employee" [(open)]="payOpen" />
@@ -238,6 +275,22 @@
     }
 
     @if (!employee.has_account) {
+      @if (identity.me()?.role === 'administrator') {
+        <div class="mb-4 rounded-control border border-cr-line bg-cr-tint p-3">
+          <p class="text-[13px] text-cr-ink">
+            To use your administrator login for payroll and eMart, open your own employee record.
+            Its email must match {{ identity.me()?.email }}.
+          </p>
+          <button
+            type="button"
+            class="mt-2 min-h-9 rounded-control border border-cr-blue px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-surface disabled:opacity-60"
+            [disabled]="busy()"
+            (click)="linkAdministrator()"
+          >
+            Link my administrator login
+          </button>
+        </div>
+      }
       @if (employee.can_enable_driver_login) {
         <div class="mb-4 rounded-control border border-cr-line p-3">
           <p class="text-[13px] text-cr-ink">Use {{ employee.full_name }} and {{ employee.contact }} to sign in to the driver app.</p>

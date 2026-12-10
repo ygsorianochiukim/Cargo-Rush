@@ -116,7 +116,7 @@ return [
     |
     | So a pinned trip is measured on the road network, by OpenRouteService's
     | heavy-goods profile — the roads a truck is allowed on, not a car's
-    | shortcuts. `ORS_API_KEY` is a free key from openrouteservice.org.
+    | shortcuts. Get `ORS_API_KEY` from the HeiGIT account dashboard.
     |
     | `detour_factor` is the fallback, used only when the service cannot be
     | asked — no key configured, a timeout, a route it cannot find. The straight
@@ -129,7 +129,7 @@ return [
     */
     'routing' => [
         'ors_key' => env('ORS_API_KEY'),
-        'ors_url' => env('ORS_URL', 'https://api.openrouteservice.org'),
+        'ors_url' => env('ORS_URL', 'https://api.heigit.org/openrouteservice'),
         'profile' => env('ORS_PROFILE', 'driving-hgv'),
         'timeout' => (int) env('ORS_TIMEOUT', 6),
         'detour_factor' => (float) env('ROUTING_DETOUR_FACTOR', 1.4),

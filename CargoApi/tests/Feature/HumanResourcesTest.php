@@ -8,6 +8,7 @@ use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\Role;
+use App\Domain\Tenancy\Models\Company;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\PositionSeeder;
@@ -50,6 +51,29 @@ beforeEach(function (): void {
             'contact' => '0918 555 0202',
             ...$overrides,
         ]);
+});
+
+it('lists unlinked company administrators in People and keeps employee records separate', function (): void {
+    $secondAdmin = User::factory()->create(['role' => Role::Administrator, 'name' => 'Second Admin']);
+    $linkedAdmin = User::factory()->create(['role' => Role::Administrator]);
+    $customer = User::factory()->create(['role' => Role::Customer]);
+    $otherCompany = Company::create(['name' => 'Another Carrier', 'code' => 'another-carrier']);
+    $otherAdmin = User::factory()->create(['company_id' => $otherCompany->id]);
+    $employee = ($this->register)()->assertCreated()->json('data');
+    Employee::findOrFail($employee['id'])->update(['user_id' => $linkedAdmin->id]);
+
+    $url = '/api/v1/employees/unlinked-logins';
+    $response = $this->actingAs($this->admin)->getJson($url)->assertOk()
+        ->assertJsonFragment(['id' => $this->admin->id, 'name' => $this->admin->name])
+        ->assertJsonFragment(['id' => $secondAdmin->id, 'name' => $secondAdmin->name])
+        ->assertJsonMissing(['id' => $linkedAdmin->id])
+        ->assertJsonMissing(['id' => $customer->id])
+        ->assertJsonMissing(['id' => $otherAdmin->id]);
+
+    $this->getJson($url.'?per_page=1')->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('meta.total', count($response->json('data')));
+    $this->getJson('/api/v1/employees')->assertOk()->assertJsonCount(1, 'data');
 });
 
 describe('registering an employee', function (): void {

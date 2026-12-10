@@ -18,6 +18,10 @@ class DriverResource extends ApiResource
             'id' => $this->id,
             'role' => $this->role->value,
             'name' => $this->name,
+            'birth_date' => $this->when(
+                $request->user()?->hasPermission('drivers.manage') === true,
+                fn () => ($this->employee !== null ? $this->employee->birth_date : $this->birth_date)?->toDateString(),
+            ),
             'contact' => $this->contact,
             'licence_no' => $this->licence_no,
             'licence_expiry' => $this->licence_expiry?->toDateString(),

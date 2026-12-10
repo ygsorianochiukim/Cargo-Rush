@@ -3,6 +3,7 @@ import { ReactNode, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
+import { LinkAdministratorButton } from '@/components/link-administrator-button';
 import { Icon } from '@/components/ui/icon';
 import { Card, EmptyState, ErrorState, SkeletonRows } from '@/components/ui/primitives';
 import { fmt } from '@/constants/format';
@@ -11,6 +12,7 @@ import { useApi } from '@/hooks/use-api';
 import { useRefreshOnFocus } from '@/hooks/use-refresh-on-focus';
 import { DriverLoanEntry, DriverPay, DriverPayslip, DriverTripCutoff } from '@/models/payroll/driver-pay.model';
 import { driverPayService } from '@/services/payroll/driver-pay.service';
+import { useSession } from '@/services/identity/session';
 
 const PAY_TITLES = {
   payslip: 'Payslip',
@@ -32,6 +34,8 @@ function monthDate(month: string): Date {
 }
 
 export function DriverPayPage({ view, fleetDriver }: { view: PayView; fleetDriver: boolean }) {
+  const { me } = useSession();
+
   return (
     <PayrollMonthScreen
       title={PAY_TITLES[view]}
@@ -39,13 +43,33 @@ export function DriverPayPage({ view, fleetDriver }: { view: PayView; fleetDrive
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Account"
-          onPress={() => router.navigate('/more')}
+          onPress={() => router.navigate(me?.role === 'administrator' ? '/' : '/more')}
           style={styles.monthButton}>
           <Icon name="profile" color={Brand.blue} size={22} />
         </Pressable>
       )}>
       {(data) => <PaySection view={view} data={data} fleetDriver={fleetDriver} />}
     </PayrollMonthScreen>
+  );
+}
+
+export function PayrollLinkRequired({ view }: { view: PayView }) {
+  const { me } = useSession();
+  const admin = me?.role === 'administrator';
+
+  return (
+    <Screen title={PAY_TITLES[view]}>
+      <Card>
+        <EmptyState
+          icon="clipboard"
+          title="Employee payroll link required"
+          body={admin
+            ? 'Use your administrator sign-in email on your employee record to view payroll here.'
+            : 'Ask the office to link your account to your employee payroll record.'}
+        />
+        {admin ? <LinkAdministratorButton /> : null}
+      </Card>
+    </Screen>
   );
 }
 

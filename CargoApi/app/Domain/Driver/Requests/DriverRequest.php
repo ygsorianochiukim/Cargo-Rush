@@ -24,6 +24,7 @@ class DriverRequest extends ApiFormRequest
             'role' => ['sometimes', Rule::in(CrewRole::values())],
             'employment' => ['sometimes', Rule::in(CrewEmployment::values())],
             'name' => [$required, 'string', 'max:120'],
+            'birth_date' => [...($this->creating() ? [] : ['sometimes']), 'required', 'date_format:Y-m-d', 'before:today'],
             'contact' => ['nullable', 'string', 'max:40'],
             'licence_no' => [
                 $licence, 'string', 'max:40',

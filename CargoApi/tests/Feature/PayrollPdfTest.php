@@ -77,6 +77,7 @@ it('prints recorded trips for the selected crew member and the full crew registe
             'role' => $role,
             'employment' => 'company',
             'name' => $name,
+            'birth_date' => '1990-05-17',
             ...($role === 'driver' ? ['licence_no' => 'PDF-001', 'licence_expiry' => '2029-08-31'] : []),
         ])->assertCreated()->json('data');
         payContract(Employee::findOrFail($crew[$role]['employee_id']), 'per_trip', 100_000, '2026-01-05');

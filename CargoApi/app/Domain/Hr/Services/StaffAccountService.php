@@ -57,6 +57,57 @@ class StaffAccountService
         });
     }
 
+    public function linkOwnAdministratorLogin(User $user): void
+    {
+        abort_unless($user->systemRole() === Role::Administrator && $user->company_id !== null, 403);
+
+        if ($user->employee()->where('company_id', $user->company_id)->exists()) {
+            return;
+        }
+
+        $matches = Employee::query()
+            ->where('company_id', $user->company_id)
+            ->whereRaw('LOWER(TRIM(email)) = ?', [mb_strtolower(trim($user->email))])
+            ->limit(2)->get();
+
+        abort_if($matches->isEmpty(), 422,
+            'In the web console, go to People → Employees. Register your record if needed, save your administrator sign-in email on it, then try again.');
+        abort_unless($matches->count() === 1, 422,
+            'More than one employee record uses this email. Open your own record in People → Employees and link it there.');
+
+        $this->linkAdministrator($matches->first(), $user);
+    }
+
+    public function linkAdministrator(Employee $employee, User $user): Employee
+    {
+        abort_unless($user->systemRole() === Role::Administrator && $user->company_id !== null
+            && $user->company_id === $employee->company_id, 403);
+
+        return DB::transaction(function () use ($employee, $user): Employee {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
+            $employee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
+            abort_unless($user->systemRole() === Role::Administrator && $user->company_id === $employee->company_id, 403);
+
+            if ($employee->user_id === $user->id) {
+                return $employee;
+            }
+
+            abort_if($employee->user_id !== null, 422, 'This employee already has an account.');
+            abort_unless($employee->email && strcasecmp(trim($employee->email), $user->email) === 0, 422,
+                'The employee email must match your administrator sign-in email.');
+            abort_if(Employee::withTrashed()->where('user_id', $user->id)->exists(), 422,
+                'Your login is already linked to an employee record.');
+
+            $driver = $employee->driver()->lockForUpdate()->first();
+            abort_if($driver?->user_id !== null && $driver->user_id !== $user->id, 422,
+                'This employee’s driver record already belongs to another account.');
+
+            $employee->update(['user_id' => $user->id]);
+
+            return $employee;
+        });
+    }
+
     public function enableDriverLogin(Employee $employee): void
     {
         abort_unless(config('cargo.internal_driver_sign_in') === true, 403, 'Internal driver sign-in is unavailable.');

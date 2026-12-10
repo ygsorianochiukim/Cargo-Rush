@@ -39,6 +39,7 @@ beforeEach(function (): void {
             'role' => $role,
             'employment' => $employment,
             'name' => $name,
+            'birth_date' => '1990-05-17',
             ...($role === 'driver' ? ['licence_no' => 'RPT-'.++$n, 'licence_expiry' => '2029-08-31'] : []),
         ])->assertCreated()->json('data');
 

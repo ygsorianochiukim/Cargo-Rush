@@ -36,6 +36,7 @@ it('uses a planned pay date override and generates both drafts once at their due
     ])->assertCreated();
     $crew = $this->postJson('/api/v1/drivers', [
         'role' => 'driver', 'employment' => 'company', 'name' => 'Marco Villanueva',
+        'birth_date' => '1990-05-17',
         'contact' => '0917 555 0102', 'licence_no' => 'N01-23-456789', 'licence_expiry' => '2029-08-31',
     ])->assertCreated()->json('data');
     payContract(Employee::findOrFail($crew['employee_id']), 'monthly', 2_400_000, '2026-01-05');

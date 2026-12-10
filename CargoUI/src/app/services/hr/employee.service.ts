@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
 import { ApiService } from '../shared/api.service';
-import { Employee, ModuleState, RosterOverview, StaffCredentials } from '../../models/hr/hr.model';
+import { Employee, ModuleState, RosterOverview, StaffCredentials, UnlinkedEmployeeLogin } from '../../models/hr/hr.model';
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 
 @Injectable({ providedIn: 'root' })
@@ -11,6 +11,10 @@ export class EmployeeService {
 
   list(query?: ListQuery): Observable<Envelope<Employee[]>> {
     return this.api.envelope<Employee[]>('employees', query);
+  }
+
+  unlinkedLogins(query: ListQuery): Observable<Envelope<UnlinkedEmployeeLogin[]>> {
+    return this.api.envelope<UnlinkedEmployeeLogin[]>('employees/unlinked-logins', query);
   }
 
   get(id: string): Observable<Employee> {
@@ -45,6 +49,10 @@ export class EmployeeService {
 
   assignRole(id: string, role: string): Observable<Employee> {
     return this.api.post<Employee>(`employees/${id}/role`, { role });
+  }
+
+  linkAdministrator(id: string): Observable<Employee> {
+    return this.api.post<Employee>(`employees/${id}/admin-login`, {});
   }
 
   enableDriverLogin(id: string): Observable<Employee> {

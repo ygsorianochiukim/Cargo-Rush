@@ -30,6 +30,7 @@ beforeEach(function (): void {
     $this->driver = function (string $basis = 'per_trip', int $rate = 150_000): array {
         $driver = $this->actingAs($this->admin)->postJson('/api/v1/drivers', [
             'name' => 'Yvert Soriano',
+            'birth_date' => '1990-05-17',
             'licence_no' => 'HIRE-OUT-1',
             'licence_expiry' => '2029-08-31',
         ])->assertCreated()->json('data');
@@ -114,6 +115,7 @@ describe('the record of who held the keys', function (): void {
         $first = ($this->driver)();
         $second = $this->actingAs($this->admin)->postJson('/api/v1/drivers', [
             'name' => 'Jun Santos', 'licence_no' => 'HIRE-OUT-2', 'licence_expiry' => '2029-08-31',
+            'birth_date' => '1990-05-17',
         ])->assertCreated()->json('data');
         $truck = ($this->truck)(['arrangement' => 'rented', 'rent_cents' => 5_000_000]);
 

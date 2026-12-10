@@ -22,6 +22,7 @@ beforeEach(function (): void {
 
         return $this->actingAs($this->admin)->postJson('/api/v1/drivers', [
             'name' => $name,
+            'birth_date' => '1990-05-17',
             'employment' => $employment,
             'licence_no' => 'SWAP-'.++$n,
             'licence_expiry' => '2029-08-31',

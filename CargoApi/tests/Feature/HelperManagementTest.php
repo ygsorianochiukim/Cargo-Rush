@@ -22,6 +22,7 @@ beforeEach(function (): void {
 
     $this->driverPayload = [
         'name' => 'Juan Dela Cruz',
+        'birth_date' => '1990-05-17',
         'contact' => '0917 555 0101',
         'licence_no' => 'N02-14-882301',
         'licence_expiry' => '2029-08-31',
@@ -30,11 +31,19 @@ beforeEach(function (): void {
     $this->helperPayload = [
         'role' => 'helper',
         'name' => 'Pedro Santos',
+        'birth_date' => '1995-10-02',
         'contact' => '0917 555 0202',
     ];
 });
 
 describe('the helper roster', function (): void {
+    it('requires a birthday to add a driver or helper', function (): void {
+        foreach ([$this->driverPayload, $this->helperPayload] as $payload) {
+            unset($payload['birth_date']);
+            ($this->addCrew)($payload)->assertUnprocessable()->assertJsonValidationErrors('birth_date');
+        }
+    });
+
     it('adds a helper without a licence', function (): void {
         $helper = ($this->addCrew)($this->helperPayload)->assertCreated()->json('data');
 
@@ -44,7 +53,7 @@ describe('the helper roster', function (): void {
     });
 
     it('still wants a licence for a driver', function (): void {
-        ($this->addCrew)(['name' => 'No Licence'])
+        ($this->addCrew)(['name' => 'No Licence', 'birth_date' => '1995-10-02'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['licence_no', 'licence_expiry']);
     });

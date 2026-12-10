@@ -183,6 +183,7 @@ class EmployeeService extends CrudService
             'employment_type' => EmploymentType::Probationary->value,
             'status' => StatusValue::Active->value,
             'hired_on' => Carbon::today()->toDateString(),
+            'birth_date' => $driver->birth_date,
             'contact' => $driver->contact ?? '',
             'driver_id' => $driver->id,
             'user_id' => $userTaken ? null : $driver->user_id,
