@@ -55,6 +55,7 @@ describe('entering the first records', function (): void {
     it('creates a driver without being told a status', function (): void {
         $this->actingAs($this->user)->postJson('/api/v1/drivers', [
             'name' => 'Real Driver',
+            'birth_date' => '1990-05-17',
             'licence_no' => 'X01-11-000001',
             'licence_expiry' => '2028-01-01',
         ])

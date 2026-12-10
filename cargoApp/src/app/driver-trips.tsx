@@ -5,7 +5,7 @@ import { Icon } from '@/components/ui/icon';
 import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
 import { DashboardPage } from '@/pages/dashboard/dashboard.page';
 import { CompletedTripsPage } from '@/pages/driver-pay/driver-pay.page';
-import { hasFleetTrips } from '@/services/identity/mobile-access';
+import { hasFleetTrips, usesEmployeePayroll } from '@/services/identity/mobile-access';
 import { useSession } from '@/services/identity/session';
 
 const TRIP_VIEWS = ['Assigned', 'Completed'] as const;
@@ -14,6 +14,7 @@ export default function DriverTrips() {
   const { me } = useSession();
   const [view, setView] = useState<(typeof TRIP_VIEWS)[number]>('Assigned');
   if (!hasFleetTrips(me)) return null;
+  if (!usesEmployeePayroll(me)) return <DashboardPage tripsView />;
 
   const navigation = (
     <View style={styles.tabs}>

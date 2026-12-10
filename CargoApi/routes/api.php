@@ -64,6 +64,7 @@ use App\Domain\Marketing\Controllers\MarketingLeadController;
 use App\Domain\Marketing\Controllers\MarketingPlanController;
 use App\Domain\Marketing\Controllers\MarketingProspectController;
 use App\Domain\Marketing\Controllers\MarketingReelController;
+use App\Domain\Marketing\Controllers\WebsiteQuotationController;
 use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
 use App\Domain\Payroll\Controllers\CrewPayReportController;
@@ -124,6 +125,12 @@ Route::prefix('v1')->group(function (): void {
         ->middleware('throttle:600,1,marketing-website');
     Route::prefix('marketing/webhooks')->middleware('throttle:240,1')->group(function (): void {
         Route::post('quote', [MarketingLeadController::class, 'quote']);
+        Route::post('quotation-distance', [WebsiteQuotationController::class, 'distance'])
+            ->middleware('throttle:60,1,website-quotation-distance');
+        Route::post('quotation-options', [WebsiteQuotationController::class, 'options'])
+            ->middleware('throttle:30,1,website-quotation-options');
+        Route::post('quotation-email', [WebsiteQuotationController::class, 'email'])
+            ->middleware('throttle:30,1,website-quotation-email');
         Route::get('messenger', [MarketingLeadController::class, 'verifyMessenger']);
         Route::post('messenger', [MarketingLeadController::class, 'messenger']);
     });
@@ -277,6 +284,8 @@ Route::prefix('v1')->group(function (): void {
 
         // The two endpoints that make the shell data-driven (section 7.2, 7.3).
         Route::get('me', MeController::class);
+        Route::post('me/employee-link', [EmployeeController::class, 'linkOwnAdministratorLogin'])
+            ->middleware('permission:hr.manage');
         Route::get('me/driver-pay', DriverPayController::class);
         Route::get('me/emart', [EmartController::class, 'overview']);
         Route::get('me/emart/product', [EmartController::class, 'lookup']);
@@ -1458,6 +1467,7 @@ Route::prefix('v1')->group(function (): void {
         // `applicants/pipeline` are never read as ids.
         Route::middleware('permission:hr.view')->group(function (): void {
             Route::get('employees/overview', [EmployeeController::class, 'overview']);
+            Route::get('employees/unlinked-logins', [EmployeeController::class, 'unlinkedLogins']);
             Route::get('applicants/pipeline', [ApplicantController::class, 'pipeline']);
             Route::get('employees', [EmployeeController::class, 'index']);
             Route::get('employees/{employee}', [EmployeeController::class, 'show']);
@@ -1534,6 +1544,7 @@ Route::prefix('v1')->group(function (): void {
             // The account is a separate action from the record: plenty of staff
             // have no login, and access is granted by the office.
             Route::post('employees/{employee}/account', [EmployeeController::class, 'createAccount']);
+            Route::post('employees/{employee}/admin-login', [EmployeeController::class, 'linkAdministrator']);
             Route::post('employees/{employee}/driver-login', [EmployeeController::class, 'enableDriverLogin']);
             Route::post('employees/{employee}/role', [EmployeeController::class, 'assignRole']);
             Route::put('employees/{employee}/modules', [EmployeeController::class, 'assignModules']);

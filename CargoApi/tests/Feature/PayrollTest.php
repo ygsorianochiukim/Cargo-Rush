@@ -86,6 +86,7 @@ describe('what comes off a payslip', function (): void {
         $office = ($this->hire)();
         $crewId = $this->postJson('/api/v1/drivers', [
             'role' => 'driver', 'employment' => 'company', 'name' => 'Marisol Driver',
+            'birth_date' => '1990-05-17',
             'contact' => '0917 555 0198', 'licence_no' => 'N01-23-456789', 'licence_expiry' => '2029-08-31',
         ])->assertCreated()->json('data.employee_id');
         $base = '/api/v1/payroll/cash-advances';

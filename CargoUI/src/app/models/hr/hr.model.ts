@@ -4,6 +4,13 @@ import { Timestamped } from '../shared/envelope.model';
 
 export type EmploymentType = 'trainee' | 'probationary' | 'regular' | 'contractual' | 'part_time';
 
+export interface UnlinkedEmployeeLogin {
+  id: number;
+  name: string;
+  email: string | null;
+  role_label: string;
+}
+
 export interface Employee extends Timestamped {
   id: string;
   employee_no: string;

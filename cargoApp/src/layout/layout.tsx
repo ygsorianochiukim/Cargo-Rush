@@ -3,12 +3,12 @@ import { Ref, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Icon } from '@/components/ui/icon';
-import { Brand, Hit, Radius, TabBarHeight } from '@/constants/theme';
+import { Icon, isIconName } from '@/components/ui/icon';
+import { Brand, Hit, Radius, Spacing, TabBarHeight } from '@/constants/theme';
 import { NavItem } from '@/models/identity/identity.model';
 import { trackingService } from '@/services/gps/tracking.service';
 import { identityService } from '@/services/identity/identity.service';
-import { hasFleetTrips } from '@/services/identity/mobile-access';
+import { hasFleetTrips, isCompanyAccount, usesEmployeePayroll } from '@/services/identity/mobile-access';
 import { useSession } from '@/services/identity/session';
 
 type TabDef = {
@@ -24,14 +24,27 @@ type TabDef = {
 };
 
 const PAYSLIP_TAB: TabDef = { name: 'index', key: 'payslip', href: '/', label: 'Payslip', icon: 'clipboard' };
-const PAYROLL_TABS: TabDef[] = [
-  { name: 'loans', key: 'loans', href: '/loans', label: 'Loans', icon: 'billing' },
-  { name: 'pay', key: 'pay-history', href: '/pay', label: 'Pay history', icon: 'clock' },
+const PAY_HISTORY_TAB: TabDef = { name: 'pay', key: 'pay-history', href: '/pay', label: 'Pay history', icon: 'clock' };
+const LOANS_TAB: TabDef = { name: 'loans', key: 'loans', href: '/loans', label: 'Loans', icon: 'billing' };
+const PAYROLL_TABS: TabDef[] = [LOANS_TAB, PAY_HISTORY_TAB];
+const PAYROLL_SETUP_TABS: TabDef[] = [
+  { ...PAYSLIP_TAB, name: 'payslip', href: '/payslip' },
+  PAY_HISTORY_TAB,
 ];
 const MORE_TAB: TabDef = { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' };
 const EMART_TAB: TabDef = { name: 'emart', key: 'emart', href: '/emart', label: 'eMart', icon: 'shipments' };
 
 const EMPLOYEE_TABS: TabDef[] = [PAYSLIP_TAB, ...PAYROLL_TABS, { ...MORE_TAB, hidden: true }];
+const ACCOUNT_TABS: TabDef[] = [
+  { name: 'index', key: 'account', href: '/', label: 'Account', icon: 'profile' },
+  ...PAYROLL_SETUP_TABS,
+];
+const FLEET_TRIPS_TABS: TabDef[] = [
+  { name: 'index', key: 'driver-trips', href: '/', label: 'Trips', icon: 'route' },
+  ...PAYROLL_SETUP_TABS,
+  MORE_TAB,
+  { name: 'cargo', key: 'cargo', href: '/cargo', label: 'Cargo', icon: 'shipments', hidden: true },
+];
 
 const FLEET_DRIVER_TABS: TabDef[] = [
   PAYSLIP_TAB,
@@ -86,6 +99,7 @@ export function AppLayout() {
   const { me } = useSession();
 
   const fleetDriver = hasFleetTrips(me);
+  const payroll = usesEmployeePayroll(me);
   const local =
     me?.role === 'customer'
       ? CUSTOMER_TABS
@@ -93,16 +107,23 @@ export function AppLayout() {
         ? TRUCKER_TABS
         : me?.role === 'trucker_driver'
           ? CREW_TABS
-          : fleetDriver
-            ? FLEET_DRIVER_TABS
-            : EMPLOYEE_TABS;
+          : me?.role === 'administrator'
+            ? [...ACCOUNT_TABS, { ...LOANS_TAB, hidden: !payroll }]
+            : fleetDriver
+              ? (payroll ? FLEET_DRIVER_TABS : FLEET_TRIPS_TABS)
+              : (payroll ? EMPLOYEE_TABS : ACCOUNT_TABS);
 
   const [remoteItems, setRemoteItems] = useState<NavItem[]>([]);
   // The signed-in account determines routes. Navigation metadata can update labels, icons and badges.
-  const available = me?.can_access_emart ? [...local, { ...EMART_TAB, hidden: fleetDriver }] : local;
+  const available = isCompanyAccount(me) ? [...local, EMART_TAB] : local;
   const tabs = available.map((tab) => {
     const remote = remoteItems.find((item) => item.key === tab.key);
-    return remote ? { ...tab, label: remote.label, icon: remote.icon, badge: remote.badge } : tab;
+    return remote ? {
+      ...tab,
+      label: remote.label,
+      icon: isIconName(remote.icon) ? remote.icon : tab.icon,
+      badge: remote.badge,
+    } : tab;
   });
 
   useEffect(() => {
@@ -133,7 +154,7 @@ export function AppLayout() {
         <View
           style={StyleSheet.flatten([
             styles.bar,
-            { height: TabBarHeight + insets.bottom, paddingBottom: insets.bottom },
+            { minHeight: TabBarHeight + insets.bottom, paddingBottom: Spacing.two + insets.bottom },
           ])}>
           {tabs.map((tab) => (
             <TabTrigger key={tab.name} name={tab.name} href={tab.href as never} asChild>
@@ -164,16 +185,20 @@ function TabButton({ label, icon, badge, isFocused, ...props }: TabButtonProps) 
       accessibilityRole="tab"
       accessibilityState={{ selected: !!isFocused }}
       accessibilityLabel={badge ? `${label}, ${badge} pending` : label}
-      style={({ pressed }) => StyleSheet.flatten([styles.tab, pressed && styles.pressed])}>
-      <View style={[styles.iconWrap, isFocused && styles.iconWrapActive]}>
-        <Icon name={icon} size={22} color={color} />
+      style={({ pressed }) => StyleSheet.flatten([
+        styles.tab,
+        isFocused && styles.tabActive,
+        pressed && styles.pressed,
+      ])}>
+      <View style={styles.iconWrap}>
+        <Icon name={icon} size={20} color={color} />
         {badge ? (
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{badge > 9 ? '9+' : badge}</Text>
           </View>
         ) : null}
       </View>
-      <Text style={[styles.label, { color }, isFocused && styles.labelActive]} numberOfLines={1}>
+      <Text style={[styles.label, { color }, isFocused && styles.labelActive]} numberOfLines={2}>
         {label}
       </Text>
     </Pressable>
@@ -186,35 +211,39 @@ const styles = StyleSheet.create({
   slot: { flex: 1, minHeight: 0 },
   bar: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'stretch',
+    gap: Spacing.one,
     backgroundColor: Brand.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: Brand.line,
-    paddingTop: 6,
+    paddingTop: Spacing.two,
+    paddingHorizontal: Spacing.two,
   },
   tab: {
     flex: 1,
     minWidth: 0,
     alignItems: 'center',
-    justifyContent: 'flex-start',
-    gap: 2,
+    justifyContent: 'center',
+    gap: Spacing.half,
     minHeight: Hit.min,
+    paddingHorizontal: Spacing.half,
+    paddingVertical: Spacing.one,
+    borderRadius: Radius.card,
   },
-  pressed: { opacity: 0.6 },
+  tabActive: { backgroundColor: Brand.tint },
+  pressed: { opacity: 0.7 },
   iconWrap: {
-    minWidth: 44,
-    height: 26,
+    width: 28,
+    height: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: Radius.full,
   },
-  iconWrapActive: { backgroundColor: Brand.tint },
-  label: { fontSize: 11, fontWeight: '500' },
+  label: { fontSize: 11, fontWeight: '500', textAlign: 'center' },
   labelActive: { fontWeight: '700' },
   badge: {
     position: 'absolute',
     top: -2,
-    right: 6,
+    right: -4,
     minWidth: 15,
     height: 15,
     paddingHorizontal: 3,

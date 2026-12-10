@@ -85,6 +85,7 @@ it('pins the zone picked when confirming a request', function (): void {
 
     $driver = $this->actingAs($this->admin)->postJson('/api/v1/drivers', [
         'name' => 'Marco Reyes', 'licence_no' => 'N01-00-000001', 'licence_expiry' => '2029-08-31',
+        'birth_date' => '1990-05-17',
     ])->json('data.id');
 
     $vehicle = $this->actingAs($this->admin)->postJson('/api/v1/vehicles', [

@@ -30,7 +30,7 @@ class Driver extends Model
     use BelongsToCompany, HasFactory, HasUlids, SoftDeletes;
 
     protected $fillable = [
-        'user_id', 'role', 'employment', 'name', 'contact', 'licence_no', 'licence_expiry', 'violations',
+        'user_id', 'role', 'employment', 'name', 'birth_date', 'contact', 'licence_no', 'licence_expiry', 'violations',
         'status', 'trips_completed', 'on_time_rate',
     ];
 
@@ -44,6 +44,7 @@ class Driver extends Model
         return [
             'role' => CrewRole::class,
             'employment' => CrewEmployment::class,
+            'birth_date' => 'date',
             'licence_expiry' => 'date',
             'violations' => 'integer',
             'trips_completed' => 'integer',

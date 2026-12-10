@@ -42,6 +42,7 @@ export interface Me {
 
   driver_id: string | null;
   has_fleet_trips?: boolean;
+  can_access_payroll?: boolean;
   can_access_emart?: boolean;
   licence_no: string | null;
   licence_expiry: string | null;

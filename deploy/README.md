@@ -391,6 +391,35 @@ when each last received a lead. The dashboard and Leads page refresh every
 30 seconds while visible. A channel marked Configured has the required CargoApi
 settings. The latest lead timestamp confirms when a submission was received.
 
+## Website quotations
+
+Set the following in the matching CargoApi GitHub environment's `ENV_OVERRIDES`
+secret or in its VPS `shared/.env`. The production file is
+`/var/www/cargo-rush/production/shared/.env`. Use the same settings and pricing
+company for the matching website environment.
+
+| Setting | Value |
+| --- | --- |
+| `MARKETING_LEADS_COMPANY_ID` | Reuse the Marketing intake company ID. Company owners can verify it in `data.id` from `GET /api/v1/company`. |
+| `MARKETING_QUOTE_WEBHOOK_TOKEN` | Reuse the website integration token. For a new integration, generate it on the server with `openssl rand -hex 32` and copy it to the website's runtime environment. |
+| `ORS_API_KEY` | Copy the OpenRouteService key from the [HeiGIT account dashboard](https://account.heigit.org/). |
+| `ORS_URL` | Use `https://api.heigit.org/openrouteservice`. Update any existing override that points at the retired endpoint. [HeiGIT migration notice](https://heigit.org/changes-in-the-openrouteservice-universe/) |
+| `MARKETING_WEBSITE_QUOTATION_BOUNDS` | Enter the approved service area's bounding coordinates in `south latitude,west longitude,north latitude,east longitude` order. Both route pins must be inside. |
+| `MARKETING_WEBSITE_QUOTATION_MAILER` | Use `smtp` with a working CargoApi SMTP account and a monitored sender address. |
+
+For Resend over SMTP, verify your sending domain and create a sending key.
+Set `MAIL_HOST=smtp.resend.com`, `MAIL_PORT=465`, `MAIL_SCHEME=smtps`,
+`MAIL_USERNAME=resend`, and use the sending key as `MAIL_PASSWORD`.
+Set `MAIL_FROM_ADDRESS` to a monitored address on the verified domain.
+[Resend SMTP setup](https://resend.com/changelog/smtp-service)
+
+After editing the VPS environment directly, run `php8.5 artisan config:cache`
+from `current/CargoApi`. A normal CargoApi deploy rebuilds that cache.
+Then set `CARGO_MARKETING_API_URL` to the matching `API_URL`, copy the shared
+token, and set `WEBSITE_INSTANT_QUOTES_ENABLED=true` in the website runtime
+environment. Restart the website service and send a staging quotation to a
+test inbox to verify the total and PDF attachment.
+
 ## Marketing prospecting
 
 Set `MARKETING_OUTREACH_COMPANY_ID` to the Cargo Rush company that should own

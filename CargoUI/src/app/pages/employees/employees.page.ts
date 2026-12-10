@@ -1,15 +1,16 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, linkedSignal, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { map, merge } from 'rxjs';
+import { map, merge, tap } from 'rxjs';
 
-import { Employee, ModuleState, RosterOverview, StaffCredentials } from '../../models/hr/hr.model';
+import { Employee, ModuleState, RosterOverview, StaffCredentials, UnlinkedEmployeeLogin } from '../../models/hr/hr.model';
 import { employeeSpec } from '../../services/hr/employee.form';
 import { EmployeeService } from '../../services/hr/employee.service';
 import { AccessService } from '../../services/identity/access.service';
 import { IdentityService } from '../../services/identity/identity.service';
+import { allPages } from '../../services/shared/all-pages';
 import { Card } from '../../shared/card';
 import { EmployeePayComponents } from './employee-pay-components';
 import { EmployeeStoreCredits } from './employee-store-credits';
@@ -22,6 +23,7 @@ import { RecordDialog } from '../../shared/record-dialog';
 import { recordList } from '../../shared/record-list';
 import { ErrorState, SkeletonRows } from '../../shared/states';
 import { StatusPill } from '../../shared/status-pill';
+import { TablePager } from '../../shared/table-pager';
 
 @Component({
   selector: 'app-employees',
@@ -37,6 +39,7 @@ import { StatusPill } from '../../shared/status-pill';
     ErrorState,
     SkeletonRows,
     StatusPill,
+    TablePager,
     ReactiveFormsModule,
     RouterLink,
   ],
@@ -48,6 +51,8 @@ export class EmployeesPage {
   private readonly accessApi = inject(AccessService);
   private readonly fb = inject(FormBuilder);
   private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly dialog = inject(RecordDialog);
 
   protected readonly fmt = fmt;
 
@@ -60,15 +65,58 @@ export class EmployeesPage {
   protected readonly list = recordList<Employee>(this.spec, () => {
     const id = this.profileId;
     return id === null
-      ? this.employeesApi.list().pipe(map((res) => res.data))
+      ? allPages((page) => this.employeesApi.list(page))
       : this.employeesApi.get(encodeURIComponent(id)).pipe(map((employee) => [employee]));
   });
 
   protected readonly rows = this.list.rows;
 
   protected readonly overview = signal<RosterOverview | null>(null);
+  protected readonly unlinkedLogins = signal<UnlinkedEmployeeLogin[]>([]);
+  protected readonly unlinkedLoginsError = signal(false);
+  protected readonly employeeSetupError = signal('');
+  protected readonly search = signal('');
+  private readonly searchTerms = computed(() => this.search().toLowerCase().trim().split(/\s+/).filter(Boolean));
 
+  protected readonly matchingEmployees = computed(() => {
+    const rows = this.rows();
+    if (rows === null || this.searchTerms().length === 0) return rows;
 
+    return rows.filter((employee) => this.matchesSearch([
+      employee.full_name, employee.employee_no, employee.email, employee.account_email,
+      employee.position, employee.department, employee.role_label, employee.status,
+      employee.contact, employee.licence_no, ...(employee.additional_positions?.map((job) => job.name) ?? []),
+    ]));
+  });
+
+  protected readonly matchingLogins = computed(() =>
+    this.unlinkedLogins().filter((login) => this.matchesSearch([login.name, login.email, login.role_label])),
+  );
+
+  protected readonly employeePageSize = signal(10);
+  protected readonly loginPageSize = signal(10);
+  protected readonly employeeCount = computed(() => this.matchingEmployees()?.length ?? 0);
+  protected readonly loginCount = computed(() => this.matchingLogins().length);
+  protected readonly employeePage = this.tablePage(this.employeeCount, this.employeePageSize);
+  protected readonly loginPage = this.tablePage(this.loginCount, this.loginPageSize);
+  protected readonly visibleEmployees = computed(() => {
+    const start = this.employeePage() * this.employeePageSize();
+    return this.matchingEmployees()?.slice(start, start + this.employeePageSize()) ?? null;
+  });
+  protected readonly visibleLogins = computed(() => {
+    const start = this.loginPage() * this.loginPageSize();
+    return this.matchingLogins().slice(start, start + this.loginPageSize());
+  });
+
+  private tablePage(count: () => number, size: () => number) {
+    return linkedSignal<{ search: string; count: number; size: number }, number>({
+      source: () => ({ search: this.search(), count: count(), size: size() }),
+      computation: (current, previous) => {
+        if (!previous || current.search !== previous.source.search || current.size !== previous.source.size) return 0;
+        return Math.min(previous.value, Math.max(0, Math.ceil(current.count / current.size) - 1));
+      },
+    });
+  }
   protected readonly accessOpen = signal(false);
   protected readonly subject = signal<Employee | null>(null);
 
@@ -91,8 +139,11 @@ export class EmployeesPage {
   constructor() {
     if (this.profileId === null) {
       this.refreshOverview();
-      const dialog = inject(RecordDialog);
-      merge(dialog.savedFor(this.spec), dialog.deletedFor(this.spec))
+      const saved = this.dialog.savedFor(this.spec).pipe(tap((employee) => {
+        const setupEmail = this.dialog.defaults()['email'];
+        if (setupEmail && setupEmail === this.identity.me()?.email) this.openAccess(employee);
+      }));
+      merge(saved, this.dialog.deletedFor(this.spec))
         .pipe(takeUntilDestroyed())
         .subscribe(() => this.refreshOverview());
     }
@@ -112,6 +163,48 @@ export class EmployeesPage {
     this.employeesApi.overview().subscribe({
       next: (overview) => this.overview.set(overview),
       error: () => this.overview.set(null),
+    });
+    if (this.profileId === null) this.refreshUnlinkedLogins();
+  }
+
+  protected refreshUnlinkedLogins(): void {
+    allPages((page) => this.employeesApi.unlinkedLogins(page))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (logins) => {
+          this.unlinkedLogins.set(logins);
+          this.unlinkedLoginsError.set(false);
+        },
+        error: () => this.unlinkedLoginsError.set(true),
+      });
+  }
+
+  protected setupMyEmployeeRecord(): void {
+    const me = this.identity.me();
+    const rows = this.rows();
+    if (me?.role !== 'administrator' || !this.identity.can('hr.manage') || rows === null) return;
+
+    this.employeeSetupError.set('');
+    const email = me.email.trim().toLowerCase();
+    const matches = rows.filter((employee) => employee.email?.trim().toLowerCase() === email);
+    if (matches.length > 1 || matches[0]?.has_account) {
+      this.employeeSetupError.set(matches.length > 1
+        ? 'More than one employee record has your email. Open your own record from the roster to link it.'
+        : 'An employee record with your email already has a login. Check that record before linking your administrator account.');
+      return;
+    }
+
+    if (matches.length === 1) {
+      this.openAccess(matches[0]);
+      return;
+    }
+
+    const names = me.name.trim().split(/\s+/);
+    const lastName = names.length > 1 ? names.pop() : '';
+    this.dialog.create(this.spec, {
+      first_name: names.join(' '),
+      last_name: lastName,
+      email: me.email,
     });
   }
 
@@ -193,6 +286,29 @@ export class EmployeesPage {
           this.accessError.set(this.messageFor(error));
         },
       });
+  }
+
+  protected linkAdministrator(): void {
+    const employee = this.subject();
+    if (!employee || employee.has_account || this.busy()) return;
+
+    this.busy.set(true);
+    this.accessError.set(null);
+
+    this.employeesApi.linkAdministrator(employee.id).subscribe({
+      next: (updated) => {
+        this.busy.set(false);
+        this.subject.set(updated);
+        this.accessNotice.set('Your administrator login is linked. Reopen the mobile app to refresh your payroll and eMart access.');
+        this.list.refresh();
+        this.refreshOverview();
+        this.loadModules(updated);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.busy.set(false);
+        this.accessError.set(this.messageFor(error));
+      },
+    });
   }
 
   protected changeRole(): void {
@@ -311,5 +427,8 @@ export class EmployeesPage {
       .filter((agency) => agency !== null)
       .join(', ');
 
-  protected readonly isEmpty = computed(() => (this.rows() ?? []).length === 0);
+  private matchesSearch(fields: (string | null | undefined)[]): boolean {
+    const text = fields.join(' ').toLowerCase();
+    return this.searchTerms().every((term) => text.includes(term));
+  }
 }

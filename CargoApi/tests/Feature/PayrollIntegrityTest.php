@@ -357,8 +357,11 @@ it('gives a driver only their own approved cutoff pay, trips, loan records, and 
 
     $run = ($this->open)(['scope' => 'crew'])->assertCreated()->json('data');
     $url = '/api/v1/me/driver-pay?month=2026-09&employee_id='.$other['id'];
-    $this->actingAs($this->admin)->getJson($url)->assertForbidden();
-    $this->actingAs($driver)->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.has_fleet_trips', true);
+    $this->actingAs($this->admin)->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.can_access_payroll', false);
+    $this->getJson($url)->assertForbidden();
+    $this->actingAs($driver)->getJson('/api/v1/me')->assertOk()
+        ->assertJsonPath('data.has_fleet_trips', true)
+        ->assertJsonPath('data.can_access_payroll', true);
     $this->actingAs($driver)->getJson($url)->assertOk()->assertJsonCount(0, 'data.payslips');
     $approved = ($this->approve)($run['id'])->assertOk()->json('data.lines.0');
 
@@ -407,8 +410,10 @@ it('gives helpers and office staff their own payroll without trip records', func
             'email' => $user->email,
             'password' => 'password',
             'device_name' => 'Payroll test handset',
-        ])->assertCreated()->assertJsonPath('data.has_fleet_trips', false);
-        $this->actingAs($user)->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.has_fleet_trips', false);
+        ])->assertCreated()->assertJsonPath('data.has_fleet_trips', false)->assertJsonPath('data.can_access_payroll', true);
+        $this->actingAs($user)->getJson('/api/v1/me')->assertOk()
+            ->assertJsonPath('data.has_fleet_trips', false)
+            ->assertJsonPath('data.can_access_payroll', true);
         $this->actingAs($user)->getJson('/api/v1/me/driver-pay?month=2026-09&employee_id='.$otherId)
             ->assertOk()
             ->assertJsonCount(0, 'data.cutoffs')
@@ -417,6 +422,66 @@ it('gives helpers and office staff their own payroll without trip records', func
             ->assertJsonCount(1, 'data.loans')
             ->assertJsonPath('data.loans.0.amount_cents', $amount);
     }
+});
+
+it('keeps trips available for a driver without payroll and recognizes a legacy payroll link', function (): void {
+    $driver = User::where('email', 'marco@cargorush.ph')->firstOrFail();
+    $this->actingAs($driver)->getJson('/api/v1/me')->assertOk()
+        ->assertJsonPath('data.has_fleet_trips', true)
+        ->assertJsonPath('data.can_access_payroll', false);
+    $this->getJson('/api/v1/me/driver-pay')->assertNotFound();
+
+    $this->actingAs($this->admin);
+    $employee = ($this->hireDriver)();
+    $employee->update(['user_id' => null, 'driver_id' => $driver->driver->id]);
+
+    $this->actingAs($driver)->getJson('/api/v1/me')->assertOk()
+        ->assertJsonPath('data.can_access_payroll', true);
+    $this->getJson('/api/v1/me/driver-pay')->assertOk();
+});
+
+it('links the existing administrator login to their own payroll and eMart record', function (): void {
+    $wrongEmployee = ($this->hire)(['email' => 'other@example.test']);
+    $employee = ($this->hire)(['email' => $this->admin->email]);
+    $url = '/api/v1/employees/'.$employee['id'].'/admin-login';
+    $adminId = $this->admin->id;
+
+    $this->actingAs(User::factory()->create(['role' => 'driver']))->postJson($url)->assertForbidden();
+    $this->actingAs($this->admin)->postJson('/api/v1/employees/'.$wrongEmployee['id'].'/admin-login')
+        ->assertUnprocessable();
+
+    $this->postJson($url)->assertOk()->assertJsonPath('data.user_id', $adminId);
+    $this->postJson($url)->assertOk()->assertJsonPath('data.user_id', $adminId);
+    $this->getJson('/api/v1/me')->assertOk()
+        ->assertJsonPath('data.id', $adminId)
+        ->assertJsonPath('data.role', 'administrator')
+        ->assertJsonPath('data.can_access_payroll', true)
+        ->assertJsonPath('data.can_access_emart', true);
+    $this->getJson('/api/v1/me/driver-pay')->assertOk();
+    $this->getJson('/api/v1/me/emart')->assertOk();
+
+    $duplicate = ($this->hire)(['email' => $this->admin->email]);
+    $this->postJson('/api/v1/employees/'.$duplicate['id'].'/admin-login')->assertUnprocessable();
+});
+
+it('lets the mobile administrator link exactly one employee with their sign-in email', function (): void {
+    $url = '/api/v1/me/employee-link';
+    $this->actingAs(User::factory()->create(['role' => 'driver']))->postJson($url)->assertForbidden();
+    $this->actingAs($this->admin)->postJson($url)->assertUnprocessable();
+
+    $employee = ($this->hire)(['email' => strtoupper($this->admin->email)]);
+    $duplicate = ($this->hire)(['email' => $this->admin->email]);
+    $this->postJson($url)->assertUnprocessable();
+    expect(Employee::findOrFail($employee['id'])->user_id)->toBeNull();
+
+    Employee::findOrFail($duplicate['id'])->update(['email' => 'different@example.test']);
+    $this->postJson($url)->assertOk()
+        ->assertJsonPath('data.id', $this->admin->id)
+        ->assertJsonPath('data.role', 'administrator')
+        ->assertJsonPath('data.can_access_payroll', true)
+        ->assertJsonPath('data.can_access_emart', true);
+    expect(Employee::findOrFail($employee['id'])->user_id)->toBe($this->admin->id);
+    $this->postJson($url)->assertOk()->assertJsonPath('data.can_access_payroll', true);
 });
 
 describe('a payslip never pays less than nothing', function (): void {

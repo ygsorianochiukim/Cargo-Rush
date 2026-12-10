@@ -232,23 +232,124 @@ export function EmartPage() {
       overview.reload();
       catalog.reload();
     }}>
-      <Card heading="Outstanding store balance" icon="wallet">
-        {data ? (
-          <Text style={styles.total}>{fmt.money(data.balance_cents)}</Text>
-        ) : overview.loading ? (
-          <SkeletonRows count={1} />
+      <Card heading="Find by barcode" icon="camera">
+        <PrimaryButton
+          label="Scan product"
+          icon="camera"
+          disabled={locked}
+          onPress={() => void openScanner()}
+        />
+        <TextInput
+          accessibilityLabel="Package barcode"
+          placeholder="Or enter package barcode"
+          placeholderTextColor={Brand.inkMuted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!locked}
+          maxLength={64}
+          returnKeyType="search"
+          onChangeText={setBarcode}
+          onSubmitEditing={() => void addBarcode(barcode)}
+          value={barcode}
+          style={styles.input}
+        />
+        <PrimaryButton
+          label={looking ? "Checking…" : "Add barcode to cart"}
+          disabled={locked || !barcode.trim()}
+          onPress={() => void addBarcode(barcode)}
+        />
+      </Card>
+
+      <Card heading="Your cart" icon="shipments">
+        {cart.length === 0 ? (
+          <Text style={styles.note}>Choose or scan a product to start your cart.</Text>
         ) : null}
-        <Text style={styles.note}>
-          Payroll can take up to half of each cutoff’s pay after other
-          deductions. The rest carries forward.
-        </Text>
         {data && !data.checkout_enabled ? (
-          <Text style={styles.note}>
-            Your company has not enabled payroll checkout.
+          <Text style={styles.note}>Your company has not enabled payroll checkout.</Text>
+        ) : null}
+        {cart.map((item) => (
+          <View key={item.product.id} style={styles.row}>
+            <View style={styles.grow}>
+              <Text style={styles.name}>{item.product.name}</Text>
+              <Text style={styles.note}>
+                {fmt.money(item.product.price_cents)} each ·{" "}
+                {item.product.stock} in stock
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Remove one ${item.product.name}`}
+              disabled={locked}
+              onPress={() => changeQuantity(item, item.quantity - 1)}
+              style={styles.quantity}
+            >
+              <Text style={styles.name}>−</Text>
+            </Pressable>
+            <Text style={styles.name}>{item.quantity}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Add one ${item.product.name}`}
+              disabled={
+                locked || item.quantity >= Math.min(item.product.stock, 20)
+              }
+              onPress={() => changeQuantity(item, item.quantity + 1)}
+              style={styles.quantity}
+            >
+              <Text style={styles.name}>+</Text>
+            </Pressable>
+          </View>
+        ))}
+        {cart.length > 0 ? (
+          <>
+            <Text style={styles.total}>{fmt.money(total)}</Text>
+            {data?.checkout_enabled && !pending ? (
+              <View style={styles.row}>
+                <Text style={[styles.note, styles.grow]}>
+                  {data.authorization_text}
+                </Text>
+                <Switch
+                  accessibilityLabel={data.authorization_text}
+                  value={approved}
+                  onValueChange={setApproved}
+                />
+              </View>
+            ) : null}
+            {pending && !submitting ? (
+              <Text style={styles.note}>
+                Checkout could not be confirmed. Retry this same request to
+                check its result.
+              </Text>
+            ) : null}
+          </>
+        ) : null}
+        <PrimaryButton
+          label={
+            submitting
+              ? "Checking out…"
+              : pending
+                ? "Retry checkout"
+                : "Add to utang"
+          }
+          disabled={
+            looking ||
+            submitting ||
+            (!pending &&
+              (cart.length === 0 ||
+                !data?.checkout_enabled ||
+                !approved ||
+                invalidCart))
+          }
+          onPress={() => void checkout()}
+        />
+        {error ? (
+          <Text style={styles.error} accessibilityRole="alert">
+            {error}
           </Text>
         ) : null}
-        {overview.error ? (
-          <Text style={styles.error}>{overview.error.message}</Text>
+        {notice ? (
+          <Text style={styles.notice} accessibilityLiveRegion="polite">
+            {notice}
+          </Text>
         ) : null}
       </Card>
 
@@ -312,118 +413,18 @@ export function EmartPage() {
         ) : null}
       </Card>
 
-      <Card heading="Find by barcode" icon="camera">
-        <PrimaryButton
-          label="Scan barcode"
-          icon="camera"
-          disabled={locked}
-          onPress={() => void openScanner()}
-        />
-        <TextInput
-          accessibilityLabel="Package barcode"
-          placeholder="Or enter package barcode"
-          placeholderTextColor={Brand.inkMuted}
-          autoCapitalize="none"
-          autoCorrect={false}
-          editable={!locked}
-          maxLength={64}
-          returnKeyType="search"
-          onChangeText={setBarcode}
-          onSubmitEditing={() => void addBarcode(barcode)}
-          value={barcode}
-          style={styles.input}
-        />
-        <PrimaryButton
-          label={looking ? "Checking…" : "Add barcode to cart"}
-          disabled={locked || !barcode.trim()}
-          onPress={() => void addBarcode(barcode)}
-        />
-      </Card>
-
-      <Card heading="Your cart" icon="shipments">
-        {cart.length === 0 ? (
-          <Text style={styles.note}>Choose or scan a product to start your cart.</Text>
+      <Card heading="Outstanding store balance" icon="wallet">
+        {data ? (
+          <Text style={styles.total}>{fmt.money(data.balance_cents)}</Text>
+        ) : overview.loading ? (
+          <SkeletonRows count={1} />
         ) : null}
-        {cart.map((item) => (
-          <View key={item.product.id} style={styles.row}>
-            <View style={styles.grow}>
-              <Text style={styles.name}>{item.product.name}</Text>
-              <Text style={styles.note}>
-                {fmt.money(item.product.price_cents)} each ·{" "}
-                {item.product.stock} in stock
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Remove one ${item.product.name}`}
-              disabled={locked}
-              onPress={() => changeQuantity(item, item.quantity - 1)}
-              style={styles.quantity}
-            >
-              <Text style={styles.name}>−</Text>
-            </Pressable>
-            <Text style={styles.name}>{item.quantity}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Add one ${item.product.name}`}
-              disabled={
-                locked || item.quantity >= Math.min(item.product.stock, 20)
-              }
-              onPress={() => changeQuantity(item, item.quantity + 1)}
-              style={styles.quantity}
-            >
-              <Text style={styles.name}>+</Text>
-            </Pressable>
-          </View>
-        ))}
-        {cart.length > 0 ? (
-          <>
-            <Text style={styles.total}>{fmt.money(total)}</Text>
-            {data?.checkout_enabled && !pending ? (
-              <View style={styles.row}>
-                <Text style={[styles.note, styles.grow]}>
-                  {data.authorization_text}
-                </Text>
-                <Switch
-                  accessibilityLabel={data.authorization_text}
-                  value={approved}
-                  onValueChange={setApproved}
-                />
-              </View>
-            ) : null}
-            {pending && !submitting ? (
-              <Text style={styles.note}>
-                Checkout could not be confirmed. Retry this same request to
-                check its result.
-              </Text>
-            ) : null}
-            <PrimaryButton
-              label={
-                submitting
-                  ? "Checking out…"
-                  : pending
-                    ? "Retry checkout"
-                    : "Buy on credit"
-              }
-              disabled={
-                looking ||
-                submitting ||
-                (!pending &&
-                  (!data?.checkout_enabled || !approved || invalidCart))
-              }
-              onPress={() => void checkout()}
-            />
-          </>
-        ) : null}
-        {error ? (
-          <Text style={styles.error} accessibilityRole="alert">
-            {error}
-          </Text>
-        ) : null}
-        {notice ? (
-          <Text style={styles.notice} accessibilityLiveRegion="polite">
-            {notice}
-          </Text>
+        <Text style={styles.note}>
+          Payroll can take up to half of each cutoff’s pay after other
+          deductions. The rest carries forward.
+        </Text>
+        {overview.error ? (
+          <Text style={styles.error}>{overview.error.message}</Text>
         ) : null}
       </Card>
 

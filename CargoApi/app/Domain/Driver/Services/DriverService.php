@@ -53,7 +53,12 @@ class DriverService extends CrudService
                 $this->employees->syncCrew($driver);
             }
 
-            return $driver->load('employee');
+            $driver->load('employee');
+            if ($data->wasGiven('birth_date')) {
+                $driver->employee?->update(['birth_date' => $driver->birth_date]);
+            }
+
+            return $driver;
         });
     }
 

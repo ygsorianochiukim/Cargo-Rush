@@ -30,6 +30,7 @@ beforeEach(function (): void {
             'role' => $role,
             'employment' => $employment,
             'name' => $name,
+            'birth_date' => '1990-05-17',
             'contact' => '0917 555 01'.str_pad((string) ++$n, 2, '0', STR_PAD_LEFT),
             ...($role === 'driver' ? ['licence_no' => 'N0'.$n.'-23-45678'.$n, 'licence_expiry' => '2029-08-31'] : []),
         ])->assertCreated()->json('data');
@@ -80,6 +81,38 @@ beforeEach(function (): void {
             'pay_date' => '2026-09-15',
             ...$overrides,
         ]);
+});
+
+it('keeps birthdays for company drivers and subcontractor helpers', function (): void {
+    $driver = $this->actingAs($this->admin)->postJson('/api/v1/drivers', [
+        'name' => 'Company Driver',
+        'birth_date' => '1990-05-17',
+        'licence_no' => 'DOB-DRIVER-001',
+        'licence_expiry' => '2029-08-31',
+    ])->assertCreated()->assertJsonPath('data.birth_date', '1990-05-17')->json('data');
+
+    $employee = Employee::findOrFail($driver['employee_id']);
+    expect($employee->birth_date->toDateString())->toBe('1990-05-17');
+
+    $employee->update(['birth_date' => '1990-05-18']);
+    $this->getJson('/api/v1/drivers?search=Company%20Driver')
+        ->assertOk()->assertJsonPath('data.0.birth_date', '1990-05-18');
+    $url = '/api/v1/drivers/'.$driver['id'];
+    $this->patchJson($url, ['name' => 'Company Driver'])->assertOk()
+        ->assertJsonPath('data.birth_date', '1990-05-18');
+    $this->patchJson($url, ['birth_date' => null])->assertUnprocessable()->assertJsonValidationErrors('birth_date');
+    $this->patchJson($url, ['birth_date' => '1990-05-19'])
+        ->assertOk()->assertJsonPath('data.birth_date', '1990-05-19');
+    expect($employee->refresh()->birth_date->toDateString())->toBe('1990-05-19');
+
+    $helper = $this->postJson('/api/v1/drivers', [
+        'role' => 'helper', 'employment' => 'subcontractor', 'name' => 'Contract Helper', 'birth_date' => '1995-10-02',
+    ])->assertCreated()->assertJsonPath('data.birth_date', '1995-10-02')
+        ->assertJsonPath('data.employee_id', null)->json('data');
+
+    $this->getJson('/api/v1/drivers/'.$helper['id'])->assertOk()->assertJsonPath('data.birth_date', '1995-10-02');
+    $this->patchJson('/api/v1/drivers/'.$helper['id'], ['birth_date' => now()->addDay()->toDateString()])
+        ->assertUnprocessable()->assertJsonValidationErrors('birth_date');
 });
 
 describe('who goes on which run', function (): void {
