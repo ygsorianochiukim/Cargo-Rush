@@ -202,4 +202,5 @@ export interface QuoteRequest {
 
 export interface QuoteSettings {
   additional_drop_cents: number;
+  currency?: string;
 }

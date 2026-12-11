@@ -8,7 +8,9 @@ use Illuminate\Support\Str;
 
 final class MarketingBrand
 {
-    public const NAME = 'Cargorush Logistics, Inc.';
+    public const NAME = 'Cargorush Logistics Trucking Services';
+
+    private const FORMER_NAME = 'Cargorush Logistics, Inc.';
 
     public const TRUCK_LOGO = 'images/cargorush-trucking-services.png';
 
@@ -16,7 +18,13 @@ final class MarketingBrand
     {
         return $company !== null && in_array(str_replace('-', '', Str::slug($company)), [
             'cargorush', 'cargorushlogistics', 'cargorushlogisticsinc', 'cargorushtruckingservices', 'cargorushtruckingservicesinc',
+            'cargorushlogisticstruckingservices',
         ], true);
+    }
+
+    public static function correctCaption(string $caption): string
+    {
+        return str_ireplace(self::FORMER_NAME, self::NAME, $caption);
     }
 
     public static function profile(): array
@@ -26,7 +34,7 @@ final class MarketingBrand
             'vision' => 'Be the logistics partner Mindanao businesses turn to first for dependable, accountable cargo transport.',
             'voice' => 'Direct, practical, and accountable. Lead with the decision, shipment status, or next action. Use specific route, cargo, ETA, or handover details when supplied.',
             'audience' => 'Mindanao business owners, procurement and logistics teams, and site managers in agriculture, manufacturing, retail, distribution, construction, food and consumer goods, and institutional operations.',
-            'guidelines' => 'Use Cargorush Logistics, Inc. on first formal mention and Cargorush Logistics after that. Use “Speed You Can Trust” in title case. Focus on clear quotes, realistic ETAs, careful handling, shipment updates, and proof of delivery. Invite customers to request a free freight quote with pickup, delivery, cargo details, and their preferred date.',
+            'guidelines' => 'Use '.self::NAME.' whenever naming the company in a caption. Use “Speed You Can Trust” in title case. Focus on clear quotes, realistic ETAs, careful handling, shipment updates, and proof of delivery. Invite customers to request a free freight quote with pickup, delivery, cargo details, and their preferred date.',
         ];
     }
 

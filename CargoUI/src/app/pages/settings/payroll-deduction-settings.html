@@ -1,0 +1,61 @@
+@if (loadingError()) {
+  <app-error-state message="Could not load payroll deduction settings." (retry)="load()" />
+} @else if (draft(); as value) {
+  <form #settingsForm="ngForm" (ngSubmit)="save()" class="grid items-start gap-4 @min-[50rem]:grid-cols-[minmax(0,3fr)_minmax(14rem,2fr)]">
+    <app-card heading="Loans" icon="billing">
+      <fieldset [disabled]="saving()" class="@container grid gap-4">
+        <div class="grid gap-3 @min-[24rem]:grid-cols-2">
+          <label class="grid gap-1 text-sm font-semibold">Maximum term (cutoffs)
+            <input [class]="input" type="number" min="1" max="60" step="1" required name="maxTerm"
+              [ngModel]="value.loan_max_cutoffs" (ngModelChange)="set('loan_max_cutoffs', $event)" />
+          </label>
+          <label class="grid gap-1 text-sm font-semibold">Maximum loan principal (₱)
+            <input [class]="input" type="number" min="0.01" max="1000000" step="0.01" required name="loanLimit"
+              [ngModel]="value.loan_max_amount_cents / 100" (ngModelChange)="set('loan_max_amount_cents', cents($event))" />
+          </label>
+        </div>
+        <div class="grid gap-2">
+          <h3 class="text-sm font-semibold">Interest by term</h3>
+          <p class="text-sm text-cr-ink-muted">Interest applies to the remaining principal each cutoff. Unlisted terms use 0%.</p>
+          @for (row of rates(); track $index; let index = $index) {
+            <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+              <label class="grid gap-1 text-sm font-semibold">Term (cutoffs)
+                <input [class]="input" type="number" min="1" [max]="value.loan_max_cutoffs" step="1" required [name]="'term' + index" [attr.name]="'term' + index"
+                  [ngModel]="row.term" (ngModelChange)="setRate(index, 'term', $event)" />
+              </label>
+              <label class="grid gap-1 text-sm font-semibold">Rate (%)
+                <input [class]="input" type="number" min="0" max="100" step="0.01" required [name]="'rate' + index" [attr.name]="'rate' + index"
+                  [ngModel]="row.percent" (ngModelChange)="setRate(index, 'percent', $event)" />
+              </label>
+              <button type="button" class="h-10 px-2 text-sm font-semibold text-cr-red" (click)="removeRate(index)">Remove</button>
+            </div>
+          }
+          <button type="button" [disabled]="rates().length >= value.loan_max_cutoffs" class="w-fit text-sm font-semibold text-cr-blue disabled:opacity-50" (click)="addRate()">Add term rate</button>
+        </div>
+      </fieldset>
+    </app-card>
+    <app-card heading="Cash advances" icon="wallet">
+      <fieldset [disabled]="saving()" class="grid gap-3">
+        <label class="grid gap-1 text-sm font-semibold">Maximum amount per advance (₱)
+          <input [class]="input" type="number" min="0.01" max="1000000" step="0.01" required name="advanceLimit"
+            [ngModel]="value.cash_advance_max_amount_cents / 100" (ngModelChange)="set('cash_advance_max_amount_cents', cents($event))" />
+        </label>
+        <label class="flex items-start gap-2 text-sm">
+          <input type="checkbox" class="mt-1 accent-cr-blue" name="applyCrewAdvances"
+            [ngModel]="value.apply_crew_cash_advances" (ngModelChange)="set('apply_crew_cash_advances', $event)" />
+          <span>Deduct new driver and helper cash advances automatically in crew payroll</span>
+        </label>
+      </fieldset>
+    </app-card>
+    <div class="flex flex-wrap items-center gap-3 @min-[50rem]:col-span-2">
+      <button type="submit" [disabled]="settingsForm.invalid || saving()"
+        class="h-10 w-fit rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface disabled:opacity-60">
+        {{ saving() ? 'Saving…' : 'Save changes' }}
+      </button>
+      @if (error()) { <p role="alert" class="text-sm text-cr-red">{{ error() }}</p> }
+      @if (saved()) { <p role="status" class="text-sm text-cr-success">Payroll deduction settings saved.</p> }
+    </div>
+  </form>
+} @else {
+  <p role="status" class="text-sm text-cr-ink-muted">Loading payroll deduction settings…</p>
+}

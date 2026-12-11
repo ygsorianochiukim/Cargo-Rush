@@ -21,7 +21,7 @@ interface SenderSettings {
     <app-card heading="Billing invoice settings" icon="inbox">
       @if (ready()) {
         <form [formGroup]="form" (ngSubmit)="save()" class="space-y-3">
-          <div class="grid max-w-2xl gap-3 sm:grid-cols-2">
+          <div class="grid gap-3 @min-[32rem]:grid-cols-2 @min-[56rem]:grid-cols-3">
             <app-field label="Sender email" hint="Use an address authorized by your n8n mail provider. Leave blank to pause automatic invoice emails.">
               <input formControlName="invoice_sender_email" type="email" maxlength="254" [readOnly]="saving()" [class]="inputClass" />
             </app-field>

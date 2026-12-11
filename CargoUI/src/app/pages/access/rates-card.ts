@@ -22,7 +22,7 @@ import { Field } from '../../shared/field';
               at — everything already settled keeps the rate it closed out on.
             </p>
 
-            <div class="mt-3 max-w-[200px]">
+            <div class="mt-3">
               <app-field label="COMMISSION %" [error]="errorFor('trucker_commission_bp')">
                 <input
                   type="number"

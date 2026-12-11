@@ -19,6 +19,7 @@ export interface Shareholding {
 export interface ShareRegister {
   version: number;
   holdings: Shareholding[];
+  purchased_holdings?: Shareholding[];
   updated_at: string | null;
   total_shares: number;
 }

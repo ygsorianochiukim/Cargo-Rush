@@ -14,6 +14,7 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\JournalCategory;
 use Database\Seeders\ChartOfAccountsSeeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 beforeEach(function (): void {
     $this->travelTo(Carbon::parse('2026-06-07 18:00:00', 'UTC'));
@@ -122,6 +123,63 @@ it('restricts register edits to company managers and rejects stale updates', fun
     $otherManager = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
     $this->actingAs($otherManager)->getJson($this->dashboardPath)
         ->assertOk()->assertJsonPath('data.share_register.holdings', []);
+});
+
+it('records share purchases and issues a private certificate only after confirmed payment', function (): void {
+    $base = '/api/v1/shareholders/shares';
+    $this->actingAs($this->manager)->putJson($this->registerPath, [
+        'version' => 0,
+        'holdings' => [['name' => 'Opening holder', 'shares' => 20]],
+    ])->assertOk();
+    $this->putJson($base.'/offer', ['authorized_shares' => 100, 'unit_price_cents' => 1500])
+        ->assertOk()->assertJsonPath('data.available_shares', 80);
+
+    $input = ['shares' => 60, 'unit_price_cents' => 1500, 'request_key' => (string) Str::uuid()];
+    $this->actingAs($this->shareholder)->putJson($base.'/offer', [])->assertForbidden();
+    $this->postJson($base.'/purchases', [...$input, 'unit_price_cents' => 1400])->assertConflict();
+    $purchase = $this->postJson($base.'/purchases', $input)->assertCreated()
+        ->assertJsonPath('data.status', 'pending')
+        ->assertJsonPath('data.certificate_number', null)->json('data');
+    $this->postJson($base.'/purchases', $input)->assertOk()->assertJsonPath('data.id', $purchase['id']);
+    $record = $base.'/purchases/'.$purchase['id'];
+    $certificate = $record.'/certificate';
+    $this->getJson($certificate)->assertNotFound();
+    $this->patchJson($record, ['status' => 'completed'])->assertForbidden();
+
+    $otherBuyer = User::factory()->create(['role' => $this->shareholder->role]);
+    $this->actingAs($otherBuyer)->getJson($base)->assertOk()->assertJsonCount(0, 'data.purchases');
+    $otherId = $this->postJson($base.'/purchases', [...$input, 'shares' => 30])
+        ->assertCreated()->json('data.id');
+    $this->actingAs($this->manager)->getJson($base.'?per_page=1')
+        ->assertOk()->assertJsonCount(1, 'data.purchases')->assertJsonPath('data.total', 2);
+
+    $payment = ['status' => 'completed', 'payment_reference' => 'test-001', 'received_cents' => 90_000];
+    $this->patchJson($record, [...$payment, 'received_cents' => 1])->assertUnprocessable();
+    $this->patchJson($record, $payment)->assertOk()->assertJsonPath('data.status', 'completed');
+    $this->patchJson($record, $payment)->assertOk();
+    $this->patchJson($base.'/purchases/'.$otherId, [...$payment, 'received_cents' => 45_000])
+        ->assertConflict();
+    $this->patchJson($base.'/purchases/'.$otherId, ['status' => 'rejected'])
+        ->assertOk()->assertJsonPath('data.status', 'rejected');
+    $this->putJson($this->registerPath, ['version' => 1, 'holdings' => [['name' => 'Opening holder', 'shares' => 41]]])
+        ->assertUnprocessable();
+    $this->getJson($this->dashboardPath)->assertOk()
+        ->assertJsonPath('data.share_register.total_shares', 80)
+        ->assertJsonPath('data.share_register.purchased_holdings.0.shares', 60);
+
+    $this->actingAs($this->shareholder)->getJson($base)->assertOk()
+        ->assertJsonPath('data.availability.available_shares', 20)
+        ->assertJsonCount(1, 'data.purchases');
+    $number = $this->getJson($certificate)->assertOk()
+        ->assertJsonPath('data.buyer_name', $this->shareholder->name)
+        ->assertJsonPath('data.shares', 60)->json('data.certificate_number');
+    expect($number)->toStartWith('SC-');
+    $this->actingAs($otherBuyer)->getJson($certificate)->assertNotFound();
+    $this->getJson($base.'/purchases/'.$otherId.'/certificate')->assertNotFound();
+
+    $otherCompany = $this->makeCompany('Separate issuer');
+    $otherManager = $this->asCompany($otherCompany, fn () => User::factory()->create(['role' => 'owner']));
+    $this->actingAs($otherManager)->getJson($certificate)->assertNotFound();
 });
 
 it('requires sign-in for financial activity', function (): void {

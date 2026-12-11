@@ -89,15 +89,37 @@ export class CrewDeductionsPage {
   protected readonly employeeId = signal('');
   protected readonly amount = signal<number | null>(null);
   protected readonly loanTerm = signal<number | null>(1);
-  protected readonly maxLoanTerm = 60;
+  private readonly settingsReload = signal(0);
+  protected readonly settings = toSignal(toObservable(this.settingsReload).pipe(switchMap(() =>
+    this.payroll.deductionSettings().pipe(
+      map((items) => ({ items, failed: false })),
+      catchError(() => of({ items: null, failed: true })),
+      startWith({ items: null, failed: false }),
+    ),
+  )), { initialValue: { items: null, failed: false } });
+  protected readonly maxAmountCents = computed(() => {
+    const settings = this.settings().items;
+    return this.isCashAdvance ? settings?.cash_advance_max_amount_cents : settings?.loan_max_amount_cents;
+  });
   private readonly amountCents = computed(() => Math.round(Number(this.amount()) * 100));
   protected readonly installment = computed(() => {
+    const settings = this.settings().items;
     const term = Number(this.loanTerm());
     const cents = this.amountCents();
-    if (!Number.isInteger(term) || term < 1 || term > this.maxLoanTerm || cents < term || cents > 100_000_000) return null;
+    if (!settings || !Number.isInteger(term) || term < 1 || term > settings.loan_max_cutoffs ||
+        !Number.isInteger(cents) || cents < term || cents > settings.loan_max_amount_cents) return null;
 
+    const rate = settings.loan_rates.find((row) => row.term === term)?.rate_bp ?? 0;
     const base = Math.floor(cents / term);
-    return { min: base, max: base + Number(cents % term > 0) };
+    let balance = cents;
+    const rows = Array.from({ length: term }, (_, index) => {
+      const principal = base + Number(index < cents % term);
+      const interest = Math.floor((balance * rate + 5_000) / 10_000);
+      balance -= principal;
+      return { number: index + 1, principal, interest, payment: principal + interest };
+    });
+    const interest = rows.reduce((sum, row) => sum + row.interest, 0);
+    return { rate, rows, interest, total: cents + interest, min: rows[term - 1].payment, max: rows[0].payment };
   });
   protected readonly note = signal('');
   protected readonly saving = signal(false);
@@ -166,19 +188,22 @@ export class CrewDeductionsPage {
   protected retryPeriods(): void { this.periodReload.update((value) => value + 1); }
   protected retryRoster(): void { this.rosterReload.update((value) => value + 1); }
   protected retryRecords(): void { this.rowReload.update((value) => value + 1); }
+  protected retrySettings(): void { this.settingsReload.update((value) => value + 1); }
 
   protected save(form: NgForm): void {
     const period = this.period();
     const employeeId = this.employeeId();
     const cents = this.amountCents();
-    if (!this.canManage() || this.saving() || !period || !employeeId) return;
-    if (!Number.isInteger(cents) || cents < 1 || cents > 100_000_000) {
-      this.error.set('Enter an amount between ₱0.01 and ₱1,000,000.00.');
+    const max = this.maxAmountCents();
+    const payment = this.installment();
+    if (!this.canManage() || this.saving() || !period || !employeeId || max === undefined) return;
+    if (!Number.isInteger(cents) || cents < 1 || cents > max) {
+      this.error.set(`Enter an amount between ₱0.01 and ${fmt.pesos(max)}.`);
       return;
     }
 
-    if (!this.isCashAdvance && !this.installment()) {
-      this.error.set('Enter a whole number of cutoffs from 1 to 60 and at least one cent per cutoff.');
+    if (!this.isCashAdvance && !payment) {
+      this.error.set('Enter a term within the configured limit and at least one cent of principal per cutoff.');
       return;
     }
 
@@ -188,7 +213,7 @@ export class CrewDeductionsPage {
     const details = { from: period.start, to: period.end, amount_cents: cents, note: this.note().trim() || null };
     const request = this.isCashAdvance
       ? this.payroll.recordCashAdvance(employeeId, details)
-      : this.reports.addDeduction(employeeId, { ...details, kind: this.kind, loan_term: this.loanTerm() });
+      : this.reports.addDeduction(employeeId, { ...details, kind: this.kind, loan_term: this.loanTerm(), expected_rate_bp: payment?.rate });
     request.pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: () => {
         this.saving.set(false);
@@ -199,6 +224,7 @@ export class CrewDeductionsPage {
       error: (response) => {
         this.saving.set(false);
         this.error.set(response.error?.message ?? 'Could not record the deduction. Try again.');
+        if (response.status === 409) this.retrySettings();
       },
     });
   }

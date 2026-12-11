@@ -16,8 +16,6 @@ import { fmt } from '../../shared/format';
 import { LocationField } from '../../shared/location-field';
 import { ErrorState, SkeletonRows } from '../../shared/states';
 
-type QuotationTab = 'quote' | 'settings';
-
 @Component({
   selector: 'app-quotations',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -52,15 +50,8 @@ export class QuotationsPage {
   protected readonly pickup = signal<TripLocation>({ place: '', lat: null, lng: null });
   protected readonly delivery = signal<TripLocation>({ place: '', lat: null, lng: null });
   protected readonly canEditSettings = computed(() => this.identity.can('pricing.manage'));
-  protected readonly activeTab = signal<QuotationTab>('quote');
-  protected readonly settingsLoaded = signal(false);
-  protected readonly settingsLoading = signal(false);
-  protected readonly settingsSaving = signal(false);
-  protected readonly settingsError = signal('');
-  protected readonly settingsSaved = signal(false);
   protected readonly cardDefault = 'rate-card-default';
 
-  protected readonly settingsForm = this.fb.group({ dropRate: [null as number | null] });
 
   protected readonly previewForm = this.fb.group({
     distance_km: [null as number | null],
@@ -120,84 +111,6 @@ export class QuotationsPage {
       if (truck_size_id.value === this.cardDefault) truck_size_id.setValue('', { emitEvent: false });
     }
     this.clearQuote();
-  }
-
-  protected selectTab(tab: QuotationTab): void {
-    this.activeTab.set(tab);
-    if (tab === 'settings' && !this.settingsLoaded()) this.loadSettings();
-  }
-
-  protected navigateTabs(event: KeyboardEvent, quoteTab: HTMLButtonElement, settingsTab: HTMLButtonElement): void {
-    let tab: QuotationTab;
-    switch (event.key) {
-      case 'ArrowLeft':
-      case 'ArrowRight':
-        tab = this.activeTab() === 'quote' ? 'settings' : 'quote';
-        break;
-      case 'Home':
-        tab = 'quote';
-        break;
-      case 'End':
-        tab = 'settings';
-        break;
-      default:
-        return;
-    }
-
-    event.preventDefault();
-    this.selectTab(tab);
-    (tab === 'quote' ? quoteTab : settingsTab).focus();
-  }
-
-  protected loadSettings(): void {
-    if (this.settingsLoading()) return;
-    this.settingsLoading.set(true);
-    this.settingsLoaded.set(false);
-    this.settingsError.set('');
-    this.settingsSaved.set(false);
-    this.settingsForm.reset();
-
-    this.pricingApi.quoteSettings().pipe(takeUntilDestroyed(this.destroy)).subscribe({
-      next: ({ additional_drop_cents }) => {
-        this.settingsForm.reset({ dropRate: additional_drop_cents / 100 });
-        this.settingsLoaded.set(true);
-        this.settingsLoading.set(false);
-      },
-      error: () => {
-        this.settingsError.set('Could not load quote settings.');
-        this.settingsLoading.set(false);
-      },
-    });
-  }
-
-  protected saveSettings(): void {
-    if (this.settingsSaving() || this.settingsLoading()) return;
-    const { dropRate } = this.settingsForm.getRawValue();
-    const cents = Math.round((dropRate ?? 0) * 100);
-    this.settingsSaved.set(false);
-    if (dropRate === null || !Number.isFinite(dropRate) || dropRate < 0 || dropRate > 1_000_000
-      || Math.abs(dropRate * 100 - cents) > 0.000001) {
-      this.settingsError.set('Enter a rate from 0 to 1,000,000 with up to two decimal places.');
-      return;
-    }
-
-    this.settingsError.set('');
-    this.settingsSaving.set(true);
-    this.pricingApi.saveQuoteSettings({ additional_drop_cents: cents })
-      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
-        next: ({ additional_drop_cents }) => {
-          this.settingsForm.reset({ dropRate: additional_drop_cents / 100 });
-          this.settingsSaving.set(false);
-          this.settingsSaved.set(true);
-          this.clearQuote();
-        },
-        error: (response: HttpErrorResponse) => {
-          this.settingsError.set(response.status === 422
-            ? response.error?.message ?? 'Check the rate and try again.'
-            : 'Could not save the rate. Try again.');
-          this.settingsSaving.set(false);
-        },
-      });
   }
 
   protected changeLocation(location: 'pickup' | 'delivery', value: TripLocation): void {

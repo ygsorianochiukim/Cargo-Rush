@@ -24,6 +24,7 @@ use App\Domain\Customer\Controllers\ShipperRegistrationController;
 use App\Domain\Dashboard\Controllers\DashboardController;
 use App\Domain\Dashboard\Controllers\ShareholderCashReportController;
 use App\Domain\Dashboard\Controllers\ShareholderDashboardController;
+use App\Domain\Dashboard\Controllers\SharePurchaseController;
 use App\Domain\Delivery\Controllers\DeliveryController;
 use App\Domain\DeveloperTicket\Controllers\DeveloperTicketController;
 use App\Domain\DeveloperTicket\Controllers\TicketRunnerController;
@@ -72,6 +73,7 @@ use App\Domain\Payroll\Controllers\DriverPayController;
 use App\Domain\Payroll\Controllers\EmartController;
 use App\Domain\Payroll\Controllers\PayComponentController;
 use App\Domain\Payroll\Controllers\PayrollController;
+use App\Domain\Payroll\Controllers\PayrollDeductionSettingsController;
 use App\Domain\Payroll\Controllers\PayrollCutoffRequestController;
 use App\Domain\Payroll\Controllers\PayrollDiscordAlertController;
 use App\Domain\Payroll\Controllers\StoreCreditController;
@@ -313,6 +315,15 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::put('shareholders/register', [ShareholderDashboardController::class, 'updateRegister'])
             ->middleware(['permission:'.Permission::SHAREHOLDERS_ACCESS, 'permission:company.manage']);
+        Route::prefix('shareholders/shares')->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS)->group(function (): void {
+            Route::get('/', [SharePurchaseController::class, 'index']);
+            Route::post('purchases', [SharePurchaseController::class, 'store']);
+            Route::get('purchases/{id}/certificate', [SharePurchaseController::class, 'certificate'])->whereUlid('id');
+            Route::middleware('permission:company.manage')->group(function (): void {
+                Route::put('offer', [SharePurchaseController::class, 'updateOffer']);
+                Route::patch('purchases/{id}', [SharePurchaseController::class, 'decide'])->whereUlid('id');
+            });
+        });
         Route::get('shareholders/cash-report', [ShareholderCashReportController::class, 'show'])
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::put('shareholders/cash-report', [ShareholderCashReportController::class, 'update'])
@@ -876,6 +887,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('crew-report/{employee}', [CrewPayReportController::class, 'show'])->withTrashed();
                 Route::get('cash-advances', [CrewCutoffDeductionController::class, 'cashAdvances']);
                 Route::get('cash-advances/employees', [CrewCutoffDeductionController::class, 'employees']);
+                Route::get('deduction-settings', [PayrollDeductionSettingsController::class, 'show']);
 
                 Route::get('store-credits/employees', [StoreCreditController::class, 'employees']);
                 Route::get('store-credits/employees/{employee}', [StoreCreditController::class, 'index']);
@@ -1373,6 +1385,8 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::middleware('permission:'.Permission::DEVELOPER_ACCESS)->prefix('automation')->group(function (): void {
+            Route::get('payroll-deduction-settings', [PayrollDeductionSettingsController::class, 'show']);
+            Route::put('payroll-deduction-settings', [PayrollDeductionSettingsController::class, 'update']);
             Route::get('invoice-email', [InvoiceEmailController::class, 'settings']);
             Route::put('invoice-email', [InvoiceEmailController::class, 'updateSettings']);
             Route::get('runs', [AutomationController::class, 'index']);

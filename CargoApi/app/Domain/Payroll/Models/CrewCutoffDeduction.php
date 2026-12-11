@@ -20,7 +20,7 @@ class CrewCutoffDeduction extends Model
 
     protected $fillable = [
         'employee_id', 'period_start', 'period_end', 'kind', 'amount_cents', 'note', 'recorded_by', 'payroll_scope',
-        'loan_term', 'installment_number',
+        'loan_term', 'installment_number', 'loan_rate_bp', 'loan_interest_cents', 'apply_to_payroll',
     ];
 
     protected $hidden = ['company_id'];
@@ -32,6 +32,9 @@ class CrewCutoffDeduction extends Model
 
     protected function casts(): array
     {
-        return ['amount_cents' => 'integer', 'loan_term' => 'integer', 'installment_number' => 'integer'];
+        return [
+            'amount_cents' => 'integer', 'loan_term' => 'integer', 'installment_number' => 'integer',
+            'loan_rate_bp' => 'integer', 'loan_interest_cents' => 'integer', 'apply_to_payroll' => 'boolean',
+        ];
     }
 }

@@ -5,6 +5,12 @@ import { authGuard } from './services/identity/auth.guard';
 
 export const routes: Routes = [
   {
+    path: 'shareholder/shares/certificates/:id',
+    title: 'Share certificate · Cargo Rush',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/shares/share-certificate.page').then((page) => page.ShareCertificatePage),
+  },
+  {
     path: 'login',
     title: 'Sign in · Cargo Rush Shareholders',
     loadComponent: () => import('./pages/auth/login.page').then((page) => page.LoginPage),
@@ -20,6 +26,12 @@ export const routes: Routes = [
         title: 'Shareholder overview · Cargo Rush',
         data: { title: 'Shareholder dashboard' },
         loadComponent: () => import('./pages/overview/overview.page').then((page) => page.OverviewPage),
+      },
+      {
+        path: 'shares',
+        title: 'Shares · Cargo Rush',
+        data: { title: 'Shares' },
+        loadComponent: () => import('./pages/shares/shares.page').then((page) => page.SharesPage),
       },
       {
         path: 'financial-activity',

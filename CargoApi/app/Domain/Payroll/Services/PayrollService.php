@@ -21,6 +21,7 @@ use App\Domain\Payroll\Models\PayRunLineTrip;
 use App\Domain\Payroll\Support\MonthlyShare;
 use App\Domain\Payroll\Support\PayPeriod;
 use App\Domain\Payroll\Support\PayrollCalendar;
+use App\Domain\Payroll\Support\PayrollDeductionSettings;
 use App\Domain\Shared\Enums\CrewEmployment;
 use App\Domain\Shared\Enums\DeductionSchedule;
 use App\Domain\Shared\Enums\JournalCategory;
@@ -36,6 +37,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PayrollService
 {
@@ -222,21 +224,28 @@ class PayrollService
     }
 
     /** @param array<string, mixed> $data */
-    public function recordOfficeCashAdvance(Employee $employee, PayPeriod $period, array $data): CrewCutoffDeduction
+    public function recordCashAdvance(Employee $employee, PayPeriod $period, array $data): CrewCutoffDeduction
     {
         return DB::transaction(function () use ($employee, $period, $data): CrewCutoffDeduction {
-            $this->lockPayroll();
+            $settings = PayrollDeductionSettings::for($this->lockPayroll());
+            if ($data['amount_cents'] > $settings['cash_advance_max_amount_cents']) {
+                throw ValidationException::withMessages(['amount_cents' => 'The advance exceeds the configured cash advance limit.']);
+            }
+
+            $scope = $employee->driver_id === null ? PayrollScope::Office : PayrollScope::Crew;
+            $apply = $scope === PayrollScope::Office || $settings['apply_crew_cash_advances'];
             $end = $period->end->toDateString();
-            $run = PayRun::query()->ofScope(PayrollScope::Office)
+            $run = $apply ? PayRun::query()->ofScope($scope)
                 ->whereDate('period_start', '<=', $end)
                 ->whereDate('period_end', '>=', $end)
-                ->lockForUpdate()->first();
-            abort_if($run !== null && ! $run->isDraft(), 422, 'Office payroll for this cutoff is already approved. Choose an open cutoff.');
+                ->lockForUpdate()->first() : null;
+            abort_if($run !== null && ! $run->isDraft(), 422, 'Payroll for this cutoff is already approved. Choose an open cutoff.');
 
             $advance = CrewCutoffDeduction::create([
                 ...$data,
                 'employee_id' => $employee->getKey(),
-                'payroll_scope' => PayrollScope::Office->value,
+                'payroll_scope' => $scope->value,
+                'apply_to_payroll' => $apply,
             ]);
 
             $this->applyCutoffDeduction($run, $advance);
@@ -246,10 +255,18 @@ class PayrollService
     }
 
     /** @param array<string, mixed> $data */
-    public function scheduleCrewLoan(Employee $employee, PayPeriod $first, array $data, int $term): CrewCutoffDeduction
+    public function scheduleCrewLoan(Employee $employee, PayPeriod $first, array $data, int $term, ?int $expectedRate = null): CrewCutoffDeduction
     {
-        return DB::transaction(function () use ($employee, $first, $data, $term): CrewCutoffDeduction {
-            $this->lockPayroll();
+        return DB::transaction(function () use ($employee, $first, $data, $term, $expectedRate): CrewCutoffDeduction {
+            $settings = PayrollDeductionSettings::for($this->lockPayroll());
+            if ($term > $settings['loan_max_cutoffs']) {
+                throw ValidationException::withMessages(['loan_term' => 'The term exceeds the configured loan limit.']);
+            }
+            if ($data['amount_cents'] > $settings['loan_max_amount_cents']) {
+                throw ValidationException::withMessages(['amount_cents' => 'The principal exceeds the configured loan limit.']);
+            }
+            $rate = (int) (collect($settings['loan_rates'])->firstWhere('term', $term)['rate_bp'] ?? 0);
+            abort_if($expectedRate !== null && $expectedRate !== $rate, 409, 'The interest rate changed. Review the updated repayment preview before saving.');
             $periods = collect($this->calendar()->between($first->end, $first->end->copy()->addMonthsNoOverflow($term)))
                 ->filter(fn (PayPeriod $period): bool => $period->end->gt($first->end))
                 ->unique(fn (PayPeriod $period): string => $period->end->toDateString())
@@ -263,18 +280,26 @@ class PayrollService
             $base = intdiv($data['amount_cents'], $term);
             $remainder = $data['amount_cents'] % $term;
 
-            return $periods->map(function (PayPeriod $period, int $index) use ($employee, $data, $term, $runs, $base, $remainder): CrewCutoffDeduction {
+            $balance = (int) $data['amount_cents'];
+
+            return $periods->map(function (PayPeriod $period, int $index) use ($employee, $data, $term, $runs, $base, $remainder, $rate, &$balance): CrewCutoffDeduction {
                 $run = $runs->first(fn (PayRun $run): bool => $period->end->betweenIncluded($run->period_start, $run->period_end));
                 abort_if($run !== null && ! $run->isDraft(), 422, 'An installment falls in an approved crew payroll cutoff. Choose a later starting cutoff.');
+
+                $principal = $base + (int) ($index < $remainder);
+                $interest = intdiv($balance * $rate + 5_000, 10_000);
+                $balance -= $principal;
 
                 $installment = CrewCutoffDeduction::create([
                     ...$data,
                     'employee_id' => $employee->getKey(),
                     'period_start' => $period->start->toDateString(),
                     'period_end' => $period->end->toDateString(),
-                    'amount_cents' => $base + (int) ($index < $remainder),
+                    'amount_cents' => $principal + $interest,
                     'loan_term' => $term,
                     'installment_number' => $index + 1,
+                    'loan_rate_bp' => $rate,
+                    'loan_interest_cents' => $interest,
                 ]);
 
                 $this->applyCutoffDeduction($run, $installment);
@@ -300,7 +325,9 @@ class PayrollService
         return CrewCutoffDeduction::query()
             ->where('payroll_scope', $run->scope()->value)
             ->when($run->isCrewRun(),
-                fn ($query) => $query->where('kind', 'loan')->whereNotNull('loan_term'),
+                fn ($query) => $query->where(fn ($crew) => $crew
+                    ->where(fn ($loan) => $loan->where('kind', 'loan')->whereNotNull('loan_term'))
+                    ->orWhere(fn ($advance) => $advance->where('kind', 'cash_advance')->where('apply_to_payroll', true))),
                 fn ($query) => $query->where('kind', 'cash_advance'))
             ->whereIn('employee_id', $employeeIds)
             ->whereBetween('period_end', [$run->period_start->toDateString(), $run->period_end->toDateString()])
@@ -321,6 +348,7 @@ class PayrollService
             'taxable' => false,
             'amount_cents' => $deduction->amount_cents,
             'added_by_hand' => false,
+            'loan_interest_cents' => $deduction->loan_interest_cents,
         ];
     }
 
@@ -469,6 +497,7 @@ class PayrollService
                 'taxable' => $component['taxable'],
                 'amount_cents' => $component['amount_cents'],
                 'added_by_hand' => $component['added_by_hand'] ?? false,
+                'loan_interest_cents' => $component['loan_interest_cents'] ?? null,
             ]);
         }
 
@@ -852,9 +881,10 @@ class PayrollService
     {
         $codes = (array) config('cargo.payroll.accounts', []);
         $crewAccrual = (string) config('cargo.accounting.auto_post.accounts.crew_pay_accrued', '2110');
+        $interestIncome = (string) config('cargo.accounting.auto_post.accounts.other_income', '4090');
 
         $accounts = Account::query()
-            ->whereIn('code', [...array_values($codes), $crewAccrual])
+            ->whereIn('code', [...array_values($codes), $crewAccrual, $interestIncome])
             ->get()
             ->keyBy('code');
 
@@ -865,6 +895,7 @@ class PayrollService
         $statutory = $run->statutoryCents();
         $contributions = $statutory['sss'] + $statutory['philhealth'] + $statutory['pagibig'];
         $other = $statutory['other'];
+        $loanInterest = (int) $run->lines->flatMap->components->sum('loan_interest_cents');
 
         $lines = [];
 
@@ -926,7 +957,8 @@ class PayrollService
         $push($codes['statutory_payable'] ?? '2200', 'credit', $contributions, 'SSS, PhilHealth and Pag-IBIG withheld');
         $push($codes['statutory_payable'] ?? '2200', 'credit', $employer, 'SSS, PhilHealth and Pag-IBIG — employer share');
         $push($codes['withholding_payable'] ?? '2160', 'credit', $statutory['withholding_tax'], 'Withholding tax on wages');
-        $push($codes['accrued_wages'] ?? '2100', 'credit', $other, 'Advances and other deductions recovered');
+        $push($codes['accrued_wages'] ?? '2100', 'credit', $other - $loanInterest, 'Advances and other deductions recovered');
+        $push($interestIncome, 'credit', $loanInterest, 'Employee loan interest');
         $push($codes['cash'] ?? '1020', 'credit', $run->netCents(), 'Net pay');
 
         $debits = array_sum(array_map(static fn (array $l): int => $l['side'] === 'debit' ? $l['amount_cents'] : 0, $lines));
@@ -1085,13 +1117,11 @@ class PayrollService
         });
     }
 
-    private function lockPayroll(): void
+    private function lockPayroll(): ?Company
     {
         $companyId = $this->tenant->id();
 
-        if ($companyId !== null) {
-            Company::query()->whereKey($companyId)->lockForUpdate()->first();
-        }
+        return $companyId === null ? null : Company::query()->whereKey($companyId)->lockForUpdate()->first();
     }
 
     private function mustNotOverlap(Carbon $start, Carbon $end, PayrollScope $scope, ?PayRun $approving = null): void

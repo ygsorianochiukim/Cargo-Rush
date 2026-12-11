@@ -82,6 +82,18 @@ app-shareholders-root {
   height: 100%;
 }
 
+@media print {
+  html:has(app-share-certificate),
+  body:has(app-share-certificate) {
+    height: auto;
+    overflow: visible;
+    background: white;
+  }
+  body:has(app-share-certificate) app-shareholders-root {
+    height: auto;
+  }
+}
+
 .portal-shell {
   gap: clamp(0.75rem, 1.6vw, 1.5rem);
   padding: clamp(0.6rem, 1.6vw, 1.5rem);

@@ -26,6 +26,10 @@ it.each([
     provideRouter([{ path, component: CrewDeductionsPage, data: { kind } }]),
     { provide: IdentityService, useValue: { has: () => true } },
     { provide: PayrollService, useValue: {
+      deductionSettings: () => of({
+        loan_max_cutoffs: 12, loan_max_amount_cents: 50_000, cash_advance_max_amount_cents: 20_000,
+        apply_crew_cash_advances: false, loan_rates: [{ term: 3, rate_bp: 200 }],
+      }),
       periods: () => of({
         data: [{ start: '2026-09-01', end: '2026-09-15', suggested: true }],
         meta: { month: '2026-09' },
@@ -75,7 +79,8 @@ it.each([
     term!.value = '3';
     term!.dispatchEvent(new Event('input'));
     await harness.fixture.whenStable();
-    expect(element.textContent).toContain('₱8.58–₱8.59 per cutoff');
+    expect(element.textContent).toContain('₱8.75–₱9.11 per cutoff');
+    expect(element.textContent).toContain('₱1.03 interest · ₱26.78 total repayment');
   }
   element.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await harness.fixture.whenStable();
@@ -85,7 +90,7 @@ it.each([
     expect(writeAdvance).toHaveBeenCalledExactlyOnceWith('office-id', details);
     expect(write).not.toHaveBeenCalled();
   } else {
-    expect(write).toHaveBeenCalledExactlyOnceWith('crew-id', { ...details, kind, loan_term: 3 });
+    expect(write).toHaveBeenCalledExactlyOnceWith('crew-id', { ...details, kind, loan_term: 3, expected_rate_bp: 200 });
     expect(writeAdvance).not.toHaveBeenCalled();
   }
   expect(deductions).toHaveBeenLastCalledWith('2026-09-01', '2026-09-15');

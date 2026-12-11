@@ -251,10 +251,12 @@ class MarketingReelController extends ApiController
 
     private function brand(string $company): array
     {
+        $cargoRush = MarketingBrand::appliesTo($company);
+
         return [
-            'company' => $company,
+            'company' => $cargoRush ? MarketingBrand::NAME : $company,
             'brand' => MarketingProfile::query()->first()?->brand,
-            'official_brand_guide' => MarketingBrand::appliesTo($company) ? MarketingBrand::generationGuide() : null,
+            'official_brand_guide' => $cargoRush ? MarketingBrand::generationGuide() : null,
         ];
     }
 

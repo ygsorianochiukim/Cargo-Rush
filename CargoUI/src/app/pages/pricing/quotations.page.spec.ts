@@ -11,7 +11,7 @@ import { fmt } from '../../shared/format';
 import { LocationField } from '../../shared/location-field';
 import { QuotationsPage } from './quotations.page';
 
-it('prices the chosen route, vehicle, and drops and lets a pricing manager save the rate', async () => {
+it('prices the chosen route, vehicle, and drops and links pricing managers to Settings', async () => {
   const result = new Subject<Partial<QuoteBreakdown>>();
   const quote = vi.fn(() => result);
   const list = vi.fn(() => of({ data: [
@@ -19,8 +19,6 @@ it('prices the chosen route, vehicle, and drops and lets a pricing manager save 
     { id: 'zone-b', name: 'Zone B', band: '41 – 80 km', truck_category_id: 'dry' },
     { id: 'cold-zone', name: 'Cold zone', band: '1 – 40 km', truck_category_id: 'cold' },
   ] }));
-  const quoteSettings = vi.fn(() => of({ additional_drop_cents: 12500 }));
-  const saveQuoteSettings = vi.fn((settings) => of(settings));
   TestBed.configureTestingModule({ providers: [
     provideRouter([]),
     { provide: IdentityService, useValue: { can: (permission: string) => permission === 'pricing.manage' } },
@@ -31,8 +29,6 @@ it('prices the chosen route, vehicle, and drops and lets a pricing manager save 
       }),
       list,
       quote,
-      quoteSettings,
-      saveQuoteSettings,
     } },
     { provide: RateCardService, useValue: {
       truckCategories: () => of({ data: [{ id: 'dry', name: 'Dry goods' }, { id: 'cold', name: 'Reefer' }] }),
@@ -115,34 +111,7 @@ it('prices the chosen route, vehicle, and drops and lets a pricing manager save 
   submit();
   expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({ truck_category_id: 'cold', pricing_zone_id: null }));
 
-  const quoteTab = page.querySelector<HTMLButtonElement>('#trip-quote-tab')!;
-  const settingsTab = page.querySelector<HTMLButtonElement>('#quote-settings-tab')!;
-  const quotePanel = page.querySelector<HTMLElement>('#trip-quote-panel')!;
-  const settingsPanel = page.querySelector<HTMLElement>('#quote-settings-panel')!;
-  expect(quoteTab.getAttribute('aria-selected')).toBe('true');
-  expect(settingsPanel.hidden).toBe(true);
-  expect(quoteSettings).not.toHaveBeenCalled();
-
-  quoteTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-  fixture.detectChanges();
-  expect(settingsTab.getAttribute('aria-selected')).toBe('true');
-  expect(quotePanel.hidden).toBe(true);
-  expect(settingsPanel.hidden).toBe(false);
-  expect(page.querySelector<HTMLInputElement>('input[formcontrolname="dropRate"]')?.value).toBe('125');
-  enterNumber('dropRate', '175.5');
-  click('Trip quote');
-  fixture.detectChanges();
-  expect(quotePanel.hidden).toBe(false);
-  expect(settingsPanel.hidden).toBe(true);
-  expect(quotePanel.querySelector<HTMLInputElement>('input[formcontrolname="distance_km"]')?.value).toBe('45.5');
-  expect(quotePanel.querySelector<HTMLInputElement>('input[formcontrolname="drop_count"]')?.value).toBe('3');
-
-  click('Quote settings');
-  fixture.detectChanges();
-  expect(quoteSettings).toHaveBeenCalledOnce();
-  expect(settingsPanel.querySelector<HTMLInputElement>('input[formcontrolname="dropRate"]')?.value).toBe('175.5');
-  click('Save rate');
-  expect(saveQuoteSettings).toHaveBeenCalledExactlyOnceWith({ additional_drop_cents: 17550 });
-  await fixture.whenStable();
-  expect(page.textContent).toContain('Rate saved.');
+  const settings = [...page.querySelectorAll('a')].find((link) => link.textContent?.trim() === 'Quote settings');
+  expect(settings?.getAttribute('href')).toBe('/settings?category=billing-and-pricing');
+  expect(page.querySelector('input[formcontrolname="dropRate"]')).toBeNull();
 });

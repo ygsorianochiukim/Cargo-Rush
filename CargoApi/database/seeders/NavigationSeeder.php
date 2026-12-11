@@ -73,18 +73,12 @@ class NavigationSeeder extends Seeder
             ['notifications', 'Notifications', 'bell', '/notifications', 910, false, true, 'Support', 'notifications.view', 'notifications.unread'],
             ['my-tickets', 'My Tickets', 'inbox', '/tickets', 920, false, true, 'Support', null, null],
 
-            ['access', 'Roles', 'shield', '/access', 1000, false, true, 'Administration', 'access.view', null],
-            ['zoning', 'Zoning', 'map-pin', '/zoning', 1010, false, true, 'Administration', 'company.manage', null],
-            ['benefits', 'Benefits', 'badge', '/benefits', 1020, false, true, 'Administration', 'company.manage', null],
-            ['categories', 'Categories', 'tag', '/categories', 1030, false, true, 'Administration', 'company.manage', null],
-            ['printables', 'Printables', 'billing', '/printables', 1040, false, true, 'Administration', 'company.manage', null],
-            ['assistant-settings', 'Assistant Settings', 'gauge', '/assistant-settings', 1050, false, true, 'Administration', 'company.manage', null],
+            ['developer-settings', 'Settings', 'gauge', '/settings', 1055, false, true, 'Administration', null, null],
             ['marketing', 'Marketing', 'tag', '/marketing', 1060, false, true, 'Administration', Permission::MARKETING_ACCESS, null],
 
             ['emart', 'Mart Products', 'tag', '/emart', 1250, false, true, 'Coop', 'payroll.manage', null],
 
             ['automation', 'Automation Dashboard', 'gauge', '/automation', 1300, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],
-            ['portal-access', 'Portal access', 'shield', '/portal-access', 1305, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],
             ['developer-tickets', 'Reported Issues', 'inbox', '/developer-tickets', 1310, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],
 
             ['cargo', 'Cargo', 'shipments', '/cargo', 1100, true, false, 'Driver', 'delivery.view', null],

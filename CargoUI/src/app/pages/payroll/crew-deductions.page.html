@@ -23,7 +23,14 @@
     } @else {
       <p class="mt-3 text-sm text-cr-ink-muted">
         @if (isCashAdvance) {
-          Record a cash advance for an employee and choose the cutoff for the payroll deduction.
+          Record a cash advance against a payroll cutoff.
+          @if (settings().items; as config) {
+            @if (config.apply_crew_cash_advances) {
+              New advances are deducted from office and crew payroll.
+            } @else {
+              Office payroll deducts advances automatically. Crew advances are recorded for reference.
+            }
+          }
         } @else {
           Select the first cutoff for a company driver or helper’s loan repayments.
         }
@@ -35,7 +42,9 @@
     <app-card [heading]="isCashAdvance ? 'Record cash advance deduction' : 'Schedule loan repayments'" icon="wallet">
       @if (roster().failed) {
         <app-error-state [message]="isCashAdvance ? 'Could not load employees.' : 'Could not load company crew.'" (retry)="retryRoster()" />
-      } @else if (!roster().items) {
+      } @else if (settings().failed) {
+        <app-error-state message="Could not load payroll deduction settings." (retry)="retrySettings()" />
+      } @else if (!roster().items || !settings().items) {
         <app-skeleton-rows [count]="2" />
       } @else {
         <form #deductionForm="ngForm" (ngSubmit)="save(deductionForm)" class="grid gap-3">
@@ -61,14 +70,14 @@
               </select>
             </label>
             <label class="grid gap-1 text-sm font-semibold">
-              {{ isCashAdvance ? 'Amount (₱)' : 'Total loan amount (₱)' }}
-              <input [class]="control" type="number" name="amount" min="0.01" max="1000000"
+              {{ isCashAdvance ? 'Amount (₱)' : 'Loan principal (₱)' }}
+              <input [class]="control" type="number" name="amount" min="0.01" [max]="(maxAmountCents() ?? 0) / 100"
                 step="0.01" required [(ngModel)]="amount" />
             </label>
             @if (!isCashAdvance) {
               <label class="grid gap-1 text-sm font-semibold">
                 Term (payroll cutoffs)
-                <input [class]="control" type="number" name="loanTerm" min="1" [max]="maxLoanTerm"
+                <input [class]="control" type="number" name="loanTerm" min="1" [max]="settings().items?.loan_max_cutoffs ?? 1"
                   step="1" required [(ngModel)]="loanTerm" />
               </label>
             }
@@ -80,7 +89,20 @@
           @if (!isCashAdvance && installment(); as payment) {
             <p class="text-sm text-cr-ink-muted" aria-live="polite">
               {{ fmt.pesos(payment.min) }}@if (payment.max > payment.min) {–{{ fmt.pesos(payment.max) }}} per cutoff
+              · {{ payment.rate / 100 }}% per cutoff on the remaining principal
+              · {{ fmt.pesos(payment.interest) }} interest · {{ fmt.pesos(payment.total) }} total repayment
             </p>
+            <details class="text-sm">
+              <summary class="cursor-pointer font-semibold text-cr-blue">Repayment schedule</summary>
+              <table class="mt-2 w-full text-left">
+                <thead><tr><th scope="col">Cutoff</th><th scope="col">Principal</th><th scope="col">Interest</th><th scope="col">Payment</th></tr></thead>
+                <tbody>
+                  @for (row of payment.rows; track row.number) {
+                    <tr><td>{{ row.number }}</td><td>{{ fmt.pesos(row.principal) }}</td><td>{{ fmt.pesos(row.interest) }}</td><td>{{ fmt.pesos(row.payment) }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </details>
           }
           @if (error()) {
             <p role="alert" class="text-sm text-cr-red">{{ error() }}</p>
@@ -88,7 +110,7 @@
           @if (success()) {
             <p role="status" class="text-sm text-cr-success">{{ success() }}</p>
           }
-          <button type="submit" [disabled]="deductionForm.invalid || saving() || !period()"
+          <button type="submit" [disabled]="deductionForm.invalid || saving() || !period() || (!isCashAdvance && !installment())"
             class="h-10 w-fit rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-60">
             {{ saving() ? 'Saving…' : (isCashAdvance ? 'Record deduction' : 'Schedule loan') }}
           </button>
@@ -125,7 +147,12 @@
                   @if (isCashAdvance) {
                     <td class="px-2 py-3">{{ row.employee?.position || '—' }}</td>
                   } @else {
-                    <td class="px-2 py-3 whitespace-nowrap">{{ row.loan_term ? row.installment_number + ' of ' + row.loan_term : 'Single deduction' }}</td>
+                    <td class="px-2 py-3 whitespace-nowrap">
+                      {{ row.loan_term ? row.installment_number + ' of ' + row.loan_term : 'Single deduction' }}
+                      @if (row.loan_interest_cents) {
+                        <span class="block text-xs text-cr-ink-muted">{{ fmt.pesos(row.loan_interest_cents) }} interest</span>
+                      }
+                    </td>
                   }
                   <td class="px-2 py-3 whitespace-pre-wrap break-words">{{ row.note || '—' }}</td>
                   <td class="cr-num px-2 py-3 text-right whitespace-nowrap">{{ fmt.pesos(row.amount_cents) }}</td>

@@ -9,6 +9,7 @@ use App\Domain\Payroll\Models\CrewCutoffDeduction;
 use App\Domain\Payroll\Services\PayrollService;
 use App\Domain\Payroll\Support\PayPeriod;
 use App\Domain\Payroll\Support\PayrollCalendar;
+use App\Domain\Payroll\Support\PayrollDeductionSettings;
 use App\Domain\Shared\Enums\CrewEmployment;
 use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Shared\Http\Controllers\ApiController;
@@ -49,12 +50,10 @@ class CrewCutoffDeductionController extends ApiController
         $period = $this->period($request, $tenant);
         $details = $this->details($request);
         $data = $this->attributes($request, $period, ['kind' => 'cash_advance', ...$details]);
-        if ($employee->driver_id === null) {
-            $advance = $payroll->recordOfficeCashAdvance($employee, $period, $data);
-        } else {
+        if ($employee->driver_id !== null) {
             abort_unless($employee->driver?->employment === CrewEmployment::Company, 422, 'This employee is outside company payroll.');
-            $advance = CrewCutoffDeduction::create([...$data, 'employee_id' => $employee->id]);
         }
+        $advance = $payroll->recordCashAdvance($employee, $period, $data);
 
         return $this->payload($advance->toArray())->setStatusCode(201);
     }
@@ -69,14 +68,17 @@ class CrewCutoffDeductionController extends ApiController
         $details = $this->details($request, $kind['kind'] === 'other');
         $term = $request->validate([
             'loan_term' => ['sometimes', 'required', 'prohibited_unless:kind,loan', 'integer', 'min:1', 'max:'.min(CrewCutoffDeduction::MAX_LOAN_TERM, (int) $details['amount_cents'])],
+            'expected_rate_bp' => ['sometimes', 'required', 'prohibited_unless:kind,loan', 'integer', 'min:0', 'max:'.PayrollDeductionSettings::MAX_RATE_BP],
         ]);
         $data = [
             ...$this->attributes($request, $period, [...$kind, ...$details]),
             'employee_id' => $employee->id,
         ];
-        $deduction = isset($term['loan_term'])
-            ? $payroll->scheduleCrewLoan($employee, $period, $data, (int) $term['loan_term'])
-            : CrewCutoffDeduction::create($data);
+        $deduction = match (true) {
+            $data['kind'] === 'cash_advance' => $payroll->recordCashAdvance($employee, $period, $data),
+            isset($term['loan_term']) => $payroll->scheduleCrewLoan($employee, $period, $data, (int) $term['loan_term'], isset($term['expected_rate_bp']) ? (int) $term['expected_rate_bp'] : null),
+            default => CrewCutoffDeduction::create($data),
+        };
 
         return $this->payload($deduction->toArray())->setStatusCode(201);
     }
@@ -96,7 +98,7 @@ class CrewCutoffDeductionController extends ApiController
     private function details(Request $request, bool $noteRequired = false): array
     {
         return $request->validate([
-            'amount_cents' => ['required', 'integer', 'min:1', 'max:100000000'],
+            'amount_cents' => ['required', 'integer', 'min:1', 'max:'.PayrollDeductionSettings::MAX_AMOUNT_CENTS],
             'note' => [Rule::requiredIf($noteRequired), 'nullable', 'string', 'max:500'],
         ]);
     }
