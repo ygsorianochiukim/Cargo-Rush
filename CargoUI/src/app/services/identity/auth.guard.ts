@@ -38,6 +38,13 @@ export const developerGuard: CanActivateFn = () => {
     : router.createUrlTree(['/dashboard']);
 };
 
+export const settingsGuard: CanActivateFn = () => {
+  const identity = inject(IdentityService);
+  return identity.me()?.permissions.includes('automation.manage') === true
+    || ['company.manage', 'pricing.manage', 'access.view'].some((permission) => identity.has(permission))
+    || inject(Router).createUrlTree(['/dashboard']);
+};
+
 export const marketingGuard: CanActivateFn = () => {
   const identity = inject(IdentityService);
   const router = inject(Router);

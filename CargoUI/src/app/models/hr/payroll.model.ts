@@ -339,6 +339,14 @@ export interface CrewCutoffTrip {
 
 export type CrewDeductionKind = 'loan' | 'cash_advance' | 'other';
 
+export interface PayrollDeductionSettings {
+  loan_max_cutoffs: number;
+  loan_max_amount_cents: number;
+  loan_rates: { term: number; rate_bp: number }[];
+  cash_advance_max_amount_cents: number;
+  apply_crew_cash_advances: boolean;
+}
+
 export interface CrewCutoffDeduction {
   id: string;
   employee_id: string;
@@ -346,6 +354,8 @@ export interface CrewCutoffDeduction {
   amount_cents: number;
   note: string | null;
   loan_term?: number | null;
+  loan_rate_bp?: number | null;
+  loan_interest_cents?: number | null;
   installment_number?: number | null;
   employee?: { driver_id: string | null; first_name: string; last_name: string; position?: string | null } | null;
 }

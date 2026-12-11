@@ -2,7 +2,8 @@ import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
 
 import { Layout } from './layout/layout';
-import { authGuard, developerGuard, guestGuard, marketingGuard, virtualOperationsGuard } from './services/identity/auth.guard';
+import { authGuard, developerGuard, guestGuard, marketingGuard, settingsGuard, virtualOperationsGuard } from './services/identity/auth.guard';
+import { IdentityService } from './services/identity/identity.service';
 
 export const routes: Routes = [
   {
@@ -292,6 +293,9 @@ export const routes: Routes = [
       },
       {
         path: 'quotations',
+        canActivate: [(route) => route.queryParamMap.get('tab') !== 'settings'
+          || !inject(IdentityService).has('pricing.manage')
+          || inject(Router).createUrlTree(['/settings'], { queryParams: { category: 'billing-and-pricing' } })],
         title: 'Quotations · Cargo Rush',
         data: { title: 'Quotations' },
         loadComponent: () =>
@@ -420,22 +424,20 @@ export const routes: Routes = [
       },
       {
         path: 'access',
-        title: 'Roles · Cargo Rush',
-        data: { title: 'Roles' },
-        loadComponent: () => import('./pages/access/access.page').then((m) => m.AccessPage),
+        pathMatch: 'full',
+        redirectTo: '/settings?category=access-and-people',
       },
       {
         path: 'zoning',
-        title: 'Zoning · Cargo Rush',
-        data: { title: 'Zoning' },
-        loadComponent: () => import('./pages/settings/zoning.page').then((m) => m.ZoningPage),
+        pathMatch: 'full',
+        redirectTo: '/settings?category=fleet-and-operations',
       },
       {
         path: 'assistant-settings',
-        title: 'Assistant Settings · Cargo Rush',
-        data: { title: 'Assistant Settings' },
-        loadComponent: () =>
-          import('./pages/settings/assistant.page').then((m) => m.AssistantPage),
+        pathMatch: 'full',
+        redirectTo: ({ queryParams }) => inject(Router).createUrlTree(['/settings'], {
+          queryParams: { category: 'assistant', section: queryParams['category'] },
+        }),
       },
       {
         path: 'marketing',
@@ -446,10 +448,15 @@ export const routes: Routes = [
       },
       {
         path: 'portal-access',
-        canActivate: [developerGuard],
-        title: 'Portal access · Cargo Rush',
-        data: { title: 'Portal access' },
-        loadComponent: () => import('./pages/access/portal-access.page').then((m) => m.PortalAccessPage),
+        pathMatch: 'full',
+        redirectTo: '/settings?category=portal-access',
+      },
+      {
+        path: 'settings',
+        canActivate: [settingsGuard],
+        title: 'Settings · Cargo Rush',
+        data: { title: 'Settings' },
+        loadComponent: () => import('./pages/settings/developer-settings.page').then((m) => m.DeveloperSettingsPage),
       },
       {
         path: 'automation',
@@ -461,23 +468,18 @@ export const routes: Routes = [
       },
       {
         path: 'benefits',
-        title: 'Benefits · Cargo Rush',
-        data: { title: 'Benefits' },
-        loadComponent: () => import('./pages/settings/benefits.page').then((m) => m.BenefitsPage),
+        pathMatch: 'full',
+        redirectTo: '/settings?category=cutoffs-and-benefits',
       },
       {
         path: 'categories',
-        title: 'Categories · Cargo Rush',
-        data: { title: 'Categories' },
-        loadComponent: () =>
-          import('./pages/settings/categories.page').then((m) => m.CategoriesPage),
+        pathMatch: 'full',
+        redirectTo: '/settings?category=fleet-and-operations',
       },
       {
         path: 'printables',
-        title: 'Printables · Cargo Rush',
-        data: { title: 'Printables' },
-        loadComponent: () =>
-          import('./pages/settings/printables.page').then((m) => m.PrintablesPage),
+        pathMatch: 'full',
+        redirectTo: '/settings?category=printables',
       },
 
       {

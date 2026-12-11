@@ -316,7 +316,7 @@ class MarketingController extends ApiController
         $position = $positions->first();
 
         $company = $tenant->company();
-        $name = MarketingBrand::appliesTo($company->name) ? 'Cargorush Trucking Services' : $company->name;
+        $name = MarketingBrand::appliesTo($company->name) ? MarketingBrand::NAME : $company->name;
         $compensation = $this->hiringCompensation($input);
         $jobTitle = Str::squish($input['job_title'] ?? '');
         $roleNames = $positions->pluck('name')->implode(' • ');

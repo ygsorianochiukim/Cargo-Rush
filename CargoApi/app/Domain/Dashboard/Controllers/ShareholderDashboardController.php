@@ -7,6 +7,7 @@ namespace App\Domain\Dashboard\Controllers;
 use App\Domain\Accounting\Services\FinancialStatementService;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Dashboard\Services\ShareholderFinanceService;
+use App\Domain\Dashboard\Services\ShareRegisterService;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
@@ -18,6 +19,8 @@ use Illuminate\Validation\Rule;
 
 class ShareholderDashboardController extends ApiController
 {
+    public function __construct(private readonly ShareRegisterService $shares) {}
+
     public function show(Request $request, FinancialStatementService $statements, ShareholderFinanceService $finance, Tenant $tenant): JsonResponse
     {
         $company = $tenant->company();
@@ -42,7 +45,7 @@ class ShareholderDashboardController extends ApiController
             ],
             'balance_sheet' => $balance,
             'billing' => $finance->billingBetween($from, $to),
-            'share_register' => $this->register($company->refresh()),
+            'share_register' => $this->shares->register($company->refresh()),
         ]);
     }
 
@@ -114,7 +117,7 @@ class ShareholderDashboardController extends ApiController
 
         return DB::transaction(function () use ($companyId, $data): JsonResponse {
             $company = Company::query()->lockForUpdate()->findOrFail($companyId);
-            $current = $this->register($company);
+            $current = $this->shares->register($company);
             abort_unless($current['version'] === (int) $data['version'], 409, 'The share register has changed. Refresh the dashboard and try again.');
 
             $holdings = array_map(static fn (array $holding): array => [
@@ -122,21 +125,18 @@ class ShareholderDashboardController extends ApiController
                 'shares' => (int) $holding['shares'],
             ], $data['holdings']);
 
+            $offer = $company->share_offer;
+            $issued = $this->shares->total($holdings) + $this->shares->total($current['purchased_holdings']);
+            abort_if($offer !== null && $issued > $offer['authorized_shares'], 422,
+                'The register would exceed the authorized number of shares.');
+
             $company->forceFill(['share_register' => [
                 'version' => $current['version'] + 1,
                 'holdings' => $holdings,
                 'updated_at' => now()->toIso8601String(),
             ]])->save();
 
-            return $this->payload($this->register($company));
+            return $this->payload($this->shares->register($company));
         }, 3);
-    }
-
-    /** @return array{version: int, holdings: list<array{name: string, shares: int}>, updated_at: ?string, total_shares: int} */
-    private function register(Company $company): array
-    {
-        $register = $company->share_register ?? ['version' => 0, 'holdings' => [], 'updated_at' => null];
-
-        return [...$register, 'total_shares' => (int) array_sum(array_column($register['holdings'], 'shares'))];
     }
 }

@@ -16,7 +16,7 @@ class PayRunLineComponent extends Model
 
     protected $fillable = [
         'pay_run_line_id', 'pay_component_id', 'name', 'kind', 'taxable', 'amount_cents',
-        'added_by_hand',
+        'added_by_hand', 'loan_interest_cents',
     ];
 
     protected function casts(): array
@@ -26,6 +26,7 @@ class PayRunLineComponent extends Model
             'taxable' => 'boolean',
             'amount_cents' => 'integer',
             'added_by_hand' => 'boolean',
+            'loan_interest_cents' => 'integer',
         ];
     }
 

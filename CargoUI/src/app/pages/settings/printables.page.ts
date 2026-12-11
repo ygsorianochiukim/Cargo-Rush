@@ -25,7 +25,7 @@ function clone<T>(value: T): T {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Card, PrintSheet],
   template: `
-    <div class="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_300px]">
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-4 @min-[64rem]:grid-cols-[220px_minmax(0,1fr)_300px]">
       <app-card heading="Printables" icon="billing" [padded]="false">
         @if (list(); as items) {
           <nav class="flex flex-col py-1" aria-label="Choose a printable">

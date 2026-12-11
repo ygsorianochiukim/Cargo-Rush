@@ -1,4 +1,4 @@
-<div class="grid gap-4 lg:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
+<div class="grid gap-4 @min-[42rem]:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
   <app-card heading="Employee accounts" icon="profile">
     @if (accounts() === null) {
       @if (busy()) {

@@ -164,30 +164,22 @@ describe('what the rows point at', function (): void {
 
     it('leaves the modules it does define alone', function (): void {
         expect(NavItem::query()->count())->toBeGreaterThan(20)
-            ->and(NavItem::query()->where('key', 'access')->exists())->toBeTrue();
+            ->and(NavItem::query()->where('key', 'developer-settings')->exists())->toBeTrue();
     });
 
-    it('settles the company and its rates under Administration, not HR', function (): void {
-        $access = NavItem::query()->where('key', 'access')->firstOrFail();
+    it('consolidates configuration into one Settings item under Administration', function (): void {
+        $pages = sidebarRows()->where('group', 'Administration');
 
-        expect($access->group)->toBe('Administration')
-            ->and($access->permission)->toBe('access.view');
-    });
-
-    it('gives each company setting its own page under Administration', function (): void {
-        $pages = NavItem::query()->where('group', 'Administration')->orderBy('order')->get();
-
-        expect($pages->pluck('label')->all())->toBe([
-            'Roles',
-            'Zoning',
-            'Benefits',
-            'Categories',
-            'Printables',
-            'Assistant Settings',
-            'Marketing',
-        ])
-            ->and($pages->whereNotIn('key', ['access', 'marketing'])->pluck('permission')->unique()->all())->toBe(['company.manage'])
+        expect($pages->pluck('label')->all())->toBe(['Settings', 'Marketing'])
+            ->and($pages->firstWhere('key', 'developer-settings')->route)->toBe('/settings')
             ->and($pages->firstWhere('key', 'marketing')->permission)->toBe('marketing.access');
+
+        $admin = User::factory()->create(['role' => Role::Administrator->value, 'developer_access' => false]);
+        $driver = User::factory()->create(['role' => Role::Driver->value]);
+        $this->actingAs($admin)->getJson('/api/v1/navigation')->assertOk()
+            ->assertJsonFragment(['key' => 'developer-settings']);
+        $this->actingAs($driver)->getJson('/api/v1/navigation')->assertOk()
+            ->assertJsonMissing(['key' => 'developer-settings']);
     });
 });
 

@@ -1,0 +1,77 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { of } from 'rxjs';
+import { expect, it, vi } from 'vitest';
+
+import { routes } from '../../app.routes';
+import { PayrollService } from '../../services/hr/payroll.service';
+import { IdentityService } from '../../services/identity/identity.service';
+import { PricingService } from '../../services/pricing/pricing.service';
+import { ApiService } from '../../services/shared/api.service';
+import { DeveloperSettingsPage } from './developer-settings.page';
+
+it('opens one available category and preserves payroll edits when browsing other settings', async () => {
+  const load = vi.fn(() => of({
+    loan_max_cutoffs: 60, loan_max_amount_cents: 100_000_000, loan_rates: [],
+    cash_advance_max_amount_cents: 100_000_000, apply_crew_cash_advances: false,
+  }));
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([{ path: 'settings', component: DeveloperSettingsPage }]),
+    { provide: IdentityService, useValue: { has: () => false, me: () => ({ permissions: ['automation.manage'] }) } },
+    { provide: PayrollService, useValue: { developerDeductionSettings: load } },
+    { provide: ApiService, useValue: { get: () => of([]) } },
+  ] });
+  const harness = await RouterTestingHarness.create('/settings?category=portal-access');
+  await harness.fixture.whenStable();
+  const page = harness.routeNativeElement!;
+  const openPanel = () => page.querySelector<HTMLElement>('section[aria-labelledby]:not([hidden])');
+
+  expect(openPanel()?.querySelector('h2')?.textContent).toBe('Portal access');
+  expect(openPanel()?.querySelector('app-portal-access')).toBeTruthy();
+  expect(page.querySelector('option[value="cutoffs-and-benefits"]')).toBeNull();
+  expect(page.querySelector('nav a[aria-current="page"]')?.textContent).toContain('Portal access');
+  expect(load).not.toHaveBeenCalled();
+
+  const picker = page.querySelector('select')!;
+  picker.value = 'loans-and-advances';
+  picker.dispatchEvent(new Event('change'));
+  await harness.fixture.whenStable();
+  const term = openPanel()!.querySelector<HTMLInputElement>('input[name="maxTerm"]')!;
+  term.value = '18';
+  term.dispatchEvent(new Event('input'));
+
+  page.querySelector<HTMLAnchorElement>('nav a[href$="portal-access"]')!.click();
+  await harness.fixture.whenStable();
+  expect(TestBed.inject(Router).url).toBe('/settings?category=portal-access');
+  expect(openPanel()?.querySelector('h2')?.textContent).toBe('Portal access');
+
+  await harness.navigateByUrl('/settings?category=loans-and-advances');
+  expect(openPanel()?.querySelector<HTMLInputElement>('input[name="maxTerm"]')?.value).toBe('18');
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('saves the quote fee directly from Settings for a pricing manager', async () => {
+  const save = vi.fn((settings: { additional_drop_cents: number }) => of(settings));
+  const legacy = routes.find((route) => route.children)?.children?.find((route) => route.path === 'quotations');
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([legacy!, { path: 'settings', component: DeveloperSettingsPage }]),
+    { provide: IdentityService, useValue: {
+      has: (permission: string) => permission === 'pricing.manage', me: () => ({ permissions: ['pricing.manage'] }),
+    } },
+    { provide: PricingService, useValue: {
+      quoteSettings: () => of({ additional_drop_cents: 12500, currency: 'PHP' }), saveQuoteSettings: save,
+    } },
+  ] });
+  const harness = await RouterTestingHarness.create('/quotations?tab=settings');
+  const page = harness.routeNativeElement!;
+  const fee = page.querySelector<HTMLInputElement>('input[formcontrolname="dropRate"]')!;
+  expect(fee.value).toBe('125');
+  expect(page.querySelector('app-invoice-email-settings')).toBeNull();
+  fee.value = '175.5';
+  fee.dispatchEvent(new Event('input'));
+  page.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await harness.fixture.whenStable();
+  expect(save).toHaveBeenCalledExactlyOnceWith({ additional_drop_cents: 17550 });
+  expect(TestBed.inject(Router).url).toBe('/settings?category=billing-and-pricing');
+});

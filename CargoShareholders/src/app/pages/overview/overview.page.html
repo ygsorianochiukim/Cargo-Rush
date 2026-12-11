@@ -150,6 +150,7 @@
 
       @if (editing(); as rows) {
         <form (ngSubmit)="saveRegister()" ngNativeValidate>
+          <p class="mb-3 text-sm text-cr-ink-muted">Use this form for opening holdings. Completed purchases appear automatically.</p>
           <fieldset [disabled]="saving()">
             <legend class="sr-only">Edit share register</legend>
             @for (row of rows; track $index; let i = $index) {
@@ -213,7 +214,7 @@
             </div>
           </fieldset>
         </form>
-      } @else if (register.holdings.length) {
+      } @else if (listedHoldings().length) {
         <table class="w-full text-left">
           <thead class="border-b border-cr-line text-sm text-cr-ink-muted">
             <tr>
@@ -223,10 +224,13 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-cr-line">
-            @for (holding of register.holdings; track $index) {
+            @for (holding of listedHoldings(); track $index) {
               <tr>
                 <th scope="row" class="py-2 pr-2 font-medium [overflow-wrap:anywhere]">
                   {{ holding.name }}
+                  @if (holding.purchased) {
+                    <span class="ml-1 text-xs font-normal text-cr-ink-muted">Purchased</span>
+                  }
                 </th>
                 <td class="cr-num p-2 text-right">{{ holding.shares | number }}</td>
                 <td class="cr-num py-2 pl-2 text-right">

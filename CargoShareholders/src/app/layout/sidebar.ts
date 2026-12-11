@@ -48,6 +48,7 @@ export class Sidebar {
 
   protected readonly navigation = [
     { path: '/shareholder', label: 'Dashboard', icon: 'dashboard' },
+    { path: '/shareholder/shares', label: 'Shares', icon: 'clipboard' },
     { path: '/shareholder/financial-activity', label: 'Financial Activity', icon: 'billing' },
     { path: '/shareholder/financial-statistics', label: 'Financial Statistics', icon: 'chart' },
     { path: '/shareholder/cash-flow', label: 'Cash Flow', icon: 'trend' },

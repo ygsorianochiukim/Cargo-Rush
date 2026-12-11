@@ -131,6 +131,7 @@ it('lets a role manage tenant Discord settings through Development without grant
 
     $this->actingAs($developer)->getJson('/api/v1/navigation')->assertOk()
         ->assertJsonFragment(['key' => 'automation', 'group' => 'Development'])
+        ->assertJsonFragment(['key' => 'developer-settings', 'group' => 'Administration'])
         ->assertJsonMissing(['key' => 'assistant-settings']);
     $this->getJson('/api/v1/automation/runs')->assertOk();
     $this->getJson('/api/v1/automation/bots/discord')->assertOk()
