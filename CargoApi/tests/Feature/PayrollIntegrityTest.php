@@ -331,6 +331,47 @@ it('schedules exact loan installments across crew cutoffs and includes them in p
     expect(CrewCutoffDeduction::query()->count())->toBe(3);
 });
 
+it('uses saved declining-balance rates and applies new crew advances when enabled', function (): void {
+    $employee = ($this->hireDriver)();
+    ($this->haul)('2026-09-05', $employee->driver_id);
+    $run = ($this->open)(['scope' => 'crew'])->assertCreated()->json('data');
+    $runUrl = '/api/v1/payroll/'.$run['id'];
+    $settingsUrl = '/api/v1/automation/payroll-deduction-settings';
+    $cutoff = ['from' => '2026-09-01', 'to' => '2026-09-15'];
+    $advanceUrl = "/api/v1/payroll/cash-advances/{$employee->id}";
+    $this->postJson($advanceUrl, [...$cutoff, 'amount_cents' => 2000])->assertCreated()->assertJsonPath('data.apply_to_payroll', false);
+    $settings = [
+        'loan_max_cutoffs' => 4, 'loan_max_amount_cents' => 1_000_000,
+        'loan_rates' => [['term' => 4, 'rate_bp' => 200]],
+        'cash_advance_max_amount_cents' => 20_000, 'apply_crew_cash_advances' => true,
+    ];
+    $this->putJson($settingsUrl, $settings)->assertForbidden();
+    $this->admin->forceFill(['developer_access' => true])->save();
+    $this->putJson($settingsUrl, [...$settings, 'loan_max_cutoffs' => 3])->assertUnprocessable()->assertJsonValidationErrors('loan_rates');
+    $this->putJson($settingsUrl, $settings)->assertOk()->assertJsonPath('data.loan_rates.0.rate_bp', 200);
+    $this->getJson('/api/v1/payroll/deduction-settings')->assertOk()->assertJsonPath('data.apply_crew_cash_advances', true);
+
+    $loan = [...$cutoff, 'kind' => 'loan', 'amount_cents' => 200_000, 'loan_term' => 4];
+    $loanUrl = "/api/v1/payroll/crew-report/{$employee->id}/deductions";
+    $this->postJson($loanUrl, [...$loan, 'expected_rate_bp' => 100])->assertConflict();
+    $this->postJson($loanUrl, [...$loan, 'loan_term' => 5])->assertUnprocessable()->assertJsonValidationErrors('loan_term');
+    $this->postJson($loanUrl, [...$loan, 'expected_rate_bp' => 200])->assertCreated()
+        ->assertJsonPath('data.loan_interest_cents', 4000)->assertJsonPath('data.amount_cents', 54000);
+    expect(CrewCutoffDeduction::query()->where('kind', 'loan')->orderBy('installment_number')->pluck('amount_cents')->all())
+        ->toBe([54_000, 53_000, 52_000, 51_000]);
+
+    $this->postJson($advanceUrl, [...$cutoff, 'amount_cents' => 20_001])->assertUnprocessable()->assertJsonValidationErrors('amount_cents');
+    $this->postJson($advanceUrl, [...$cutoff, 'amount_cents' => 5000])->assertCreated()->assertJsonPath('data.apply_to_payroll', true);
+    $this->getJson($runUrl)->assertOk()->assertJsonPath('data.lines.0.component_deductions_cents', 59_000);
+
+    $this->putJson($settingsUrl, [...$settings, 'loan_rates' => [], 'apply_crew_cash_advances' => false])->assertOk();
+    $this->postJson($runUrl.'/rebuild')->assertOk()->assertJsonPath('data.lines.0.component_deductions_cents', 59_000);
+    ($this->approve)($run['id'])->assertOk();
+    ($this->pay)($run['id'])->assertOk();
+    $entry = PayRun::query()->findOrFail($run['id'])->journalEntry;
+    expect($entry->lines()->where('memo', 'Employee loan interest')->sole()->credit_cents)->toBe(4000);
+});
+
 it('gives a driver only their own approved cutoff pay, trips, loan records, and store activity', function (): void {
     $employee = ($this->hireDriver)();
     $driver = User::where('email', 'marco@cargorush.ph')->firstOrFail();

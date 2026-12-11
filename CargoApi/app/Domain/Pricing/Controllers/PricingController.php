@@ -187,6 +187,7 @@ class PricingController extends ApiController
     {
         return $this->payload([
             'additional_drop_cents' => $this->tenant->company()?->quote_additional_drop_cents ?? 0,
+            'currency' => (string) config('cargo.currency', 'PHP'),
         ]);
     }
 

@@ -564,7 +564,7 @@ it('uses the saved brand and a current trend to generate editable drafts without
         PhilippinesTrends::RSS => Http::response('<rss><channel><item><title>Retail deliveries</title></item></channel></rss>'),
         'https://api.openai.com/v1/chat/completions' => Http::response([
             'choices' => [['message' => ['content' => json_encode(['drafts' => [
-                [...$this->draftContent, 'trend_index' => 0],
+                [...$this->draftContent, 'caption' => 'Book your next shipment with Cargorush Logistics, Inc. today.', 'trend_index' => 0],
                 [...$this->draftContent, 'hook' => 'Shipping this weekend?', 'trend_index' => null],
             ]], JSON_THROW_ON_ERROR)]]],
         ]),
@@ -574,6 +574,7 @@ it('uses the saved brand and a current trend to generate editable drafts without
         'topic' => 'Weekend hauling', 'use_trends' => true,
     ])->assertCreated()
         ->assertJsonCount(2, 'data')
+        ->assertJsonPath('data.0.content.caption', 'Book your next shipment with Cargorush Logistics Trucking Services today.')
         ->assertJsonPath('data.0.trend.topic', 'Retail deliveries')
         ->assertJsonPath('data.1.trend', null)
         ->assertJsonMissingPath('data.0.company_id');
@@ -586,8 +587,9 @@ it('uses the saved brand and a current trend to generate editable drafts without
         $brief = json_decode($request['messages'][1]['content'], true);
 
         return $request->hasHeader('Authorization', 'Bearer '.$key)
+            && $brief['brand']['company'] === 'Cargorush Logistics Trucking Services'
             && $brief['brand']['mission'] === $this->brand['mission']
-            && $brief['official_brand_guide']['company'] === 'Cargorush Logistics, Inc.'
+            && $brief['official_brand_guide']['company'] === 'Cargorush Logistics Trucking Services'
             && $brief['official_brand_guide']['tagline'] === 'Speed You Can Trust'
             && str_contains($brief['official_brand_guide']['visuals'], 'Truck')
             && $brief['post_topic'] === 'Weekend hauling'
@@ -606,6 +608,26 @@ it('uses the saved brand and a current trend to generate editable drafts without
         ->assertJsonCount(2, 'data.drafts');
     expect($dashboard->getContent())->not->toContain($key);
     $this->get('/api/v1/marketing/brand/truck-logo')->assertOk()->assertHeader('Content-Type', 'image/png');
+});
+
+it('corrects the former company name in saved unpublished Cargorush captions', function (): void {
+    $this->company->forceFill(['name' => 'Cargorush Logistics, Inc.'])->saveOrFail();
+    $caption = 'Ship with Cargorush Logistics, Inc. this weekend.';
+    $attributes = ['topic' => 'Weekend hauling', 'content' => [...$this->draftContent, 'caption' => $caption]];
+    $draft = MarketingDraft::query()->create($attributes);
+    $published = MarketingDraft::query()->create([...$attributes, 'review_status' => 'published']);
+    $other = $this->makeCompany('Other Haulage');
+    $otherDraft = $this->asCompany($other, fn () => MarketingDraft::query()->create($attributes));
+
+    $migration = require database_path('migrations/2026_12_11_000100_correct_cargorush_marketing_captions.php');
+    $migration->up();
+    $migration->up();
+
+    expect($draft->refresh()->content)->toBe([
+        ...$this->draftContent, 'caption' => 'Ship with Cargorush Logistics Trucking Services this weekend.',
+    ]);
+    expect($published->refresh()->content['caption'])->toBe($caption);
+    expect($this->asCompany($other, fn () => $otherDraft->refresh()->content['caption']))->toBe($caption);
 });
 
 it('scopes brand and drafts to the signed-in company', function (): void {

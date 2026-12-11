@@ -137,7 +137,7 @@ import { Icon } from '../../shared/icon';
             </p>
           }
 
-          <label class="mt-4 block max-w-[340px]">
+          <label class="mt-4 block">
             <span class="cr-meta">Released this many days after each cutoff</span>
             <input
               type="number"

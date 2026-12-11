@@ -16,14 +16,9 @@ import { RouterLink } from '@angular/router';
 import { EMPTY, Subject, catchError, debounceTime, exhaustMap, merge, switchMap, timer } from 'rxjs';
 
 import { Envelope } from '../../models/shared/envelope.model';
-import { CustomOfficeAgent } from '../../models/virtual-operations/office-agent.model';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
-import { DiscordBotSettings } from '../../shared/discord-bot-settings';
-import { OfficeAgentForm } from '../../shared/office-agent-form';
 import { TableSearch } from '../../shared/table-search';
-import { builtInOfficeAgents } from '../virtual-operations/office-agents';
-import { InvoiceEmailSettings } from './invoice-email-settings';
 
 interface AutomationRun {
   id: string;
@@ -60,16 +55,14 @@ interface RunDetail {
 @Component({
   selector: 'app-automation-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, DecimalPipe, DiscordBotSettings, InvoiceEmailSettings, NgTemplateOutlet, OfficeAgentForm, RouterLink, TableSearch, TitleCasePipe],
+  imports: [Card, DatePipe, DecimalPipe, NgTemplateOutlet, RouterLink, TableSearch, TitleCasePipe],
   templateUrl: './automation.page.html',
 })
 export class AutomationPage {
   private readonly api = inject(ApiService);
   private readonly injector = inject(Injector);
   private readonly detailSection = viewChild('detailSection', { read: ElementRef<HTMLElement> });
-  private readonly botSettings = viewChild(DiscordBotSettings);
   private readonly refresh = new Subject<void>();
-  private readonly refreshAgents = new Subject<void>();
   private readonly updates = merge(this.refresh, timer(0, 5000));
 
   protected readonly dashboard = signal<Envelope<Dashboard> | null>(null);
@@ -79,10 +72,6 @@ export class AutomationPage {
   protected readonly selection = signal<{ id: string; page: number; search: string } | null>(null);
   protected readonly dashboardError = signal('');
   protected readonly detailError = signal('');
-  protected readonly officeAgents = signal<CustomOfficeAgent[] | null>(null);
-  protected readonly builtInOfficeAgents = builtInOfficeAgents;
-  protected readonly officeAgentsError = signal('');
-  protected readonly savedAgentName = signal('');
 
   private readonly statusLabels: Record<AutomationRun['status'], string> = {
     running: 'Running',
@@ -92,21 +81,6 @@ export class AutomationPage {
   };
 
   constructor() {
-    merge(timer(0, 15_000), this.refresh, this.refreshAgents)
-      .pipe(
-        switchMap(() => this.api.get<CustomOfficeAgent[]>('virtual-operations/agents').pipe(
-          catchError(() => {
-            this.officeAgentsError.set('Could not refresh the Virtual Office agents.');
-            return EMPTY;
-          }),
-        )),
-        takeUntilDestroyed(),
-      )
-      .subscribe((agents) => {
-        this.officeAgents.set(agents);
-        this.officeAgentsError.set('');
-      });
-
     toObservable(computed(() => ({ page: this.historyPage(), search: this.historySearch().trim() })))
       .pipe(
         debounceTime(200),
@@ -174,12 +148,6 @@ export class AutomationPage {
 
   protected refreshNow(): void {
     this.refresh.next();
-    this.botSettings()?.refresh();
-  }
-
-  protected agentSaved(agent: CustomOfficeAgent): void {
-    this.savedAgentName.set(agent.name);
-    this.refreshAgents.next();
   }
 
   protected selectRun(id: string): void {

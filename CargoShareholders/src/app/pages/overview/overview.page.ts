@@ -51,6 +51,13 @@ export class OverviewPage {
   protected readonly me = this.identity.me;
   protected readonly canEdit = computed(() => this.identity.can('company.manage'));
   protected readonly dashboard = signal<ShareholderDashboard | null>(null);
+  protected readonly listedHoldings = computed(() => {
+    const register = this.dashboard()?.share_register;
+    return [
+      ...(register?.holdings ?? []).map((holding) => ({ ...holding, purchased: false })),
+      ...(register?.purchased_holdings ?? []).map((holding) => ({ ...holding, purchased: true })),
+    ];
+  });
   protected readonly displayedRange = computed(() => this.dashboard()?.income.range ?? null);
   protected readonly today = signal('');
   protected readonly from = signal('');

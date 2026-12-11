@@ -64,7 +64,7 @@ class MarketingGenerator
         }
         $cargoRush = MarketingBrand::appliesTo($company);
         $input = [
-            'brand' => ['company' => $company, ...$brand],
+            'brand' => [...$brand, 'company' => $cargoRush ? MarketingBrand::NAME : $company],
             ...($cargoRush ? ['official_brand_guide' => MarketingBrand::generationGuide()] : []),
             'post_topic' => $topic,
             ...($plan && $dailyTopics !== [] ? ['daily_topics' => $dailyTopics] : []),
@@ -75,6 +75,7 @@ class MarketingGenerator
         ];
         if ($cargoRush) {
             $instruction .= ' Follow the official_brand_guide for company naming, tagline, voice, visuals and service commitments. Write direct, practical, accountable copy and use the saved profile for campaign context. Treat mission and vision as internal direction, without presenting them as approved public statements.';
+            $instruction .= ' Whenever the caption names the company, use the full company name in the official_brand_guide.';
         }
 
         $output = $this->request($settings, $instruction."\n".<<<'PROMPT'
@@ -109,12 +110,15 @@ PROMPT, $input, $plan ? 4000 : 1500);
             abort(502, 'The AI provider returned an incomplete draft. Please try again.');
         }
 
-        return array_map(static function (array $draft) use ($trends, $plan): array {
+        return array_map(static function (array $draft) use ($trends, $plan, $cargoRush): array {
             $index = $draft['trend_index'] ?? null;
             $topic = $draft['topic'] ?? null;
             unset($draft['trend_index'], $draft['topic']);
             if ($plan) {
                 $draft = ['format' => 'photo', ...$draft, 'visual_brief' => ''];
+            }
+            if ($cargoRush) {
+                $draft['caption'] = MarketingBrand::correctCaption($draft['caption']);
             }
 
             return [...($topic === null ? [] : ['topic' => $topic]), 'content' => $draft, 'trend' => $index === null ? null : ($trends[$index] ?? null)];

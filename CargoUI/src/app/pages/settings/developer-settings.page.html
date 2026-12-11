@@ -1,0 +1,43 @@
+<div class="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-5 md:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8">
+  @if (selected(); as active) {
+    <app-settings-category-nav [categories]="categories()" [selected]="active.id" />
+  }
+
+  <div class="@container min-w-0">
+    @for (category of categories(); track category.id) {
+      @if (opened(category.id)) {
+        <section [hidden]="selected()?.id !== category.id" [attr.aria-labelledby]="'settings-' + category.id">
+          <h2 [id]="'settings-' + category.id" class="mb-4 text-xl font-semibold tracking-tight text-cr-ink">{{ category.label }}</h2>
+
+          <div class="grid grid-cols-[minmax(0,1fr)] gap-4">
+            @switch (category.id) {
+              @case ('loans-and-advances') { <app-payroll-deduction-settings /> }
+              @case ('cutoffs-and-benefits') { <app-benefits /> }
+              @case ('billing-and-pricing') {
+                @if (pricing()) { <app-quote-settings /> }
+                @if (developer()) { <app-invoice-email-settings /> }
+              }
+              @case ('fleet-and-operations') {
+                <app-zoning />
+                <app-categories />
+              }
+              @case ('printables') { <app-printables /> }
+              @case ('access-and-people') { <app-access /> }
+              @case ('portal-access') { <app-portal-access /> }
+              @case ('assistant') { <app-assistant-settings /> }
+              @case ('integrations') {
+                <app-discord-bot-settings />
+                <app-office-agent-settings />
+                @if (marketing()) {
+                  <app-card heading="Marketing portal">
+                    <a routerLink="/marketing" class="text-sm font-semibold text-cr-blue hover:underline">Open Marketing portal</a>
+                  </app-card>
+                }
+              }
+            }
+          </div>
+        </section>
+      }
+    }
+  </div>
+</div>

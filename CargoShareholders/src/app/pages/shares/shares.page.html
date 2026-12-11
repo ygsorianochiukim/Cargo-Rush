@@ -1,0 +1,191 @@
+@if (error()) {
+  <div class="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-cr-line bg-cr-surface p-4">
+    <p role="alert">{{ error() }}</p>
+    <button type="button" class="report-button" (click)="load()">Try again</button>
+  </div>
+}
+@if (notice()) {
+  <p role="status" class="mb-4 rounded-control bg-cr-success-bg px-4 py-3">{{ notice() }}</p>
+}
+@if (actionError()) {
+  <p role="alert" class="mb-4 rounded-control bg-cr-red-bg px-4 py-3 text-cr-red">{{ actionError() }}</p>
+}
+
+@if (report(); as data) {
+  @let offer = data.availability;
+  <div class="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
+    <app-card heading="Share availability">
+      <dl class="grid grid-cols-2 gap-3">
+        <div class="rounded-control bg-cr-tint px-4 py-3">
+          <dt class="text-sm text-cr-ink-muted">Available shares</dt>
+          <dd class="cr-num text-2xl font-semibold text-cr-blue">{{ offer.available_shares | number }}</dd>
+        </div>
+        <div class="rounded-control border border-cr-line px-4 py-3">
+          <dt class="text-sm text-cr-ink-muted">Price per share</dt>
+          <dd class="cr-num text-2xl font-semibold">
+            {{ offer.unit_price_cents === null ? 'Not set' : (offer.unit_price_cents / 100 | currency: 'PHP' : '₱') }}
+          </dd>
+        </div>
+        <div class="px-1">
+          <dt class="text-sm text-cr-ink-muted">Authorized shares</dt>
+          <dd class="cr-num font-semibold">{{ offer.authorized_shares === null ? 'Not set' : (offer.authorized_shares | number) }}</dd>
+        </div>
+        <div class="px-1">
+          <dt class="text-sm text-cr-ink-muted">Issued shares</dt>
+          <dd class="cr-num font-semibold">{{ offer.issued_shares | number }}</dd>
+        </div>
+      </dl>
+      @if (canManage()) {
+        @if (editingOffer()) {
+          <form class="mt-4 border-t border-cr-line pt-4" (ngSubmit)="saveOffer()" ngNativeValidate>
+            <fieldset class="grid gap-3 sm:grid-cols-2" [disabled]="busy() || loading()">
+              <label class="grid gap-1 text-sm font-medium">
+                Authorized shares
+                <input class="report-input" name="authorizedShares" type="number" [min]="offer.issued_shares || 1"
+                  max="1000000000000" step="1" required [(ngModel)]="authorizedShares" />
+              </label>
+              <label class="grid gap-1 text-sm font-medium">
+                Price per share (PHP)
+                <input class="report-input" name="price" type="number" min="0.01" max="10000000"
+                  step="0.01" required [(ngModel)]="price" />
+              </label>
+              <div class="flex flex-wrap gap-2 sm:col-span-2">
+                <button type="submit" class="report-button report-primary">Save share offer</button>
+                <button type="button" class="report-button" (click)="editingOffer.set(false)">Cancel</button>
+              </div>
+            </fieldset>
+          </form>
+        } @else {
+          <button type="button" class="report-button mt-4" [disabled]="busy() || loading()" (click)="editOffer(offer)">
+            {{ offer.authorized_shares === null ? 'Set up share offer' : 'Edit share offer' }}
+          </button>
+        }
+      }
+    </app-card>
+
+    <app-card heading="Purchase shares">
+      @if (offer.unit_price_cents === null) {
+        <p class="text-cr-ink-muted">The company has no share offer yet.</p>
+      } @else if (offer.available_shares === 0) {
+        <p class="text-cr-ink-muted">No shares are currently available.</p>
+      } @else {
+        <form (ngSubmit)="requestPurchase()" ngNativeValidate>
+          <fieldset class="grid gap-3" [disabled]="busy() || loading()">
+            <label class="grid gap-1 text-sm font-medium">
+              Number of shares
+              <input class="report-input w-full" name="quantity" type="number" min="1" step="1"
+                [max]="offer.available_shares > 1000000 ? 1000000 : offer.available_shares"
+                [ngModel]="quantity()" (ngModelChange)="quantity.set($event)" required />
+            </label>
+            <div class="flex flex-wrap items-center justify-between gap-2 border-y border-cr-line py-3">
+              <span class="text-cr-ink-muted">Purchase total</span>
+              <strong class="cr-num text-lg">{{ purchaseTotal() / 100 | currency: 'PHP' : '₱' }}</strong>
+            </div>
+            <p class="text-sm text-cr-ink-muted">The company confirms payment outside this portal. Shares are issued after confirmation, subject to availability.</p>
+            <button type="submit" class="report-button report-primary justify-self-start" [disabled]="!quantity()">
+              Request purchase
+            </button>
+          </fieldset>
+        </form>
+      }
+    </app-card>
+  </div>
+
+  @if (selected(); as purchase) {
+    <app-card heading="Review purchase request" class="mt-4 block">
+      <p class="mb-3">
+        <strong>{{ purchase.buyer_name }}</strong> requested {{ purchase.shares | number }} shares for
+        <strong class="cr-num">{{ purchase.total_cents / 100 | currency: 'PHP' : '₱' }}</strong>.
+      </p>
+      <form (ngSubmit)="decide('completed')" ngNativeValidate>
+        <fieldset class="grid gap-3 sm:grid-cols-2" [disabled]="busy() || loading()">
+          <label class="grid gap-1 text-sm font-medium">
+            Payment reference
+            <input #paymentInput class="report-input" name="paymentReference" maxlength="100" required [(ngModel)]="paymentReference" />
+          </label>
+          <label class="grid gap-1 text-sm font-medium">
+            Amount received (PHP)
+            <input class="report-input" type="number" name="received" min="0.01" step="0.01" required [(ngModel)]="received" />
+          </label>
+          @if (received !== null && received !== purchase.total_cents / 100) {
+            <p class="text-sm text-cr-red sm:col-span-2">Enter the exact purchase total to confirm payment.</p>
+          }
+          <div class="flex flex-wrap gap-2 sm:col-span-2">
+            <button type="submit" class="report-button report-primary"
+              [disabled]="!paymentReference.trim() || received !== purchase.total_cents / 100">Confirm payment and issue shares</button>
+            <button type="button" class="report-button" (click)="decide('rejected')">Reject request</button>
+            <button type="button" class="report-button" (click)="selected.set(null)">Cancel</button>
+          </div>
+        </fieldset>
+      </form>
+    </app-card>
+  }
+
+  <app-card [heading]="canManage() ? 'Share purchase records and history' : 'My share purchase history'" class="mt-4 block">
+    @if (data.purchases.length) {
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[48rem] text-left text-sm">
+          <thead class="border-b border-cr-line bg-cr-tint/45 text-xs text-cr-ink-muted">
+            <tr>
+              <th scope="col" class="px-3 py-2.5">Requested</th>
+              <th scope="col" class="px-3 py-2.5">Shareholder</th>
+              <th scope="col" class="px-3 py-2.5 text-right">Shares</th>
+              <th scope="col" class="px-3 py-2.5 text-right">Total</th>
+              <th scope="col" class="px-3 py-2.5">Status</th>
+              <th scope="col" class="px-3 py-2.5">Payment reference</th>
+              <th scope="col" class="px-3 py-2.5">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-cr-line">
+            @for (purchase of data.purchases; track purchase.id) {
+              <tr>
+                <td class="whitespace-nowrap px-3 py-3">{{ purchase.requested_at | date: 'MMM d, y' : '+0800' }}</td>
+                <th scope="row" class="px-3 py-3 font-semibold">{{ purchase.buyer_name }}</th>
+                <td class="cr-num px-3 py-3 text-right">{{ purchase.shares | number }}</td>
+                <td class="cr-num whitespace-nowrap px-3 py-3 text-right">{{ purchase.total_cents / 100 | currency: 'PHP' : '₱' }}</td>
+                <td class="px-3 py-3">
+                  <span class="rounded-full px-2 py-1 text-xs font-semibold"
+                    [class.bg-cr-success-bg]="purchase.status === 'completed'"
+                    [class.bg-cr-tint]="purchase.status === 'pending'"
+                    [class.bg-cr-red-bg]="purchase.status === 'rejected'">
+                    @switch (purchase.status) {
+                      @case ('completed') { Completed }
+                      @case ('rejected') { Rejected }
+                      @default { Awaiting payment }
+                    }
+                  </span>
+                  @if (purchase.decided_at) {
+                    <p class="mt-1 whitespace-nowrap text-xs text-cr-ink-muted">{{ purchase.decided_at | date: 'MMM d, y' : '+0800' }}</p>
+                  }
+                </td>
+                <td class="max-w-42 break-all px-3 py-3">{{ purchase.payment_reference || '—' }}</td>
+                <td class="whitespace-nowrap px-3 py-3">
+                  @if (purchase.certificate_number) {
+                    <a class="font-semibold text-cr-blue hover:underline"
+                      [routerLink]="['/shareholder/shares/certificates', purchase.id]">View certificate</a>
+                  } @else if (purchase.status === 'pending' && canManage()) {
+                    <button class="font-semibold text-cr-blue hover:underline" type="button"
+                      [disabled]="busy() || loading()" (click)="review(purchase)">Review payment</button>
+                  } @else {
+                    <span class="text-cr-ink-muted">—</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-cr-line pt-3">
+        <p aria-live="polite" class="text-sm text-cr-ink-muted">Page {{ data.page }} · {{ data.total | number }} purchases</p>
+        <div class="flex gap-2">
+          <button type="button" class="report-button" [disabled]="data.page <= 1 || loading() || busy()" (click)="load(data.page - 1)">Previous</button>
+          <button type="button" class="report-button" [disabled]="data.page * data.per_page >= data.total || loading() || busy()" (click)="load(data.page + 1)">Next</button>
+        </div>
+      </div>
+    } @else {
+      <p class="text-cr-ink-muted">No share purchases recorded yet.</p>
+    }
+  </app-card>
+} @else if (loading()) {
+  <p role="status" class="rounded-card bg-cr-surface p-4">Loading shares…</p>
+}

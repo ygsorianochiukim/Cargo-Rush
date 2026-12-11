@@ -15,6 +15,7 @@ import {
   PayRunPayload,
   PayrollCutoffRequest,
   PayrollCutoffRequestPayload,
+  PayrollDeductionSettings,
   PayrollScope,
   StoreCredit,
   StoreCreditEmployee,
@@ -52,6 +53,18 @@ export class PayrollService {
 
   cashAdvanceEmployees(): Observable<CashAdvanceEmployee[]> {
     return this.api.get<CashAdvanceEmployee[]>('payroll/cash-advances/employees');
+  }
+
+  deductionSettings(): Observable<PayrollDeductionSettings> {
+    return this.api.get<PayrollDeductionSettings>('payroll/deduction-settings');
+  }
+
+  developerDeductionSettings(): Observable<PayrollDeductionSettings> {
+    return this.api.get<PayrollDeductionSettings>('automation/payroll-deduction-settings');
+  }
+
+  saveDeductionSettings(settings: PayrollDeductionSettings): Observable<PayrollDeductionSettings> {
+    return this.api.put<PayrollDeductionSettings>('automation/payroll-deduction-settings', settings);
   }
 
   cashAdvances(from: string, to: string): Observable<CrewCutoffDeduction[]> {
