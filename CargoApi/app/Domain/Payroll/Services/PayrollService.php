@@ -463,9 +463,8 @@ class PayrollService
 
         $this->totalsOn($line)->save();
 
-        foreach ($components as $component) {
-            PayRunLineComponent::create([
-                'pay_run_line_id' => $line->getKey(),
+        $rows = array_map(
+            static fn (array $component): array => [
                 'pay_component_id' => $component['pay_component_id']
                     ?? ($component['component'] ?? null)?->getKey(),
                 'name' => $component['name'],
@@ -473,8 +472,10 @@ class PayrollService
                 'taxable' => $component['taxable'],
                 'amount_cents' => $component['amount_cents'],
                 'added_by_hand' => $component['added_by_hand'] ?? false,
-            ]);
-        }
+            ],
+            $components,
+        );
+        $line->setRelation('components', $line->components()->createMany($rows));
 
         $this->debtRecovery->apply($line, $dueDebt);
         $this->previewStoreDeduction($line, $storeBalanceCents, $martConversion);
