@@ -647,6 +647,7 @@ export class PayrollPage {
 
     return parts.filter((part) => {
       if (part.field === null) return part.cents !== 0 || (line.store_carry_forward_cents ?? 0) > 0
+        || (line.mart_transferred_cents ?? 0) > 0
         || (run.can_edit && (line.store_outstanding_cents ?? 0) > 0);
       if (part.field === 'withholding_tax_cents') return !!line.withholding_tax_enabled || part.cents > 0;
 
@@ -655,6 +656,10 @@ export class PayrollPage {
   }
 
   private martUtangExplanation(run: PayRun, line: PayRunLine): string {
+    if (line.mart_transferred_cents) return `${fmt.pesos(line.mart_transferred_cents)} transferred to a loan on approval.`;
+    if (line.debt_limit_exceeded) return 'Review the loan and cash advance deductions before approval. They already exceed 50% of take-home pay before debt deductions.';
+    if (line.mart_pending_transfer_cents) return `${fmt.pesos(line.mart_pending_transfer_cents)} will transfer to a loan on approval. Repayments start next cutoff.`;
+    if (run.mart_conversion_enabled) return 'The combined loan, cash advance, and Mart Utang deduction is limited to 50% of take-home pay before these deductions.';
     const cap = 'Up to 50% of pay after other deductions.';
     const carry = line.store_carry_forward_cents ?? 0;
     if (run.can_edit && !line.store_deduction_cents && line.net_cents <= 0) {

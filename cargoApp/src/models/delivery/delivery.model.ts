@@ -11,6 +11,7 @@ export interface DeliveryLog {
   /** Everyone who rode along on the run. Empty when the driver was alone. */
   helper_names: string[];
   delivered_at: string | null;
+  end_odometer_km?: number | null;
   /** Assigned by the API (`POD-00001`), never typed in the cab. */
   pod_ref: string | null;
   /** The photograph taken at the door. Null when none was sent. */

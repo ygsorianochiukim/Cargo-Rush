@@ -30,9 +30,11 @@
       <app-field
         label="AI API key"
         [hint]="
-          current.has_key
-            ? 'A key is saved. Leave blank to keep it.'
-            : 'Required to generate posts.'
+          current.key_needs_replacement
+            ? 'The saved key could not be decrypted. Enter the key again and save.'
+            : current.has_key
+              ? 'A key is saved. Leave blank to keep it.'
+              : 'Required to generate marketing content.'
         "
       >
         <input

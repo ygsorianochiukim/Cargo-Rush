@@ -45,12 +45,17 @@ class SubsidyRateCardSeeder extends Seeder
     public function run(): void
     {
         $classes = $this->classes();
+        $dry = TruckCategory::withTrashed()->firstOrNew(['key' => 'dry-goods'], ['name' => 'Dry Goods']);
+        $dry->status = 'active';
+        $dry->deleted_at = null;
+        $dry->save();
 
         foreach (self::BANDS as $position => [$code, $from, $to, $current, $brandNew, $recon, $step]) {
             $zone = PricingZone::updateOrCreate(
                 ['code' => $code],
                 [
                     'name' => "Zone {$code}",
+                    'truck_category_id' => $dry->id,
                     'min_km' => $position === 0 ? 0 : $from,
                     'max_km' => $to + 1,
                     'diesel_baseline_cents' => self::DIESEL_BASELINE_CENTS,

@@ -74,12 +74,19 @@ it('prices the chosen route, vehicle, and drops and links pricing managers to Se
   });
 
   result.next({
-    cents: 530000, total_cents: 593600, vat_cents: 63600, currency: 'PHP', km: 42,
-    distance_m: 41250, distance_source: 'estimate', fuel_adjustment_cents: 0, zone_alternatives: [],
+    trip_rate_cents: 505000, cents: 530000, total_cents: 593600, vat_cents: 63600, currency: 'PHP', km: 42,
+    distance_m: 41250, distance_source: 'estimate', fuel_adjustment_cents: 96000, fuel_rule: 'step',
+    card_cents: 409000, zone_alternatives: [],
+    diesel: { price_per_litre_cents: 8400, effective_on: '2026-12-15', baseline_cents: 4300, step_cents: 2341, pesos_above_baseline: 41 },
     drops: { count: 3, additional_count: 2, rate_cents: 12500, charge_cents: 25000 },
   });
   await fixture.whenStable();
   expect(page.textContent).toContain(fmt.pesos(593600));
+  expect(page.textContent).toContain('Fuel-adjusted trip rate');
+  expect(page.textContent).toContain(fmt.pesos(505000));
+  expect(page.textContent).toContain(`Uses fuel pricing effective ${fmt.date('2026-12-15')}`);
+  expect(page.textContent).not.toContain(fmt.pesos(409000));
+  expect(page.textContent).not.toContain(fmt.pesos(96000));
   expect(page.textContent).toContain('Estimated distance');
   expect(page.textContent).toContain('Additional drops');
   expect(page.textContent).toContain(fmt.pesos(25000));

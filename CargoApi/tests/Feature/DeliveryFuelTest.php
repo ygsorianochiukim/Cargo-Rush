@@ -56,9 +56,10 @@ it('encodes the fuel used and its cost at the end of a trip', function (): void 
         ->patchJson("/api/v1/delivery-logs/{$log->id}/fuel", ['fuel_litres' => 42.5, 'fuel_cost_cents' => 255_000])
         ->assertOk()
         ->assertJsonPath('data.fuel_litres', 42.5)
-        ->assertJsonPath('data.fuel_cost_cents', 255_000);
+        ->assertJsonPath('data.fuel_cost_cents', null);
 
-    expect($log->refresh()->fuel_cost_cents)->toBe(255_000);
+    $this->getJson("/api/v1/delivery-logs/{$log->id}/fuel-entries")
+        ->assertOk()->assertJsonPath('data.0.amount_cents', 255_000);
 });
 
 it('records which wallet or card paid for the trip\'s fuel', function (): void {
@@ -69,30 +70,36 @@ it('records which wallet or card paid for the trip\'s fuel', function (): void {
         ->patchJson("/api/v1/delivery-logs/{$log->id}/fuel", [
             'fuel_litres' => 40, 'fuel_cost_cents' => 240_000, 'payment_source_id' => $shell->id,
         ])
-        ->assertOk()
-        ->assertJsonPath('data.payment_source_id', $shell->id)
-        ->assertJsonPath('data.payment_source_label', 'Shell Fleet Card ···· 0093');
+        ->assertOk();
 
     $this->actingAs($this->admin)
         ->patchJson("/api/v1/delivery-logs/{$log->id}/fuel", ['fuel_litres' => 41, 'fuel_cost_cents' => 246_000])
-        ->assertOk()
-        ->assertJsonPath('data.payment_source_id', $shell->id);
+        ->assertOk();
+
+    $this->getJson("/api/v1/delivery-logs/{$log->id}/fuel-entries")->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.payment_source_id', $shell->id)
+        ->assertJsonPath('data.0.payment_source_label', 'Shell Fleet Card ···· 0093')
+        ->assertJsonPath('data.0.amount_cents', 246_000);
 
     $row = collect($this->actingAs($this->admin)->getJson('/api/v1/payment-sources')->json('data'))
         ->firstWhere('id', $shell->id);
 
-    expect($row['fuel_spend_cents'])->toBe(246_000);
+    expect($row['fuel_spend_cents'])->toBe(0);
 });
 
 it('clears the fuel when both are left blank', function (): void {
     $log = ($this->log)();
-    $log->update(['fuel_litres' => 30, 'fuel_cost_cents' => 180_000]);
+    $this->actingAs($this->admin)
+        ->patchJson("/api/v1/delivery-logs/{$log->id}/fuel", ['fuel_litres' => 30, 'fuel_cost_cents' => 180_000])
+        ->assertOk();
 
     $this->actingAs($this->admin)
         ->patchJson("/api/v1/delivery-logs/{$log->id}/fuel", ['fuel_litres' => null, 'fuel_cost_cents' => null])
         ->assertOk()
         ->assertJsonPath('data.fuel_litres', null)
         ->assertJsonPath('data.fuel_cost_cents', null);
+    $this->getJson("/api/v1/delivery-logs/{$log->id}/fuel-entries")->assertOk()->assertJsonCount(0, 'data');
 });
 
 it('waits for the trip to be delivered before taking fuel', function (): void {

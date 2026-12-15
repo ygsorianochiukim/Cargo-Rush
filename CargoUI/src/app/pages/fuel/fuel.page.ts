@@ -68,7 +68,12 @@ export class FuelPage {
     { label: 'Trip', kind: 'strong', value: (t) => t.reference, sub: (t) => t.route },
     { label: 'Vehicle', value: (t) => t.vehicle_plate, sub: (t) => t.driver_name },
     { label: 'Litres', kind: 'num', value: (t) => (t.litres === null ? '—' : fmt.litres(t.litres)) },
-    { label: 'Fuel expense', kind: 'num', value: (t) => fmt.money(t.amount_cents, t.currency) },
+    {
+      label: 'Recorded fuel amount',
+      kind: 'num',
+      value: (t) => t.recorded_amount_cents == null ? null : fmt.pesos(t.recorded_amount_cents, t.currency),
+      sub: (t) => t.fuel_paid_by_owner ? 'Fuel paid by owner recorded' : null,
+    },
     {
       label: 'Delivered',
       kind: 'num',

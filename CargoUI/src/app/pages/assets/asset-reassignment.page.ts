@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
 import { Asset, AssetLogRow, Custodian } from '../../models/asset/asset.model';
 import { AssetService } from '../../services/asset/asset.service';
@@ -8,6 +10,7 @@ import { Column, DataTable } from '../../shared/data-table';
 import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
 import { ErrorState } from '../../shared/states';
+import { AssetActivityChart } from './asset-activity-chart';
 import { AssetTurnoverDialog } from './asset-turnover-dialog';
 
 const CONTROL =
@@ -15,10 +18,12 @@ const CONTROL =
 
 const CONDITION_LABEL: Record<string, string> = { good: 'Good', fair: 'Fair', damaged: 'Damaged' };
 
+const LOADING = { rows: null, activity: null, failed: false };
+
 @Component({
   selector: 'app-asset-reassignment',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AssetTurnoverDialog, Card, DataTable, ErrorState, Field],
+  imports: [AssetActivityChart, AssetTurnoverDialog, Card, DataTable, ErrorState, Field],
   template: `
     @if (canManage) {
       <app-card
@@ -64,7 +69,7 @@ const CONDITION_LABEL: Record<string, string> = { good: 'Good', fair: 'Fair', da
               type="date"
               [class]="control"
               [value]="from()"
-              (change)="setFrom($any($event.target).value)"
+              (change)="from.set($any($event.target).value)"
             />
           </app-field>
           <app-field label="TO">
@@ -72,7 +77,7 @@ const CONDITION_LABEL: Record<string, string> = { good: 'Good', fair: 'Fair', da
               type="date"
               [class]="control"
               [value]="to()"
-              (change)="setTo($any($event.target).value)"
+              (change)="to.set($any($event.target).value)"
             />
           </app-field>
           <div class="min-w-[220px]">
@@ -80,7 +85,7 @@ const CONDITION_LABEL: Record<string, string> = { good: 'Good', fair: 'Fair', da
               <select
                 [class]="control"
                 [value]="employee()"
-                (change)="setEmployee($any($event.target).value)"
+                (change)="employee.set($any($event.target).value)"
               >
                 <option value="">Everyone</option>
                 @for (p of people(); track p.value) {
@@ -91,12 +96,27 @@ const CONDITION_LABEL: Record<string, string> = { good: 'Good', fair: 'Fair', da
           </div>
         </div>
 
-        @if (failed()) {
+        @let result = history();
+        @if (result.failed) {
           <app-error-state message="Could not load the history." (retry)="loadLog()" />
         } @else {
+          <div class="border-b border-cr-line p-4 sm:px-5">
+            @if (result.activity; as activity) {
+              <app-asset-activity-chart [activity]="activity" />
+            } @else {
+              <p class="text-sm text-cr-ink-muted">
+                {{ result.rows ? 'Asset movement totals are unavailable.' : 'Loading asset movements…' }}
+              </p>
+            }
+            @if (matchingMovements() > (result.rows?.length ?? 0)) {
+              <p class="mt-3 text-xs text-cr-ink-muted">
+                Showing the latest {{ result.rows?.length }} of {{ matchingMovements() }} movements in the table.
+              </p>
+            }
+          </div>
           <app-data-table
             [columns]="columns"
-            [rows]="log()"
+            [rows]="result.rows"
             [minWidth]="960"
             searchPlaceholder="Search asset or person…"
             emptyIcon="route"
@@ -120,12 +140,11 @@ const CONDITION_LABEL: Record<string, string> = { good: 'Good', fair: 'Fair', da
 export class AssetReassignmentPage {
   private readonly api = inject(AssetService);
   private readonly identity = inject(IdentityService);
+  private readonly reload = signal(0);
 
   protected readonly canManage = this.identity.has('assets.manage');
   protected readonly control = CONTROL;
 
-  protected readonly log = signal<AssetLogRow[] | null>(null);
-  protected readonly failed = signal(false);
   protected readonly assets = signal<Asset[]>([]);
   protected readonly people = signal<Custodian[]>([]);
   protected readonly picked = signal('');
@@ -136,6 +155,26 @@ export class AssetReassignmentPage {
   protected readonly employee = signal('');
 
   private readonly byId = computed(() => new Map(this.assets().map((a) => [a.id, a])));
+
+  protected readonly history = toSignal(toObservable(computed(() => ({
+    reload: this.reload(),
+    from: this.from() || undefined,
+    to: this.to() || undefined,
+    employee_id: this.employee() || undefined,
+  }))).pipe(
+    switchMap(({ from, to, employee_id }) => this.api.log({ from, to, employee_id }).pipe(
+      map((result) => ({ ...result, failed: false })),
+      startWith(LOADING),
+      catchError(() => of({ ...LOADING, failed: true })),
+    )),
+  ), { initialValue: LOADING });
+
+  protected readonly matchingMovements = computed(() =>
+    (this.history().activity ?? []).reduce(
+      (sum, day) => sum + day.issued + day.transferred + day.returned,
+      0,
+    ),
+  );
 
   protected readonly columns: Column<AssetLogRow>[] = [
     { label: 'Date', value: (r) => fmt.date(r.turned_over_on) },
@@ -148,21 +187,12 @@ export class AssetReassignmentPage {
   ];
 
   constructor() {
-    this.loadLog();
     this.loadAssets();
     this.api.custodians().subscribe((rows) => this.people.set(rows));
   }
 
   protected loadLog(): void {
-    this.failed.set(false);
-    this.log.set(null);
-    this.api
-      .log({
-        from: this.from() || undefined,
-        to: this.to() || undefined,
-        employee_id: this.employee() || undefined,
-      })
-      .subscribe({ next: (rows) => this.log.set(rows), error: () => this.failed.set(true) });
+    this.reload.update((value) => value + 1);
   }
 
   private loadAssets(): void {
@@ -171,21 +201,6 @@ export class AssetReassignmentPage {
     this.api
       .list({ per_page: 100, status: ['assigned', 'available', 'maintenance'] })
       .subscribe((res) => this.assets.set(res.data));
-  }
-
-  protected setFrom(value: string): void {
-    this.from.set(value);
-    this.loadLog();
-  }
-
-  protected setTo(value: string): void {
-    this.to.set(value);
-    this.loadLog();
-  }
-
-  protected setEmployee(value: string): void {
-    this.employee.set(value);
-    this.loadLog();
   }
 
   protected start(): void {

@@ -202,6 +202,9 @@ export function MorePage({ title }: { title?: string }) {
                     is assigned by the API on every hand-off, so it said "proof"
                     for runs that had none.
                   */}
+                  {l.end_odometer_km != null ? (
+                    <Text style={styles.rowSub}>After-trip odometer {fmt.km(l.end_odometer_km)}</Text>
+                  ) : null}
                   <View style={styles.podRow}>
                     <Icon
                       name={l.pod_image_url ? 'check' : needsPhoto ? 'camera' : 'close'}

@@ -16,6 +16,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 
 import { IdentityService } from '../../services/identity/identity.service';
@@ -23,6 +24,7 @@ import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { FinancialChart } from '../../shared/financial-chart';
 import { ReportPeriodPicker, ReportRange } from '../../shared/report-period-picker';
+import { CashFlowBankAccountCard } from '../cash-flow/cash-flow-bank-account-card';
 import { ShareRegister, ShareholderDashboard, Shareholding } from './shareholder-dashboard.model';
 
 @Component({
@@ -30,6 +32,7 @@ import { ShareRegister, ShareholderDashboard, Shareholding } from './shareholder
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     Card,
+    CashFlowBankAccountCard,
     CurrencyPipe,
     DatePipe,
     DecimalPipe,
@@ -38,6 +41,7 @@ import { ShareRegister, ShareholderDashboard, Shareholding } from './shareholder
     NgTemplateOutlet,
     PercentPipe,
     ReportPeriodPicker,
+    RouterLink,
   ],
   templateUrl: './overview.page.html',
   styleUrls: ['../../shared/report-controls.css', './overview.page.css'],
@@ -88,11 +92,11 @@ export class OverviewPage {
         detail: 'Direct costs and operating expenses',
       },
       {
-        label: 'Gross profit',
-        value: income.gross_profit_cents,
-        previous: previous.gross_profit_cents,
-        margin: income.gross_margin_pct,
-        detail: 'After cost of services',
+        label: 'Receivables',
+        opensReceivables: true,
+        value: report.receivables_cents,
+        previous: previous.receivables_cents,
+        detail: 'Outstanding at period end',
       },
       {
         label: 'Net income',
@@ -104,7 +108,7 @@ export class OverviewPage {
     ];
   });
 
-  protected readonly comparisonLabels = ['Revenue', 'Expenses', 'Gross profit', 'Net income'];
+  protected readonly comparisonLabels = ['Revenue', 'Expenses', 'Receivables', 'Net income'];
   protected readonly comparisonSeries = computed(() => [
     { label: 'Selected period', values: this.metrics().map((metric) => metric.value) },
     { label: 'Previous period', values: this.metrics().map((metric) => metric.previous) },

@@ -7,7 +7,6 @@ namespace App\Domain\Billing\Services;
 use App\Domain\Billing\Models\BillingFuelReview;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Support\BillingCutoff;
-use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Trip\Services\TripService;
@@ -27,17 +26,9 @@ class BillingFuel
 
     public function invoices(array $cutoff): Builder
     {
-        $from = CarbonImmutable::parse($cutoff['start'], BillingCutoff::TIMEZONE)->utc();
-        $until = CarbonImmutable::parse($cutoff['end'], BillingCutoff::TIMEZONE)->addDay()->utc();
-
-        return Invoice::query()->where('direction', InvoiceDirection::Receivable->value)->whereNull('billed_at')
+        return BillingCutoff::receivables($cutoff)->whereNull('billed_at')
             ->whereIn('status', [StatusValue::Pending->value, StatusValue::Overdue->value])
-            ->whereDoesntHave('allocations')
-            ->whereHas('trip', fn ($trip) => $trip->where(fn ($dates) => $dates
-                ->whereHas('deliveryLog', fn ($log) => $log->where('delivered_at', '>=', $from)->where('delivered_at', '<', $until))
-                ->orWhere(fn ($fallback) => $fallback
-                    ->whereDoesntHave('deliveryLog', fn ($log) => $log->whereNotNull('delivered_at'))
-                    ->where('scheduled_at', '>=', $from)->where('scheduled_at', '<', $until))));
+            ->whereDoesntHave('allocations');
     }
 
     /** @param array<string, mixed> $attributes */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Payroll\Services;
 
 use App\Domain\Hr\Models\Employee;
+use App\Domain\Payroll\Models\MartLoanTransition;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\PayRunLine;
 use App\Domain\Payroll\Models\StoreCredit;
@@ -71,7 +72,7 @@ class StoreCreditService
         $rows = StoreCredit::query()
             ->whereIn('employee_id', $employeeIds)
             ->where(fn ($query) => $query
-                ->where('kind', StoreCreditKind::Payment->value)
+                ->where('kind', '!=', StoreCreditKind::Charge->value)
                 ->orWhereDate('charged_on', '<=', $asOf))
             ->when($ownLines !== [], fn ($query) => $query->where(fn ($inner) => $inner
                 ->whereNull('pay_run_line_id')
@@ -112,6 +113,22 @@ class StoreCreditService
         return min(max(0, $balanceCents), intdiv(max(0, $payBeforeStoreCents), 2));
     }
 
+    /** @param list<string> $employeeIds */
+    public function balancesForApproval(array $employeeIds, string $cutoff): array
+    {
+        $balances = array_fill_keys($employeeIds, 0);
+        $entries = StoreCredit::query()->whereIn('employee_id', $employeeIds)
+            ->where(fn ($query) => $query->where('kind', '!=', StoreCreditKind::Charge->value)
+                ->orWhereDate('charged_on', '<=', $cutoff))
+            ->orderBy('id')->lockForUpdate()->get(['employee_id', 'kind', 'amount_cents']);
+
+        foreach ($entries as $entry) {
+            $balances[$entry->employee_id] += $entry->signedCents();
+        }
+
+        return array_map(static fn (int $balance): int => max(0, $balance), $balances);
+    }
+
     /** @param Collection<int, PayRunLine>|SupportCollection<int, PayRunLine> $lines */
     public function settle($lines, Carbon $paidOn): void
     {
@@ -140,31 +157,58 @@ class StoreCreditService
     /** @param array<string, mixed> $attributes */
     public function record(Employee $employee, array $attributes, ?int $userId = null): StoreCredit
     {
-        return StoreCredit::create([
-            'employee_id' => $employee->getKey(),
-            'kind' => $attributes['kind'] ?? StoreCreditKind::Charge->value,
-            'amount_cents' => (int) ($attributes['amount_cents'] ?? 0),
-            'description' => $attributes['description'] ?? null,
-            'outlet' => $attributes['outlet'] ?? null,
-            'charged_on' => $attributes['charged_on'] ?? now()->toDateString(),
-            'notes' => $attributes['notes'] ?? null,
-            'recorded_by' => $userId,
-            'emart_checkout_key' => $attributes['emart_checkout_key'] ?? null,
-            'emart_receipt' => $attributes['emart_receipt'] ?? null,
-        ])->refresh();
+        return DB::transaction(function () use ($employee, $attributes, $userId): StoreCredit {
+            $this->lockEmployees([$employee->getKey()]);
+
+            return StoreCredit::create([
+                'employee_id' => $employee->getKey(),
+                'kind' => $attributes['kind'] ?? StoreCreditKind::Charge->value,
+                'amount_cents' => (int) ($attributes['amount_cents'] ?? 0),
+                'description' => $attributes['description'] ?? null,
+                'outlet' => $attributes['outlet'] ?? null,
+                'charged_on' => $attributes['charged_on'] ?? now()->toDateString(),
+                'notes' => $attributes['notes'] ?? null,
+                'recorded_by' => $userId,
+                'emart_checkout_key' => $attributes['emart_checkout_key'] ?? null,
+                'emart_receipt' => $attributes['emart_receipt'] ?? null,
+            ])->refresh();
+        }, 3);
     }
 
     public function forget(StoreCredit $row): void
     {
-        abort_if($row->emart_checkout_key !== null, 422, 'This is an eMart receipt. Record any credit in the employee’s ledger.');
+        DB::transaction(function () use ($row): void {
+            $this->lockEmployees([$row->employee_id]);
+            abort_if($row->emart_checkout_key !== null, 422, 'This is an eMart receipt. Record any credit in the employee’s ledger.');
+            abort_if($row->mart_loan_transition_id !== null, 422, 'A completed loan transfer cannot be removed from the ledger.');
+            abort_if($row->isFromPayroll(), 422, 'This came off a payslip, so it cannot be removed here. Add a correcting charge instead.');
+            $includedInTransfer = StoreCredit::query()->forEmployee($row->employee_id)
+                ->where('kind', StoreCreditKind::LoanTransfer->value)
+                ->where('created_at', '>=', $row->created_at)
+                ->when($row->isCharge(), fn ($query) => $query->whereDate('charged_on', '>=', $row->charged_on))
+                ->exists();
+            abort_if($includedInTransfer, 422, 'This entry is part of a completed Mart transfer. Use a correcting entry to preserve the history.');
+            $row->delete();
+        }, 3);
+    }
 
-        abort_if(
-            $row->isFromPayroll(),
-            422,
-            'This came off a payslip, so it cannot be removed here. Add a correcting charge instead.',
-        );
+    /** @param list<string> $employeeIds */
+    public function lockEmployees(array $employeeIds): void
+    {
+        Employee::withTrashed()->whereKey($employeeIds)->orderBy('id')->lockForUpdate()->get(['id']);
+    }
 
-        $row->delete();
+    public function transferToLoan(MartLoanTransition $transition, string $cutoff): void
+    {
+        StoreCredit::create([
+            'employee_id' => $transition->employee_id,
+            'mart_loan_transition_id' => $transition->id,
+            'kind' => StoreCreditKind::LoanTransfer,
+            'amount_cents' => $transition->principal_cents,
+            'description' => 'Mart Utang transferred to payroll loan',
+            'recorded_by' => $transition->recorded_by,
+            'charged_on' => $cutoff,
+        ]);
     }
 
     /** @return Collection<int, StoreCredit> */

@@ -9,6 +9,7 @@ use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->seed(PermissionSeeder::class);
@@ -59,6 +60,7 @@ describe('the groups', function (): void {
             'Administration',
             'Coop',
             'Development',
+            'Treasury',
         ]);
     });
 
@@ -93,6 +95,19 @@ describe('the numbering', function (): void {
 });
 
 describe('what the rows point at', function (): void {
+    it('separates the Treasury links and preserves the existing menu assignment for approvers', function (): void {
+        $migration = require database_path('migrations/2026_12_17_000400_separate_treasury_budget_navigation.php');
+        $migration->down();
+        $manager = User::factory()->create(['role' => 'general-manager']);
+        DB::table('user_modules')->insert(['user_id' => $manager->id, 'nav_key' => 'budget-requisitions']);
+
+        $migration->up();
+
+        $this->actingAs($manager)->getJson('/api/v1/navigation')->assertOk()
+            ->assertJsonPath('data.0.label', 'Budget Requests')->assertJsonPath('data.0.group', 'Treasury')
+            ->assertJsonPath('data.1.label', 'Budget Approvals')->assertJsonPath('data.1.group', 'Treasury');
+    });
+
     it('adds a dedicated Quotations link beside the Rate Card', function (): void {
         $migration = require database_path('migrations/2026_12_07_000500_add_quotations_sidebar_item.php');
         $migration->down();

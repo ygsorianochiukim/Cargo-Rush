@@ -5,6 +5,8 @@ import { ApiService } from '../shared/api.service';
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 import {
   Trip,
+  TripAnalysis,
+  TripAnalysisDraft,
   TripConfirmPayload,
   TripCosts,
   TripHistoryEntry,
@@ -62,6 +64,10 @@ export class TripService {
 
   create(payload: TripPayload): Observable<Trip> {
     return this.api.post<Trip>('trips', payload);
+  }
+
+  analyze(draft: TripAnalysisDraft, includeAi = true): Observable<TripAnalysis> {
+    return this.api.post<TripAnalysis>('trips/analyze', { ...draft, include_ai: includeAi });
   }
 
   update(id: string, payload: Partial<TripPayload>): Observable<Trip> {

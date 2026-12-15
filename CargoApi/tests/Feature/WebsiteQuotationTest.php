@@ -115,3 +115,51 @@ it('leaves estimates and routes outside coverage for review and rejects expired 
     ], $this->headers)->assertGone();
     expect($this->transport->messages())->toBeEmpty();
 });
+
+it('publishes available vehicle classes and prices the class in the matching distance zone without a mailer', function (): void {
+    config(['services.marketing.website_quotation_mailer' => null]);
+    PricingZone::where('code', 'REG')->update(['min_km' => 335, 'max_km' => 400]);
+    $this->postJson($this->url.'quotation-catalog')->assertForbidden();
+    $catalog = $this->postJson($this->url.'quotation-catalog', [], $this->headers)
+        ->assertOk()->assertJsonCount(3, 'data.vehicles')->json('data.vehicles');
+    $box = collect($catalog)->firstWhere('label', 'Box truck / 28 CBM');
+    expect($box)->not->toHaveKey('plate');
+
+    $request = [
+        ...$this->shipment, 'distance_m' => 334_099,
+        'truck_category_id' => $box['truck_category_id'], 'truck_size_id' => $box['truck_size_id'],
+    ];
+    $this->postJson($this->url.'quotation-estimate', $request)->assertForbidden();
+    $this->postJson($this->url.'quotation-estimate', $request, $this->headers)->assertOk()
+        ->assertJsonPath('data.option.label', 'Box truck / 28 CBM')
+        ->assertJsonPath('data.option.zone_name', 'Regional')
+        ->assertJsonPath('data.option.pricing_km', 335)
+        ->assertJsonPath('data.option.total_cents', 448_000);
+    $this->postJson($this->url.'quotation-estimate', [...$request, 'distance_m' => 334_000], $this->headers)
+        ->assertOk()->assertJsonPath('data.option', null);
+    $this->postJson($this->url.'quotation-estimate', [...$request, 'weight_kg' => 4001], $this->headers)
+        ->assertOk()->assertJsonPath('data.option', null);
+    Http::assertNothingSent();
+    expect($this->transport->messages())->toBeEmpty();
+});
+
+it('estimates the total multi-stop distance without cargo volume and checks intermediate coverage', function (): void {
+    PricingZone::where('code', 'REG')->update(['min_km' => 335, 'max_km' => 400]);
+    $request = [
+        ...$this->shipment,
+        'distance_m' => 334_099,
+        'intermediate_stops' => [['lat' => 8.40, 'lng' => 124.72], ['lat' => 8.37, 'lng' => 124.77]],
+    ];
+    unset($request['volume_cbm']);
+    $this->postJson($this->url.'quotation-estimate', $request, $this->headers)->assertOk()
+        ->assertJsonPath('data.option.label', 'Box truck / 28 CBM')
+        ->assertJsonPath('data.option.pricing_km', 335)
+        ->assertJsonPath('data.option.total_cents', 448_000);
+
+    $this->postJson($this->url.'quotation-estimate', [
+        ...$request, 'intermediate_stops' => [['lat' => 14, 'lng' => 121]],
+    ], $this->headers)->assertOk()->assertJsonPath('data.option', null);
+    $this->postJson($this->url.'quotation-estimate', [
+        ...$request, 'intermediate_stops' => [['lat' => 9]],
+    ], $this->headers)->assertUnprocessable();
+});

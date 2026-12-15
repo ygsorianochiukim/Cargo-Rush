@@ -12,10 +12,12 @@ use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Marketing\Models\MarketingPlan;
 use App\Domain\Marketing\Models\MarketingProfile;
+use App\Domain\Marketing\Services\MarketingImages;
 use App\Domain\Marketing\Services\MarketingLeadTracking;
 use App\Domain\Marketing\Services\PhilippinesTrends;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
 use App\Domain\Tenancy\Support\Tenant;
+use Carbon\CarbonImmutable;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
@@ -52,6 +54,122 @@ beforeEach(function (): void {
         'cta' => 'Ask us for a quote.',
         'visual_brief' => 'Film a truck being loaded.',
     ];
+});
+
+it('schedules separate morning and afternoon drafts across five days', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-12-04 20:00', 'Asia/Manila'));
+    Storage::fake('local');
+    config(['services.marketing.facebook_test_company_id' => null]);
+    $page = '1234567890';
+    $channel = '123456789012345678';
+    $reviewer = '222222222222222222';
+    MarketingProfile::query()->create([
+        'brand' => $this->brand, 'discord_channel_id' => $channel,
+        'facebook_test_page_id' => $page, 'facebook_test_page_token' => 'test-page-token',
+        'discord_reviewer_id' => $reviewer, 'publish_time' => '09:00',
+    ]);
+    AssistantSetting::query()->create(['llm_provider' => 'openai', 'llm_api_key' => 'test-key', 'discord_token' => 'test-discord']);
+    $this->mock(MarketingImages::class, function ($images): void {
+        $images->shouldReceive('available')->once()->andReturnTrue();
+        $images->shouldReceive('generate')->times(10)->andReturnUsing(function ($company, $plan, MarketingDraft $draft): void {
+            $path = "marketing/slot-{$draft->plan_day}.jpg";
+            Storage::disk('local')->put($path, 'test image');
+            $draft->forceFill(['image_path' => $path])->saveOrFail();
+        });
+        $images->shouldReceive('ensureCurrentBranding')->times(10);
+    });
+    $response = fn (string $period): array => ['choices' => [['message' => ['content' => json_encode([
+        'drafts' => array_map(fn (int $day): array => [...$this->draftContent, 'topic' => "{$period} {$day}"], range(1, 5)),
+    ])]]]];
+    $discord = 'https://discord.com/api/v10/channels/'.$channel.'/messages';
+    $messages = Http::sequence();
+    foreach (range(10, 19) as $slot) {
+        if ($slot === 15) {
+            $messages->push([], 429, ['Retry-After' => '0.25']);
+        }
+        $messages->push(['id' => '1234567890123456'.$slot]);
+    }
+    Http::preventStrayRequests();
+    Http::fake([
+        PhilippinesTrends::RSS => Http::response('<rss><channel></channel></rss>'),
+        PhilippinesTrends::LOGISTICS_RSS => Http::response('<rss><channel></channel></rss>'),
+        'https://api.openai.com/v1/chat/completions' => Http::sequence()->push($response('Morning'))->push($response('Afternoon')),
+        $discord => $messages,
+    ]);
+
+    $settings = ['page_id' => $page, 'reviewer_id' => $reviewer];
+    $this->putJson('/api/v1/marketing/plans/publishing', [...$settings, 'second_publish_time' => '11:00'])
+        ->assertUnprocessable()->assertJsonValidationErrors('second_publish_time');
+    $this->putJson('/api/v1/marketing/plans/publishing', [...$settings, 'second_publish_time' => '15:00'])
+        ->assertOk()->assertJsonPath('data.second_publish_time', '15:00');
+    $this->putJson('/api/v1/marketing/plans/publishing', $settings)
+        ->assertOk()->assertJsonPath('data.second_publish_time', '15:00');
+
+    $this->postJson('/api/v1/marketing/plans', ['daily_topics' => ['Load safety', null, null, null, null]])
+        ->assertAccepted()->assertJsonPath('data.discord_status', 'sent')->assertJsonCount(10, 'data.drafts');
+    $drafts = MarketingDraft::query()->orderBy('plan_day')->get();
+    expect($drafts->pluck('review_status')->unique()->all())->toBe(['pending'])
+        ->and($drafts[0]->topic)->toBe('Load safety')
+        ->and($drafts[1]->topic)->toBe('Afternoon 1')
+        ->and($drafts[0]->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-05 09:00')
+        ->and($drafts[1]->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-05 15:00')
+        ->and($drafts[9]->publish_at->setTimezone('Asia/Manila')->format('Y-m-d H:i'))->toBe('2026-12-09 15:00');
+    Http::assertSent(fn (Request $request): bool => $request->url() === $discord
+        && str_contains($request->body(), 'Day 5 afternoon') && str_contains($request->body(), "marketing:{$drafts[9]->id}:1:confirm"));
+    $this->putJson('/api/v1/marketing/plans/publishing', [...$settings, 'second_publish_time' => null])
+        ->assertOk()->assertJsonPath('data.second_publish_time', null);
+    expect($drafts[9]->fresh()->publish_at->setTimezone('Asia/Manila')->format('H:i'))->toBe('15:00');
+});
+
+it('generates an afternoon draft for each day without Facebook and retries only the unsent Discord group', function (): void {
+    Storage::fake('local');
+    config(['services.marketing.facebook_test_company_id' => null]);
+    $channel = '123456789012345678';
+    MarketingProfile::query()->create(['brand' => $this->brand, 'discord_channel_id' => $channel]);
+    AssistantSetting::query()->create(['llm_provider' => 'openai', 'llm_api_key' => 'test-key', 'discord_token' => 'test-discord']);
+    $this->mock(MarketingImages::class, function ($images): void {
+        $images->shouldReceive('available')->once()->andReturnTrue();
+        $images->shouldReceive('generate')->times(10)->andReturnUsing(function ($company, $plan, MarketingDraft $draft): void {
+            $path = "marketing/slot-{$draft->plan_day}.jpg";
+            Storage::disk('local')->put($path, 'test image');
+            $draft->forceFill(['image_path' => $path])->saveOrFail();
+        });
+        $images->shouldReceive('ensureCurrentBranding')->times(15);
+    });
+    $response = fn (string $period): array => ['choices' => [['message' => ['content' => json_encode([
+        'drafts' => array_map(fn (int $day): array => [...$this->draftContent, 'topic' => "{$period} {$day}"], range(1, 5)),
+    ])]]]];
+    $discord = 'https://discord.com/api/v10/channels/'.$channel.'/messages';
+    Http::preventStrayRequests();
+    Http::fake([
+        PhilippinesTrends::RSS => Http::response('<rss><channel></channel></rss>'),
+        PhilippinesTrends::LOGISTICS_RSS => Http::response('<rss><channel></channel></rss>'),
+        'https://api.openai.com/v1/chat/completions' => Http::sequence()->push($response('Morning'))->push($response('Afternoon')),
+        $discord => Http::sequence()->push(['id' => '123456789012345610'])->push([], 500)->push(['id' => '123456789012345611']),
+    ]);
+
+    $planId = $this->postJson('/api/v1/marketing/plans', [
+        'include_afternoon' => true,
+        'daily_topics' => ['Truck size guide', null, null, null, null],
+        'afternoon_topics' => ['Cagayan de Oro delivery quotes', null, null, null, null],
+    ])->assertAccepted()
+        ->assertJsonPath('data.include_afternoon', true)
+        ->assertJsonPath('data.discord_status', 'failed')
+        ->assertJsonPath('data.first_publish_at', null)
+        ->assertJsonPath('data.second_publish_at', null)
+        ->assertJsonCount(10, 'data.drafts')->json('data.id');
+    $drafts = MarketingDraft::query()->orderBy('plan_day')->get();
+    expect($drafts[0]->topic)->toBe('Truck size guide')
+        ->and($drafts[1]->topic)->toBe('Cagayan de Oro delivery quotes')
+        ->and($drafts->pluck('publish_at')->unique()->all())->toBe([null])
+        ->and($drafts->pluck('review_status')->unique()->all())->toBe([null]);
+
+    $this->postJson('/api/v1/marketing/plans/'.$planId.'/discord')
+        ->assertAccepted()->assertJsonPath('data.discord_status', 'sent');
+    $messages = Http::recorded(fn (Request $request): bool => $request->url() === $discord)->values();
+    expect($messages)->toHaveCount(3)
+        ->and($messages[0][0]->body())->toContain('Day 5 morning')
+        ->and($messages[2][0]->body())->toContain('Day 5 afternoon');
 });
 
 it('creates a branded hiring draft from an active position in the current company', function (): void {

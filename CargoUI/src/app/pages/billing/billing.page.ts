@@ -333,10 +333,31 @@ export class BillingPage {
 
     return [...groups].map(([format, ids]) => ({
       format, ids,
-      label: groups.size > 1 ? (format === 'billing-sheet' ? 'billing sheets' : 'invoice PDFs')
-        : selected.length ? 'selected' : target === 'none' ? 'listed invoices' : 'cutoff',
+      label: groups.size === 1 && selected.length ? 'selected'
+        : groups.size === 1 && target === 'none' ? 'listed invoices'
+        : format === 'billing-sheet' ? 'billing sheets' : 'invoice PDFs',
     }));
   });
+
+  protected downloadCutoff(): void {
+    if (!this.cutoffNavigation().schedule || this.reprinting() || this.updating()) return;
+
+    const cutoff = this.selectedCutoff();
+    this.reprinting.set(true);
+    this.actionError.set(null);
+    this.billingApi.downloadCutoff(cutoff).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: (response) => {
+        saveDownload(response, `billing-cutoff-${cutoff}.pdf`);
+        this.reprinting.set(false);
+      },
+      error: ({ status }) => {
+        this.reprinting.set(false);
+        this.actionError.set(status === 404
+          ? 'There are no active trip invoices for this cutoff.'
+          : 'Could not prepare the billing cutoff PDF. Refresh billing and try again.');
+      },
+    });
+  }
 
   protected reprint(ids: string[], format: InvoiceReprintFormat, mode: FileDelivery): void {
     if (!ids.length || this.reprinting() || this.updating()) return;
@@ -454,7 +475,7 @@ export class BillingPage {
       value: (i) => i.customer,
       sub: (i) => (i.direction === 'receivable' ? 'Receivable' : 'Payable'),
     },
-    { label: 'Trip', kind: 'muted', value: (i) => i.trip_reference },
+    { label: 'Trip', kind: 'muted', value: (i) => i.trip_reference, sub: (i) => i.trip_fuel_paid_by_owner ? 'KFuel paid by owner' : null },
     { label: 'Zone', value: (i) => i.trip_zone?.code ?? null, sub: (i) => i.trip_zone?.name ?? null },
     ...(this.selectedCutoff() === 'all' ? this.cutoffColumns : []),
     { label: 'Issued', kind: 'num', value: (i) => fmt.date(i.issued_at), date: (i) => i.issued_at },

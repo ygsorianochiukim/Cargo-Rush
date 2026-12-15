@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Domain\Pricing\Requests;
 
+use App\Domain\Pricing\Repositories\PricingZoneRepository;
 use App\Domain\Shared\Http\Requests\ApiFormRequest;
 use App\Domain\Tenancy\Support\Tenant;
+use Closure;
 use Illuminate\Validation\Rule;
 
 class QuotePreviewRequest extends ApiFormRequest
@@ -44,18 +46,14 @@ class QuotePreviewRequest extends ApiFormRequest
             ],
 
             'pricing_zone_id' => [
-                'nullable', 'string',
-                Rule::exists('pricing_zones', 'id')
-                    ->where('company_id', app(Tenant::class)->id())
-                    ->where(fn ($query) => $query->whereNull('truck_category_id')->orWhere('truck_category_id', $category))
-                    ->whereNull('deleted_at'),
+                'bail', 'nullable', 'string',
+                function (string $attribute, string $id, Closure $fail) use ($category): void {
+                    if (! app(PricingZoneRepository::class)->compatible($category)->whereKey($id)->exists()) {
+                        $fail('Choose a pricing zone for the selected truck class.');
+                    }
+                },
             ],
         ];
-    }
-
-    public function messages(): array
-    {
-        return ['pricing_zone_id.exists' => 'Choose a pricing zone for the selected truck class.'];
     }
 
     public function distanceMetres(): int

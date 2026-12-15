@@ -48,6 +48,7 @@ class InvoiceResource extends ApiResource
             'trip_reference' => $trip?->reference,
             'trip_zone' => $zone === null ? null : ['code' => $zone->code, 'name' => $zone->name],
             'trip_diesel_price_cents' => $trip?->diesel_price_cents,
+            'trip_fuel_paid_by_owner' => (bool) $trip?->deliveryLog?->fuel_paid_by_owner,
             'billing_cutoff' => BillingCutoff::forInvoice($this->resource),
             'billing_status' => $this->tripBillingStatus(),
             'direction' => $this->direction->value,

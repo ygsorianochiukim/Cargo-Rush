@@ -9,6 +9,7 @@ use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Trip\Models\Trip;
 use Database\Seeders\NavigationSeeder;
+use Illuminate\Support\Carbon;
 
 beforeEach(function (): void {
     $this->seed(NavigationSeeder::class);
@@ -171,6 +172,7 @@ describe('quoting from a band', function (): void {
             ->assertJsonPath('data.drops.charge_cents', 0);
         ($this->quote)([...$trip, 'drop_count' => 3])->assertOk()
             ->assertJsonPath('data.card_cents', 416_500)
+            ->assertJsonPath('data.trip_rate_cents', 416_500)
             ->assertJsonPath('data.fuel_adjustment_cents', 0)
             ->assertJsonPath('data.drops.additional_count', 2)
             ->assertJsonPath('data.drops.rate_cents', 25_000)
@@ -356,6 +358,23 @@ describe('diesel, the way the table states it', function (): void {
         ($this->diesel)(9_000, ['effective_on' => now()->addWeek()->toDateString()])->assertCreated();
 
         expect(($this->quote)(['distance_km' => 20])->json('data.fuel_surcharge_cents'))->toBe(0);
+    });
+
+    it('shows the fuel-adjusted rate using the effective date in the Philippines', function (): void {
+        $this->travelTo(Carbon::parse('2026-12-14 16:05:00', 'UTC'));
+
+        ($this->diesel)(6_500, ['effective_on' => '2026-12-14'])->assertCreated();
+        ($this->diesel)(9_100, ['effective_on' => '2026-12-16'])->assertCreated();
+        $payload = ['distance_km' => 20];
+        ($this->quote)($payload)->assertOk()
+            ->assertJsonPath('data.diesel.effective_on', '2026-12-14')
+            ->assertJsonPath('data.trip_rate_cents', 447_300);
+
+        ($this->diesel)(8_400)->assertCreated()->assertJsonPath('data.effective_on', '2026-12-15');
+        ($this->quote)($payload)->assertOk()
+            ->assertJsonPath('data.diesel.effective_on', '2026-12-15')
+            ->assertJsonPath('data.trip_rate_cents', 473_900)
+            ->assertJsonPath('data.cents', 473_900);
     });
 
     it('corrects the day rather than storing two prices for it', function (): void {

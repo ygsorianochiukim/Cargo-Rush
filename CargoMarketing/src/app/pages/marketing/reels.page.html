@@ -85,7 +85,15 @@
                 <div class="bar">
                   <label>Background
                     <select [name]="'visual-' + i" [(ngModel)]="scene.visual">
+                      @for (photo of current.photos ?? []; track $index) {
+                        <option [value]="'photo-' + ($index + 1)">Photo {{ $index + 1 }} · {{ photo }}</option>
+                      }
                       @for (visual of visuals; track visual.id) { <option [value]="visual.id">{{ visual.label }}</option> }
+                    </select>
+                  </label>
+                  <label>Photo motion
+                    <select [name]="'motion-' + i" [(ngModel)]="scene.motion">
+                      @for (motion of motions; track motion.id) { <option [value]="motion.id">{{ motion.label }}</option> }
                     </select>
                   </label>
                   <button type="button" class="secondary" [disabled]="scenes.length <= 3" (click)="removeScene(i)">Remove scene</button>
@@ -102,7 +110,7 @@
           </form>
         } @else if (pending()) {
           <p role="status">{{ labels[current.status] }}. This page checks for the preview automatically.</p>
-        } @else if (current.status === 'script_approved' || current.status === 'render_failed' || replacingNarration()) {
+        } @else if (current.status === 'script_approved' || current.status === 'render_failed' || rerendering()) {
           <h3>Render video</h3>
           @if (current.failure_reason) { <p class="error" role="alert">{{ current.failure_reason }}</p> }
           @if (index()?.renderer_available === false) {
@@ -110,10 +118,16 @@
           }
           <form (ngSubmit)="render(current)">
             <label class="check">
+              <input type="checkbox" name="music" [(ngModel)]="withMusic" [disabled]="working()" />
+              Add instrumental background music
+            </label>
+            <label class="check">
               <input type="checkbox" name="narration" [(ngModel)]="withNarration" (ngModelChange)="resetNarration()" [disabled]="working()" />
               Add my recorded narration
             </label>
-            @if (withNarration) { <p class="muted">Upload one audio file per scene, up to 15 seconds and 5 MB each.</p> }
+            @if (withNarration) {
+              <p class="muted">Upload one audio file per scene, up to 15 seconds and 5 MB each. Background music plays quietly under narration.</p>
+            }
             @for (scene of scenes; track $index; let i = $index) {
               <div class="scene">
                 <p>{{ i + 1 }}. {{ scene.caption }}</p>
@@ -126,12 +140,14 @@
               </div>
             }
             <div class="actions">
-              @if (replacingNarration()) {
-                <button class="secondary" type="button" (click)="replacingNarration.set(false)">Back to preview</button>
+              @if (rerendering()) {
+                <button class="secondary" type="button" [disabled]="working()" (click)="rerendering.set(false)">
+                  {{ current.status === 'approved' ? 'Back to approved video' : 'Back to preview' }}
+                </button>
               }
-              <button type="button" class="secondary" [disabled]="working()" (click)="editScript(current)">Edit script</button>
+              <button type="button" class="secondary" [disabled]="working()" (click)="editScript(current)">Edit script and motion</button>
               <button class="primary" [disabled]="working() || index()?.renderer_available === false || (withNarration && narration.includes(null))">
-                {{ withNarration ? 'Render with narration' : 'Render silent preview' }}
+                Render preview
               </button>
             </div>
           </form>
@@ -145,8 +161,8 @@
             <button class="secondary" type="button" (click)="loadPreview(current)">Reload preview</button>
           }
           <div class="actions">
-            <button class="secondary" type="button" [disabled]="working()" (click)="editScript(current)">Edit script</button>
-            <button class="secondary" type="button" [disabled]="working()" (click)="replacingNarration.set(true)">Replace narration or rerender</button>
+            <button class="secondary" type="button" [disabled]="working()" (click)="editScript(current)">Edit script and motion</button>
+            <button class="secondary" type="button" [disabled]="working()" (click)="rerendering.set(true)">Change audio</button>
             <button class="primary" type="button" [disabled]="working() || !previewUrl()" (click)="approveVideo(current)">Approve final video</button>
           </div>
         } @else {
@@ -160,14 +176,44 @@
             <video [src]="url" controls playsinline preload="metadata" aria-label="Approved reel"></video>
           }
           @if (current.status === 'approved') {
+            <button class="secondary" type="button" [disabled]="working()" (click)="rerendering.set(true)">Edit video</button>
+            <h3>Publish to Facebook</h3>
+            @if (current.failure_reason) { <p class="error" role="alert">{{ current.failure_reason }}</p> }
+            @if (index()?.facebook_page_id; as pageId) {
+              @if (confirmingFacebook()) {
+                <form (ngSubmit)="postFacebook(current, pageId)">
+                  <p class="muted">This will publish the approved video as a reel on Facebook Page {{ pageId }}.</p>
+                  <label>Facebook caption (optional)
+                    <textarea name="facebookCaption" rows="3" maxlength="2200" [(ngModel)]="facebookCaption"></textarea>
+                  </label>
+                  <div class="actions">
+                    <button class="primary" type="submit" [disabled]="working()">Publish reel now</button>
+                    <button class="secondary" type="button" [disabled]="working()" (click)="confirmingFacebook.set(false)">Cancel</button>
+                  </div>
+                </form>
+              } @else {
+                <button class="primary" type="button" [disabled]="working()" (click)="prepareFacebook(current)">Post to Facebook</button>
+              }
+            } @else {
+              <p class="muted">Connect a Facebook Page in <a routerLink="/marketing/publishing">Publishing settings</a> to post from Reel Studio.</p>
+            }
             <form #publishForm="ngForm" (ngSubmit)="markPublished(current)">
-              <h3>Record publication</h3>
+              <h3>Record a manual post</h3>
               <p class="muted">Post the downloaded video, then log it here to start the seven-day review.</p>
               <label>Post link (optional)
                 <input type="url" name="publishedUrl" maxlength="500" [(ngModel)]="publishedUrl" />
               </label>
               <button class="secondary" [disabled]="working() || publishForm.invalid">Mark as published</button>
             </form>
+          } @else if (current.status !== 'published') {
+            <h3>{{ labels[current.status] }}</h3>
+            @if (current.failure_reason) { <p class="error" role="alert">{{ current.failure_reason }}</p> }
+            @if (current.status === 'facebook_processing') {
+              <p class="muted" role="status">Reel Studio checks for confirmation from Facebook.</p>
+              <button class="secondary" type="button" [disabled]="working()" (click)="checkFacebook(current)">Check Facebook status</button>
+            } @else {
+              <p class="muted" role="status">Your approved MP4 is ready to download while Facebook publishing runs.</p>
+            }
           } @else {
             <h3>Seven-day review</h3>
             @if (current.published_url; as link) { <p><a [href]="link" target="_blank" rel="noopener noreferrer">Open published reel</a></p> }
@@ -206,15 +252,29 @@
     } @else {
       <app-card>
         <h2>Start a reel</h2>
-        <p class="muted">Start from a brief or look for ideas in Philippine search trends and logistics headlines.</p>
         @if (index()?.ai_configured === false) {
           <p class="error">Set up an AI provider in <a routerLink="/marketing/publishing">Publishing settings</a> to generate ideas and scripts.</p>
         }
         <form #briefForm="ngForm" (ngSubmit)="generateIdeas()">
-          <label>Brief
+          <label>Creative prompt
             <textarea name="brief" rows="5" maxlength="2000" [required]="!useTrends" [(ngModel)]="brief"
-              placeholder="Describe the audience, topic, and any facts you want the script to use."></textarea>
+              placeholder="For example, make a driver spotlight. Use photo 1 for the introduction and photo 2 when describing the truck."></textarea>
+            <small>Describe the type of reel, the audience, and any facts or details from the photos to use.</small>
           </label>
+          <label>Sample pictures (optional)
+            <input type="file" accept="image/jpeg,image/png,image/webp" multiple [disabled]="working()" (change)="attachPhotos($event)" />
+            <small>Add up to five JPG, PNG, or WebP pictures, 3 MB each. You can choose them as backgrounds in the script.</small>
+          </label>
+          @if (photos.length) {
+            <ol class="photo-list" aria-label="Selected sample pictures">
+              @for (photo of photos; track photo.preview) {
+                <li>
+                  <img [src]="photo.preview" alt="" />
+                  <small>Photo {{ $index + 1 }} · {{ photo.file.name }}</small>
+                </li>
+              }
+            </ol>
+          }
           <label>Reference link (optional)
             <input type="url" name="sourceUrl" maxlength="500" [(ngModel)]="sourceUrl" />
             <small>The link is saved for review. Add any facts you want to use to the brief.</small>

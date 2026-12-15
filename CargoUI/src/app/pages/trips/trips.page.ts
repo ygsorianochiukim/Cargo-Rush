@@ -128,7 +128,7 @@ import { allPages } from '../../services/shared/all-pages';
         [columns]="columns"
         [rows]="rows()"
         [billingCutoff]="cutoffFor"
-        [minWidth]="1100"
+        [minWidth]="1230"
         rowAction="Edit trip"
         [deletable]="true"
         [rowLabel]="tripLabel"
@@ -320,6 +320,21 @@ export class TripsPage {
             : 'No helper',
     },
     { label: 'Vehicle', kind: 'muted', value: (t) => t.vehicle_plate ?? t.trucker_plate },
+    ...((this.canSeeMoney || this.identity.can('trips.manage')) ? [{
+      label: 'Projected fuel',
+      kind: 'num',
+      value: (t) => {
+        const fuel = t.fuel_projection;
+        if (fuel?.cost_cents != null) return fmt.pesos(fuel.cost_cents);
+        return fuel?.litres == null ? null : fmt.litres(fuel.litres);
+      },
+      sub: (t) => {
+        const fuel = t.fuel_projection;
+        if (fuel?.km_per_litre == null) return null;
+        const rate = `${fuel.km_per_litre} km/L`;
+        return fuel.cost_cents != null && fuel.litres != null ? `${fmt.litres(fuel.litres)} · ${rate}` : rate;
+      },
+    }] satisfies Column<Trip>[] : []),
     {
       label: 'Gross',
       kind: 'num',

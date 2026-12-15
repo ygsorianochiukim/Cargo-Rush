@@ -59,6 +59,9 @@
             <p>{{ $issuer?->address ?: '-' }}</p>
             <p><strong>TIN</strong> {{ $issuer?->tin ?: '-' }}</p>
             <h1>{{ $isCargoRush ? 'Billing Invoice - RDC - CDO' : 'Billing Invoice' }}</h1>
+            @if ($first['pending'])
+                <p>Pending billing · For review</p>
+            @endif
         </header>
         <table class="meta"><tr>
             <td>
@@ -102,7 +105,7 @@
                             @endif
                             <td class="center">{{ $loop->first ? $row['zone'] : '' }}</td>
                             <td class="number">{{ $loop->first ? $money($row['rate_cents']) : '' }}</td>
-                            <td>{{ $loop->first ? $row['size'] : '' }}</td>
+                            <td>{{ $loop->first ? $row['size'] : '' }}@if ($loop->first && $row['fuel_paid_by_owner'])<div>KFuel paid by owner</div>@endif</td>
                         </tr>
                     @endforeach
                 @endforeach

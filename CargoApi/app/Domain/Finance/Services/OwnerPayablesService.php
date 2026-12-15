@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Finance\Services;
 
+use App\Domain\Delivery\Models\DeliveryFuelEntry;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Finance\Models\Truck;
@@ -326,6 +327,7 @@ class OwnerPayablesService
                     ->select(['id', 'reference', 'origin', 'destination', 'trip_type', 'vehicle_id', 'price_cents', 'customer_id', 'driver_id', 'pricing_zone_id'])
                     ->with($summarizeByTruck ? ['customer:id,name,vat_treatment'] : [
                         'customer:id,name,vat_treatment', 'driver:id,name', 'helpers:drivers.id,drivers.name', 'pricingZone:id,code',
+                        'deliveryLog:id,trip_id,fuel_paid_by_owner',
                     ]),
                 'settlement:id,kind,status,reference,occurred_on',
             ])
@@ -353,6 +355,7 @@ class OwnerPayablesService
                         'zone' => $entry->trip?->trip_type === 'stock_transfer' ? null : $entry->trip?->pricingZone?->code,
                         'driver' => $entry->trip?->driver?->name,
                         'helpers' => $entry->trip?->helpers->pluck('name')->all() ?? [],
+                        'fuel_paid_by_owner' => (bool) $entry->trip?->deliveryLog?->fuel_paid_by_owner,
                     ]),
                     'price_cents' => $price,
                     'vat_treatment_label' => $entry->trip?->customer?->vatTreatment()->label(),
@@ -507,6 +510,8 @@ class OwnerPayablesService
             ->with([
                 'trip' => static fn ($trip) => $trip->withTrashed()->select(['id', 'reference', 'origin', 'destination']),
                 'paymentSource:id,name,last_four',
+                'fuelEntries' => static fn ($entries) => $entries->where('kind', DeliveryFuelEntry::EXPENSE)
+                    ->select(['id', 'delivery_log_id', 'litres']),
             ])
             ->orderBy('posted_on')
             ->get();
@@ -521,7 +526,8 @@ class OwnerPayablesService
                 'label' => $log->trip?->reference === null ? 'Fuel on a run' : "Run {$log->trip->reference}",
                 'detail' => $log->trip === null ? null : "{$log->trip->origin} → {$log->trip->destination}",
                 'trip_id' => $log->trip_id,
-                'litres' => $log->fuel_litres === null ? null : (float) $log->fuel_litres,
+                'litres' => $log->fuelEntries->isEmpty() ? $log->fuel_litres
+                    : ($log->fuelEntries->whereNotNull('litres')->isEmpty() ? null : (float) $log->fuelEntries->sum('litres')),
                 'paid_with' => $log->paymentSource?->label(),
                 'cents' => (int) $log->posted_fuel_cents,
             ]);

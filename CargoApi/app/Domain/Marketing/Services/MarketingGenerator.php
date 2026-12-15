@@ -24,7 +24,8 @@ class MarketingGenerator
 
     public function configured(?AssistantSetting $settings): bool
     {
-        return $settings !== null && isset(self::ENDPOINTS[$settings->llm_provider]) && filled($settings->llm_api_key);
+        return $settings !== null && isset(self::ENDPOINTS[$settings->llm_provider])
+            && filled($settings->readableCredential('llm_api_key'));
     }
 
     public static function contentRules(): array
@@ -43,7 +44,7 @@ class MarketingGenerator
      * @param  list<string|null>  $dailyTopics  One per draft, in order, with null for an open topic.
      * @return list<array{content: array, trend: array|null}>
      */
-    public function generate(?AssistantSetting $settings, string $company, array $brand, string $topic, bool $useTrends, bool $plan = false, bool $revision = false, array $dailyTopics = []): array
+    public function generate(?AssistantSetting $settings, string $company, array $brand, string $topic, bool $useTrends, bool $plan = false, bool $revision = false, array $dailyTopics = [], bool $afternoon = false): array
     {
         if ($settings === null || ! $this->configured($settings)) {
             throw ValidationException::withMessages(['generation' => 'Save an AI provider and API key in Marketing Publishing settings first.']);
@@ -61,6 +62,9 @@ class MarketingGenerator
         if ($dailyTopics !== [] && $plan) {
             $instruction .= ' The daily_topics list is ordered to match the drafts. Write each draft about its assigned topic when the entry is non-null. '
                 .'For null entries, choose a different topic from the other drafts and assigned topics. Use research only when relevant to the topic.';
+        }
+        if ($afternoon) {
+            $instruction .= ' Write afternoon lead-generation posts. Use different topics or angles from the morning_topics, with a clear invitation to request a quote and the details a shipper should send. Favor a grounded loading, truck, or delivery scenario. Never present an illustrative image as a real delivery, or invent available vehicles, completed deliveries, or customer stories.';
         }
         $cargoRush = MarketingBrand::appliesTo($company);
         $input = [
@@ -125,18 +129,20 @@ PROMPT, $input, $plan ? 4000 : 1500);
         }, $validator->validated()['drafts']);
     }
 
-    public function request(?AssistantSetting $settings, string $instruction, array $input, int $tokens = 1500): array
+    public function request(?AssistantSetting $settings, string $instruction, array $input, int $tokens = 1500, int $timeout = 25): array
     {
-        if ($settings === null || ! $this->configured($settings)) {
+        $endpoint = self::ENDPOINTS[$settings?->llm_provider] ?? null;
+        $key = $settings?->readableCredential('llm_api_key');
+        if ($settings === null || $endpoint === null || blank($key)) {
             throw ValidationException::withMessages(['generation' => 'Save an AI provider and API key in Marketing Publishing settings first.']);
         }
 
         try {
-            $response = Http::withToken($settings->llm_api_key)
+            $response = Http::withToken($key)
                 ->acceptJson()
                 ->connectTimeout(5)
-                ->timeout(25)
-                ->post(self::ENDPOINTS[$settings->llm_provider], [
+                ->timeout($timeout)
+                ->post($endpoint, [
                     'model' => $settings->modelName(),
                     'response_format' => ['type' => 'json_object'],
                     ($settings->llm_provider === 'openai' ? 'max_completion_tokens' : 'max_tokens') => $tokens,

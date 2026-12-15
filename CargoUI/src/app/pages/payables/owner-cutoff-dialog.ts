@@ -171,6 +171,9 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
                       @if (run.paid_elsewhere) {
                         <span class="block text-cr-warning">paid · {{ run.paid_elsewhere }}</span>
                       }
+                      @if (run.fuel_paid_by_owner) {
+                        <span class="block text-cr-ink-muted">KFuel paid by owner</span>
+                      }
                     </td>
                     <td class="cr-num px-3 py-2 text-right">
                       {{ money(run.gross_cents) }}

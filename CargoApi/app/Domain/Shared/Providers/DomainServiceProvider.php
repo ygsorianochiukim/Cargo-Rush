@@ -41,6 +41,7 @@ use App\Domain\Payroll\Console\DemoPayrollCommand;
 use App\Domain\Payroll\Console\GenerateDuePayrollDraftsCommand;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\StoreCredit;
+use App\Domain\Pricing\Console\LoadContisCardCommand;
 use App\Domain\Pricing\Console\LoadSubsidyCardCommand;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Models\TruckCategory;
@@ -124,6 +125,7 @@ class DomainServiceProvider extends ServiceProvider
                 RequoteInvoicesCommand::class,
                 QuoteUnpricedTripsCommand::class,
                 RemeasureTripsCommand::class,
+                LoadContisCardCommand::class,
                 LoadSubsidyCardCommand::class,
                 ChargeTruckRentCommand::class,
                 PostFuelFillsCommand::class,

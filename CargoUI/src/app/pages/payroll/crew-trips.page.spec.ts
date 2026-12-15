@@ -24,15 +24,21 @@ it('shows totals per person and opens their trips in the selected cutoff', async
     driver_id: 'helper', employee_id: 'employee', name: 'Paolo Helper', role_label: 'Helper', trip_pay_cents: 95_001, trips: [
       { id: from, pay_cents: 45_001 }, { id: from + '-second', pay_cents: 50_000 },
     ],
+    mart: from === '2026-09-01'
+      ? { cutoff_balance_cents: 0, later_balance_cents: 0, deduction_cents: 10_000 }
+      : { cutoff_balance_cents: 0, later_balance_cents: 32_300, deduction_cents: 0 },
+    scheduled_debt_due_cents: from === '2026-09-16' ? 50_000 : 0,
   }]));
   const deductions = vi.fn((from: string) => of(from === '2026-09-01'
-    ? [{ id: 'advance', employee_id: 'employee', kind: 'cash_advance', amount_cents: 15_000, note: 'Fuel stop' }]
+    ? [{ id: 'advance', employee_id: 'employee', kind: 'cash_advance', amount_cents: 20_000, note: 'Fuel stop' }]
     : []));
   const addDeduction = vi.fn(() => of({}));
   const list = vi.fn(({ from }) => of({
     data: from === '2026-09-01' ? [{
       id: 'crew-run', period_start: from, period_end: '2026-09-15',
-      lines: [{ employee_id: 'employee', store_deduction_cents: 10_000 }],
+      lines: [{ employee_id: 'employee', store_deduction_cents: 10_000, debt_carried_forward_cents: 5_000,
+        components: [{ id: 'applied', name: 'Cash advance', amount_cents: 15_000, scheduled_debt: true, cutoff_deduction_id: 'advance' }],
+      }],
     }] : [],
   }));
   const periods = vi.fn((month = '') => of({
@@ -69,7 +75,7 @@ it('shows totals per person and opens their trips in the selected cutoff', async
     .toContain('run=crew-run');
   const helper = [...page.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Paolo Helper')!;
   expect([...helper.closest('tr')!.querySelectorAll('td')].slice(0, 5).map((cell) => cell.textContent?.trim()))
-    .toEqual(['2', '₱450.01', '₱950.01', '₱250.00', '₱700.01']);
+    .toEqual(['2', '₱450.01', '₱950.01', '₱250.00 ₱50.00 carried forward', '₱700.01']);
   helper.click();
   await harness.fixture.whenStable();
   expect(page.querySelector('[aria-label="Covered trips for Paolo Helper"]')?.textContent).toContain('TRIP-02');
@@ -110,6 +116,13 @@ it('shows totals per person and opens their trips in the selected cutoff', async
   await harness.fixture.whenStable();
   expect(trips).toHaveBeenLastCalledWith('2026-09-16', '2026-09-30');
   expect(salaries).toHaveBeenLastCalledWith('2026-09-16', '2026-09-30');
+  const laterBalanceRow = [...page.querySelectorAll('tbody tr')].find((row) => row.textContent?.includes('Paolo Helper'))!;
+  expect(laterBalanceRow.textContent).toContain('₱323.00 Mart Utang after this cutoff');
+  const laterCells = laterBalanceRow.querySelectorAll('td');
+  expect(laterCells[3].firstChild?.textContent?.trim()).toBe('—');
+  expect([...laterCells[3].querySelectorAll('span')].map((note) => note.textContent?.trim()))
+    .toEqual(['₱500.00 due · awaiting payroll', '₱323.00 Mart Utang after this cutoff']);
+  expect(laterCells[4].textContent?.trim()).toBe('—');
   expect(page.querySelector('[aria-label="Covered trips for Paolo Helper"]')).toBeNull();
   expect(cutoff.value).toBe('2026-09-16');
   page.querySelector<HTMLButtonElement>('[aria-label="Previous cutoff"]')!.click();

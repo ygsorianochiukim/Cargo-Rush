@@ -247,6 +247,12 @@
   } @else {
     @if (selectedCutoff() !== 'all' || reprintGroups().length || (canManage() && (pendingSelection().length || billedSelection().length))) {
       <div class="flex flex-wrap items-center gap-2 border-b border-cr-line px-4 py-2">
+        @if (navigation.schedule) {
+          <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+            [disabled]="reprinting() || updating()" (click)="downloadCutoff()">
+            Download whole cutoff
+          </button>
+        }
         @if (selectedCutoff() !== 'all') {
           <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
             [disabled]="updating() || reprinting()" (click)="openCutoffFuelHistory(selectedCutoff())">

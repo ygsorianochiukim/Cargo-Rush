@@ -71,6 +71,7 @@ class RoleSeeder extends Seeder
                     'customers.view', 'customers.manage', 'billing.view', 'billing.manage',
                     'hr.view', 'hr.manage', 'access.view',
                     'company.manage',
+                    Permission::BUDGET_APPROVE,
                     'incidents.view', 'incidents.manage', 'notifications.view',
                 ],
             ],
@@ -162,6 +163,20 @@ class RoleSeeder extends Seeder
                     'crew.trips', 'gps.write', 'delivery.view', 'delivery.write',
                     'notifications.view',
                 ],
+            ],
+            [
+                'key' => 'ceo',
+                'name' => 'CEO',
+                'description' => 'Reviews and decides budget requisitions.',
+                'system' => false,
+                'permissions' => [Permission::BUDGET_APPROVE],
+            ],
+            [
+                'key' => 'oic',
+                'name' => 'Officer in Charge (OIC)',
+                'description' => 'Reviews and decides budget requisitions.',
+                'system' => false,
+                'permissions' => [Permission::BUDGET_APPROVE],
             ],
         ];
     }

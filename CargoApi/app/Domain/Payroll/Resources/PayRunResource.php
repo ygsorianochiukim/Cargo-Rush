@@ -11,7 +11,9 @@ use App\Domain\Payroll\Models\PayRunLineTrip;
 use App\Domain\Payroll\Services\HiredOutCrew;
 use App\Domain\Payroll\Services\PayrollService;
 use App\Domain\Payroll\Services\StoreCreditService;
+use App\Domain\Payroll\Support\PayrollDeductionSettings;
 use App\Domain\Shared\Http\Resources\ApiResource;
+use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -28,6 +30,7 @@ class PayRunResource extends ApiResource
             ? $lines->pluck('employee_id')->filter()->all()
             : [];
         $store = app(StoreCreditService::class);
+        $martConversion = PayrollDeductionSettings::for(app(Tenant::class)->company())['mart_loan_term'] !== null;
         $storeOutstanding = $store->balances($employeeIds);
         $storeBalances = $this->isDraft()
             ? $store->available(
@@ -83,6 +86,7 @@ class PayRunResource extends ApiResource
             'can_edit' => $this->isDraft(),
             'can_approve' => $this->isDraft(),
             'can_pay' => $this->isApproved(),
+            'mart_conversion_enabled' => $martConversion,
 
             'notes' => $this->notes,
 
@@ -120,6 +124,8 @@ class PayRunResource extends ApiResource
                         'taxable' => $component->taxable,
                         'amount_cents' => $component->amount_cents,
                         'added_by_hand' => (bool) $component->added_by_hand,
+                        'scheduled_debt' => $component->isScheduledDebt(),
+                        'cutoff_deduction_id' => $component->crew_cutoff_deduction_id,
                     ])->values()->all(),
 
                 'sss_cents' => $line->sss_cents,
@@ -140,9 +146,16 @@ class PayRunResource extends ApiResource
                 'employer_contributions_cents' => $line->employerContributionsCents(),
                 'other_deductions_cents' => $line->other_deductions_cents,
                 'store_deduction_cents' => $line->store_deduction_cents,
+                'debt_carried_forward_cents' => $line->debt_carried_forward_cents,
                 'store_outstanding_cents' => $storeOutstanding[$line->employee_id] ?? null,
+                'debt_limit_exceeded' => $martConversion && $this->isDraft()
+                    && $line->scheduledDebtCents() > $line->debtDeductionLimitCents($line->scheduledDebtCents()),
+                'mart_pending_transfer_cents' => $martConversion && isset($storeBalances[$line->employee_id])
+                    ? $line->pendingMartTransferCents($storeBalances[$line->employee_id]) : 0,
+                'mart_transferred_cents' => $line->relationLoaded('martLoanTransition') ? ($line->martLoanTransition?->principal_cents ?? 0) : 0,
                 'store_carry_forward_cents' => isset($storeBalances[$line->employee_id])
-                    ? max(0, $storeBalances[$line->employee_id] - $line->store_deduction_cents)
+                    ? max(0, $storeBalances[$line->employee_id] - $line->store_deduction_cents
+                        - ($martConversion ? $line->pendingMartTransferCents($storeBalances[$line->employee_id]) : 0))
                     : null,
                 'deduction_note' => $line->deduction_note,
 

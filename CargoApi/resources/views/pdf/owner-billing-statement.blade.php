@@ -67,7 +67,15 @@
                 {{ $row['helpers'][1] ?? '' }}
                 @if (count($row['helpers']) > 2)<div class="detail">Also {{ implode(', ', array_slice($row['helpers'], 2)) }}</div>@endif
             </td>
-            <td class="num">{{ $money($row['helper_salary_cents']) }}</td><td class="num">{{ $money($row['fuel_cents']) }}</td>
+            <td class="num">{{ $money($row['helper_salary_cents']) }}</td>
+            <td class="num">
+                @if ($row['fuel_cents'] > 0 || empty($row['fuel_paid_by_owner']))
+                    {{ $money($row['fuel_cents']) }}
+                @endif
+                @if (!empty($row['fuel_paid_by_owner']))
+                    <div>Paid by owner</div>
+                @endif
+            </td>
             <td class="num">{{ $money($row['allowance_cents']) }}</td><td class="num">{{ $money($row['total_wages_cents']) }}</td>
             <td class="num">{{ $money($row['commission_cents']) }}<br><span class="detail">{{ rtrim(rtrim(number_format($row['fleet_keeps_bp'] / 100, 2, '.', ''), '0'), '.') }}%</span></td>
             <td class="num">{{ $money($row['run_net_cents']) }}</td>

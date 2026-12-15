@@ -9,10 +9,25 @@ use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Trip\Models\Trip;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 
 class BillingCutoff
 {
     public const TIMEZONE = 'Asia/Manila';
+
+    /** @return Builder<Invoice> */
+    public static function receivables(array $cutoff): Builder
+    {
+        $from = CarbonImmutable::parse($cutoff['start'], self::TIMEZONE)->utc();
+        $until = CarbonImmutable::parse($cutoff['end'], self::TIMEZONE)->addDay()->utc();
+
+        return Invoice::query()->where('direction', InvoiceDirection::Receivable->value)
+            ->whereHas('trip', fn ($trip) => $trip->where(fn ($dates) => $dates
+                ->whereHas('deliveryLog', fn ($log) => $log->where('delivered_at', '>=', $from)->where('delivered_at', '<', $until))
+                ->orWhere(fn ($fallback) => $fallback
+                    ->whereDoesntHave('deliveryLog', fn ($log) => $log->whereNotNull('delivered_at'))
+                    ->where('scheduled_at', '>=', $from)->where('scheduled_at', '<', $until))));
+    }
 
     public static function sheetGroupKey(Invoice $invoice): string
     {

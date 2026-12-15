@@ -31,10 +31,10 @@
   }
 
   @if (activity(); as report) {
-    @if (dated()) {
+    @if (showPeriod()) {
       <app-report-period-picker
-        heading="Record dates"
-        [currencyNote]="''"
+        [heading]="receivablesCutoff() ? 'Receivables cutoff' : 'Record dates'"
+        [currencyNote]="receivablesCutoff() ? 'Philippine pesos (PHP)' : ''"
         [period]="report.range"
         [today]="report.today"
         [disabled]="loading()"
@@ -45,8 +45,8 @@
       />
     }
 
-    <app-card [heading]="view().heading">
-      @if (!dated()) {
+    <app-card [heading]="recordHeading()">
+      @if (!showPeriod()) {
         <button
           card-actions
           type="button"
@@ -84,7 +84,7 @@
 
       @if (report.records.length) {
         <div class="record-table">
-          <table role="table" [attr.aria-label]="view().heading" [attr.aria-busy]="loading()">
+          <table role="table" [attr.aria-label]="recordHeading()" [attr.aria-busy]="loading()">
             <thead role="rowgroup">
               <tr role="row">
                 <th role="columnheader" scope="col">Reference</th>
@@ -136,13 +136,19 @@
                     <span
                       class="record-status"
                       [class.record-status-overdue]="record.status === 'Overdue'"
-                      [class.record-status-settled]="record.status === 'Paid' || record.status === 'Received' || record.status === 'Posted'"
+                      [class.record-status-settled]="
+                        record.status === 'Paid' ||
+                        record.status === 'Received' ||
+                        record.status === 'Posted'
+                      "
                     >
                       {{ record.status }}
                     </span>
                   </td>
                   <td role="cell" class="record-amount">
-                    <span class="record-label" aria-hidden="true">{{ dated() ? 'Amount' : 'Outstanding' }}</span>
+                    <span class="record-label" aria-hidden="true">{{
+                      dated() ? 'Amount' : 'Outstanding'
+                    }}</span>
                     {{ record.currency }} {{ record.amount_cents / 100 | number: '1.2-2' }}
                     @if (record.processing_cents; as processing) {
                       <span class="block text-xs text-cr-ink-muted">
@@ -157,14 +163,17 @@
         </div>
       } @else {
         <p class="record-empty text-sm text-cr-ink-muted">
-          {{ dated() ? 'No records for these dates.' : 'No open records.' }}
+          {{ showPeriod() ? 'No records for these dates.' : 'No open records.' }}
         </p>
       }
 
       <div class="record-footer">
         <p class="text-sm text-cr-ink-muted" role="status">
           @if (report.total) {
-            Showing {{ (report.page - 1) * report.per_page + 1 | number }}–{{ (report.page - 1) * report.per_page + report.records.length | number }} of {{ report.total | number }} {{ report.total === 1 ? 'record' : 'records' }}
+            Showing {{ (report.page - 1) * report.per_page + 1 | number }}–{{
+              (report.page - 1) * report.per_page + report.records.length | number
+            }}
+            of {{ report.total | number }} {{ report.total === 1 ? 'record' : 'records' }}
           } @else {
             0 records
           }

@@ -26,25 +26,40 @@
   }
 
   @if (dashboard(); as report) {
+    <app-cash-flow-bank-account-card
+      [account]="report.cash_flow_account"
+      [canEdit]="report.can_edit_cash_flow_account"
+    />
     <h2 class="px-1 text-base font-semibold">Selected-period results</h2>
     <div class="grid grid-cols-1 gap-3 min-[390px]:grid-cols-2 xl:grid-cols-4">
       @for (metric of metrics(); track metric.label) {
-        <section class="portal-surface portal-metric">
-          <h2 class="text-sm font-semibold text-cr-ink-muted">{{ metric.label }}</h2>
-          <p class="portal-metric-value" [class.text-cr-red]="(metric.value ?? 0) < 0">
-            @if (metric.value !== null) {
+        @if (metric.opensReceivables) {
+          <a
+            class="portal-surface portal-metric block cursor-pointer hover:border-cr-blue focus-visible:outline-2 focus-visible:outline-cr-blue"
+            routerLink="/shareholder/financial-activity"
+            [queryParams]="report.income.range"
+            aria-label="View receivables for the selected cutoff"
+          >
+            <h2 class="text-sm font-semibold text-cr-blue underline underline-offset-2">
+              {{ metric.label }}
+            </h2>
+            <p class="portal-metric-value">{{ metric.value / 100 | currency: 'PHP' : '₱' }}</p>
+            <p class="mt-1 text-xs text-cr-ink-muted">{{ metric.detail }}</p>
+          </a>
+        } @else {
+          <section class="portal-surface portal-metric">
+            <h2 class="text-sm font-semibold text-cr-ink-muted">{{ metric.label }}</h2>
+            <p class="portal-metric-value" [class.text-cr-red]="metric.value < 0">
               {{ metric.value / 100 | currency: 'PHP' : '₱' }}
-            } @else {
-              <span class="text-lg text-cr-ink-muted">Unavailable</span>
-            }
-          </p>
-          <p class="mt-1 text-xs text-cr-ink-muted">
-            @if (metric.margin != null) {
-              {{ metric.margin | number: '1.0-1' }}% margin <span aria-hidden="true">·</span>
-            }
-            {{ metric.value === null ? 'No posted cost of services balance' : metric.detail }}
-          </p>
-        </section>
+            </p>
+            <p class="mt-1 text-xs text-cr-ink-muted">
+              @if (metric.margin != null) {
+                {{ metric.margin | number: '1.0-1' }}% margin <span aria-hidden="true">·</span>
+              }
+              {{ metric.detail }}
+            </p>
+          </section>
+        }
       }
     </div>
 
@@ -150,7 +165,9 @@
 
       @if (editing(); as rows) {
         <form (ngSubmit)="saveRegister()" ngNativeValidate>
-          <p class="mb-3 text-sm text-cr-ink-muted">Use this form for opening holdings. Completed purchases appear automatically.</p>
+          <p class="mb-3 text-sm text-cr-ink-muted">
+            Use this form for opening holdings. Completed purchases appear automatically.
+          </p>
           <fieldset [disabled]="saving()">
             <legend class="sr-only">Edit share register</legend>
             @for (row of rows; track $index; let i = $index) {

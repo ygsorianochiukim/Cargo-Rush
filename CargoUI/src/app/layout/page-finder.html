@@ -1,0 +1,72 @@
+<button
+  type="button"
+  aria-label="Find a page"
+  aria-haspopup="dialog"
+  title="Find a page"
+  class="flex h-10 min-w-10 items-center justify-center gap-2 rounded-control border border-cr-line px-2 text-sm font-semibold text-cr-ink-muted transition-colors hover:bg-cr-tint hover:text-cr-blue lg:px-3"
+  (click)="show()"
+>
+  <app-icon name="search" [size]="17" />
+  <span class="hidden lg:inline">Find a page</span>
+</button>
+
+<app-modal [(open)]="open" title="Find a page" icon="search" size="sm">
+  <div class="space-y-3">
+    <form role="search" (submit)="openFirst($event)">
+      <label class="block">
+        <span class="sr-only">Search pages</span>
+        <input
+          type="search"
+          placeholder="Search by page or section"
+          autocomplete="off"
+          class="h-11 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-base text-cr-ink placeholder:text-cr-ink-muted"
+          [value]="query()"
+          (input)="query.set($event.target.value)"
+        />
+      </label>
+    </form>
+
+    @if (pages() === null) {
+      @if (loadFailed()) {
+        <p role="status" class="text-sm text-cr-ink-muted">Could not load the page list.</p>
+        <button
+          type="button"
+          class="min-h-10 rounded-control px-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+          (click)="retry.emit()"
+        >
+          Try again
+        </button>
+      } @else {
+        <p role="status" class="py-2 text-sm text-cr-ink-muted">Loading pages…</p>
+      }
+    } @else if (matches().length === 0) {
+      <p role="status" class="py-2 text-sm text-cr-ink-muted">
+        {{ query().trim() ? 'No matching pages. Try a different search.' : 'There are no pages available.' }}
+      </p>
+    } @else {
+      <p role="status" class="sr-only">
+        {{ matches().length }} {{ matches().length === 1 ? 'page' : 'pages' }} found
+      </p>
+      <ul class="cr-scroll max-h-[min(45dvh,22rem)] space-y-1 px-0.5 py-0.5">
+        @for (page of matches(); track page.key) {
+          <li>
+            <a
+              [routerLink]="page.route"
+              class="flex min-h-12 items-center gap-3 rounded-control px-2 py-1.5 text-cr-ink transition-colors hover:bg-cr-tint focus-visible:bg-cr-tint focus-visible:-outline-offset-2"
+              (click)="open.set(false)"
+            >
+              <span class="flex size-8 flex-none items-center justify-center rounded-control bg-cr-tint text-cr-blue">
+                <app-icon [name]="page.icon" [size]="17" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-semibold">{{ page.label }}</span>
+                <span class="block text-xs text-cr-ink-muted">{{ page.group }}</span>
+              </span>
+              <app-icon name="chevron-right" [size]="14" class="text-cr-ink-muted" />
+            </a>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+</app-modal>

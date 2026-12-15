@@ -64,6 +64,7 @@ class FuelService
         return $this->fuel->tripFuel()
             ->map(static function (DeliveryLog $log): array {
                 $date = $log->delivered_at ?? $log->trip?->scheduled_at;
+                $recorded = $log->recorded_fuel_cents ?? $log->fuel_cost_cents;
 
                 return [
                     'id' => $log->id,
@@ -74,6 +75,8 @@ class FuelService
                     'driver_name' => $log->trip?->driver?->name,
                     'litres' => $log->fuel_litres,
                     'amount_cents' => (int) $log->posted_fuel_cents,
+                    'recorded_amount_cents' => $recorded === null ? null : (int) $recorded,
+                    'fuel_paid_by_owner' => (bool) $log->fuel_paid_by_owner,
                     'currency' => $log->trip?->currency ?? 'PHP',
                     'delivered_at' => $log->delivered_at?->toIso8601String(),
                     'billing_cutoff' => $date === null ? null : BillingCutoff::forDate($date),

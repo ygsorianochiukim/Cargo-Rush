@@ -18,7 +18,7 @@ class GenerateDuePayrollDraftsCommand extends Command
 {
     use RunsPerCompany;
 
-    protected $signature = 'cargo:payroll-drafts';
+    protected $signature = 'cargo:payroll-drafts {--company= : Limit the run to this company code}';
 
     protected $description = 'Generate Office and Crew payroll drafts when their planned pay date is due';
 
@@ -50,6 +50,6 @@ class GenerateDuePayrollDraftsCommand extends Command
                     }
                 }
             }
-        });
+        }, $this->option('company'));
     }
 }

@@ -14,6 +14,7 @@ use App\Domain\Trip\Services\RoadDistance;
 use App\Domain\Vehicle\Models\Vehicle;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Message;
@@ -33,6 +34,44 @@ class WebsiteQuotationController extends ApiController
             return $this->payload([
                 'distance_m' => $this->confirmedDistance($roads, $route['origin'], $route['destination']),
             ]);
+        });
+    }
+
+    public function catalog(Request $request): JsonResponse
+    {
+        return $this->forWebsite($request, fn (): JsonResponse => $this->payload([
+            'vehicles' => $this->websiteFleet()->get()
+                ->map(fn (Vehicle $vehicle): array => $this->vehicleClass($vehicle))
+                ->sortBy('label')->values()->all(),
+        ]));
+    }
+
+    public function estimate(Request $request, PricingService $pricing, TaxService $tax): JsonResponse
+    {
+        return $this->forWebsite($request, function () use ($request, $pricing, $tax): JsonResponse {
+            // The authenticated website calculates road distance on its server.
+            $input = $request->validate([
+                'distance_m' => ['required', 'integer', 'min:1', 'max:6000000'],
+                'weight_kg' => ['required', 'integer', 'between:1,60000'],
+                'volume_cbm' => ['sometimes', 'nullable', 'numeric', 'gt:0', 'max:200'],
+                'intermediate_stops' => ['sometimes', 'array', 'list', 'max:9'],
+                'intermediate_stops.*' => ['required', 'array:lat,lng'],
+                'intermediate_stops.*.lat' => ['required', 'numeric', 'between:-90,90'],
+                'intermediate_stops.*.lng' => ['required', 'numeric', 'between:-180,180'],
+                ...$this->vehicleClassRules(),
+                ...$this->routeRules(),
+            ]);
+            if (config('services.marketing.website_quotation_bounds')) {
+                foreach ([$input['origin'], ...($input['intermediate_stops'] ?? []), $input['destination']] as $point) {
+                    if (! $this->inCoverage($point)) {
+                        return $this->payload(['option' => null]);
+                    }
+                }
+            }
+
+            $options = $this->vehicleOptions($input, (int) $input['distance_m'], $pricing, $tax);
+
+            return $this->payload(['option' => $options[0] ?? null]);
         });
     }
 
@@ -57,6 +96,7 @@ class WebsiteQuotationController extends ApiController
                 'utm_content' => ['nullable', 'string', 'max:100'],
                 'weight_kg' => ['required', 'integer', 'between:1,60000'],
                 'volume_cbm' => ['required', 'numeric', 'gt:0', 'max:200'],
+                ...$this->vehicleClassRules(),
                 ...$this->routeRules(),
             ]);
             $from = $input['origin'];
@@ -69,44 +109,12 @@ class WebsiteQuotationController extends ApiController
                 return $this->payload(['options' => []]);
             }
 
-            $vehicles = Vehicle::query()
-                ->whereIn('status', [StatusValue::Active->value, StatusValue::Available->value])
-                ->where('capacity_kg', '>=', $input['weight_kg'])
-                ->whereHas('truckCategory', fn ($query) => $query->active())
-                ->whereHas('size', fn ($query) => $query->active()->where('cbm', '>=', $input['volume_cbm']))
-                ->with(['truckCategory:id,name', 'size:id,name,cbm'])
-                ->select('truck_category_id', 'truck_size_id')->distinct()->get();
-
-            $options = [];
-            foreach ($vehicles as $vehicle) {
-                $rate = $pricing->breakdownFor(
-                    distanceM: $metres,
-                    weightKg: (int) $input['weight_kg'],
-                    truckCategoryId: $vehicle->truck_category_id,
-                    truckSizeId: $vehicle->truck_size_id,
-                    tripType: 'normal',
-                );
-                if ($rate->cents === null || $rate->cents <= 0 || $rate->cardCents === null) {
-                    continue;
-                }
-                $charges = $tax->on($rate->cents);
-                $options[] = [
-                    'id' => (string) Str::uuid(),
-                    'label' => $vehicle->truckCategory->name.' / '.$vehicle->size->name,
-                    'capacity_cbm' => $vehicle->size->cbm,
-                    'currency' => $rate->currency,
-                    'freight_cents' => $rate->cardCents,
-                    'fuel_cents' => $rate->cents - $rate->cardCents,
-                    'net_cents' => $charges->net_cents,
-                    'vat_cents' => $charges->vat_cents,
-                    'total_cents' => $charges->grossCents(),
-                ];
-            }
+            $options = array_map(fn (array $option): array => ['id' => (string) Str::uuid(), ...$option],
+                $this->vehicleOptions($input, $metres, $pricing, $tax));
             if ($options === []) {
                 return $this->payload(['options' => []]);
             }
 
-            usort($options, fn ($a, $b) => [$a['total_cents'], $a['label']] <=> [$b['total_cents'], $b['label']]);
             $id = (string) Str::uuid();
             $expires = now()->addMinutes(15);
             Cache::put("website-quotation:{$company}:{$id}", [
@@ -123,6 +131,74 @@ class WebsiteQuotationController extends ApiController
                 'expires_at' => $expires->toIso8601String(),
             ]);
         });
+    }
+
+    private function vehicleClassRules(): array
+    {
+        return [
+            'truck_category_id' => ['nullable', 'required_with:truck_size_id', 'string', 'max:64'],
+            'truck_size_id' => ['nullable', 'required_with:truck_category_id', 'string', 'max:64'],
+        ];
+    }
+
+    private function websiteFleet(int $weightKg = 1, float $volumeCbm = 0): Builder
+    {
+        return Vehicle::query()
+            ->whereIn('status', [StatusValue::Active->value, StatusValue::Available->value])
+            ->where('capacity_kg', '>=', $weightKg)
+            ->whereHas('truckCategory', fn ($query) => $query->active())
+            ->whereHas('size', fn ($query) => $query->active()->where('cbm', '>=', $volumeCbm))
+            ->with(['truckCategory:id,name', 'size:id,name,cbm'])
+            ->select('truck_category_id', 'truck_size_id')->distinct();
+    }
+
+    private function vehicleClass(Vehicle $vehicle): array
+    {
+        return [
+            'truck_category_id' => $vehicle->truck_category_id,
+            'truck_size_id' => $vehicle->truck_size_id,
+            'label' => $vehicle->truckCategory->name.' / '.$vehicle->size->name,
+            'capacity_cbm' => $vehicle->size->cbm,
+        ];
+    }
+
+    private function vehicleOptions(array $input, int $metres, PricingService $pricing, TaxService $tax): array
+    {
+        $fleet = $this->websiteFleet((int) $input['weight_kg'], (float) ($input['volume_cbm'] ?? 0));
+        if (! empty($input['truck_category_id']) && ! empty($input['truck_size_id'])) {
+            $fleet->where('truck_category_id', $input['truck_category_id'])->where('truck_size_id', $input['truck_size_id']);
+        }
+
+        $options = [];
+        foreach ($fleet->get() as $vehicle) {
+            $rate = $pricing->breakdownFor(
+                distanceM: $metres,
+                weightKg: (int) $input['weight_kg'],
+                truckCategoryId: $vehicle->truck_category_id,
+                truckSizeId: $vehicle->truck_size_id,
+                tripType: 'normal',
+            );
+            if ($rate->cents === null || $rate->cents <= 0 || $rate->cardCents === null) {
+                continue;
+            }
+            $charges = $tax->on($rate->cents);
+            $options[] = [
+                ...$this->vehicleClass($vehicle),
+                'zone_name' => $rate->zoneName,
+                'zone_band' => $rate->zoneBand,
+                'pricing_km' => $rate->km,
+                'currency' => $rate->currency,
+                'freight_cents' => $rate->cardCents,
+                'fuel_cents' => $rate->cents - $rate->cardCents,
+                'net_cents' => $charges->net_cents,
+                'vat_cents' => $charges->vat_cents,
+                'total_cents' => $charges->grossCents(),
+            ];
+        }
+
+        usort($options, fn (array $a, array $b): int => [$a['total_cents'], $a['label']] <=> [$b['total_cents'], $b['label']]);
+
+        return $options;
     }
 
     public function email(Request $request, MarketingLeadTracking $tracking): JsonResponse

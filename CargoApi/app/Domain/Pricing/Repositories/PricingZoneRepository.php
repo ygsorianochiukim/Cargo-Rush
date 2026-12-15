@@ -20,7 +20,7 @@ class PricingZoneRepository extends Repository
     public function query(): Builder
     {
         return PricingZone::query()
-            ->with(['brackets.truckCategory'])
+            ->with(['brackets.truckCategory', 'truckCategory:id,key'])
             ->inBandOrder();
     }
 
@@ -41,9 +41,32 @@ class PricingZoneRepository extends Repository
         $zones = $this->query()->active();
         $hasClassZones = $truckCategoryId !== null
             && (clone $zones)->where('truck_category_id', $truckCategoryId)->exists();
+        if ($hasClassZones) {
+            return $zones->where('truck_category_id', $truckCategoryId)->covering($km)->get();
+        }
 
-        return $zones->where('truck_category_id', $hasClassZones ? $truckCategoryId : null)
-            ->covering($km)->get();
+        $general = (clone $zones)->whereNull('truck_category_id');
+        if ($general->exists()) {
+            return $general->covering($km)->get();
+        }
+
+        return $this->dryGoodsFallback($zones, $truckCategoryId)->covering($km)->get();
+    }
+
+    public function compatible(?string $truckCategoryId): Builder
+    {
+        return PricingZone::query()->where(function (Builder $zones) use ($truckCategoryId): void {
+            $zones->whereNull('truck_category_id')->orWhere('truck_category_id', $truckCategoryId)
+                ->orWhere(fn (Builder $fallback) => $this->dryGoodsFallback($fallback, $truckCategoryId));
+        });
+    }
+
+    private function dryGoodsFallback(Builder $zones, ?string $truckCategoryId): Builder
+    {
+        return $zones->whereRelation('truckCategory', 'key', 'dry-goods')
+            ->when($truckCategoryId !== null, fn (Builder $query) => $query->whereHas(
+                'brackets', fn (Builder $lines) => $lines->where('truck_category_id', $truckCategoryId),
+            ));
     }
 
     public function findByCode(string $code): ?PricingZone

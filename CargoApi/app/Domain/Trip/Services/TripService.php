@@ -115,6 +115,9 @@ class TripService
                 $this->fillZonePin($updated, $data);
                 $this->fillPrice($updated, $data);
                 $this->mustBePricedToGoOut($updated);
+                if ($before->vehicle_id !== null && $updated->vehicle_id !== $before->vehicle_id && ! $data->wasGiven('projected_km_per_litre')) {
+                    $updated->update(['projected_km_per_litre' => null]);
+                }
             } finally {
                 $this->repricing = false;
             }

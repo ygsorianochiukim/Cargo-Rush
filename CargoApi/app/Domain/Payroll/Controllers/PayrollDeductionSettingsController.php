@@ -30,6 +30,7 @@ class PayrollDeductionSettingsController extends ApiController
             'loan_rates.*.rate_bp' => ['required', 'integer', 'min:0', 'max:'.PayrollDeductionSettings::MAX_RATE_BP],
             'cash_advance_max_amount_cents' => ['required', 'integer', 'min:1', 'max:'.PayrollDeductionSettings::MAX_AMOUNT_CENTS],
             'apply_crew_cash_advances' => ['required', 'boolean'],
+            'mart_loan_term' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:'.CrewCutoffDeduction::MAX_LOAN_TERM],
         ]);
         $rates = collect($settings['loan_rates'])->sortBy('term')->map(fn (array $row): array => [
             'term' => (int) $row['term'], 'rate_bp' => (int) $row['rate_bp'],
@@ -39,12 +40,20 @@ class PayrollDeductionSettingsController extends ApiController
         }
 
         $company = $tenant->company();
+        $conversionTerm = array_key_exists('mart_loan_term', $settings)
+            ? $settings['mart_loan_term']
+            : PayrollDeductionSettings::for($company)['mart_loan_term'];
+        if ($conversionTerm !== null && (int) $conversionTerm > (int) $settings['loan_max_cutoffs']) {
+            throw ValidationException::withMessages(['mart_loan_term' => 'The Mart conversion term must be within the maximum loan term.']);
+        }
+
         $company->forceFill(['payroll_deduction_settings' => [
             'loan_max_cutoffs' => (int) $settings['loan_max_cutoffs'],
             'loan_max_amount_cents' => (int) $settings['loan_max_amount_cents'],
             'loan_rates' => $rates->all(),
             'cash_advance_max_amount_cents' => (int) $settings['cash_advance_max_amount_cents'],
             'apply_crew_cash_advances' => (bool) $settings['apply_crew_cash_advances'],
+            'mart_loan_term' => $conversionTerm === null ? null : (int) $conversionTerm,
         ]])->saveOrFail();
 
         return $this->payload(PayrollDeductionSettings::for($company));

@@ -18,6 +18,7 @@ class PricingZoneResource extends ApiResource
             'name' => $this->name,
             'code' => $this->code,
             'truck_category_id' => $this->truck_category_id,
+            'truck_category_key' => $this->whenLoaded('truckCategory', fn () => $this->truckCategory?->key),
             'min_km' => $this->min_km,
             'max_km' => $this->max_km,
             'band' => $this->band(),

@@ -28,6 +28,11 @@
       <button type="button" class="report-button" (click)="load()">Try again</button>
     </div>
   } @else {
+    <app-cash-flow-bank-account-card
+      [(account)]="cashFlowAccount"
+      [(canEdit)]="canEditCashFlowAccount"
+      [editable]="true"
+    />
     <app-cash-report-panel
       [view]="view()"
       [report]="report()"

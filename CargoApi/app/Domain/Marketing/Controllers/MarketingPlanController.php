@@ -39,7 +39,7 @@ class MarketingPlanController extends ApiController
             'brand_saved' => filled($profile?->brand),
             'text_configured' => $generator->configured($settings),
             'renderer_available' => $images->available(),
-            'discord_configured' => filled($settings?->discord_token),
+            'discord_configured' => filled($settings?->readableCredential('discord_token')),
             'publishing' => $this->publishingPayload($publishing, $facebook),
             'unattributed_leads' => MarketingLead::query()->whereNull('marketing_draft_id')->count(),
             'plans' => MarketingPlan::query()->latest()->latest('id')->limit(10)->get(),
@@ -53,6 +53,7 @@ class MarketingPlanController extends ApiController
             'reviewer_id' => ['required', 'string', 'regex:/\A[0-9]{17,20}\z/'],
             'page_access_token' => ['nullable', 'string', 'max:2048', 'regex:/\A[\x21-\x7e]+\z/'],
             'publish_time' => ['nullable', 'string', 'regex:/\A(?:0[0-9]|1[01]):[0-5][0-9]\z/'],
+            'second_publish_time' => ['sometimes', 'nullable', 'string', 'regex:/\A(?:1[2-9]|2[0-3]):[0-5][0-9]\z/'],
         ]);
         $profile = MarketingProfile::query()->first();
         abort_if($profile === null, 422, 'Save the brand profile before setting up Facebook publishing.');
@@ -73,6 +74,8 @@ class MarketingPlanController extends ApiController
             'facebook_test_page_token' => $token,
             'discord_reviewer_id' => $input['reviewer_id'],
             'publish_time' => $input['publish_time'] ?? $current['publish_time'],
+            'second_publish_time' => array_key_exists('second_publish_time', $input)
+                ? $input['second_publish_time'] : $current['second_publish_time'],
         ]);
 
         return $this->payload($this->publishingPayload($facebook->configurationFor($tenant->id()), $facebook));
@@ -84,7 +87,9 @@ class MarketingPlanController extends ApiController
             'page_id' => $settings['page_id'],
             'reviewer_id' => $settings['reviewer_id'],
             'publish_time' => $settings['publish_time'],
+            'second_publish_time' => $settings['second_publish_time'],
             'has_token' => filled($settings['token']),
+            'token_needs_replacement' => $settings['token_needs_replacement'],
             'enabled' => $facebook->enabled($settings),
         ];
     }
@@ -105,6 +110,9 @@ class MarketingPlanController extends ApiController
             'brief' => ['nullable', 'string', 'max:500'],
             'daily_topics' => ['nullable', 'array', 'list', 'size:'.MarketingPlan::DAYS],
             'daily_topics.*' => ['nullable', 'string', 'max:250', 'distinct:ignore_case'],
+            'include_afternoon' => ['sometimes', 'boolean'],
+            'afternoon_topics' => ['nullable', 'array', 'list', 'size:'.MarketingPlan::DAYS],
+            'afternoon_topics.*' => ['nullable', 'string', 'max:250', 'distinct:ignore_case'],
         ]);
         $settings = AssistantSetting::query()->first();
         if (! $generator->configured($settings)) {
@@ -116,7 +124,11 @@ class MarketingPlanController extends ApiController
         $time = $publishing['publish_time'];
         abort_if($page !== null && ! preg_match('/\A(?:0[0-9]|1[0-1]):[0-5][0-9]\z/', $time), 422, 'Set a morning publishing time in HH:MM format.');
 
-        $plan = DB::transaction(function () use ($input, $settings, $page, $time): MarketingPlan {
+        $includeAfternoon = $request->boolean('include_afternoon',
+            $publishing['second_publish_time'] !== null || filled($input['afternoon_topics'] ?? null));
+        $secondTime = $publishing['second_publish_time'] ?? '15:00';
+        $start = CarbonImmutable::tomorrow('Asia/Manila');
+        $plan = DB::transaction(function () use ($input, $settings, $page, $time, $secondTime, $start, $includeAfternoon): MarketingPlan {
             $profile = MarketingProfile::query()->lockForUpdate()->first();
             abort_if($profile === null, 422, 'Save your brand profile first.');
             abort_if(blank($profile->discord_channel_id) || blank($settings->discord_token), 422, 'Save the Marketing channel ID and connect your Discord bot first.');
@@ -125,10 +137,14 @@ class MarketingPlanController extends ApiController
             return MarketingPlan::query()->create([
                 'brief' => $input['brief'] ?? null,
                 'daily_topics' => $input['daily_topics'] ?? null,
+                'include_afternoon' => $includeAfternoon,
+                'afternoon_topics' => $includeAfternoon ? ($input['afternoon_topics'] ?? null) : null,
                 'brand' => $profile->brand,
                 'discord_channel_id' => $profile->discord_channel_id,
                 'facebook_page_id' => $page,
-                'first_publish_at' => $page === null ? null : CarbonImmutable::tomorrow('Asia/Manila')->setTimeFromTimeString($time)->utc(),
+                'first_publish_at' => $page === null ? null : $start->setTimeFromTimeString($time)->utc(),
+                'second_publish_at' => $page === null || ! $includeAfternoon ? null
+                    : $start->setTimeFromTimeString($secondTime)->utc(),
             ]);
         });
 

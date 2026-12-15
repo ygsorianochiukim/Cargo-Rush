@@ -74,6 +74,10 @@ export class BillingService {
     return this.api.postBlobResponse('billing/reprint.pdf', { invoice_ids: ids, format });
   }
 
+  downloadCutoff(cutoff: string): Observable<HttpResponse<Blob>> {
+    return this.api.blobResponse('billing/cutoff.pdf', { cutoff });
+  }
+
   uploadFuelPricing(prices: File | FuelPriceRow[], cutoff: string): Observable<{
     id: string;
     cutoff_start: string;
