@@ -14,6 +14,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 beforeEach(function (): void {
     $this->seed(PermissionSeeder::class);
@@ -235,7 +236,7 @@ it('posts an approved MP4 to the chosen Facebook Page and keeps an uncertain att
     $upload = 'https://rupload.facebook.com/video-upload/v27.0/'.$video;
     MarketingProfile::query()->create(['brand' => [], 'facebook_test_page_id' => $page, 'facebook_test_page_token' => 'page-token']);
     $reel = MarketingReel::query()->create(['ideas' => [['topic' => 'Meet our driver']], 'sources' => []]);
-    $reel->forceFill(['idea_index' => 0, 'render_id' => (string) Illuminate\Support\Str::ulid()])->save();
+    $reel->forceFill(['idea_index' => 0, 'render_id' => (string) Str::ulid()])->save();
     Storage::disk('local')->put($reel->videoFile(), 'encoded preview');
     Http::preventStrayRequests();
     Http::fake([

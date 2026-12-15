@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Pricing\Services;
 
+use App\Domain\Pricing\Models\DieselPrice;
 use App\Domain\Pricing\Models\PricingBracket;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Repositories\DieselPriceRepository;
@@ -13,11 +14,9 @@ class FuelIndex
     public function __construct(private readonly DieselPriceRepository $prices) {}
 
     /** @return array{cents: int, bp: int, stepped: bool, peso_steps: int, rule: string} */
-    public function surchargeFor(PricingBracket $bracket, int $cardCents, ?PricingZone $zone = null, ?int $dieselCents = null): array
+    public function surchargeFor(PricingBracket $bracket, int $cardCents, ?PricingZone $zone, ?int $current): array
     {
         $baseline = $this->baselineFor($zone);
-        $current = $dieselCents ?? $this->currentPriceCents();
-
         if ($bracket->hasDieselStep()) {
             $steps = $current === null ? 0 : intdiv($current - $baseline, 100);
             $adjustment = $bracket->diesel_step_cents * $steps;
@@ -40,7 +39,7 @@ class FuelIndex
             ];
         }
 
-        $bp = $this->adjustmentBp($zone, $current);
+        $bp = $current === null ? 0 : $this->adjustmentBp($zone, $current);
 
         return [
             'cents' => $this->apply($cardCents, $bp) - $cardCents,
@@ -93,6 +92,11 @@ class FuelIndex
 
     public function currentPriceCents(): ?int
     {
-        return $this->prices->current()?->price_per_litre_cents;
+        return $this->currentPrice()?->price_per_litre_cents;
+    }
+
+    public function currentPrice(): ?DieselPrice
+    {
+        return $this->prices->current();
     }
 }

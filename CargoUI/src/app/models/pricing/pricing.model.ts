@@ -165,6 +165,7 @@ export interface QuoteBreakdown {
     charge_cents: number | null;
   };
   cents: number | null;
+  trip_rate_cents?: number | null;
   net_cents?: number | null;
   vat_cents?: number | null;
   total_cents?: number | null;
@@ -193,6 +194,7 @@ export interface QuoteBreakdown {
   volume: { cbm: number; card_cbm: number } | null;
   diesel: {
     price_per_litre_cents: number | null;
+    effective_on?: string | null;
     baseline_cents: number | null;
     step_cents: number;
     pesos_above_baseline: number;

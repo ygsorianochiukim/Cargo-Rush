@@ -36,6 +36,7 @@ final readonly class QuoteBreakdown
         public ?int $driverSalaryCents = null,
         public ?int $helperSalaryCents = null,
         public ?int $allowanceCents = null,
+        public ?string $dieselEffectiveOn = null,
     ) {}
 
     /** @param array<int, array{id: string, code: string, name: string, band: string}> $zoneAlternatives */
@@ -132,6 +133,7 @@ final readonly class QuoteBreakdown
             ],
             'diesel' => [
                 'price_per_litre_cents' => $this->dieselCents,
+                'effective_on' => $this->dieselEffectiveOn,
                 'baseline_cents' => $this->dieselBaselineCents,
                 'step_cents' => $this->dieselStepCents,
                 'pesos_above_baseline' => max(0, $this->dieselPesoSteps),

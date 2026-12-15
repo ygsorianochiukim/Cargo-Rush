@@ -72,6 +72,7 @@ class BudgetRequisition extends Model
         $position = $employee->jobPosition;
 
         return $position?->status === StatusValue::Active && $position->company_id === $user->company_id
-            && in_array($position->key, self::OIC_ROLES, true);
+            && (in_array($position->key, self::OIC_ROLES, true)
+                || in_array(Str::slug($position->name), self::OIC_ROLES, true));
     }
 }

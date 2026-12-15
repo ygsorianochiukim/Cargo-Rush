@@ -244,6 +244,7 @@ class PricingController extends ApiController
 
         return $this->payload([
             ...$quote,
+            'trip_rate_cents' => $breakdown->cents,
             'cents' => $cents,
             'drops' => [
                 'count' => $dropCount,

@@ -186,7 +186,7 @@ it('lets an administrator self-approve after linking their active OIC employee r
         ->assertJsonPath('data.0.can_approve', true)->assertJsonPath('data.0.can_link_employee', false);
     $this->postJson($decisionUrl, ['status' => 'approved'])->assertOk()
         ->assertJsonPath('data.status', 'approved')->assertJsonPath('data.reviewer_name', $administrator->name);
-})->with(['configured OIC position' => ['oic'], 'legacy OIC title' => [null]]);
+})->with(['configured OIC position' => ['duty-officer'], 'legacy OIC title' => [null]]);
 
 it('adds approval access for existing executive roles when the migration runs', function (): void {
     Role::query()->create(['key' => 'chief-executive-officer', 'name' => 'Chief Executive Officer']);
