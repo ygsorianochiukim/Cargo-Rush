@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Dashboard\Controllers;
 
 use App\Domain\Billing\Support\BillingCutoff;
+use App\Domain\Dashboard\Services\CashFlowBankAccount;
+use App\Domain\Identity\Models\Permission;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
@@ -28,12 +30,18 @@ class ShareholderCashReportController extends ApiController
         'customer_receipts', 'other_receipts', 'fuel_tolls_crew', 'subcontractors', 'other_payments', 'principal_equipment',
     ];
 
-    public function show(Tenant $tenant): JsonResponse
+    public function show(Request $request, Tenant $tenant, CashFlowBankAccount $accounts): JsonResponse
     {
         $company = $tenant->company();
         abort_if($company === null, 403);
 
-        return $this->payload(['report' => $company->refresh()->shareholder_cash_report]);
+        $company->refresh();
+
+        return $this->payload([
+            'report' => $company->shareholder_cash_report,
+            'cash_flow_account' => $accounts->linked($company),
+            'can_edit_cash_flow_account' => $request->user()->hasPermission(Permission::CASH_FLOW_ACCOUNT_LINK),
+        ]);
     }
 
     public function update(Request $request, Tenant $tenant): JsonResponse

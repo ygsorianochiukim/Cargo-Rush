@@ -17,12 +17,12 @@ import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
 import { Customer } from '../models/customer/customer.model';
 import { Driver } from '../models/driver/driver.model';
 import { CustomerService } from '../services/customer/customer.service';
-import { PricingZone, QuoteBreakdown, QuoteRequest, TruckCategory, pricingZonesForClass } from '../models/pricing/pricing.model';
+import { PricingZone, QuoteBreakdown, QuoteRequest, TruckCategory, canPinPricingZone, pricingZonesForClass } from '../models/pricing/pricing.model';
 import { IdentityService } from '../services/identity/identity.service';
 import { PricingService, RateCardService } from '../services/pricing/pricing.service';
 import { fmt } from './format';
 import { StatusValue } from '../models/shared/status.model';
-import { DeliveryStop, TRIP_TYPE_LABELS, Trip, TripPayload, TripPaymentStatus, TripType } from '../models/trip/trip.model';
+import { DeliveryStop, TRIP_TYPE_LABELS, Trip, TripAnalysisDraft, TripFuelSuggestion, TripPayload, TripPaymentStatus, TripType } from '../models/trip/trip.model';
 import { Vehicle } from '../models/vehicle/vehicle.model';
 import { DriverService } from '../services/driver/driver.service';
 import { allPages } from '../services/shared/all-pages';
@@ -40,6 +40,7 @@ import { Modal } from './modal';
 import { TripDialog } from './trip-dialog';
 import { TripCostsPanel } from './trip-costs';
 import { TripHistory } from './trip-history';
+import { TripAnalyzerPanel } from './trip-analyzer';
 
 const BLANK_LOCATION: TripLocation = { place: '', lat: null, lng: null };
 const CARGO_CATEGORY_LIMIT = 5;
@@ -60,7 +61,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
 @Component({
   selector: 'app-trip-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, Field, HelperPicker, SearchPicker, Icon, LocationField, ReactiveFormsModule, TripCostsPanel, TripHistory],
+  imports: [Modal, Field, HelperPicker, SearchPicker, Icon, LocationField, ReactiveFormsModule, TripCostsPanel, TripHistory, TripAnalyzerPanel],
   template: `
     <app-modal
       [(open)]="open"
@@ -303,13 +304,19 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
         <app-field label="Vehicle" required [hint]="vehiclePricingHint()" [error]="errorFor('vehicle_id')">
           <app-search-picker placeholder="Search by plate or model" resultsLabel="Matching vehicles"
             [items]="vehicleOptions()" [selectedLabel]="selectedVehicleLabel()" [active]="open()" [disabled]="saving()"
-            (picked)="form.controls.vehicle_id.markAsDirty(); form.controls.vehicle_id.setValue($event)" />
+            (picked)="pickVehicle($event)" />
+        </app-field>
+
+        <app-field label="Current odometer (km, optional)" [error]="errorFor('pre_trip_odometer_km')"
+          hint="Enter the truck’s total reading before this trip.">
+          <input type="number" min="0" max="9999999" step="1" formControlName="pre_trip_odometer_km"
+            [class]="inputClass + ' cr-num'" />
         </app-field>
 
         @if (canViewPricing()) {
           <app-field
-            label="Class of truck"
-            [hint]="tripType() === 'stock_transfer' ? 'Stock transfer pricing uses the truck size.' : 'Choose the class to use for this trip’s rate.'"
+            label="Truck class and rate card"
+            [hint]="tripType() === 'stock_transfer' ? 'Stock transfer pricing uses the truck size.' : 'Rates use the selected class, vehicle size, and trip distance.'"
           >
             <select formControlName="truck_category_id" aria-label="Class of truck" [class]="inputClass">
               <option value="">{{ chosenVehicle()?.truck_category_name ? 'Vehicle class · ' + chosenVehicle()?.truck_category_name : 'Use vehicle class' }}</option>
@@ -320,12 +327,8 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 <option [value]="category.id">{{ category.name }}</option>
               }
             </select>
-            @if (currentPreview(); as rate) {
-              @if (rate.cents !== null) {
-                <p class="mt-1 text-[13px] text-cr-ink-muted">
-                  Rate preview <span class="cr-num font-semibold text-cr-ink">{{ money(rate.cents, rate.currency) }}</span>
-                </p>
-              }
+            @if (sizeRateHint(); as message) {
+              <p class="mt-1 text-[12px] text-cr-ink-muted" role="status">{{ message }}</p>
             }
             @if (truckClassLoadFailed()) {
               <p role="status" class="mt-1 text-xs text-cr-red">Could not load truck classes. Reopen the trip to retry.</p>
@@ -473,7 +476,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
               <input
                 type="number"
                 min="0"
-                step="1"
+                step="0.001"
                 formControlName="km"
                 [class]="inputClass + ' cr-num'"
                 placeholder="e.g. 200"
@@ -502,7 +505,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           </div>
 
           @if (canViewPricing()) {
-          <div class="mt-2 flex flex-wrap items-center gap-2 text-[13px]" role="status">
+          <div class="mt-2 flex flex-wrap items-center gap-2 text-[13px]" role="status" aria-label="Trip rate preview">
             <span class="text-cr-ink-muted">
               {{ tripType() === 'stock_transfer' ? 'Stock transfer rate' : (pricingClassName() ? pricingClassName() + ' rate' : 'Zone price') }}
             </span>
@@ -514,7 +517,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 <span class="text-[12px] text-cr-ink-muted">
                   @if (q.km > 0) { · {{ q.km }} km }
                   @if (q.zone) { · {{ q.zone.name }} }
-                  @if (q.bracket) { · Rate: {{ q.bracket.label }} }
+                  @if (q.bracket) { · {{ q.bracket.label }} }
                   @if (q.volume) { · Scaled to {{ q.volume.cbm }} CBM }
                   @if (customTyped()) { · Custom price applies }
                 </span>
@@ -554,6 +557,34 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             </app-field>
           </div>
         </div>
+
+        @if (open() && canManageTrips()) {
+          <section class="rounded-control border border-cr-line p-3 sm:col-span-2" aria-label="Fuel projection">
+            <h3 class="text-[13px] font-semibold">Fuel projection</h3>
+            <div class="mt-2 grid gap-3 sm:grid-cols-2">
+              <app-field label="Diesel price (₱/L)" [error]="errorFor('fuel_price')">
+                <input type="number" min="0.01" max="1000" step="0.01" formControlName="fuel_price"
+                  [class]="inputClass + ' cr-num'" placeholder="e.g. 89" />
+              </app-field>
+              <app-field label="Expected fuel economy (km/L)" [error]="errorFor('fuel_efficiency')">
+                <input type="number" min="0.1" max="100" step="0.01" formControlName="fuel_efficiency"
+                  [class]="inputClass + ' cr-num'" placeholder="e.g. 4" />
+              </app-field>
+            </div>
+            @if (fuelPreview(); as fuel) {
+              <p class="mt-2 flex flex-wrap gap-x-3 text-[13px]" aria-live="polite">
+                <span>{{ fmtKm(fuel.distance) }} at {{ fuel.efficiency }} km/L</span>
+                <strong class="cr-num">{{ fmtLitres(fuel.litres) }}</strong>
+                @if (fuel.cost !== null) { <strong class="cr-num">{{ fmtPesos(fuel.cost) }}</strong> }
+              </p>
+            } @else {
+              <p class="mt-2 text-[12px] text-cr-ink-muted">Enter planned kilometers and fuel economy to preview the fuel needed.</p>
+            }
+          </section>
+          <app-trip-analyzer class="block sm:col-span-2" [draft]="analysisDraft()"
+            [validInputs]="form.controls.pre_trip_odometer_km.valid && form.controls.fuel_price.valid && form.controls.fuel_efficiency.valid"
+            (useFuelInputs)="useSuggestedFuel($event)" />
+        }
 
         <div class="rounded-control border border-cr-line px-3 py-3 sm:col-span-2">
           <p class="text-[13px] font-semibold">Crew salaries</p>
@@ -747,6 +778,9 @@ export class TripForm {
 
   protected readonly inputClass =
     'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none';
+  protected readonly fmtKm = fmt.km;
+  protected readonly fmtLitres = fmt.litres;
+  protected readonly fmtPesos = fmt.pesos;
 
   protected readonly vehicles = signal<Vehicle[]>([]);
   private readonly crew = signal<Driver[]>([]);
@@ -760,7 +794,7 @@ export class TripForm {
     const id = trip?.zone_pinned ? trip.pricing_zone_id : null;
 
     const zone = this.zones().find((option) => option.id === id);
-    const compatible = !zone?.truck_category_id || zone.truck_category_id === this.truckClass().category;
+    const compatible = !zone || canPinPricingZone(zone, this.truckClass().category);
 
     return id && compatible && !this.selectableZones().some((option) => option.id === id)
       ? { id, name: trip?.pricing_zone ?? 'Saved pricing zone' }
@@ -852,6 +886,15 @@ export class TripForm {
     delivered_at: [''],
     receiver_name: [''],
     km: ['', Validators.min(0)],
+    pre_trip_odometer_km: this.fb.control<number | null>(null, [
+      Validators.min(0), Validators.max(9_999_999), Validators.pattern(/^\d+$/),
+    ]),
+    fuel_price: this.fb.control<number | null>(null, [
+      Validators.min(0.01), Validators.max(1000), Validators.pattern(/^\d+(\.\d{1,2})?$/),
+    ]),
+    fuel_efficiency: this.fb.control<number | null>(null, [
+      Validators.min(0.1), Validators.max(100), Validators.pattern(/^\d+(\.\d{1,2})?$/),
+    ]),
     custom_price: ['', Validators.min(0)],
     zone_id: [''],
     driver_salary: ['', [Validators.min(0), Validators.max(1_000_000)]],
@@ -902,7 +945,7 @@ export class TripForm {
   });
 
   protected readonly canPrice = computed(() => this.identity.can('pricing.manage'));
-  protected readonly canViewPricing = computed(() => this.identity.can('pricing.view'));
+  protected readonly canViewPricing = computed(() => this.identity.can('pricing.view') || this.canManageTrips());
 
   protected readonly manuallyPriced = computed(() => !!this.trip()?.manually_priced);
 
@@ -1023,6 +1066,21 @@ export class TripForm {
     };
   });
   protected readonly selectableZones = computed(() => pricingZonesForClass(this.zones(), this.truckClass().category));
+  private readonly selectedPricingZoneId = computed(() => {
+    const id = this.zoneId();
+    return id && (!this.zones().length || this.savedZoneOption()?.id === id || this.selectableZones().some((zone) => zone.id === id))
+      ? id : null;
+  });
+  protected readonly sizeRateHint = computed(() => {
+    const { size } = this.truckClass();
+    if (!this.vehicleId() || this.tripType() === 'stock_transfer') return null;
+
+    const brackets = this.selectableZones().flatMap((zone) => zone.brackets ?? []);
+    if (!brackets.length || brackets.some((bracket) => !bracket.truck_size_id || bracket.truck_size_id === size)) return null;
+
+    return size ? 'This rate card has no line for the selected vehicle’s size.'
+      : 'Choose a vehicle with a truck size to use this rate card.';
+  });
 
   protected readonly pricingClassName = computed(() => this.categoryName(this.truckClass().category));
 
@@ -1039,18 +1097,76 @@ export class TripForm {
 
     const truck = this.truckClass();
     const tripType = this.tripType();
+    const origin = this.origin();
+    const destination = this.destination();
+    const useRoadDistance = tripType !== 'stock_transfer' && this.previewDistance().estimate
+      && truck.category && truck.size
+      && origin.lat !== null && origin.lng !== null && destination.lat !== null && destination.lng !== null
+      && (origin.lat !== destination.lat || origin.lng !== destination.lng);
+
     return {
-      distance_km: this.previewDistance().metres / 1000,
+      ...(useRoadDistance
+        ? { origin: { lat: origin.lat!, lng: origin.lng! }, destination: { lat: destination.lat!, lng: destination.lng! } }
+        : { distance_km: this.previewDistance().metres / 1000 }),
       weight_kg: Number(this.weight()) || 0,
       trip_type: tripType,
       truck_category_id: truck.category,
       truck_size_id: truck.size,
-      pricing_zone_id: tripType === 'stock_transfer' ? null : this.zoneId() || null,
+      pricing_zone_id: tripType === 'stock_transfer' ? null : this.selectedPricingZoneId(),
     };
   });
 
   private readonly typedKm = toSignal(this.form.controls.km.valueChanges, {
     initialValue: this.form.controls.km.value,
+  });
+
+  private readonly preTripOdometer = toSignal(this.form.controls.pre_trip_odometer_km.valueChanges, {
+    initialValue: null,
+  });
+  private readonly fuelPrice = toSignal(this.form.controls.fuel_price.valueChanges, { initialValue: null });
+  private readonly fuelEfficiency = toSignal(this.form.controls.fuel_efficiency.valueChanges, { initialValue: null });
+
+  protected readonly analysisDraft = computed<TripAnalysisDraft>(() => {
+    const origin = this.origin();
+    const destination = this.destination();
+    const distance = Number(this.typedKm());
+    const type = this.tripType();
+    const price = this.fuelPrice();
+    const trip = this.trip();
+    const pinsMoved = trip && (origin.lat !== trip.origin_lat || origin.lng !== trip.origin_lng
+      || destination.lat !== trip.destination_lat || destination.lng !== trip.destination_lng);
+
+    return {
+      origin: origin.place.trim(),
+      origin_lat: origin.lat,
+      origin_lng: origin.lng,
+      destination: destination.place.trim(),
+      destination_lat: destination.lat,
+      destination_lng: destination.lng,
+      trip_type: type,
+      store_ids: type === 'normal' ? this.stops().map((stop) => stop.store_id) : [],
+      pre_trip_odometer_km: this.preTripOdometer(),
+      distance_km: distance > 0 && (!pinsMoved || this.form.controls.km.dirty) ? distance : null,
+      vehicle_id: this.vehicleId() || null,
+      projected_fuel_price_cents: price === null ? null : Math.round(price * 100),
+      projected_km_per_litre: this.fuelEfficiency(),
+    };
+  });
+
+  protected readonly fuelPreview = computed(() => {
+    const draft = this.analysisDraft();
+    const distance = draft.distance_km;
+    const efficiency = draft.projected_km_per_litre;
+    if (distance === null || efficiency === null || efficiency <= 0 || !this.form.controls.fuel_efficiency.valid) return null;
+
+    const litres = distance / efficiency;
+    const price = draft.projected_fuel_price_cents;
+    return {
+      distance,
+      efficiency,
+      litres: Math.round(litres * 100) / 100,
+      cost: price === null || !this.form.controls.fuel_price.valid ? null : Math.round(litres * price),
+    };
   });
 
   private readonly previewDistance = computed(() => {
@@ -1124,10 +1240,7 @@ export class TripForm {
     effect(() => this.form.get('destination')?.setValue(this.destination().place));
 
     effect(() => {
-      if (!this.open()) return;
-      const id = this.zoneId();
-      if (!id || !this.zones().length || this.savedZoneOption()?.id === id) return;
-      if (!this.selectableZones().some((zone) => zone.id === id)) {
+      if (this.open() && this.zoneId() && !this.selectedPricingZoneId()) {
         const field = this.form.controls.zone_id;
         field.markAsDirty();
         field.setValue('');
@@ -1168,14 +1281,20 @@ export class TripForm {
         }
       });
 
-    if (this.canViewPricing()) {
-      allPages((query) => this.pricingApi.list({ ...query, status: 'active' }))
-        .pipe(takeUntilDestroyed())
-        .subscribe({
-          next: (zones) => this.zones.set(zones),
-          error: () => this.zoneLoadFailed.set(true),
-        });
-    }
+    toObservable(this.open)
+      .pipe(
+        switchMap((open) => {
+          if (!open || !this.canViewPricing()) return of(null);
+
+          this.zoneLoadFailed.set(false);
+          return allPages((query) => this.pricingApi.list({ ...query, status: 'active' })).pipe(catchError(() => {
+            this.zoneLoadFailed.set(true);
+            return of(null);
+          }));
+        }),
+        takeUntilDestroyed(),
+      )
+      .subscribe((zones) => { if (zones !== null) this.zones.set(zones); });
 
     toObservable(this.open)
       .pipe(
@@ -1267,7 +1386,10 @@ export class TripForm {
       warehouse_name: t?.warehouse_name ?? '',
       delivered_at: '',
       receiver_name: '',
-      km: t && t.distance_total_m > 0 ? String(Math.ceil(t.distance_total_m / 1000)) : '',
+      km: t && t.distance_total_m > 0 ? String(t.distance_total_m / 1000) : '',
+      pre_trip_odometer_km: t?.pre_trip_odometer_km ?? null,
+      fuel_price: t?.fuel_projection?.price_per_litre_cents != null ? t.fuel_projection.price_per_litre_cents / 100 : null,
+      fuel_efficiency: t?.fuel_projection?.km_per_litre ?? null,
       custom_price: t?.manually_priced && t.price_cents !== null ? String(t.price_cents / 100) : '',
       zone_id: t?.trip_type !== 'stock_transfer' && t?.zone_pinned ? (t.pricing_zone_id ?? '') : '',
       driver_salary: this.pesos(t?.driver_salary_cents),
@@ -1492,6 +1614,9 @@ export class TripForm {
     const c = this.form.get(name);
     if (!c || c.valid || !(c.touched || c.dirty)) return null;
     if (c.hasError('required')) return 'This field is required.';
+    if (name === 'pre_trip_odometer_km') return 'Enter a whole number from 0 to 9,999,999.';
+    if (name === 'fuel_price') return 'Enter ₱0.01 to ₱1,000 with up to two decimal places.';
+    if (name === 'fuel_efficiency') return 'Enter 0.10 to 100 km/L with up to two decimal places.';
     if (c.hasError('min')) return 'Must be greater than zero.';
     if (c.hasError('max')) return 'Must be at most ₱1,000,000.';
     return 'Check this value.';
@@ -1501,6 +1626,28 @@ export class TripForm {
     this.saving.set(false);
     this.form.markAsPristine();
     this.form.markAsUntouched();
+  }
+
+  protected pickVehicle(id: string): void {
+    const { vehicle_id, fuel_efficiency } = this.form.controls;
+    if (vehicle_id.value && vehicle_id.value !== id && fuel_efficiency.value !== null) {
+      fuel_efficiency.markAsDirty();
+      fuel_efficiency.setValue(null);
+    }
+    vehicle_id.markAsDirty();
+    vehicle_id.setValue(id);
+  }
+
+  protected useSuggestedFuel(fuel: TripFuelSuggestion): void {
+    const { fuel_price, fuel_efficiency } = this.form.controls;
+    if (fuel_price.value === null && fuel.price_per_litre_cents !== null) {
+      fuel_price.markAsDirty();
+      fuel_price.setValue(fuel.price_per_litre_cents / 100);
+    }
+    if (fuel_efficiency.value === null && fuel.km_per_litre !== null) {
+      fuel_efficiency.markAsDirty();
+      fuel_efficiency.setValue(fuel.km_per_litre);
+    }
   }
 
   protected submit(): void {
@@ -1557,8 +1704,14 @@ export class TripForm {
         : {}),
       eta: existing?.eta ?? null,
       ...this.kmPayload(raw.km),
+      ...(!existing || this.form.controls.pre_trip_odometer_km.dirty
+        ? { pre_trip_odometer_km: raw.pre_trip_odometer_km } : {}),
+      ...(this.form.controls.fuel_price.dirty
+        ? { projected_fuel_price_cents: raw.fuel_price === null ? null : Math.round(raw.fuel_price * 100) } : {}),
+      ...(this.form.controls.fuel_efficiency.dirty ? { projected_km_per_litre: raw.fuel_efficiency } : {}),
       ...this.pricePayload(raw.custom_price),
-      ...(raw.trip_type !== 'stock_transfer' && this.form.controls.zone_id.dirty ? { pricing_zone_id: raw.zone_id || null } : {}),
+      ...(raw.trip_type !== 'stock_transfer' && this.form.controls.zone_id.dirty
+        ? { pricing_zone_id: this.selectedPricingZoneId() } : {}),
       ...this.salaryPayload(),
       ...(!existing || this.form.controls.allowance.dirty ? { allowance_cents: this.cents(raw.allowance) } : {}),
       toll_cents: this.cents(raw.toll),
@@ -1586,7 +1739,8 @@ export class TripForm {
       error: (error: HttpErrorResponse) => {
         this.saving.set(false);
         this.failure.set(
-          error.error?.message ?? `The server refused that request (${error.status}).`,
+          error.error?.errors?.pre_trip_odometer_km?.[0] ?? error.error?.message
+            ?? `The server refused that request (${error.status}).`,
         );
       },
     });

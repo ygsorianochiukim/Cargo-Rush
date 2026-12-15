@@ -13,6 +13,7 @@ use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
 use App\Domain\Notification\Services\NotificationService;
 use App\Domain\Payroll\Models\CrewCutoffDeduction;
+use App\Domain\Payroll\Models\MartLoanTransition;
 use App\Domain\Payroll\Models\PayComponent;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\PayRunLine;
@@ -33,9 +34,9 @@ use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\Tone;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -46,6 +47,7 @@ class PayrollService
         private readonly PayComponentService $components,
         private readonly TripPayService $tripPay,
         private readonly StoreCreditService $storeCredit,
+        private readonly PayrollDebtRecovery $debtRecovery,
         private readonly JournalService $journal,
         private readonly NotificationService $notifications,
         private readonly Tenant $tenant,
@@ -82,6 +84,7 @@ class PayrollService
         return PayRun::query()
             ->with([
                 'lines.components',
+                'lines.martLoanTransition',
                 'lines.employee:id,employee_no,first_name,last_name,driver_id',
                 'lines.tripLinks.trip:id,reference,origin,destination,scheduled_at,driver_id,vehicle_id',
                 'lines.tripLinks.trip.vehicle:id,plate',
@@ -106,7 +109,7 @@ class PayrollService
         }
 
         return DB::transaction(function () use ($periodStart, $periodEnd, $payDate, $author, $existing, $scope): PayRun {
-            $this->lockPayroll();
+            $martConversion = PayrollDeductionSettings::for($this->lockPayroll())['mart_loan_term'] !== null;
 
             if ($existing === null) {
                 $this->mustNotOverlap($periodStart, $periodEnd, $scope);
@@ -180,8 +183,9 @@ class PayrollService
                 $payable->modelKeys(),
                 $run->period_end->toDateString(),
                 $run->getKey(),
+                reservations: ! $martConversion,
             );
-            $cutoffDeductions = $this->cutoffDeductionComponents($run, $payable->modelKeys());
+            $dueDebt = $this->debtRecovery->due($run, $payable->modelKeys());
 
             foreach ($payable as $employee) {
                 $this->writeLine(
@@ -193,9 +197,10 @@ class PayrollService
                     [
                         ...($components[$employee->getKey()] ?? []),
                         ...($byHand[$employee->getKey()] ?? []),
-                        ...($cutoffDeductions[$employee->getKey()] ?? []),
                     ],
                     $tabs[$employee->getKey()] ?? 0,
+                    $dueDebt->get($employee->getKey(), collect()),
+                    $martConversion,
                 );
             }
 
@@ -233,7 +238,7 @@ class PayrollService
             }
 
             $scope = $employee->driver_id === null ? PayrollScope::Office : PayrollScope::Crew;
-            $apply = $scope === PayrollScope::Office || $settings['apply_crew_cash_advances'];
+            $apply = $scope === PayrollScope::Office || $settings['apply_crew_cash_advances'] || $settings['mart_loan_term'] !== null;
             $end = $period->end->toDateString();
             $run = $apply ? PayRun::query()->ofScope($scope)
                 ->whereDate('period_start', '<=', $end)
@@ -248,7 +253,7 @@ class PayrollService
                 'apply_to_payroll' => $apply,
             ]);
 
-            $this->applyCutoffDeduction($run, $advance);
+            $this->applyCutoffDeduction($run, $employee->getKey());
 
             return $advance;
         }, 3);
@@ -265,94 +270,69 @@ class PayrollService
             if ($data['amount_cents'] > $settings['loan_max_amount_cents']) {
                 throw ValidationException::withMessages(['amount_cents' => 'The principal exceeds the configured loan limit.']);
             }
-            $rate = (int) (collect($settings['loan_rates'])->firstWhere('term', $term)['rate_bp'] ?? 0);
+            $rate = PayrollDeductionSettings::rateForTerm($settings, $term);
             abort_if($expectedRate !== null && $expectedRate !== $rate, 409, 'The interest rate changed. Review the updated repayment preview before saving.');
             $periods = collect($this->calendar()->between($first->end, $first->end->copy()->addMonthsNoOverflow($term)))
                 ->filter(fn (PayPeriod $period): bool => $period->end->gt($first->end))
                 ->unique(fn (PayPeriod $period): string => $period->end->toDateString())
                 ->prepend($first)->take($term)->values();
 
-            $runs = PayRun::query()->ofScope(PayrollScope::Crew)
-                ->whereDate('period_end', '>=', $first->end->toDateString())
-                ->whereDate('period_start', '<=', $periods->last()->end->toDateString())
-                ->lockForUpdate()->get();
-
-            $base = intdiv($data['amount_cents'], $term);
-            $remainder = $data['amount_cents'] % $term;
-
-            $balance = (int) $data['amount_cents'];
-
-            return $periods->map(function (PayPeriod $period, int $index) use ($employee, $data, $term, $runs, $base, $remainder, $rate, &$balance): CrewCutoffDeduction {
-                $run = $runs->first(fn (PayRun $run): bool => $period->end->betweenIncluded($run->period_start, $run->period_end));
-                abort_if($run !== null && ! $run->isDraft(), 422, 'An installment falls in an approved crew payroll cutoff. Choose a later starting cutoff.');
-
-                $principal = $base + (int) ($index < $remainder);
-                $interest = intdiv($balance * $rate + 5_000, 10_000);
-                $balance -= $principal;
-
-                $installment = CrewCutoffDeduction::create([
-                    ...$data,
-                    'employee_id' => $employee->getKey(),
-                    'period_start' => $period->start->toDateString(),
-                    'period_end' => $period->end->toDateString(),
-                    'amount_cents' => $principal + $interest,
-                    'loan_term' => $term,
-                    'installment_number' => $index + 1,
-                    'loan_rate_bp' => $rate,
-                    'loan_interest_cents' => $interest,
-                ]);
-
-                $this->applyCutoffDeduction($run, $installment);
-
-                return $installment;
-            })->first();
+            return $this->writeLoanSchedule($employee->getKey(), PayrollScope::Crew, $periods, $data, $rate);
         }, 3);
     }
 
-    private function applyCutoffDeduction(?PayRun $run, CrewCutoffDeduction $deduction): void
+    /** @param SupportCollection<int, PayPeriod> $periods */
+    private function writeLoanSchedule(string $employeeId, PayrollScope $scope, SupportCollection $periods, array $data, int $rate, ?MartLoanTransition $transition = null): CrewCutoffDeduction
     {
-        $line = $run?->lines()->where('employee_id', $deduction->employee_id)->lockForUpdate()->first();
+        $runs = PayRun::query()->ofScope($scope)
+            ->whereDate('period_end', '>=', $periods->first()->end->toDateString())
+            ->whereDate('period_start', '<=', $periods->last()->end->toDateString())
+            ->lockForUpdate()->get();
+
+        $balance = (int) $data['amount_cents'];
+        $term = $periods->count();
+        $base = intdiv($balance, $term);
+        $remainder = $balance % $term;
+        $first = null;
+
+        foreach ($periods as $index => $period) {
+            $run = $runs->first(fn (PayRun $run): bool => $period->end->betweenIncluded($run->period_start, $run->period_end));
+            abort_if($run !== null && ! $run->isDraft(), 422, 'A loan installment falls in a payroll cutoff that is already approved.');
+
+            $principal = $base + (int) ($index < $remainder);
+            $interest = intdiv($balance, 10_000) * $rate + intdiv(($balance % 10_000) * $rate + 5_000, 10_000);
+            $balance -= $principal;
+
+            $installment = CrewCutoffDeduction::create([
+                ...$data,
+                'employee_id' => $employeeId,
+                'payroll_scope' => $scope->value,
+                'period_start' => $period->start->toDateString(),
+                'period_end' => $period->end->toDateString(),
+                'amount_cents' => $principal + $interest,
+                'loan_term' => $term,
+                'installment_number' => $index + 1,
+                'loan_rate_bp' => $rate,
+                'loan_interest_cents' => $interest,
+                'mart_loan_transition_id' => $transition?->id,
+            ]);
+
+            $this->applyCutoffDeduction($run, $employeeId);
+            $first ??= $installment;
+        }
+
+        return $first;
+    }
+
+    private function applyCutoffDeduction(?PayRun $run, string $employeeId): void
+    {
+        $line = $run?->lines()->where('employee_id', $employeeId)->lockForUpdate()->first();
         if ($line !== null) {
             $line->setRelation('payRun', $run);
-            $line->components()->create($this->cutoffDeductionComponent($deduction));
-            $this->recountComponents($line);
+            $this->settleTotals($line);
         }
     }
 
-    /** @param list<string> $employeeIds */
-    private function cutoffDeductionComponents(PayRun $run, array $employeeIds): array
-    {
-        return CrewCutoffDeduction::query()
-            ->where('payroll_scope', $run->scope()->value)
-            ->when($run->isCrewRun(),
-                fn ($query) => $query->where(fn ($crew) => $crew
-                    ->where(fn ($loan) => $loan->where('kind', 'loan')->whereNotNull('loan_term'))
-                    ->orWhere(fn ($advance) => $advance->where('kind', 'cash_advance')->where('apply_to_payroll', true))),
-                fn ($query) => $query->where('kind', 'cash_advance'))
-            ->whereIn('employee_id', $employeeIds)
-            ->whereBetween('period_end', [$run->period_start->toDateString(), $run->period_end->toDateString()])
-            ->orderBy('id')
-            ->get()
-            ->groupBy('employee_id')
-            ->map(fn ($rows) => $rows->map($this->cutoffDeductionComponent(...))->all())
-            ->all();
-    }
-
-    private function cutoffDeductionComponent(CrewCutoffDeduction $deduction): array
-    {
-        return [
-            'name' => $deduction->kind === 'loan'
-                ? "Loan installment {$deduction->installment_number} of {$deduction->loan_term}"
-                : 'Cash advance',
-            'kind' => PayComponentKind::Deduction->value,
-            'taxable' => false,
-            'amount_cents' => $deduction->amount_cents,
-            'added_by_hand' => false,
-            'loan_interest_cents' => $deduction->loan_interest_cents,
-        ];
-    }
-
-    /** @return Collection<int, Employee> */
     public function payable(Carbon|string|null $on = null, ?PayrollScope $scope = null)
     {
         $cutoffDate = Carbon::parse($on)->endOfDay();
@@ -396,7 +376,9 @@ class PayrollService
         DeductionSchedule $schedule,
         array $earned,
         array $components,
-        int $storeBalanceCents = 0,
+        int $storeBalanceCents,
+        SupportCollection $dueDebt,
+        bool $martConversion,
     ): PayRunLine {
         $monthly = $earned['monthly_equivalent_cents'];
 
@@ -445,12 +427,6 @@ class PayrollService
             $enrolled,
         );
 
-        $beforeStore = $basic + $componentEarnings
-            - $statutory['sss'] - $statutory['philhealth'] - $statutory['pagibig']
-            - $withholding - $componentDeductions;
-
-        $store = $this->storeCredit->deductionFor($storeBalanceCents, $beforeStore);
-
         $line = new PayRunLine([
             'pay_run_id' => $run->getKey(),
             'employee_id' => $employee->getKey(),
@@ -481,7 +457,7 @@ class PayrollService
             'sss_enrolled' => $enrolled['sss'],
             'philhealth_enrolled' => $enrolled['philhealth'],
             'pagibig_enrolled' => $enrolled['pagibig'],
-            'store_deduction_cents' => $store,
+            'store_deduction_cents' => 0,
             'other_deductions_cents' => 0,
         ]);
 
@@ -497,9 +473,12 @@ class PayrollService
                 'taxable' => $component['taxable'],
                 'amount_cents' => $component['amount_cents'],
                 'added_by_hand' => $component['added_by_hand'] ?? false,
-                'loan_interest_cents' => $component['loan_interest_cents'] ?? null,
             ]);
         }
+
+        $this->debtRecovery->apply($line, $dueDebt);
+        $this->previewStoreDeduction($line, $storeBalanceCents, $martConversion);
+        $this->totalsOn($line)->save();
 
         foreach ($earned['trip_shares'] as $tripId => $share) {
             PayRunLineTrip::create([
@@ -657,6 +636,9 @@ class PayrollService
         abort_if($name === '', 422, 'Give the deduction a name, or pick one from the list.');
 
         return DB::transaction(function () use ($line, $catalogue, $name, $data): PayRunLine {
+            $this->lockPayroll();
+            $line = PayRunLine::query()->lockForUpdate()->findOrFail($line->id);
+            $this->mustBeOpen($line->payRun);
             PayRunLineComponent::create([
                 'pay_run_line_id' => $line->getKey(),
                 'pay_component_id' => $catalogue?->getKey(),
@@ -685,6 +667,9 @@ class PayrollService
         );
 
         return DB::transaction(function () use ($component, $line): PayRunLine {
+            $this->lockPayroll();
+            $line = PayRunLine::query()->lockForUpdate()->findOrFail($line->id);
+            $this->mustBeOpen($line->payRun);
             $component->delete();
 
             return $this->recountComponents($line->refresh());
@@ -694,6 +679,7 @@ class PayrollService
     private function recountComponents(PayRunLine $line): PayRunLine
     {
         $components = $line->components()->get();
+        $line->setRelation('components', $components);
 
         $line->component_earnings_cents = (int) $components
             ->where('kind', PayComponentKind::Earning)
@@ -709,21 +695,21 @@ class PayrollService
     public function refreshStoreDeductions(PayRun $run): PayRun
     {
         return DB::transaction(function () use ($run): PayRun {
-            $this->lockPayroll();
+            $martConversion = PayrollDeductionSettings::for($this->lockPayroll())['mart_loan_term'] !== null;
             $run = PayRun::query()->lockForUpdate()->findOrFail($run->getKey());
             $this->mustBeOpen($run);
 
-            $lines = $run->lines()->whereNotNull('employee_id')->lockForUpdate()->get();
+            $lines = $run->lines()->whereNotNull('employee_id')->with('components')->lockForUpdate()->get();
             $balances = $this->storeCredit->available(
                 $lines->pluck('employee_id')->all(),
                 $run->period_end->toDateString(),
                 $run->getKey(),
+                reservations: ! $martConversion,
             );
+            $due = $this->debtRecovery->due($run, $lines->pluck('employee_id')->all());
             foreach ($lines as $line) {
-                $line->store_deduction_cents = $this->storeCredit->deductionFor(
-                    $balances[$line->employee_id] ?? 0,
-                    $this->payBeforeStore($line),
-                );
+                $this->debtRecovery->apply($line, $due->get($line->employee_id, collect()));
+                $this->previewStoreDeduction($line, $balances[$line->employee_id] ?? 0, $martConversion);
                 $this->totalsOn($line)->save();
             }
 
@@ -733,6 +719,10 @@ class PayrollService
 
     private function settleTotals(PayRunLine $line): PayRunLine
     {
+        if ($line->employee_id !== null) {
+            $due = $this->debtRecovery->due($line->payRun, [$line->employee_id]);
+            $this->debtRecovery->apply($line, $due->get($line->employee_id, collect()));
+        }
         $this->recapStore($line);
         $this->totalsOn($line);
 
@@ -752,6 +742,7 @@ class PayrollService
     {
         $employee = $line->employee;
         $run = $line->payRun;
+        $martConversion = PayrollDeductionSettings::for($this->tenant->company())['mart_loan_term'] !== null;
 
         $wanted = $employee === null || $run === null
             ? (int) $line->store_deduction_cents
@@ -759,9 +750,27 @@ class PayrollService
                 [$employee->getKey()],
                 $run->period_end->toDateString(),
                 $run->getKey(),
+                reservations: ! $martConversion,
             )[$employee->getKey()] ?? 0);
 
-        $line->store_deduction_cents = $this->storeCredit->deductionFor($wanted, $this->payBeforeStore($line));
+        $this->previewStoreDeduction($line, $wanted, $martConversion);
+    }
+
+    private function previewStoreDeduction(PayRunLine $line, int $balance, bool $martConversion): void
+    {
+        $line->store_deduction_cents = $this->storeDeductionFor($line, $balance, $martConversion);
+    }
+
+    private function storeDeductionFor(PayRunLine $line, int $balance, bool $martConversion): int
+    {
+        if ($martConversion) {
+            return $line->pendingMartTransferCents($balance) > 0 ? 0 : $balance;
+        }
+
+        $debt = $line->scheduledDebtCents();
+        $remainingRoom = max(0, $line->debtDeductionLimitCents($debt) - $debt);
+
+        return min($remainingRoom, $this->storeCredit->deductionFor($balance, $this->payBeforeStore($line)));
     }
 
     private function payBeforeStore(PayRunLine $line): int
@@ -782,12 +791,13 @@ class PayrollService
 
     public function approve(PayRun $run, ?User $author = null): PayRun
     {
-        return DB::transaction(fn (): PayRun => $this->approveLocked($run, $author));
+        return DB::transaction(fn (): PayRun => $this->approveLocked($run, $author), 3);
     }
 
     private function approveLocked(PayRun $run, ?User $author): PayRun
     {
-        $this->lockPayroll();
+        $company = $this->lockPayroll();
+        $settings = PayrollDeductionSettings::for($company);
 
         $run = PayRun::query()->lockForUpdate()->findOrFail($run->getKey());
 
@@ -805,7 +815,25 @@ class PayrollService
 
         $this->mustNotOverlap($run->period_start, $run->period_end, $run->scope(), $run);
         $this->mustNotRepayTrips($run);
-        $this->capStoreAtApproval($run);
+        $employeeIds = $run->lines->pluck('employee_id')->filter()->values()->all();
+        $this->storeCredit->lockEmployees($employeeIds);
+        $due = $this->debtRecovery->due($run, $employeeIds);
+        foreach ($run->lines->whereNotNull('employee_id') as $line) {
+            $this->debtRecovery->apply($line, $due->get($line->employee_id, collect()));
+            $this->totalsOn($line)->save();
+        }
+
+        $run->forceFill([
+            'status' => PayRun::APPROVED,
+            'approved_at' => now(),
+            'approved_by' => $author?->id,
+        ])->save();
+
+        if ($settings['mart_loan_term'] === null) {
+            $this->capStoreAtApproval($run);
+        } else {
+            $this->applyMartConversions($run, $settings, PayrollCalendar::for($company), $author);
+        }
 
         $negative = $run->lines->first(fn (PayRunLine $line): bool => (int) $line->net_cents < 0);
 
@@ -815,12 +843,6 @@ class PayrollService
             $negative?->name,
             number_format(((int) $negative?->net_cents) / 100, 2),
         ));
-
-        $run->forceFill([
-            'status' => PayRun::APPROVED,
-            'approved_at' => now(),
-            'approved_by' => $author?->id,
-        ])->save();
 
         $this->storeCredit->settle($run->lines, $run->pay_date ?? now());
 
@@ -1179,19 +1201,59 @@ class PayrollService
             return;
         }
 
-        $owed = $this->storeCredit->available(
+        $owed = $this->storeCredit->balancesForApproval(
             $taking->pluck('employee_id')->all(),
             $run->period_end->toDateString(),
-            $run->getKey(),
-            reservations: false,
         );
 
         foreach ($taking as $line) {
-            $left = $this->storeCredit->deductionFor($owed[$line->employee_id] ?? 0, $this->payBeforeStore($line));
+            $left = $this->storeDeductionFor($line, $owed[$line->employee_id] ?? 0, false);
 
             if ((int) $line->store_deduction_cents > $left) {
                 $line->store_deduction_cents = $left;
                 $this->totalsOn($line)->save();
+            }
+        }
+    }
+
+    private function applyMartConversions(PayRun $run, array $settings, PayrollCalendar $calendar, ?User $author): void
+    {
+        $lines = $run->lines->whereNotNull('employee_id');
+        $end = $run->period_end;
+        $balances = $this->storeCredit->balancesForApproval($lines->pluck('employee_id')->all(), $end->toDateString());
+
+        foreach ($lines as $line) {
+            $debt = $line->scheduledDebtCents();
+            $limit = $line->debtDeductionLimitCents($debt);
+
+            $balance = $balances[$line->employee_id] ?? 0;
+            $transfer = $balance > $limit - $debt;
+            $line->store_deduction_cents = $transfer ? 0 : $balance;
+            $this->totalsOn($line)->save();
+
+            if ($transfer) {
+                $defaultTerm = (int) $settings['mart_loan_term'];
+                $term = min($defaultTerm, $balance);
+                $rate = PayrollDeductionSettings::rateForTerm($settings, $defaultTerm);
+                $periods = collect($calendar->between($end, $end->copy()->addMonthsNoOverflow($term + 1)))
+                    ->filter(fn (PayPeriod $period): bool => $period->end->gt($end))
+                    ->take($term)->values();
+
+                $transition = MartLoanTransition::create([
+                    'employee_id' => $line->employee_id,
+                    'pay_run_line_id' => $line->id,
+                    'recorded_by' => $author?->id,
+                    'principal_cents' => $balance,
+                    'deduction_limit_cents' => $limit,
+                    'scheduled_debt_cents' => $debt,
+                    'loan_term' => $term,
+                    'loan_rate_bp' => $rate,
+                ]);
+                $this->storeCredit->transferToLoan($transition, $end->toDateString());
+                $this->writeLoanSchedule($line->employee_id, $run->scope(), $periods, [
+                    'kind' => 'loan', 'amount_cents' => $balance, 'recorded_by' => $author?->id,
+                    'note' => 'Converted from Mart Utang on '.$run->reference,
+                ], $rate, $transition);
             }
         }
     }

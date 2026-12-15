@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Storage;
 
@@ -32,6 +33,7 @@ class DeliveryLog extends Model
             'delivered_at' => 'datetime',
             'fuel_litres' => 'float',
             'fuel_cost_cents' => 'integer',
+            'fuel_paid_by_owner' => 'boolean',
             'posted_fuel_cents' => 'integer',
             'posted_driver_allowance_cents' => 'integer',
             'posted_helper_allowance_cents' => 'integer',
@@ -51,6 +53,12 @@ class DeliveryLog extends Model
     public function paymentSource(): BelongsTo
     {
         return $this->belongsTo(PaymentSource::class)->withTrashed();
+    }
+
+    /** @return HasMany<DeliveryFuelEntry, $this> */
+    public function fuelEntries(): HasMany
+    {
+        return $this->hasMany(DeliveryFuelEntry::class);
     }
 
     protected static function booted(): void

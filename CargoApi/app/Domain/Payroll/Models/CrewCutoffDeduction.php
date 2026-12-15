@@ -9,6 +9,7 @@ use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CrewCutoffDeduction extends Model
 {
@@ -20,7 +21,7 @@ class CrewCutoffDeduction extends Model
 
     protected $fillable = [
         'employee_id', 'period_start', 'period_end', 'kind', 'amount_cents', 'note', 'recorded_by', 'payroll_scope',
-        'loan_term', 'installment_number', 'loan_rate_bp', 'loan_interest_cents', 'apply_to_payroll',
+        'loan_term', 'installment_number', 'loan_rate_bp', 'loan_interest_cents', 'apply_to_payroll', 'mart_loan_transition_id',
     ];
 
     protected $hidden = ['company_id'];
@@ -28,6 +29,22 @@ class CrewCutoffDeduction extends Model
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class)->withTrashed();
+    }
+
+    public function payrollComponents(): HasMany
+    {
+        return $this->hasMany(PayRunLineComponent::class);
+    }
+
+    public function payrollLabel(): string
+    {
+        if ($this->kind === 'cash_advance') {
+            return 'Cash advance';
+        }
+
+        $name = $this->mart_loan_transition_id === null ? 'Loan' : 'Mart loan';
+
+        return "{$name} installment {$this->installment_number} of {$this->loan_term}";
     }
 
     protected function casts(): array

@@ -8,6 +8,7 @@ use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Models\EmartProduct;
 use App\Domain\Payroll\Models\StoreCredit;
+use App\Domain\Payroll\Support\PayrollDeductionSettings;
 use App\Domain\Shared\Enums\Role;
 use Illuminate\Support\Facades\DB;
 
@@ -31,6 +32,19 @@ class EmartCheckout
         return $companyId !== null && in_array($companyId, config('emart.payroll_company_ids', []), true);
     }
 
+    public static function authorization(Employee $employee): string
+    {
+        $settings = PayrollDeductionSettings::for($employee->company);
+        $term = $settings['mart_loan_term'];
+        if ($term === null) {
+            return self::AUTHORIZATION;
+        }
+
+        $rate = PayrollDeductionSettings::rateForTerm($settings, $term) / 100;
+
+        return "I authorize payroll deductions for this eMart purchase. If loans, cash advances, and my Mart balance exceed 50% of take-home pay before those deductions, my full Mart balance transfers to a loan. The current policy uses up to {$term} payroll cutoff(s) at {$rate}% interest on the remaining principal per cutoff, starting next cutoff.";
+    }
+
     public function charge(Employee $employee, User $user, array $input): StoreCredit
     {
         return DB::transaction(function () use ($employee, $user, $input): StoreCredit {
@@ -43,7 +57,8 @@ class EmartCheckout
             }
 
             abort_unless(self::enabled($employee->company_id), 403, 'eMart payroll checkout is not enabled for this company.');
-            abort_unless($input['authorization_text'] === self::AUTHORIZATION, 422, 'Review the current payroll authorization before checking out.');
+            $authorization = self::authorization($employee);
+            abort_unless($input['authorization_text'] === $authorization, 422, 'Review the current payroll authorization before checking out.');
 
             $items = collect($input['items'])->keyBy('product_id');
             $products = EmartProduct::query()->whereKey($items->keys()->all())
@@ -76,7 +91,7 @@ class EmartCheckout
                 'emart_checkout_key' => $input['checkout_key'],
                 'emart_receipt' => [
                     'items' => $lines,
-                    'authorization' => self::AUTHORIZATION,
+                    'authorization' => $authorization,
                     'authorized_at' => now()->toISOString(),
                     'authorized_by' => $user->name,
                 ],

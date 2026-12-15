@@ -6,8 +6,10 @@ namespace App\Domain\Identity\Controllers;
 
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Tenancy\Models\Company;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\PersonalAccessToken;
 
 class PortalAccessController extends ApiController
@@ -28,13 +30,36 @@ class PortalAccessController extends ApiController
         $access = $request->validate([
             'shareholders' => ['present', 'nullable', 'boolean'],
             'marketing' => ['present', 'nullable', 'boolean'],
+            'cash_flow_account_link' => ['sometimes', 'nullable', 'boolean'],
         ]);
 
-        $user = User::query()->portalAccounts()->findOrFail($accountId);
-        $user->portal_access = array_map(static fn ($value): ?bool => $value === null ? null : (bool) $value, $access);
-        $user->saveOrFail();
+        return $this->saveOverrides($request, $accountId, $access);
+    }
 
-        return $this->payload($this->account($user))->header('Cache-Control', 'private, no-store');
+    public function updateCashFlowEdit(Request $request, int $accountId): JsonResponse
+    {
+        abort_if($request->user()->currentAccessToken() instanceof PersonalAccessToken, 403);
+        $access = $request->validate(['cash_flow_account_link' => ['required', 'boolean']]);
+
+        return $this->saveOverrides($request, $accountId, $access, requireShareholders: (bool) $access['cash_flow_account_link']);
+    }
+
+    private function saveOverrides(Request $request, int $accountId, array $access, bool $requireShareholders = false): JsonResponse
+    {
+        return DB::transaction(function () use ($request, $accountId, $access, $requireShareholders): JsonResponse {
+            // Grants and successful account edits must take the company lock in the same order.
+            Company::query()->lockForUpdate()->findOrFail($request->user()->company_id);
+            $user = User::query()->portalAccounts()->lockForUpdate()->findOrFail($accountId);
+            abort_if($requireShareholders && ! $user->portalAccess()['shareholders'], 422, 'This account needs Shareholders access before editing can be enabled.');
+
+            $user->portal_access = array_replace(
+                $user->portal_access ?? [],
+                array_map(static fn ($value): ?bool => $value === null ? null : (bool) $value, $access),
+            );
+            $user->saveOrFail();
+
+            return $this->payload($this->account($user))->header('Cache-Control', 'private, no-store');
+        }, 3);
     }
 
     private function account(User $user): array
@@ -48,6 +73,7 @@ class PortalAccessController extends ApiController
             'overrides' => [
                 'shareholders' => $user->portal_access['shareholders'] ?? null,
                 'marketing' => $user->portal_access['marketing'] ?? null,
+                'cash_flow_account_link' => $user->portal_access['cash_flow_account_link'] ?? null,
             ],
         ];
     }

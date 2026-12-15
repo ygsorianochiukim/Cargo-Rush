@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Delivery\Models\DeliveryLog;
+use App\Domain\Delivery\Services\TripCostPostingService;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Models\ExpenseCategory;
 use App\Domain\Identity\Models\User;
@@ -60,10 +61,9 @@ beforeEach(function (): void {
 it('nets a delivered trip\'s income against everything it cost', function (): void {
     $id = ($this->book)();
 
-    $this->actingAs($this->admin)
-        ->patchJson('/api/v1/delivery-logs/'.DeliveryLog::where('trip_id', $id)->value('id').'/fuel', [
-            'fuel_litres' => 20, 'fuel_cost_cents' => 120_000,
-        ])->assertOk();
+    $log = DeliveryLog::where('trip_id', $id)->firstOrFail();
+    $log->update(['fuel_litres' => 20, 'fuel_cost_cents' => 120_000]);
+    app(TripCostPostingService::class)->sync($log);
 
     ($this->expense)($id, 20_000);
 

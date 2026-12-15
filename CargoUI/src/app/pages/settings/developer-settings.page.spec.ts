@@ -75,3 +75,47 @@ it('saves the quote fee directly from Settings for a pricing manager', async () 
   expect(save).toHaveBeenCalledExactlyOnceWith({ additional_drop_cents: 17550 });
   expect(TestBed.inject(Router).url).toBe('/settings?category=billing-and-pricing');
 });
+
+it('grants one Cash Flow edit and does not renew it when saving other portal access', async () => {
+  const account = {
+    id: 21, name: 'Company executive', email: 'ceo@example.test', role: 'CEO',
+    access: { shareholders: true, marketing: true, cash_flow_account_link: false },
+    overrides: { shareholders: true, marketing: null, cash_flow_account_link: false },
+  };
+  const patch = vi.fn(() => of({
+    ...account,
+    access: { ...account.access, cash_flow_account_link: true },
+    overrides: { ...account.overrides, cash_flow_account_link: true },
+  }));
+  const put = vi.fn(() => of({
+    ...account,
+    access: { ...account.access, marketing: false },
+    overrides: { ...account.overrides, marketing: false },
+  }));
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([{ path: 'settings', component: DeveloperSettingsPage }]),
+    { provide: IdentityService, useValue: { has: () => false, me: () => ({ permissions: ['automation.manage'] }) } },
+    { provide: ApiService, useValue: { get: () => of([account]), patch, put } },
+  ] });
+  const harness = await RouterTestingHarness.create('/settings?category=portal-access');
+  const portal = harness.routeNativeElement!.querySelector('app-portal-access')!;
+  portal.querySelector<HTMLButtonElement>('li button')!.click();
+  harness.detectChanges();
+  await harness.fixture.whenStable();
+
+  const field = [...portal.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Marketing'))!;
+  const select = field.querySelector('select')!;
+  select.value = [...select.options].find(item => item.textContent?.trim() === 'Remove access')!.value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  const button = (label: string) => [...portal.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
+
+  button('Enable edit again')!.click();
+  expect(patch).toHaveBeenCalledExactlyOnceWith('access/portals/21', { cash_flow_account_link: true });
+  expect(put).not.toHaveBeenCalled();
+  harness.detectChanges();
+  expect(button('Lock editing')).toBeTruthy();
+  expect(portal.textContent).toContain('Cash Flow editing enabled for one save.');
+
+  select.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  expect(put).toHaveBeenCalledExactlyOnceWith('access/portals/21', { shareholders: true, marketing: false });
+});

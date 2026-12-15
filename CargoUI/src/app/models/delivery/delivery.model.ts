@@ -13,10 +13,13 @@ export interface DeliveryLog extends Timestamped {
   driver_name: string | null;
   helper_names: string[];
   delivered_at: string | null;
+  end_odometer_km: number | null;
+  end_odometer_from_photo: boolean;
   pod_ref: string | null;
   receiver_name: string | null;
   fuel_litres: number | null;
   fuel_cost_cents: number | null;
+  fuel_paid_by_owner?: boolean;
   payment_source_id: string | null;
   payment_source_label: string | null;
   currency: string | null;
@@ -24,9 +27,18 @@ export interface DeliveryLog extends Timestamped {
 }
 
 export interface DeliveryFuelPayload {
-  fuel_litres: number | null;
-  fuel_cost_cents: number | null;
-  payment_source_id?: string | null;
+  filled_on: string;
+  litres: number | null;
+  amount_cents: number | null;
+  paid_by_owner: boolean;
+  payment_source_id: string | null;
+  note: string | null;
+}
+
+export interface DeliveryFuelEntry extends DeliveryFuelPayload {
+  id: string | null;
+  payment_source_label: string | null;
+  recorded_as_expense: boolean;
 }
 
 export interface DeliveryReport {

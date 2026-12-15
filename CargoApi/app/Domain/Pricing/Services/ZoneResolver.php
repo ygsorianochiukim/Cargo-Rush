@@ -15,9 +15,8 @@ class ZoneResolver
     public function resolve(?string $zoneId, int $km, bool $pinned = false, ?string $truckCategoryId = null): ?PricingZone
     {
         if ($pinned && $zoneId !== null && $zoneId !== '') {
-            $chosen = $this->zones->query()->active()->whereKey($zoneId)
-                ->where(fn ($query) => $query->whereNull('truck_category_id')->orWhere('truck_category_id', $truckCategoryId))
-                ->first();
+            $chosen = $this->zones->compatible($truckCategoryId)->active()
+                ->with('brackets.truckCategory')->whereKey($zoneId)->first();
             if ($chosen !== null) {
                 return $chosen;
             }

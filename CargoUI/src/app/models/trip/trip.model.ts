@@ -116,6 +116,8 @@ export interface Trip extends Timestamped {
   dispatched_at?: string | null;
   eta: string | null;
   distance_total_m: number;
+  pre_trip_odometer_km?: number | null;
+  fuel_projection?: TripFuelEstimate | null;
   distance_source: 'road' | 'estimate' | 'manual' | null;
   billed_at: string | null;
   invoice: TripInvoice | null;
@@ -171,11 +173,55 @@ export interface TripPayload {
   allowance_cents?: number | null;
   toll_cents?: number | null;
   distance_total_m?: number;
+  pre_trip_odometer_km?: number | null;
+  projected_fuel_price_cents?: number | null;
+  projected_km_per_litre?: number | null;
   payment_status?: TripPaymentStatus;
   paid_cents?: number | null;
   paid_on?: string | null;
   payment_method?: string | null;
   payment_reference?: string | null;
+}
+
+export interface TripAnalysisDraft {
+  origin: string;
+  origin_lat: number | null;
+  origin_lng: number | null;
+  destination: string;
+  destination_lat: number | null;
+  destination_lng: number | null;
+  trip_type: TripType;
+  store_ids: string[];
+  pre_trip_odometer_km: number | null;
+  distance_km: number | null;
+  vehicle_id: string | null;
+  projected_fuel_price_cents: number | null;
+  projected_km_per_litre: number | null;
+}
+
+export interface TripFuelEstimate {
+  distance_km: number | null;
+  km_per_litre: number | null;
+  price_per_litre_cents: number | null;
+  litres: number | null;
+  cost_cents: number | null;
+}
+
+export interface TripFuelSuggestion extends TripFuelEstimate {
+  price_source: 'entered' | 'diesel_index' | null;
+  efficiency_source: 'entered' | 'vehicle_history' | 'truck_size_history' | 'planning_assumption' | null;
+  sample_count: number;
+  truck_size_cbm: number | null;
+}
+
+export interface TripAnalysis {
+  distance_km: number | null;
+  projected_end_odometer_km: number | null;
+  distance_source: 'route_history' | 'planned' | 'road' | 'route_estimate' | null;
+  sample_count: number;
+  fuel_projection: TripFuelSuggestion;
+  analysis: string | null;
+  analysis_notice: string | null;
 }
 
 export interface TripConfirmPayload {

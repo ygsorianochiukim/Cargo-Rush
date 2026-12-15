@@ -9,6 +9,7 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription, finalize, timer } from 'rxjs';
 
 import { ApiService } from '../../services/shared/api.service';
@@ -27,8 +28,11 @@ export class FinancialActivityPage {
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private pending?: Subscription;
   private lastRange?: ReportRange;
+  private readonly receivablesRange = signal<ReportRange | null>(null);
   private requestedPage = 1;
 
   protected readonly views = {
@@ -42,6 +46,13 @@ export class FinancialActivityPage {
   protected readonly view = computed(() => this.views[this.type()]);
   protected readonly dated = computed(
     () => this.type() === 'expenses' || this.type() === 'payments',
+  );
+  protected readonly receivablesCutoff = computed(
+    () => this.type() === 'receivables' && this.receivablesRange() !== null,
+  );
+  protected readonly showPeriod = computed(() => this.dated() || this.receivablesCutoff());
+  protected readonly recordHeading = computed(() =>
+    this.receivablesCutoff() ? 'Open receivables issued in this cutoff' : this.view().heading,
   );
   protected readonly activity = signal<FinancialActivity | null>(null);
   protected readonly pageSizes = [10, 25, 50] as const;
@@ -60,7 +71,15 @@ export class FinancialActivityPage {
   protected readonly autoRefreshFailed = signal(false);
 
   constructor() {
-    this.load();
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const from = params.get('from');
+      const to = params.get('to');
+      this.receivablesRange.set(from && to ? { from, to } : null);
+      this.type.set('receivables');
+      this.activity.set(null);
+      this.autoRefreshFailed.set(false);
+      this.load();
+    });
     timer(120_000, 120_000)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
@@ -80,6 +99,14 @@ export class FinancialActivityPage {
   }
 
   protected applyRange(range: ReportRange): void {
+    if (this.receivablesCutoff()) {
+      this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { ...range },
+        replaceUrl: true,
+      });
+      return;
+    }
     this.lastRange = range;
     this.load();
   }
@@ -110,7 +137,11 @@ export class FinancialActivityPage {
         type: this.type(),
         page,
         per_page: this.pageSize(),
-        ...(this.dated() ? this.lastRange : undefined),
+        ...(this.dated()
+          ? this.lastRange
+          : this.receivablesCutoff()
+            ? this.receivablesRange()
+            : null),
       })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -123,7 +154,7 @@ export class FinancialActivityPage {
           this.activity.set(report);
           this.requestedPage = report.page;
           this.autoRefreshFailed.set(false);
-          if (this.dated() && (!background || !dateInputsEdited)) {
+          if (this.showPeriod() && (!background || !dateInputsEdited)) {
             this.from.set(report.range.from);
             this.to.set(report.range.to);
           }

@@ -1,8 +1,9 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 
 import {
   Asset,
+  AssetActivityDay,
   AssetCategory,
   AssetLogRow,
   AssetReport,
@@ -49,8 +50,13 @@ export class AssetService {
     return this.api.blob('assets/report.pdf');
   }
 
-  log(query: { from?: string; to?: string; employee_id?: string } = {}): Observable<AssetLogRow[]> {
-    return this.api.get<AssetLogRow[]>('assets/turnovers', query as never);
+  log(query: ListQuery & { employee_id?: string } = {}) {
+    return this.api.envelope<AssetLogRow[]>('assets/turnovers', query).pipe(
+      map(({ data, meta }) => ({
+        rows: data,
+        activity: (meta?.['activity'] as AssetActivityDay[] | undefined) ?? null,
+      })),
+    );
   }
 
   custodians(): Observable<Custodian[]> {

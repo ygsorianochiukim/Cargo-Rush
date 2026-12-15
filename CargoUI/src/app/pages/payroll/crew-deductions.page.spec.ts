@@ -39,6 +39,7 @@ it.each([
         { employee_id: 'crew-id', name: 'Crew Member', employee_no: 'EMP-001', role_label: 'Driver' },
       ]),
       cashAdvances: deductions,
+      loans: deductions,
       recordCashAdvance: writeAdvance,
     } },
     { provide: CrewPayReportService, useValue: {

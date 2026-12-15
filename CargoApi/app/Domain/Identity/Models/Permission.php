@@ -18,7 +18,11 @@ class Permission extends Model
 
     public const SHAREHOLDERS_ACCESS = 'shareholders.view';
 
+    public const CASH_FLOW_ACCOUNT_LINK = 'shareholders.cash-flow-account.link';
+
     public const MARKETING_ACCESS = 'marketing.access';
+
+    public const BUDGET_APPROVE = 'finance.budget.approve';
 
     protected $fillable = ['key', 'name', 'description', 'group', 'position'];
 
@@ -36,7 +40,10 @@ class Permission extends Model
     public static function allows(array $held, string $permission): bool
     {
         return in_array($permission, $held, true)
-            || (! in_array($permission, [self::DEVELOPER_ACCESS, self::VIRTUAL_OPERATIONS_ACCESS, self::SHAREHOLDERS_ACCESS, self::MARKETING_ACCESS], true)
+            || (! in_array($permission, [
+                self::DEVELOPER_ACCESS, self::VIRTUAL_OPERATIONS_ACCESS, self::SHAREHOLDERS_ACCESS,
+                self::CASH_FLOW_ACCOUNT_LINK, self::MARKETING_ACCESS, self::BUDGET_APPROVE,
+            ], true)
                 && in_array('*', $held, true));
     }
 }

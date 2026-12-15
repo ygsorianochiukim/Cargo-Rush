@@ -210,10 +210,11 @@ it('lets an administrator explicitly enable and revoke Developer Access for thei
     $this->putJson('/api/v1/me/developer-access', ['enabled' => true, 'user_id' => $otherAdmin->id])
         ->assertOk()->assertJsonPath('data.id', $this->admin->id)
         ->assertJsonPath('data.developer_access', true)
-        ->assertJsonFragment(['permissions' => ['*', 'automation.manage']]);
+        ->assertJsonFragment(['permissions' => ['*', 'automation.manage', 'finance.budget.approve']]);
     $this->actingAs($this->admin->fresh())->getJson('/api/v1/navigation')->assertOk()
         ->assertJsonFragment(['key' => 'automation', 'group' => 'Development']);
     $this->getJson('/api/v1/automation/runs')->assertOk();
+    $this->getJson('/api/v1/finance/budget-requisitions/approvals')->assertOk();
 
     $this->actingAs($otherAdmin)->getJson('/api/v1/automation/runs')->assertForbidden();
     $this->actingAs($this->developer)->putJson('/api/v1/me/developer-access', ['enabled' => true])
@@ -222,6 +223,7 @@ it('lets an administrator explicitly enable and revoke Developer Access for thei
     $this->actingAs($this->admin->fresh())->putJson('/api/v1/me/developer-access', ['enabled' => false])
         ->assertOk()->assertJsonPath('data.developer_access', false);
     $this->actingAs($this->admin->fresh())->getJson('/api/v1/automation/runs')->assertForbidden();
+    $this->getJson('/api/v1/finance/budget-requisitions/approvals')->assertForbidden();
 });
 
 it('does not allow a bearer token to change Developer Access', function (): void {

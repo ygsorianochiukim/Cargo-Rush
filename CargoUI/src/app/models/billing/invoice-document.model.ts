@@ -39,6 +39,7 @@ export interface InvoiceDocumentHead {
 
 export interface InvoiceDocumentLine {
   description: string;
+  fuel_paid_by_owner?: boolean;
   reference: string | null;
   origin: string | null;
   destination: string | null;

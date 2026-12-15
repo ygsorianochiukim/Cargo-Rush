@@ -1437,6 +1437,17 @@
 
                           <td class="cr-num py-2 text-right">
                             {{ fmt.pesos(line.store_deduction_cents) }}
+                            @if (line.debt_carried_forward_cents; as amount) {
+                              <span class="block text-[12px] text-cr-ink-muted">{{ fmt.pesos(amount) }} in loans or advances carried forward</span>
+                            }
+                            @if (line.debt_limit_exceeded) {
+                              <span class="cr-no-print block text-[12px] text-cr-red">Loan and advance deductions exceed 50%</span>
+                            } @else if (line.mart_pending_transfer_cents; as amount) {
+                              <span class="cr-no-print block text-[12px] text-cr-ink-muted">{{ fmt.pesos(amount) }} to loan on approval</span>
+                            }
+                            @if (line.mart_transferred_cents; as amount) {
+                              <span class="block text-[12px] text-cr-ink-muted">{{ fmt.pesos(amount) }} transferred to loan</span>
+                            }
                             @if (line.store_carry_forward_cents; as balance) {
                               <span class="block whitespace-nowrap text-[12px] text-cr-ink-muted">{{ fmt.pesos(balance) }} carried forward</span>
                             }

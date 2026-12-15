@@ -3,7 +3,7 @@ import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { QuoteBreakdown } from '../models/pricing/pricing.model';
+import { PricingZone, QuoteBreakdown, QuoteRequest } from '../models/pricing/pricing.model';
 import { Trip, TripPayload } from '../models/trip/trip.model';
 import { CustomerService } from '../services/customer/customer.service';
 import { DriverService } from '../services/driver/driver.service';
@@ -16,7 +16,7 @@ import { TripDialog } from './trip-dialog';
 import { TripForm } from './trip-form';
 
 describe('trip draft vehicle changes', () => {
-  function mount(existing?: Trip, trips = {}, pricing?: Partial<PricingService>, renderForm = false) {
+  function mount(existing?: Trip, trips = {}, pricing?: Partial<PricingService>, renderForm = false, canManageTrips = false, canViewPricing = !!pricing) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -47,10 +47,17 @@ describe('trip draft vehicle changes', () => {
             ] }),
           },
         },
-        { provide: IdentityService, useValue: { can: (permission: string) => !!pricing && permission === 'pricing.view' } },
-        { provide: PricingService, useValue: pricing ?? {} },
+        { provide: IdentityService, useValue: {
+          can: (permission: string) => (canManageTrips && permission === 'trips.manage') || (canViewPricing && permission === 'pricing.view'),
+        } },
+        { provide: PricingService, useValue: {
+          list: () => of({ data: [] }),
+          quote: () => of({ cents: null } as QuoteBreakdown),
+          ...pricing,
+        } },
         { provide: RateCardService, useValue: { truckCategories: () => of({ data: [
-          { id: 'dry', name: 'Dry Goods', status: 'active' },
+          { id: 'dry', key: 'dry-goods', name: 'Dry Goods', status: 'active' },
+          { id: 'freezer', key: 'freezer', name: 'Freezer / Reefer', status: 'active' },
           { id: 'other', name: 'Other type', status: 'active' },
         ] }) } },
       ],
@@ -95,6 +102,56 @@ describe('trip draft vehicle changes', () => {
     });
     expect(component['helpers']()).toEqual(['helper']);
     expect(component['origin']().lat).toBe(7.8);
+  });
+
+  it('switches from the dry rate card to reefer and submits the selected class as a dispatcher', async () => {
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const dryZone = { id: 'dry-a', name: 'Dry Zone A', band: '1–40 km', truck_category_id: 'dry', brackets: [] } as unknown as PricingZone;
+    const reeferZone = { id: 'reefer-a', name: 'Reefer Zone A', band: '1–40 km', truck_category_id: 'freezer', brackets: [] } as unknown as PricingZone;
+    const quote = vi.fn((request: QuoteRequest) => of({
+      cents: request.truck_category_id === 'freezer' ? 446_400 : 600_000, currency: 'PHP', km: 18,
+    } as QuoteBreakdown));
+    const fixture = mount(undefined, { create }, {
+      list: () => of({ data: [dryZone, reeferZone] }), quote,
+    }, true, true, false);
+    const component = fixture.componentInstance;
+    component['origin'].set({ place: 'Depot', lat: null, lng: null });
+    component['destination'].set({ place: 'Store', lat: null, lng: null });
+    component['form'].patchValue({ vehicle_id: 'one', weight_kg: 1000, km: '18', scheduled_at: '2026-12-01T08:00' });
+    component['form'].controls.km.markAsDirty();
+    component['addTripCategory']('Dry goods');
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const category = el.querySelector<HTMLSelectElement>('[formcontrolname="truck_category_id"]')!;
+    const zone = el.querySelector<HTMLSelectElement>('[formcontrolname="zone_id"]')!;
+    const select = (element: HTMLSelectElement, value: string) => {
+      element.value = value;
+      element.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect([...zone.options].map((option) => option.value)).toEqual(['', 'dry-a']);
+    });
+    select(zone, 'dry-a');
+    select(category, 'freezer');
+    expect([...zone.options].map((option) => option.value)).toEqual(['', 'reefer-a']);
+    expect(zone.value).toBe('');
+    select(zone, 'reefer-a');
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('[aria-label="Trip rate preview"]')?.textContent).toContain('4,464');
+    });
+    expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
+      truck_category_id: 'freezer', truck_size_id: 'small', distance_km: 18, pricing_zone_id: 'reefer-a',
+    }));
+    component['submit']();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      truck_category_id: 'freezer', pricing_zone_id: 'reefer-a', distance_total_m: 18_000,
+    }));
   });
 
   it('searches by plate, model, and driver name and keeps the manual driver when the truck changes', () => {
@@ -194,6 +251,34 @@ describe('trip draft vehicle changes', () => {
 
     component['submit']();
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ vehicle_id: 'one', truck_category_id: 'other' }));
+  });
+
+  it('shows projected fuel and saves the inputs with the trip', () => {
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const fixture = mount(undefined, { create }, undefined, true, true);
+    const component = fixture.componentInstance;
+    component['origin'].set({ place: 'Warehouse', lat: null, lng: null });
+    component['destination'].set({ place: 'Store', lat: null, lng: null });
+    component['form'].patchValue({ vehicle_id: 'two', weight_kg: 500, scheduled_at: '2026-12-01T08:00' });
+    component['addTripCategory']('Dry goods');
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    for (const [name, value] of [['km', '120'], ['fuel_price', '89'], ['fuel_efficiency', '4']]) {
+      const input = el.querySelector<HTMLInputElement>(`[formcontrolname="${name}"]`)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    }
+    fixture.detectChanges();
+
+    const projection = el.querySelector('[aria-label="Fuel projection"]')?.textContent;
+    expect(projection).toContain('120 km at 4 km/L');
+    expect(projection).toContain('30 L');
+    expect(projection).toContain('₱2,670.00');
+    component['submit']();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      distance_total_m: 120_000, projected_fuel_price_cents: 8900, projected_km_per_litre: 4,
+    }));
   });
 
   it('skips the driver rate for the designated driver and keeps helper and allowance defaults', async () => {

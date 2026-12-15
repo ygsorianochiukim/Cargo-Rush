@@ -13,6 +13,7 @@ use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Vehicle\Models\Vehicle;
+use Database\Seeders\Demo\PayrollSandbox;
 use Database\Seeders\Demo\PayrollSeeder;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +25,7 @@ class DemoPayrollCommand extends Command
 {
     protected $signature = 'cargo:demo-payroll
         {--company= : Company name, code or id}
+        {--sandbox : Set up an isolated local payroll sandbox and generate its due drafts}
         {--remove : Take the demo payroll back out again}';
 
     protected $description = 'Seed a worked payroll — two salaried staff, two drivers paid per trip';
@@ -35,6 +37,10 @@ class DemoPayrollCommand extends Command
 
     public function handle(): int
     {
+        if ($this->option('sandbox')) {
+            return $this->sandbox();
+        }
+
         $company = $this->company();
 
         if ($company === null) {
@@ -48,6 +54,25 @@ class DemoPayrollCommand extends Command
                 ? $this->remove()
                 : $this->seed();
         });
+    }
+
+    private function sandbox(): int
+    {
+        if (! app()->environment('local', 'testing') || $this->option('company') || $this->option('remove')) {
+            $this->error('Use --sandbox by itself in a local or testing environment.');
+
+            return self::FAILURE;
+        }
+
+        $sandbox = app(PayrollSandbox::class)->prepare();
+        $this->info('Payroll Sandbox is ready.');
+        $this->line('Email: '.PayrollSandbox::EMAIL);
+        if ($sandbox['password'] !== null) {
+            $this->line('Password: '.$sandbox['password']);
+        }
+        $this->line('Demo cutoff: '.$sandbox['period']->label());
+
+        return $this->call('cargo:payroll-drafts', ['--company' => PayrollSandbox::CODE]);
     }
 
     private function seed(): int

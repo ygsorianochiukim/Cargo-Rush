@@ -6,8 +6,11 @@ namespace App\Domain\Dashboard\Controllers;
 
 use App\Domain\Accounting\Services\FinancialStatementService;
 use App\Domain\Billing\Support\BillingCutoff;
+use App\Domain\Dashboard\Services\CashFlowBankAccount;
 use App\Domain\Dashboard\Services\ShareholderFinanceService;
 use App\Domain\Dashboard\Services\ShareRegisterService;
+use App\Domain\Finance\Services\ReceivablesService;
+use App\Domain\Identity\Models\Permission;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
@@ -21,8 +24,14 @@ class ShareholderDashboardController extends ApiController
 {
     public function __construct(private readonly ShareRegisterService $shares) {}
 
-    public function show(Request $request, FinancialStatementService $statements, ShareholderFinanceService $finance, Tenant $tenant): JsonResponse
-    {
+    public function show(
+        Request $request,
+        FinancialStatementService $statements,
+        ShareholderFinanceService $finance,
+        ReceivablesService $receivables,
+        CashFlowBankAccount $accounts,
+        Tenant $tenant,
+    ): JsonResponse {
         $company = $tenant->company();
         abort_if($company === null, 403);
 
@@ -33,19 +42,25 @@ class ShareholderDashboardController extends ApiController
         $previous = $statements->incomeStatement($previousFrom, $previousTo);
         $balance = $statements->balanceSheet($to);
 
+        $company->refresh();
+
         return $this->payload([
             'today' => $today->toDateString(),
             'income' => $income,
+            'receivables_cents' => $receivables->outstandingAsOf($to, 'PHP'),
             'previous' => [
                 'range' => $previous['range'],
                 'revenue_cents' => $previous['revenue']['total_cents'],
                 'expenses_cents' => $previous['expenses']['total_cents'],
                 'gross_profit_cents' => $previous['gross_profit_cents'],
+                'receivables_cents' => $receivables->outstandingAsOf($previousTo, 'PHP'),
                 'net_income_cents' => $previous['net_income_cents'],
             ],
             'balance_sheet' => $balance,
             'billing' => $finance->billingBetween($from, $to),
-            'share_register' => $this->shares->register($company->refresh()),
+            'share_register' => $this->shares->register($company),
+            'cash_flow_account' => $accounts->linked($company),
+            'can_edit_cash_flow_account' => $request->user()->hasPermission(Permission::CASH_FLOW_ACCOUNT_LINK),
         ]);
     }
 
@@ -68,7 +83,7 @@ class ShareholderDashboardController extends ApiController
             'today' => $today->toDateString(),
             'range' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
             'updated_at' => $asOf->toIso8601String(),
-            ...$finance->records($filters['type'] ?? 'receivables', $asOf, $from, $to, $page, $perPage),
+            ...$finance->records($filters['type'] ?? 'receivables', $asOf, $from, $to, $page, $perPage, $request->filled('from')),
         ]);
     }
 

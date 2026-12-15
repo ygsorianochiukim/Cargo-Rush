@@ -1,4 +1,5 @@
 import type { ReportRange } from '../../shared/report-period-picker';
+import type { CashFlowBankAccount } from '../cash-flow/cash-flow-bank-account';
 
 export interface AccountGroup {
   group: string;
@@ -32,6 +33,7 @@ export interface BillingTotals {
 
 export interface ShareholderDashboard {
   today: string;
+  receivables_cents: number;
   income: {
     range: ReportRange;
     revenue: AccountSection;
@@ -47,6 +49,7 @@ export interface ShareholderDashboard {
     revenue_cents: number;
     expenses_cents: number;
     gross_profit_cents: number | null;
+    receivables_cents: number;
     net_income_cents: number;
   };
   balance_sheet: {
@@ -58,4 +61,6 @@ export interface ShareholderDashboard {
   };
   billing: BillingTotals;
   share_register: ShareRegister;
+  cash_flow_account: CashFlowBankAccount | null;
+  can_edit_cash_flow_account: boolean;
 }

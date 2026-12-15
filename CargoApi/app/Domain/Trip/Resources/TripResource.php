@@ -11,6 +11,7 @@ use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Trip\Services\TripCostService;
+use App\Domain\Trip\Services\TripFuelProjection;
 use Illuminate\Http\Request;
 
 /** @mixin Trip */
@@ -101,9 +102,11 @@ class TripResource extends ApiResource
             'dispatched_at' => $this->whenLoaded('dispatchRecord', fn () => $this->iso($this->dispatchRecord?->dispatched_at)),
             'eta' => $this->iso($this->eta),
             'distance_total_m' => $this->distance_total_m,
+            'pre_trip_odometer_km' => $this->pre_trip_odometer_km,
             'start_odometer_km' => $this->start_odometer_km,
             'end_odometer_km' => $this->end_odometer_km,
             'distance_source' => $this->distance_source,
+            'fuel_projection' => $this->fuelProjection($request),
             'billed_at' => $this->iso($this->billed_at),
             'invoice' => $this->invoiceSummary(),
             'dispatch_checklist' => $this->dispatch_checked_at === null ? null : [
@@ -150,6 +153,20 @@ class TripResource extends ApiResource
     protected function detailedInspection(): bool
     {
         return true;
+    }
+
+    private function fuelProjection(Request $request): ?array
+    {
+        if ($this->projected_km_per_litre === null && $this->projected_fuel_price_cents === null) {
+            return null;
+        }
+
+        $user = $request->user();
+        if ($user === null || ! ($user->hasPermission('trips.manage') || $user->hasPermission('finance.view') || $user->hasPermission('expenses.view'))) {
+            return null;
+        }
+
+        return TripFuelProjection::calculate($this->distance_total_m / 1000, $this->projected_km_per_litre, $this->projected_fuel_price_cents);
     }
 
     /** @return array<string, int> */

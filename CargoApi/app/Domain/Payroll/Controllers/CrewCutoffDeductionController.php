@@ -31,6 +31,11 @@ class CrewCutoffDeductionController extends ApiController
         return $this->deductions($this->period($request, $tenant), kind: 'cash_advance');
     }
 
+    public function loans(Request $request, Tenant $tenant): JsonResponse
+    {
+        return $this->deductions($this->period($request, $tenant), kind: 'loan');
+    }
+
     public function employees(): JsonResponse
     {
         $employees = Employee::query()->orderBy('last_name')->orderBy('first_name')->orderBy('id')

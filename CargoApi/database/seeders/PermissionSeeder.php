@@ -33,6 +33,7 @@ class PermissionSeeder extends Seeder
 
         ['finance.view', 'View finance', 'Finance', 'Trip monitoring, profitability and the quarterly summary.'],
         ['finance.manage', 'Manage the ledger', 'Finance', 'Enter and correct daily sheets and units.'],
+        [Permission::BUDGET_APPROVE, 'Approve budget requisitions', 'Finance', 'Review and decide submitted budget requests.'],
         ['accounting.view', 'View the books', 'Finance', 'The chart of accounts, the general journal and the general ledger.'],
         ['accounting.manage', 'Post to the books', 'Finance', 'Write, post and void journal entries, and keep the chart of accounts.'],
         ['payroll.view', 'View payroll', 'HR', 'Pay runs and payslips.'],

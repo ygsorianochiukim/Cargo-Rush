@@ -237,9 +237,13 @@ class PricingController extends ApiController
         $dropCharge = $additionalDrops * $dropRate;
         $cents = $breakdown->cents === null ? null : $breakdown->cents + $dropCharge;
         $charges = $cents === null ? null : $tax->on($cents);
+        $quote = $breakdown->toArray();
+        if (! $request->user()->hasPermission('pricing.view') && ! $request->user()->hasPermission('pricing.manage')) {
+            unset($quote['crew_defaults']);
+        }
 
         return $this->payload([
-            ...$breakdown->toArray(),
+            ...$quote,
             'cents' => $cents,
             'drops' => [
                 'count' => $dropCount,

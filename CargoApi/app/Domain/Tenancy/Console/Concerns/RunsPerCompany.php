@@ -13,11 +13,18 @@ trait RunsPerCompany
     /**
      * @param Closure(Company):
      */
-    protected function eachCompany(Closure $work): int
+    protected function eachCompany(Closure $work, ?string $code = null): int
     {
-        $companies = Company::query()->active()->orderBy('name')->get();
+        $companies = Company::query()->active()->when($code !== null, fn ($query) => $query->where('code', $code))
+            ->orderBy('name')->get();
 
         if ($companies->isEmpty()) {
+            if ($code !== null) {
+                $this->error("No active company with code {$code}.");
+
+                return self::FAILURE;
+            }
+
             $this->info('No active companies. Nothing to do.');
 
             return self::SUCCESS;

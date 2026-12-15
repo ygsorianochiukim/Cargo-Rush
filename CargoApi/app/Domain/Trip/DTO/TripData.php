@@ -48,6 +48,9 @@ final class TripData extends Data
         public readonly ?string $store_description = null,
         public readonly ?string $warehouse_name = null,
         public readonly ?array $trip_categories = null,
+        public readonly ?int $pre_trip_odometer_km = null,
+        public readonly ?int $projected_fuel_price_cents = null,
+        public readonly ?float $projected_km_per_litre = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -90,6 +93,9 @@ final class TripData extends Data
             store_description: $attributes['store_description'] ?? null,
             warehouse_name: $attributes['warehouse_name'] ?? null,
             trip_categories: $attributes['trip_categories'] ?? null,
+            pre_trip_odometer_km: isset($attributes['pre_trip_odometer_km']) ? (int) $attributes['pre_trip_odometer_km'] : null,
+            projected_fuel_price_cents: isset($attributes['projected_fuel_price_cents']) ? (int) $attributes['projected_fuel_price_cents'] : null,
+            projected_km_per_litre: isset($attributes['projected_km_per_litre']) ? (float) $attributes['projected_km_per_litre'] : null,
         );
     }
 
@@ -132,6 +138,9 @@ final class TripData extends Data
             'store_description' => $this->store_description,
             'warehouse_name' => $this->warehouse_name,
             'trip_categories' => $this->trip_categories,
+            'pre_trip_odometer_km' => $this->pre_trip_odometer_km,
+            'projected_fuel_price_cents' => $this->projected_fuel_price_cents,
+            'projected_km_per_litre' => $this->projected_km_per_litre,
         ];
     }
 }

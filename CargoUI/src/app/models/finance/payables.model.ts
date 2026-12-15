@@ -99,6 +99,7 @@ export interface OwnerRun {
   state: 'unpaid' | 'processing' | 'paid';
   counted: boolean;
   paid_elsewhere: string | null;
+  fuel_paid_by_owner?: boolean;
 }
 
 export type OwnerCostKind = 'fuel' | 'allowance' | 'wages' | 'maintenance';

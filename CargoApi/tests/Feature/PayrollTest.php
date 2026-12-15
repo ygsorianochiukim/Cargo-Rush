@@ -101,7 +101,7 @@ describe('what comes off a payslip', function (): void {
 
         $run = ($this->open)()->assertCreated()
             ->assertJsonPath('data.lines.0.component_deductions_cents', 20_000)->json('data');
-        $this->postJson($officeUrl, [...$advance, 'amount_cents' => 100_000_000])->assertUnprocessable();
+        $this->postJson($officeUrl, [...$advance, 'amount_cents' => 100_000_001])->assertUnprocessable();
         $this->postJson($officeUrl, [...$advance, 'amount_cents' => 10_000])->assertCreated();
         $runUrl = '/api/v1/payroll/'.$run['id'];
         $this->getJson($runUrl)->assertOk()->assertJsonPath('data.lines.0.component_deductions_cents', 30_000);

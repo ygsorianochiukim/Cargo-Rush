@@ -14,9 +14,14 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ReceivablesService
 {
-    public function outstandingAsOf(CarbonInterface $asOf): int
+    public function outstandingAsOf(CarbonInterface $asOf, ?string $currency = null): int
     {
-        return (int) array_sum(array_column($this->linesAsOf($asOf), 'amount_cents'));
+        $lines = $this->linesAsOf($asOf);
+        if ($currency !== null) {
+            $lines = array_filter($lines, static fn (array $line): bool => $line['currency'] === $currency);
+        }
+
+        return (int) array_sum(array_column($lines, 'amount_cents'));
     }
 
     /** @return array<int, array<string, mixed>> */

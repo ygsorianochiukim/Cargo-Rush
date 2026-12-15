@@ -10,11 +10,14 @@ enum StoreCreditKind: string
 
     case Payment = 'payment';
 
+    case LoanTransfer = 'loan_transfer';
+
     public function label(): string
     {
         return match ($this) {
             self::Charge => 'Charge',
             self::Payment => 'Payment',
+            self::LoanTransfer => 'Transferred to loan',
         };
     }
 

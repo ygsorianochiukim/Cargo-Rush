@@ -12,6 +12,7 @@ interface ConnectionSettings {
   model: string | null;
   providers: { value: string; label: string; default_model: string }[];
   has_key: boolean;
+  key_needs_replacement: boolean;
   has_discord_token: boolean;
   token: { issued: boolean };
   discord_status: { state: string; tag?: string | null } | null;

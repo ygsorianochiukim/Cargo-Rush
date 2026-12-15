@@ -109,9 +109,11 @@
             label="Page access token"
             [required]="!current.publishing.has_token"
             [hint]="
-              current.publishing.has_token
-                ? 'Token saved. Leave blank to keep it.'
-                : 'Use the Page access token for the test Page.'
+              current.publishing.token_needs_replacement
+                ? 'The saved token could not be decrypted. Enter the Page access token again and save.'
+                : current.publishing.has_token
+                  ? 'Token saved. Leave blank to keep it.'
+                  : 'Use the Page access token for the test Page.'
             "
           >
             <input
@@ -143,11 +145,40 @@
               [disabled]="busy()"
             />
           </app-field>
+          <div class="grid content-start gap-2">
+            <label class="flex items-center gap-2 text-sm font-semibold">
+              <input
+                name="second-post-enabled"
+                type="checkbox"
+                class="accent-cr-blue"
+                [ngModel]="secondPostEnabled()"
+                (ngModelChange)="secondPostEnabled.set($event)"
+                [disabled]="busy()"
+              />
+              Schedule a second post each day
+            </label>
+            @if (secondPostEnabled()) {
+              <app-field label="Afternoon posting time (Manila)" [required]="true"
+                [error]="validSecondPublishTime() ? null : 'Choose a time between noon and 11:59 PM.'">
+                <input
+                  name="second-publish-time"
+                  type="time"
+                  min="12:00"
+                  max="23:59"
+                  required
+                  [class]="inputClass"
+                  [ngModel]="secondPublishTime()"
+                  (ngModelChange)="secondPublishTime.set($event)"
+                  [disabled]="busy()"
+                />
+              </app-field>
+            }
+          </div>
           <button
             type="submit"
             class="justify-self-start"
             [class]="secondaryClass"
-            [disabled]="busy() || !brandSaved() || publishingForm.invalid"
+            [disabled]="busy() || !brandSaved() || publishingForm.invalid || !validSecondPublishTime()"
           >
             Save publishing settings
           </button>
@@ -159,10 +190,16 @@
   <div class="grid gap-4 lg:grid-cols-2">
     <app-card heading="Generate a five-day plan" icon="gauge">
       <form class="grid gap-3" (ngSubmit)="generate()">
+        <label class="flex items-center gap-2 text-sm font-semibold">
+          <input name="include-afternoon" type="checkbox" class="accent-cr-blue"
+            [ngModel]="twoDailyPosts()" (ngModelChange)="twoDailyPosts.set($event)" [disabled]="busy()" />
+          Generate an afternoon post each day
+        </label>
         <fieldset class="grid gap-3">
-          <legend class="mb-1 text-sm font-semibold">Daily topics</legend>
+          <legend class="mb-1 text-sm font-semibold">{{ twoDailyPosts() ? 'Morning topics' : 'Daily topics' }}</legend>
           <p class="text-sm text-cr-ink-muted">
             Set a topic for each day, or leave a day blank for an AI suggestion.
+            @if (twoDailyPosts()) { Afternoon posts invite customers to request a quote. }
           </p>
           @for (topic of dailyTopics(); track $index; let day = $index) {
             <app-field [label]="'Day ' + (day + 1) + ' topic'">
@@ -177,10 +214,23 @@
               />
             </app-field>
           }
-          @if (duplicateTopics()) {
-            <p role="alert" class="text-sm text-cr-red">Enter a different topic for each day.</p>
-          }
         </fieldset>
+        @if (twoDailyPosts()) {
+          <fieldset class="grid gap-3">
+            <legend class="mb-1 text-sm font-semibold">Afternoon topics</legend>
+            <p class="text-sm text-cr-ink-muted">Leave a topic blank to let AI draft a quote invitation.</p>
+            @for (topic of afternoonTopics(); track $index; let day = $index) {
+              <app-field [label]="'Day ' + (day + 1) + ' afternoon topic'">
+                <input type="text" [name]="'afternoon-topic-' + (day + 1)" maxlength="250"
+                  [class]="inputClass" [ngModel]="topic" (ngModelChange)="setDailyTopic(day, $event, true)"
+                  [disabled]="busy()" />
+              </app-field>
+            }
+          </fieldset>
+        }
+        @if (duplicateTopics()) {
+          <p role="alert" class="text-sm text-cr-red">Use a different topic for each day within the morning or afternoon group.</p>
+        }
         <app-field
           label="Campaign brief (optional)"
           hint="Add offers, audience details, or topics you want to cover."
@@ -226,7 +276,9 @@
         } @else if (settings()?.publishing?.enabled) {
           <p class="text-sm text-cr-ink-muted">
             Confirmed posts go to the Facebook test Page at
-            {{ settings()?.publishing?.publish_time }} Manila time, starting tomorrow.
+            {{ settings()?.publishing?.publish_time }}
+            @if (twoDailyPosts()) { and {{ settings()?.publishing?.second_publish_time ?? '15:00' }} }
+            Manila time, starting tomorrow.
           </p>
         }
         <button
@@ -235,7 +287,7 @@
           [class]="primaryClass"
           [disabled]="busy() || !canGenerate()"
         >
-          Generate five posts
+          {{ twoDailyPosts() ? 'Generate ten posts' : 'Generate five posts' }}
         </button>
       </form>
     </app-card>
@@ -262,14 +314,19 @@
             </select>
           </app-field>
           @if (plan(); as active) {
-            @if (active.status !== 'ready' && active.daily_topics; as topics) {
+            @if (active.status !== 'ready' && (active.daily_topics || active.afternoon_topics)) {
               <ul
                 class="mt-3 space-y-1 text-sm text-cr-ink-muted"
                 aria-label="Assigned daily topics"
               >
-                @for (topic of topics; track $index) {
+                @for (topic of active.daily_topics ?? []; track $index) {
                   @if (topic) {
-                    <li>Day {{ $index + 1 }} · {{ topic }}</li>
+                    <li>Day {{ $index + 1 }}{{ active.include_afternoon || active.second_publish_at ? ' morning' : '' }} · {{ topic }}</li>
+                  }
+                }
+                @for (topic of active.afternoon_topics ?? []; track $index) {
+                  @if (topic) {
+                    <li>Day {{ $index + 1 }} afternoon · {{ topic }}</li>
                   }
                 }
               </ul>
@@ -338,7 +395,7 @@
           <div class="my-4 flex flex-wrap items-center justify-between gap-2">
             <p class="text-sm text-cr-ink" role="status">
               @if (active.first_publish_at) {
-                Review each day in Discord to schedule it on the Facebook test Page.
+                Review each post in Discord to schedule it on the Facebook test Page.
               } @else if (active.approved_ids?.length) {
                 {{ active.approved_ids?.length }} posts approved.
               } @else {
@@ -358,7 +415,7 @@
           </div>
           <div class="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
             @for (draft of scheduledDrafts(); track draft.id) {
-              <app-card [heading]="'Day ' + draft.plan_day + ' · ' + draft.topic" icon="tag">
+              <app-card [heading]="slotLabel(active, draft.plan_day) + ' · ' + draft.topic" icon="tag">
                 @if (draft.replaces_draft_id && !draft.has_image) {
                   <p role="status" class="text-sm text-cr-ink-muted">
                     {{ reviewLabels[draft.review_status ?? 'replacement_queued'] }} for
@@ -497,7 +554,7 @@
                 @for (post of earlyPosts(); track post.id) {
                   <li class="flex flex-wrap items-center justify-between gap-2 py-3">
                     <div>
-                      <p class="font-semibold">Day {{ post.posted_now_day }} · {{ post.topic }}</p>
+                      <p class="font-semibold">{{ slotLabel(active, post.posted_now_day) }} · {{ post.topic }}</p>
                       <p class="text-sm text-cr-ink-muted">
                         {{ post.publish_at | date: 'MMM d, y, h:mm a' : '+0800' }} Manila time
                       </p>

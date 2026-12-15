@@ -49,6 +49,7 @@ interface Overview {
   balance_cents: number;
   checkout_enabled: boolean;
   authorization_text: string;
+  mart_loan_term?: number | null;
   receipts: Receipt[];
 }
 
@@ -420,8 +421,9 @@ export function EmartPage() {
           <SkeletonRows count={1} />
         ) : null}
         <Text style={styles.note}>
-          Payroll can take up to half of each cutoff’s pay after other
-          deductions. The rest carries forward.
+          {data?.mart_loan_term
+            ? 'If loans, cash advances, and Mart Utang exceed half of take-home pay before those deductions, the full Mart balance transfers to a loan. Repayments start next cutoff.'
+            : 'Payroll can take up to half of each cutoff’s pay after other deductions. The rest carries forward.'}
         </Text>
         {overview.error ? (
           <Text style={styles.error}>{overview.error.message}</Text>

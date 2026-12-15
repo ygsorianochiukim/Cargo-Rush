@@ -1,5 +1,7 @@
 <div class="grid gap-4 @min-[42rem]:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
   <app-card heading="Employee accounts" icon="profile">
+    <button card-actions type="button" class="ml-auto text-sm font-semibold text-cr-blue disabled:opacity-50"
+      [disabled]="busy() || dirty()" (click)="load()">Refresh</button>
     @if (accounts() === null) {
       @if (busy()) {
         <p role="status">Loading accounts…</p>
@@ -47,13 +49,32 @@
             <span class="cr-meta font-normal">{{ account.access[portal.key] ? 'Currently allowed' : 'Currently blocked' }}</span>
           </label>
         }
-        @if (error()) { <p role="alert" class="text-sm text-cr-red">{{ error() }}</p> }
-        @if (notice()) { <p role="status" class="text-sm text-cr-success">{{ notice() }}</p> }
         <div>
           <button type="submit" class="h-10 rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface disabled:opacity-50"
             [disabled]="busy() || !dirty()">Save portal access</button>
         </div>
       </form>
+      <section class="mt-4 grid gap-2 border-t border-cr-line pt-4" aria-labelledby="cash-flow-edit-heading">
+        <h3 id="cash-flow-edit-heading" class="text-sm font-semibold">Primary Cash Flow bank account and balance</h3>
+        @if (account.access.cash_flow_account_link) {
+          <p class="cr-meta">Editing is enabled for one save.</p>
+        } @else if (account.access.shareholders) {
+          <p class="cr-meta">Editing is locked. Enable one save of the bank account or balance.</p>
+        } @else {
+          <p class="cr-meta">Shareholders access is required to enable editing.</p>
+        }
+        <div>
+          @if (account.overrides.cash_flow_account_link === true) {
+            <button type="button" class="h-10 rounded-control border border-cr-line px-4 text-sm font-semibold disabled:opacity-50"
+              [disabled]="busy()" (click)="setCashFlowEdit(false)">Lock editing</button>
+          } @else {
+            <button type="button" class="h-10 rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface disabled:opacity-50"
+              [disabled]="busy() || !account.access.shareholders" (click)="setCashFlowEdit(true)">Enable edit again</button>
+          }
+        </div>
+      </section>
+      @if (error()) { <p role="alert" class="mt-2 text-sm text-cr-red">{{ error() }}</p> }
+      @if (notice()) { <p role="status" class="mt-2 text-sm text-cr-success">{{ notice() }}</p> }
     } @else {
       <p class="text-sm text-cr-ink-muted">Select an employee account to manage its portal access.</p>
     }

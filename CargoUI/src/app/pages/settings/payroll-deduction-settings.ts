@@ -75,6 +75,12 @@ export class PayrollDeductionSettings {
       return;
     }
 
+    const martTerm = draft.mart_loan_term;
+    if (martTerm != null && (!Number.isInteger(martTerm) || martTerm < 1 || martTerm > draft.loan_max_cutoffs)) {
+      this.error.set('Choose a Mart conversion term within the maximum number of loan cutoffs.');
+      return;
+    }
+
     const rates = rows.map(({ term, percent }) => ({ term: term ?? 0, rate_bp: this.cents(percent) }));
     if (rates.some(({ term, rate_bp }) => !Number.isInteger(term) || term < 1 || term > draft.loan_max_cutoffs ||
         !Number.isInteger(rate_bp) || rate_bp < 0 || rate_bp > 10_000) || new Set(rates.map((row) => row.term)).size !== rates.length) {

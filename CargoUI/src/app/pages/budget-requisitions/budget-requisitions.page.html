@@ -1,0 +1,169 @@
+@if (canAccess()) {
+  @if (view === 'requests') {
+    <div class="mb-4 flex justify-end">
+      <button type="button"
+        class="flex h-10 items-center gap-1.5 rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover"
+        (click)="openRequest()">
+        <app-icon name="plus" [size]="16" />
+        Request budget
+      </button>
+    </div>
+  }
+
+  @if (feedback(); as result) {
+    <p class="mb-3 rounded-control bg-cr-surface px-4 py-2 text-sm font-medium"
+      [class.text-cr-red]="result.error" [class.text-cr-success]="!result.error"
+      [attr.role]="result.error ? 'alert' : 'status'">{{ result.message }}</p>
+  }
+
+  <app-card [padded]="false">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-cr-line px-4 py-3">
+      <label class="flex items-center gap-2 text-sm text-cr-ink-muted">
+        Status
+        <select #statusSelect [value]="query().status" (change)="filter(statusSelect.value)"
+          class="h-9 rounded-control border border-cr-line bg-cr-surface px-3 text-sm text-cr-ink">
+          <option value="all">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="declined">Declined</option>
+        </select>
+      </label>
+      <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+        (click)="reload()">Refresh</button>
+    </div>
+
+    @let result = page();
+    @if (result === false) {
+      <app-error-state message="Could not load budget requests." (retry)="reload()" />
+    } @else if (result === null) {
+      <app-skeleton-rows />
+    } @else if (result.data.length) {
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[740px] text-left text-sm" aria-label="Budget requisitions">
+          <thead class="bg-cr-tint/55 text-cr-ink-muted">
+            <tr>
+              <th scope="col" class="w-2/5 px-4 py-3 font-semibold">Request</th>
+              <th scope="col" class="px-4 py-3 text-right font-semibold">Amount</th>
+              <th scope="col" class="px-4 py-3 font-semibold">Needed by</th>
+              <th scope="col" class="px-4 py-3 font-semibold">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-cr-line">
+            @for (request of result.data; track request.id) {
+              <tr class="align-top">
+                <th scope="row" class="px-4 py-3 text-left font-normal">
+                  <p class="break-words font-semibold">{{ request.title }}</p>
+                  <p class="mt-1 whitespace-pre-wrap break-words">{{ request.purpose }}</p>
+                  <p class="mt-1 text-xs text-cr-ink-muted">
+                    {{ request.requester_name ?? 'Former user' }} · {{ request.created_at | date:'mediumDate' }}
+                  </p>
+                </th>
+                <td class="cr-num whitespace-nowrap px-4 py-3 text-right font-semibold">{{ fmt.pesos(request.amount_cents) }}</td>
+                <td class="whitespace-nowrap px-4 py-3">{{ (request.needed_on | date:'mediumDate') ?? '—' }}</td>
+                <td class="px-4 py-3">
+                  <span class="rounded-full px-2 py-0.5 text-xs font-semibold" [class]="statuses[request.status].className">
+                    {{ statuses[request.status].label }}
+                  </span>
+                  @if (request.decided_at) {
+                    <p class="mt-1 text-xs text-cr-ink-muted">
+                      {{ request.reviewer_name ?? 'Former user' }} · {{ request.decided_at | date:'mediumDate' }}
+                    </p>
+                  }
+                  @if (request.decision_note) {
+                    <p class="mt-1 whitespace-pre-wrap break-words text-xs">{{ request.decision_note }}</p>
+                  }
+                  @if (view === 'approvals' && request.status === 'pending') {
+                    @if (request.can_approve || request.can_decline) {
+                      <div class="mt-2 flex flex-wrap gap-2">
+                        @if (request.can_approve) {
+                          <button type="button" class="rounded-control border border-cr-line px-2.5 py-1 text-xs font-semibold text-cr-success hover:bg-cr-tint"
+                            [attr.aria-label]="'Approve ' + request.title" (click)="openDecision(request, 'approved')">Approve</button>
+                        }
+                        @if (request.can_decline) {
+                          <button type="button" class="rounded-control border border-cr-line px-2.5 py-1 text-xs font-semibold text-cr-red hover:bg-cr-tint"
+                            [attr.aria-label]="'Decline ' + request.title" (click)="openDecision(request, 'declined')">Decline</button>
+                        }
+                      </div>
+                    } @else if (request.can_link_employee) {
+                      <p class="mt-2 text-xs text-cr-ink-muted">If you’re the OIC, link your employee record to this sign-in.</p>
+                      <button type="button" class="mt-2 rounded-control border border-cr-line px-2.5 py-1 text-xs font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+                        [disabled]="busy()" (click)="linkEmployee()">Link my administrator login</button>
+                    } @else {
+                      <p class="mt-2 text-xs text-cr-ink-muted">Awaiting another approver</p>
+                    }
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <app-table-pager [total]="total()" [index]="query().page - 1" [size]="query().per_page"
+        (indexChange)="pageTo($event)" (sizeChange)="setPageSize($event)" />
+    } @else {
+      <app-empty-state icon="wallet" title="No budget requests"
+        [body]="query().status === 'all' ? 'Requests will appear here after submission.' : 'There are no requests with this status.'" />
+    }
+  </app-card>
+} @else {
+  <app-card>
+    <p role="status" class="text-sm text-cr-ink-muted">This account does not have access to budget requisitions.</p>
+  </app-card>
+}
+
+<app-modal [(open)]="formOpen" title="Request budget" icon="wallet" [locked]="busy()">
+  @if (formOpen()) {
+    <form [formGroup]="form" class="grid gap-4 sm:grid-cols-2" (ngSubmit)="submitRequest()">
+      <app-field label="Request title" class="sm:col-span-2" required>
+        <input type="text" formControlName="title" required maxlength="120"
+          class="h-10 w-full rounded-control border border-cr-line px-3 text-sm" />
+      </app-field>
+      <app-field label="Amount (PHP)" required>
+        <input type="number" formControlName="amount" required min="0.01" max="999999999.99" step="0.01" inputmode="decimal"
+          class="h-10 w-full rounded-control border border-cr-line px-3 text-sm" />
+      </app-field>
+      <app-field label="Needed by">
+        <input type="date" formControlName="neededOn" class="h-10 w-full rounded-control border border-cr-line px-3 text-sm" />
+      </app-field>
+      <app-field label="Purpose" class="sm:col-span-2" required>
+        <textarea formControlName="purpose" required rows="4" maxlength="2000"
+          class="w-full rounded-control border border-cr-line px-3 py-2 text-sm"></textarea>
+      </app-field>
+      @if (formError(); as message) {
+        <p role="alert" class="text-sm text-cr-red sm:col-span-2">{{ message }}</p>
+      }
+      <div class="flex justify-end gap-2 sm:col-span-2">
+        <button type="button" class="rounded-control px-3 py-2 text-sm font-semibold" [disabled]="busy()"
+          (click)="formOpen.set(false)">Cancel</button>
+        <button type="submit" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50"
+          [disabled]="busy() || form.invalid">{{ busy() ? 'Submitting…' : 'Submit request' }}</button>
+      </div>
+    </form>
+  }
+</app-modal>
+
+@if (decision(); as choice) {
+  <app-modal [open]="true" (openChange)="decision.set(null)"
+    [title]="choice.status === 'approved' ? 'Approve budget request' : 'Decline budget request'"
+    icon="wallet" [danger]="choice.status === 'declined'" [locked]="busy()">
+    <form class="grid gap-4" (ngSubmit)="submitDecision()">
+      <p class="text-sm font-semibold">{{ choice.request.title }} · {{ fmt.pesos(choice.request.amount_cents) }}</p>
+      <app-field label="Decision note (optional)">
+        <textarea [formControl]="decisionNote" maxlength="1000" rows="3"
+          class="w-full rounded-control border border-cr-line px-3 py-2 text-sm"></textarea>
+      </app-field>
+      @if (formError(); as message) {
+        <p role="alert" class="text-sm text-cr-red">{{ message }}</p>
+      }
+      <div class="flex justify-end gap-2">
+        <button type="button" class="rounded-control px-3 py-2 text-sm font-semibold" [disabled]="busy()"
+          (click)="decision.set(null)">Cancel</button>
+        <button type="submit" class="rounded-control px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50"
+          [class.bg-cr-blue]="choice.status === 'approved'" [class.bg-cr-red]="choice.status === 'declined'"
+          [disabled]="busy() || decisionNote.invalid">
+          {{ busy() ? 'Saving…' : choice.status === 'approved' ? 'Approve request' : 'Decline request' }}
+        </button>
+      </div>
+    </form>
+  </app-modal>
+}

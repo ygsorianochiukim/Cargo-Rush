@@ -12,6 +12,7 @@ use App\Domain\Trip\DTO\TripData;
 use App\Domain\Trip\Models\DeliveryStore;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Trip\Requests\Concerns\GuardsTheTypedPrice;
+use App\Domain\Trip\Services\TripFuelProjection;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -120,6 +121,8 @@ class TripRequest extends ApiFormRequest
             'scheduled_at' => [$required, 'date'],
             'eta' => ['nullable', 'date', 'after_or_equal:scheduled_at'],
             'distance_total_m' => ['sometimes', 'integer', 'min:0'],
+            'pre_trip_odometer_km' => ['sometimes', 'nullable', 'integer', 'between:0,9999999'],
+            ...TripFuelProjection::inputRules(),
         ];
     }
 
@@ -223,6 +226,11 @@ class TripRequest extends ApiFormRequest
         }
 
         $trip = $this->route('trip');
+        if (isset($payload['pre_trip_odometer_km']) && $trip?->end_odometer_km !== null
+            && $trip->start_odometer_km === null && $payload['pre_trip_odometer_km'] > $trip->end_odometer_km) {
+            throw ValidationException::withMessages(['pre_trip_odometer_km' => 'The starting odometer must be at most the ending reading.']);
+        }
+
         $type = $payload['trip_type'] ?? $trip?->trip_type;
         if (blank($payload['cargo'] ?? null) && ($this->creating() || array_key_exists('cargo', $payload))
             && filled($payload['trip_categories'] ?? [])) {

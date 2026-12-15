@@ -139,12 +139,17 @@ class User extends Authenticatable
         $permissions = $record?->permissionKeys() ?? $this->systemRole()?->permissions() ?? [];
 
         if ($record !== null && ! $record->isActive()) {
-            return array_values(array_diff($permissions, [Permission::DEVELOPER_ACCESS]));
+            return array_values(array_diff($permissions, [Permission::DEVELOPER_ACCESS, Permission::BUDGET_APPROVE]));
         }
 
         if ($this->developer_access && $this->canEditOwnDeveloperAccess()
             && ! in_array(Permission::DEVELOPER_ACCESS, $permissions, true)) {
             $permissions[] = Permission::DEVELOPER_ACCESS;
+        }
+
+        if (in_array(Permission::DEVELOPER_ACCESS, $permissions, true)
+            && ! in_array(Permission::BUDGET_APPROVE, $permissions, true)) {
+            $permissions[] = Permission::BUDGET_APPROVE;
         }
 
         return $permissions;
@@ -173,31 +178,32 @@ class User extends Authenticatable
             return $this->canAccessVirtualOperations();
         }
 
-        if ($permission === Permission::SHAREHOLDERS_ACCESS || $permission === Permission::MARKETING_ACCESS) {
-            $portal = $permission === Permission::SHAREHOLDERS_ACCESS ? 'shareholders' : 'marketing';
-
-            return $this->portalAccess()[$portal];
-        }
-
-        return Permission::allows($this->permissions(), $permission);
+        return match ($permission) {
+            Permission::SHAREHOLDERS_ACCESS => $this->portalAccess()['shareholders'],
+            Permission::MARKETING_ACCESS => $this->portalAccess()['marketing'],
+            Permission::CASH_FLOW_ACCOUNT_LINK => $this->portalAccess()['cash_flow_account_link'],
+            default => Permission::allows($this->permissions(), $permission),
+        };
     }
 
-    /** @return array{shareholders: bool, marketing: bool} */
+    /** @return array{shareholders: bool, marketing: bool, cash_flow_account_link: bool} */
     public function portalAccess(): array
     {
         $role = $this->roleRecord;
         if (! $this->company_id || in_array($this->systemRole(), self::EXTERNAL_ROLES, true)
             || ($role && ! $role->isActive())) {
-            return ['shareholders' => false, 'marketing' => false];
+            return ['shareholders' => false, 'marketing' => false, 'cash_flow_account_link' => false];
         }
 
         $permissions = $role?->permissionKeys() ?? [];
         $overrides = $this->portal_access ?? [];
         $owner = in_array($this->role, ['owner', 'company-owner'], true);
+        $shareholders = $overrides['shareholders'] ?? ($owner || Permission::allows($permissions, Permission::SHAREHOLDERS_ACCESS));
 
         return [
-            'shareholders' => $overrides['shareholders'] ?? ($owner || Permission::allows($permissions, Permission::SHAREHOLDERS_ACCESS)),
+            'shareholders' => $shareholders,
             'marketing' => $overrides['marketing'] ?? ($owner || in_array($this->role, ['ceo', 'chief-executive-officer', 'general-manager'], true)),
+            'cash_flow_account_link' => $shareholders && ($overrides['cash_flow_account_link'] ?? false),
         ];
     }
 

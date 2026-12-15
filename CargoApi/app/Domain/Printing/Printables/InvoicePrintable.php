@@ -179,6 +179,7 @@ class InvoicePrintable implements Printable
         $lines = array_map(static fn (array $line) => [
             'description' => implode("\n", array_filter([
                 $line['description'],
+                !empty($line['fuel_paid_by_owner']) ? 'KFuel paid by owner' : '',
                 $line['cargo'] ?? '',
                 implode(' · ', array_filter([$line['plate'] ? 'Unit '.$line['plate'] : '', $line['driver'] ?? ''])),
             ])),

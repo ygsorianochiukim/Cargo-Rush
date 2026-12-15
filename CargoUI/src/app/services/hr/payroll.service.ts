@@ -71,6 +71,10 @@ export class PayrollService {
     return this.api.get<CrewCutoffDeduction[]>('payroll/cash-advances', { from, to });
   }
 
+  loans(from: string, to: string): Observable<CrewCutoffDeduction[]> {
+    return this.api.get<CrewCutoffDeduction[]>('payroll/loans', { from, to });
+  }
+
   recordCashAdvance(employeeId: string, data: Pick<CrewCutoffDeduction, 'amount_cents' | 'note'> & { from: string; to: string }): Observable<CrewCutoffDeduction> {
     return this.api.post<CrewCutoffDeduction>(`payroll/cash-advances/${employeeId}`, data);
   }
@@ -241,6 +245,9 @@ export class StoreCreditService {
       map((envelope) => ({
         rows: envelope.data,
         balance_cents: Number(envelope.meta?.['balance_cents'] ?? 0),
+        mart_loan_term: envelope.meta?.['mart_loan_term'] as StoreCreditState['mart_loan_term'],
+        debt_transactions: envelope.meta?.['debt_transactions'] as StoreCreditState['debt_transactions'],
+        mart_loan_transitions: envelope.meta?.['mart_loan_transitions'] as StoreCreditState['mart_loan_transitions'],
       })),
     );
   }

@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class PayRunLine extends Model
 {
@@ -28,7 +29,7 @@ class PayRunLine extends Model
         'sss_enrolled', 'philhealth_enrolled', 'pagibig_enrolled',
         'withholding_tax_cents', 'other_deductions_cents', 'deduction_note',
         'withholding_tax_enabled', 'calculated_withholding_tax_cents',
-        'store_deduction_cents',
+        'store_deduction_cents', 'debt_carried_forward_cents',
         'gross_cents', 'deductions_cents', 'net_cents',
     ];
 
@@ -58,6 +59,7 @@ class PayRunLine extends Model
             'employer_pagibig_cents' => 'integer',
             'other_deductions_cents' => 'integer',
             'store_deduction_cents' => 'integer',
+            'debt_carried_forward_cents' => 'integer',
             'sss_enrolled' => 'boolean',
             'philhealth_enrolled' => 'boolean',
             'pagibig_enrolled' => 'boolean',
@@ -85,6 +87,11 @@ class PayRunLine extends Model
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    public function martLoanTransition(): HasOne
+    {
+        return $this->hasOne(MartLoanTransition::class);
     }
 
     public function computedGrossCents(): int
@@ -150,6 +157,25 @@ class PayRunLine extends Model
     public function computedNetCents(): int
     {
         return $this->computedGrossCents() - $this->computedDeductionsCents();
+    }
+
+    public function scheduledDebtCents(): int
+    {
+        return (int) $this->components->sum(fn (PayRunLineComponent $component): int => $component->isScheduledDebt() ? $component->amount_cents : 0);
+    }
+
+    public function debtDeductionLimitCents(int $scheduledDebt): int
+    {
+        $takeHomeBeforeDebt = $this->computedNetCents() + $this->store_deduction_cents + $scheduledDebt;
+
+        return intdiv(max(0, $takeHomeBeforeDebt), 2);
+    }
+
+    public function pendingMartTransferCents(int $balance): int
+    {
+        $debt = $this->scheduledDebtCents();
+
+        return $balance > max(0, $this->debtDeductionLimitCents($debt) - $debt) ? $balance : 0;
     }
 
     public function isConsistent(): bool

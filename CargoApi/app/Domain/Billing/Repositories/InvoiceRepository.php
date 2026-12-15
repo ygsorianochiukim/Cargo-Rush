@@ -27,7 +27,7 @@ class InvoiceRepository extends Repository
             ->with([
                 'customer:id,name',
                 'trip:id,reference,scheduled_at,pricing_zone_id,diesel_price_cents',
-                'trip.deliveryLog:id,trip_id,delivered_at',
+                'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner',
                 'trip.pricingZone:id,code,name',
             ])
             ->withSum('allocations', 'amount_cents'), 'number')

@@ -4,7 +4,7 @@ export interface Credentials {
 }
 
 export interface Me {
-  portal_access?: { shareholders: boolean; marketing: boolean };
+  portal_access?: { shareholders: boolean; marketing: boolean; cash_flow_account_link?: boolean };
   name: string;
   email: string;
   role_label: string;

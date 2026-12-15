@@ -177,6 +177,9 @@ import { StatusPill } from './status-pill';
                 <tr class="border-b border-cr-ink/5 align-top">
                   <td class="py-3 pr-3">
                     <span class="block font-medium">{{ line.description }}</span>
+                    @if (line.fuel_paid_by_owner) {
+                      <span class="block text-cr-ink-muted">KFuel paid by owner</span>
+                    }
                     @if (line.cargo) {
                       <span class="block text-[12px] text-cr-ink-muted">{{ line.cargo }}</span>
                     }

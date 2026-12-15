@@ -16,7 +16,8 @@ class PaymentSourceResource extends ApiResource
         $counted = array_key_exists('expense_spend_cents', $this->resource->getAttributes());
 
         $expense = (int) ($this->expense_spend_cents ?? 0);
-        $fuel = (int) ($this->fuel_spend_cents ?? 0) + (int) ($this->trip_fuel_spend_cents ?? 0);
+        $fuel = (int) ($this->fuel_spend_cents ?? 0) + (int) ($this->trip_fuel_spend_cents ?? 0)
+            + (int) ($this->trip_fill_spend_cents ?? 0);
 
         return [
             'id' => $this->id,

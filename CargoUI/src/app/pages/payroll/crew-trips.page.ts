@@ -34,7 +34,25 @@ interface CrewCutoffTotal {
   employeeNo?: string | null;
   deductions: CrewCutoffDeduction[];
   deducted: number;
+  hasPayroll: boolean;
+  payrollDraft?: boolean;
+  scheduledDebt: number;
   storeDeduction: number;
+  mart?: CrewCutoffSalary['mart'];
+  martNote?: string;
+  debtCarry?: number;
+}
+
+function martNote(person: CrewCutoffSalary): string | undefined {
+  const mart = person.mart;
+  if (!mart) return undefined;
+
+  if (mart.transferred_cents > 0) return `${fmt.pesos(mart.transferred_cents)} Mart Utang transferred to loan`;
+  if (mart.pending_transfer_cents > 0) return `${fmt.pesos(mart.pending_transfer_cents)} Mart Utang to loan on approval`;
+  if (mart.cutoff_balance_cents > 0 && !person.run) return `${fmt.pesos(mart.cutoff_balance_cents)} Mart Utang awaiting payroll`;
+  if (mart.cutoff_balance_cents > 0 && mart.deduction_cents === 0) return `${fmt.pesos(mart.cutoff_balance_cents)} Mart Utang outstanding`;
+  if (mart.later_balance_cents > 0) return `${fmt.pesos(mart.later_balance_cents)} Mart Utang after this cutoff`;
+  return undefined;
 }
 
 function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], deductions: CrewCutoffDeduction[], run: PayRun | null): CrewCutoffTotal[] {
@@ -44,7 +62,9 @@ function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], de
       id: person.driver_id, name: person.name, role: person.role_label, trips: [],
       salary: null, pay: person.trip_pay_cents === null ? null : 0, employeeId: person.employee_id,
       employeeNo: person.employee_no,
-      deductions: [], deducted: 0, storeDeduction: 0,
+      deductions: [], deducted: person.mart?.deduction_cents ?? 0,
+      hasPayroll: false, scheduledDebt: person.scheduled_debt_due_cents ?? 0,
+      storeDeduction: person.mart?.deduction_cents ?? 0, mart: person.mart, martNote: martNote(person),
     },
   ]));
   const addTrip = (crew: CrewTripMember, trip: CrewCutoffTrip, seat: 'Driver' | 'Helper') => {
@@ -52,6 +72,7 @@ function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], de
     const person = people.get(crew.id) ?? {
       id: crew.id, name: crew.name, role: seat, trips: [],
       salary: null, pay: null, employeeId: null, deductions: [], deducted: 0, storeDeduction: 0,
+      hasPayroll: false, scheduledDebt: 0,
     };
     if (person.role !== seat) person.role = 'Driver / Helper';
     person.trips.push({
@@ -75,7 +96,7 @@ function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], de
     const person = byEmployee.get(deduction.employee_id) ?? people.get(id) ?? {
       id, name: employee ? `${employee.first_name} ${employee.last_name}`.trim() : 'Archived crew member',
       role: 'Archived', trips: [], salary: null, pay: null, employeeId: deduction.employee_id,
-      deductions: [], deducted: 0, storeDeduction: 0,
+      deductions: [], deducted: 0, storeDeduction: 0, hasPayroll: false, scheduledDebt: 0,
     };
     byEmployee.set(deduction.employee_id, person);
     person.deductions.push(deduction);
@@ -85,10 +106,25 @@ function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], de
 
   for (const line of run?.lines ?? []) {
     const person = byEmployee.get(line.employee_id);
-    if (person) {
+    if (!person) continue;
+
+    person.hasPayroll = true;
+    person.payrollDraft = run?.status === 'draft';
+    if (!person.mart) {
       person.storeDeduction = line.store_deduction_cents;
-      person.deducted += line.store_deduction_cents;
     }
+    person.debtCarry = line.debt_carried_forward_cents;
+    if (line.components) {
+      const recorded = new Map(person.deductions.map((row) => [row.id, row]));
+      person.deductions = line.components.filter((component) => component.scheduled_debt).map((component): CrewCutoffDeduction => ({
+          id: component.id,
+          employee_id: line.employee_id,
+          kind: component.name === 'Cash advance' ? 'cash_advance' : 'loan',
+          note: recorded.get(component.cutoff_deduction_id ?? '')?.note ?? component.name,
+          amount_cents: component.amount_cents,
+      }));
+    }
+    person.deducted = person.deductions.reduce((total, row) => total + row.amount_cents, person.storeDeduction);
   }
 
   return [...people.values()].sort((first, second) => first.name.localeCompare(second.name));

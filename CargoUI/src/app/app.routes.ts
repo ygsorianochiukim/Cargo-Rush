@@ -132,6 +132,27 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/payables/payables.page').then((m) => m.PayablesPage),
       },
       {
+        path: 'budget-requisitions',
+        title: 'Budget Requests · Cargo Rush',
+        data: { title: 'Budget Requests' },
+        canActivate: [() => {
+          const identity = inject(IdentityService);
+          const canApprove = identity.me()?.permissions.includes('finance.budget.approve');
+          return !identity.can('finance.view') && canApprove
+            ? inject(Router).createUrlTree(['/budget-approvals'])
+            : true;
+        }],
+        loadComponent: () =>
+          import('./pages/budget-requisitions/budget-requisitions.page').then((m) => m.BudgetRequisitionsPage),
+      },
+      {
+        path: 'budget-approvals',
+        title: 'Budget Approvals · Cargo Rush',
+        data: { title: 'Budget Approvals', view: 'approvals' },
+        loadComponent: () =>
+          import('./pages/budget-requisitions/budget-requisitions.page').then((m) => m.BudgetRequisitionsPage),
+      },
+      {
         path: 'fuel',
         title: 'Fuel Expense · Cargo Rush',
         data: { title: 'Fuel Expense Monitoring' },

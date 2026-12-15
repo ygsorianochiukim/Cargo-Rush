@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { Asset, AssetCustodianLine, AssetReport, Custodian } from '../../models/asset/asset.model';
 import { AssetService } from '../../services/asset/asset.service';
 import { IdentityService } from '../../services/identity/identity.service';
+import { BarRow, BarRows } from '../../shared/bar-rows';
 import { Card } from '../../shared/card';
 import { Column, DataTable } from '../../shared/data-table';
 import { fmt } from '../../shared/format';
@@ -12,10 +13,17 @@ import { AssetTurnoverDialog } from './asset-turnover-dialog';
 
 const CONDITION_LABEL: Record<string, string> = { good: 'Good', fair: 'Fair', damaged: 'Damaged' };
 
+const STATUS_GROUPS = [
+  { key: 'assigned', label: 'Issued', color: 'bg-cr-blue' },
+  { key: 'available', label: 'In stock', color: 'bg-cr-success' },
+  { key: 'maintenance', label: 'Under repair', color: 'bg-cr-warning' },
+  { key: 'inactive', label: 'Retired / lost', color: 'bg-cr-red' },
+] as const;
+
 @Component({
   selector: 'app-asset-monitoring',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AssetTurnoverDialog, Card, DataTable, ErrorState, Modal],
+  imports: [AssetTurnoverDialog, BarRows, Card, DataTable, ErrorState, Modal],
   template: `
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       @for (tile of tiles(); track tile.label) {
@@ -25,6 +33,48 @@ const CONDITION_LABEL: Record<string, string> = { good: 'Good', fair: 'Fair', da
         </div>
       }
     </div>
+
+    @if (!failed() && report(); as current) {
+      <div class="mb-4 grid gap-4 lg:grid-cols-2">
+        <app-card heading="Current asset status" icon="gauge">
+          @if (current.totals.count) {
+            <p class="mb-3 text-sm text-cr-ink-muted">
+              <strong class="cr-num text-cr-ink">{{ current.totals.assigned }}</strong>
+              of {{ current.totals.count }} assets issued
+            </p>
+            <div class="flex h-4 overflow-hidden rounded-full bg-cr-line" aria-hidden="true">
+              @for (status of statuses; track status.key) {
+                <span
+                  [class]="status.color"
+                  [style.width.%]="(current.totals[status.key] / current.totals.count) * 100"
+                ></span>
+              }
+            </div>
+            <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
+              @for (status of statuses; track status.key) {
+                <div class="flex items-center gap-2 text-sm">
+                  <dt class="flex min-w-0 items-center gap-2 text-cr-ink-muted">
+                    <span class="size-2 shrink-0 rounded-full" [class]="status.color" aria-hidden="true"></span>
+                    {{ status.label }}
+                  </dt>
+                  <dd class="cr-num ml-auto font-semibold">{{ current.totals[status.key] }}</dd>
+                </div>
+              }
+            </dl>
+          } @else {
+            <p class="text-sm text-cr-ink-muted">No assets on the register.</p>
+          }
+        </app-card>
+
+        <app-card heading="Assets held by custodian" icon="profile" hint="Top 5 by count">
+          @if (custodianBars().length) {
+            <app-bar-rows [bars]="custodianBars()" align="top" />
+          } @else {
+            <p class="text-sm text-cr-ink-muted">Nobody currently holds an asset.</p>
+          }
+        </app-card>
+      </div>
+    }
 
     <app-card heading="Who holds what" icon="profile" [padded]="false">
       @if (failed()) {
@@ -106,6 +156,7 @@ export class AssetMonitoringPage {
   private readonly identity = inject(IdentityService);
 
   protected readonly canManage = this.identity.has('assets.manage');
+  protected readonly statuses = STATUS_GROUPS;
 
   protected readonly report = signal<AssetReport | null>(null);
   protected readonly failed = signal(false);
@@ -113,6 +164,23 @@ export class AssetMonitoringPage {
   protected readonly held = signal<Asset[] | null>(null);
   protected readonly turning = signal<Asset | null>(null);
   protected readonly people = signal<Custodian[]>([]);
+
+  protected readonly custodianBars = computed<BarRow[]>(() => {
+    const people = [...(this.report()?.by_custodian ?? [])].sort((a, b) => b.count - a.count).slice(0, 5);
+    const max = people[0]?.count || 1;
+
+    return people.map((person) => ({
+      key: person.employee_id,
+      label: person.name,
+      value: String(person.count),
+      pct: (person.count / max) * 100,
+      tone: 'income',
+      rows: [
+        { label: 'Value held', value: fmt.pesos(person.cost_cents) },
+        { label: 'Damaged', value: String(person.damaged) },
+      ],
+    }));
+  });
 
   protected readonly tiles = computed(() => {
     const r = this.report();

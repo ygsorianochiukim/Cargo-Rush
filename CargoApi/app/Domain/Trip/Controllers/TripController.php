@@ -19,7 +19,9 @@ use App\Domain\Trip\Requests\ConfirmTripRequest;
 use App\Domain\Trip\Requests\DeliverTripRequest;
 use App\Domain\Trip\Requests\TripRequest;
 use App\Domain\Trip\Resources\TripResource;
+use App\Domain\Trip\Services\TripAnalyzer;
 use App\Domain\Trip\Services\TripCostService;
+use App\Domain\Trip\Services\TripFuelProjection;
 use App\Domain\Trip\Services\TripHistoryService;
 use App\Domain\Trip\Services\TripService;
 use App\Domain\Trip\Services\TripTicketService;
@@ -46,6 +48,28 @@ class TripController extends ApiController
     public function show(Trip $trip): JsonResponse
     {
         return $this->item(new TripResource($trip->loadMissing('dispatchRecord')));
+    }
+
+    public function analyze(Request $request, TripAnalyzer $analyzer): JsonResponse
+    {
+        $draft = $request->validate([
+            'origin' => ['nullable', 'string', 'max:160'],
+            'origin_lat' => ['nullable', 'numeric', 'between:-90,90'],
+            'origin_lng' => ['nullable', 'numeric', 'between:-180,180'],
+            'destination' => ['nullable', 'string', 'max:160'],
+            'destination_lat' => ['nullable', 'numeric', 'between:-90,90'],
+            'destination_lng' => ['nullable', 'numeric', 'between:-180,180'],
+            'trip_type' => ['required', 'in:normal,stock_transfer,special'],
+            'store_ids' => ['sometimes', 'array', 'list', 'max:50'],
+            'store_ids.*' => ['required', 'ulid'],
+            'pre_trip_odometer_km' => ['nullable', 'integer', 'between:0,9999999'],
+            'distance_km' => ['nullable', 'numeric', 'gt:0', 'max:9999999'],
+            'vehicle_id' => ['nullable', 'ulid'],
+            'include_ai' => ['sometimes', 'boolean'],
+            ...TripFuelProjection::inputRules(),
+        ]);
+
+        return $this->payload($analyzer->analyze($draft));
     }
 
     public function history(Trip $trip, TripHistoryService $history): JsonResponse
@@ -103,7 +127,10 @@ class TripController extends ApiController
     public function update(TripRequest $request, Trip $trip): JsonResponse
     {
         $updated = DB::transaction(function () use ($request, $trip): Trip {
-            if ($request->hasAny(['trip_type', 'store_ids', 'store_description', 'warehouse_name'])) {
+            if ($request->hasAny([
+                'trip_type', 'store_ids', 'store_description', 'warehouse_name', 'pre_trip_odometer_km',
+                'vehicle_id', 'projected_km_per_litre',
+            ])) {
                 $trip = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
                 $request->route()->setParameter('trip', $trip);
             }

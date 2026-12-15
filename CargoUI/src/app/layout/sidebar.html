@@ -1,9 +1,24 @@
 <nav class="flex h-full flex-col rounded-panel bg-cr-surface shadow-panel" aria-label="Main">
-  <div class="flex flex-col px-4 py-4" [class.items-center]="collapsed()">
+  <div
+    class="flex items-center gap-2 p-4"
+    [class.justify-between]="!collapsed()"
+    [class.justify-center]="collapsed()"
+  >
     @if (collapsed()) {
       <app-wordmark variant="mark" [size]="20" />
     } @else {
-      <app-wordmark [maxWidth]="208" />
+      <app-wordmark [maxWidth]="drawer() ? 196 : 208" />
+    }
+    @if (drawer()) {
+      <button
+        type="button"
+        aria-label="Close navigation"
+        autofocus
+        class="flex size-9 flex-none items-center justify-center rounded-control text-cr-ink-muted hover:bg-cr-tint hover:text-cr-blue"
+        (click)="navigate.emit()"
+      >
+        <app-icon name="close" [size]="18" />
+      </button>
     }
   </div>
   <div class="mx-4 border-b border-cr-line"></div>
@@ -120,6 +135,17 @@
           </li>
         }
       </ul>
+    } @else if (loadFailed()) {
+      <button
+        type="button"
+        class="flex min-h-10 w-full items-center gap-2 rounded-control px-2 text-left text-[13px] font-semibold text-cr-blue hover:bg-cr-tint"
+        [class.justify-center]="collapsed()"
+        title="Could not load navigation. Try again"
+        (click)="retry.emit()"
+      >
+        <app-icon name="sidebar" [size]="18" />
+        <span [class.sr-only]="collapsed()">Reload navigation</span>
+      </button>
     } @else {
       <div class="flex flex-col gap-2 px-1" role="status" aria-label="Loading navigation">
         @for (row of skeletonRows; track row) {

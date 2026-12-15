@@ -9,6 +9,7 @@ use App\Domain\Payroll\Models\EmartProduct;
 use App\Domain\Payroll\Models\StoreCredit;
 use App\Domain\Payroll\Services\EmartCheckout;
 use App\Domain\Payroll\Services\StoreCreditService;
+use App\Domain\Payroll\Support\PayrollDeductionSettings;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -28,7 +29,8 @@ class EmartController extends ApiController
 
         return $this->payload([
             'checkout_enabled' => EmartCheckout::enabled($employee->company_id),
-            'authorization_text' => EmartCheckout::AUTHORIZATION,
+            'authorization_text' => EmartCheckout::authorization($employee),
+            'mart_loan_term' => PayrollDeductionSettings::for($employee->company)['mart_loan_term'],
             'balance_cents' => $ledger->balanceFor($employee->getKey()),
             'receipts' => $receipts->through($this->receipt(...))->items(),
         ], ['page' => $receipts->currentPage(), 'last_page' => $receipts->lastPage()]);
@@ -64,7 +66,7 @@ class EmartController extends ApiController
         $employee = $this->employee($request);
         $data = $request->validate([
             'checkout_key' => ['required', 'uuid'],
-            'authorization_text' => ['required', 'string', 'max:300'],
+            'authorization_text' => ['required', 'string', 'max:500'],
             'authorized' => ['accepted'],
             'items' => ['required', 'array', 'list', 'max:20'],
             'items.*.product_id' => ['required', 'ulid', 'distinct:ignore_case'],

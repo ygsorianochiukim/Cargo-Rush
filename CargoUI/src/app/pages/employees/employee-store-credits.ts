@@ -58,12 +58,25 @@ import { TableView } from '../../shared/table-view';
 
       @if ((state()?.balance_cents ?? 0) > 0) {
         <p class="mt-2 text-[12px] text-cr-ink-muted">
-          Each cutoff can deduct up to half of pay after other deductions. The unpaid balance
-          carries forward.
+          @if (state()?.mart_loan_term) {
+            If loans, cash advances, and Mart Utang together exceed 50% of take-home pay before those deductions,
+            payroll approval transfers the full Mart balance to a loan starting next cutoff.
+          } @else {
+            Each cutoff can deduct up to half of pay after other deductions. The unpaid balance carries forward.
+          }
         </p>
       }
 
-      @if (canManage()) {
+      <div role="group" aria-label="Payroll debt history" class="mt-4 flex flex-wrap gap-2">
+        @for (tab of historyTabs; track tab.id) {
+          <button type="button" [attr.aria-pressed]="historyTab() === tab.id" (click)="historyTab.set(tab.id)"
+            class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold hover:bg-cr-tint aria-pressed:bg-cr-tint aria-pressed:text-cr-blue">
+            {{ tab.label }}
+          </button>
+        }
+      </div>
+
+      @if (canManage() && historyTab() === 'mart') {
         @if (enteringExistingBalance()) {
           <form
             [formGroup]="existingBalanceForm"
@@ -154,7 +167,56 @@ import { TableView } from '../../shared/table-view';
       }
 
       <div class="mt-5 border-t border-cr-line pt-4">
-        @if (rows(); as list) {
+        @if (!state()) {
+          <div class="cr-skeleton h-16 w-full"></div>
+        } @else if (historyTab() === 'debt') {
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead><tr class="border-b border-cr-line"><th scope="col" class="py-2 pr-3">Cutoff</th><th scope="col" class="py-2 pr-3">Transaction</th><th scope="col" class="py-2 pr-3">Payroll status</th><th scope="col" class="py-2 text-right">Amount</th></tr></thead>
+              <tbody class="divide-y divide-cr-line">
+                @for (row of state()?.debt_transactions ?? []; track row.id) {
+                  <tr>
+                    <td class="py-2 pr-3 whitespace-nowrap">{{ fmt.date(row.period_end) }}</td>
+                    <td class="py-2 pr-3">
+                      {{ row.kind === 'loan' ? 'Loan' : 'Cash advance' }}
+                      @if (row.note) { <span class="block text-xs text-cr-ink-muted">{{ row.note }}</span> }
+                    </td>
+                    <td class="py-2 pr-3">
+                      <span class="capitalize">{{ row.payroll_status ?? 'recorded' }}</span>
+                      @if (row.payroll_reference) { <span class="block text-xs text-cr-ink-muted">{{ row.payroll_reference }}</span> }
+                    </td>
+                    <td class="py-2 text-right whitespace-nowrap">
+                      {{ fmt.pesos(row.amount_cents) }}
+                      @if (row.collected_cents && row.collected_cents < row.amount_cents) {
+                        <span class="block text-xs text-cr-ink-muted">{{ fmt.pesos(row.collected_cents) }} deducted so far</span>
+                      }
+                      @if (row.loan_interest_cents) { <span class="block text-xs text-cr-ink-muted">{{ fmt.pesos(row.loan_interest_cents) }} interest</span> }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="4" class="py-4 text-cr-ink-muted">No loan or cash advance transactions yet.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else if (historyTab() === 'transitions') {
+          <div class="grid gap-3">
+            @for (row of state()?.mart_loan_transitions ?? []; track row.id) {
+              <article class="rounded-control border border-cr-line p-3 text-sm">
+                <p class="font-semibold">{{ fmt.pesos(row.principal_cents) }} transferred from Mart Utang to loan</p>
+                <p class="text-cr-ink-muted">{{ row.source_reference }} · cutoff {{ fmt.date(row.cutoff_end) }} · approved {{ fmt.dateTime(row.created_at) }}{{ row.recorded_by ? ' by ' + row.recorded_by : '' }}</p>
+                <dl class="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div><dt class="text-cr-ink-muted">Loan terms</dt><dd>{{ row.loan_term }} cutoffs at {{ row.loan_rate_bp / 100 }}% per cutoff</dd></div>
+                  <div><dt class="text-cr-ink-muted">First repayment cutoff</dt><dd>{{ fmt.date(row.first_cutoff_end) }}</dd></div>
+                  <div><dt class="text-cr-ink-muted">Total scheduled repayment</dt><dd>{{ fmt.pesos(row.total_repayment_cents) }}</dd></div>
+                  <div><dt class="text-cr-ink-muted">Debt deduction limit at transfer</dt><dd>{{ fmt.pesos(row.deduction_limit_cents) }}</dd></div>
+                </dl>
+              </article>
+            } @empty {
+              <p class="py-2 text-sm text-cr-ink-muted">No Mart-to-loan transfers yet.</p>
+            }
+          </div>
+        } @else if (rows(); as list) {
           @if (list.length === 0) {
             <p class="py-6 text-center text-[13px] text-cr-ink-muted">Nothing on this tab yet.</p>
           } @else {
@@ -208,12 +270,12 @@ import { TableView } from '../../shared/table-view';
                       </td>
                       <td
                         class="cr-num py-2 pr-3 text-right whitespace-nowrap"
-                        [class.text-cr-success]="row.kind === 'payment'"
+                        [class.text-cr-success]="row.sign < 0"
                       >
-                        {{ row.kind === 'payment' ? '−' : '+' }}{{ fmt.pesos(row.amount_cents) }}
+                        {{ row.sign < 0 ? '−' : '+' }}{{ fmt.pesos(row.amount_cents) }}
                       </td>
                       <td class="py-2 text-right">
-                        @if (canManage() && !row.from_payroll && !row.from_emart) {
+                        @if (canManage() && !row.from_payroll && !row.from_emart && row.kind !== 'loan_transfer') {
                           <button
                             type="button"
                             aria-label="Remove line"
@@ -255,6 +317,12 @@ export class EmployeeStoreCredits {
     'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none';
 
   protected readonly state = signal<StoreCreditState | null>(null);
+  protected readonly historyTabs = [
+    { id: 'mart', label: 'Mart transactions' },
+    { id: 'debt', label: 'Loans & cash advances' },
+    { id: 'transitions', label: 'Transition history' },
+  ] as const;
+  protected readonly historyTab = signal<'mart' | 'debt' | 'transitions'>('mart');
   protected readonly rows = computed(() => this.state()?.rows ?? null);
   protected readonly busy = signal(false);
   protected readonly failure = signal<string | null>(null);

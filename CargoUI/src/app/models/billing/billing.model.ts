@@ -45,6 +45,7 @@ export interface Invoice extends Timestamped {
   trip_reference: string | null;
   trip_zone?: { code: string; name: string } | null;
   trip_diesel_price_cents?: number | null;
+  trip_fuel_paid_by_owner?: boolean;
   billing_cutoff: BillingCutoff | null;
   billing_status: TripBillingStatus | null;
   paid_at: string | null;

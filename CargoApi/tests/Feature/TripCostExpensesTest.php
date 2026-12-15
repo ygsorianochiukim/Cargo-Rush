@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Domain\Accounting\Models\PaymentSource;
+use App\Domain\Billing\Models\Invoice;
+use App\Domain\Billing\Services\BillingSheet;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Delivery\Models\DeliveryLog;
+use App\Domain\Delivery\Services\TripCostPostingService;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Identity\Models\User;
@@ -59,7 +63,7 @@ it('puts a delivered trip\'s allowances on the expenses', function (): void {
         ->and($lines->first()['date'])->toBe('2026-06-10');
 });
 
-it('puts the fuel encoded after the trip on the expenses', function (): void {
+it('records fuel through the original endpoint without posting it to expenses', function (): void {
     $id = ($this->enter)();
     $log = DeliveryLog::where('trip_id', $id)->firstOrFail();
 
@@ -67,15 +71,89 @@ it('puts the fuel encoded after the trip on the expenses', function (): void {
         ->patchJson("/api/v1/delivery-logs/{$log->id}/fuel", ['fuel_litres' => 40, 'fuel_cost_cents' => 240_000])
         ->assertOk();
 
-    expect(($this->sheet)($id)->fuel_cents)->toBe(240_000)
-        ->and(($this->lines)()->pluck('amount_cents', 'kind')->all())->toBe(['Fuel' => 240_000]);
+    expect(($this->sheet)($id)->fuel_cents)->toBe(0)
+        ->and(($this->lines)())->toBeEmpty();
 
     $this->actingAs($this->admin)
         ->patchJson("/api/v1/delivery-logs/{$log->id}/fuel", ['fuel_litres' => 40, 'fuel_cost_cents' => 200_000])
         ->assertOk();
 
-    expect(($this->sheet)($id)->fuel_cents)->toBe(200_000)
-        ->and(($this->lines)()->sum('amount_cents'))->toBe(200_000);
+    $this->getJson("/api/v1/delivery-logs/{$log->id}/fuel-entries")->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.amount_cents', 200_000);
+    expect(($this->sheet)($id)->fuel_cents)->toBe(0)
+        ->and(($this->lines)())->toBeEmpty();
+});
+
+it('keeps both company- and owner-paid trip fuel in history without posting either', function (): void {
+    $id = ($this->enter)();
+    $log = DeliveryLog::where('trip_id', $id)->firstOrFail();
+    $invoice = Invoice::where('trip_id', $id)->firstOrFail();
+    $billing = "/api/v1/billing/{$invoice->id}";
+    $history = "/api/v1/delivery-logs/{$log->id}/fuel-entries";
+    $cash = PaymentSource::query()->where('kind', 'cash')->firstOrFail();
+    $companyFill = [
+        'filled_on' => '2026-06-10', 'litres' => 30, 'amount_cents' => 180_000,
+        'paid_by_owner' => false, 'payment_source_id' => $cash->id,
+    ];
+    $this->actingAs($this->admin)->postJson($history, $companyFill)->assertCreated();
+
+    $ownerFill = [
+        'filled_on' => '2026-06-09', 'litres' => 20, 'amount_cents' => 120_000,
+        'paid_by_owner' => true, 'note' => 'Filled by the truck owner',
+    ];
+    $this->postJson($history, [...$ownerFill, 'payment_source_id' => $cash->id])
+        ->assertUnprocessable()->assertJsonValidationErrors('payment_source_id');
+    $this->postJson($history, $ownerFill)->assertCreated()
+        ->assertJsonPath('data.fuel_paid_by_owner', true)
+        ->assertJsonPath('data.fuel_cost_cents', null)
+        ->assertJsonPath('data.fuel_litres', 50);
+
+    $entries = $this->getJson($history)->assertOk()->assertJsonCount(2, 'data')->json('data');
+    expect($entries[0])->toMatchArray(['paid_by_owner' => false, 'amount_cents' => 180_000, 'payment_source_id' => $cash->id])
+        ->and($entries[1])->toMatchArray(['paid_by_owner' => true, 'amount_cents' => 120_000, 'payment_source_id' => null])
+        ->and(($this->sheet)($id)->fuel_cents)->toBe(0)
+        ->and(($this->lines)())->toBeEmpty();
+    $this->getJson("/api/v1/trips/{$id}/costs")->assertOk()->assertJsonPath('data.costs_cents', 0);
+    $this->getJson('/api/v1/fuel/budget?date=2026-06-10')->assertOk()
+        ->assertJsonPath('data.trip_fuel_today_cents', 0);
+    $this->getJson('/api/v1/fuel/trips')->assertOk()
+        ->assertJsonPath('data.0.fuel_paid_by_owner', true)
+        ->assertJsonPath('data.0.recorded_amount_cents', 300_000)
+        ->assertJsonPath('data.0.amount_cents', 0);
+    $sources = collect($this->getJson('/api/v1/payment-sources')->assertOk()->json('data'));
+    expect($sources->firstWhere('id', $cash->id)['fuel_spend_cents'])->toBe(0);
+    $this->getJson($billing)->assertOk()
+        ->assertJsonPath('data.trip_fuel_paid_by_owner', true)
+        ->assertJsonPath('data.amount_cents', $invoice->amount_cents);
+    $this->getJson("{$billing}/document")->assertOk()->assertJsonPath('data.lines.0.fuel_paid_by_owner', true);
+    expect(app(BillingSheet::class)->html(Invoice::whereKey($invoice->id)->get()))->toContain('KFuel paid by owner');
+
+    $this->patchJson("{$history}/{$entries[0]['id']}", [...$companyFill, 'amount_cents' => 160_000])
+        ->assertOk()->assertJsonPath('data.fuel_cost_cents', null);
+    $this->patchJson("/api/v1/trips/{$id}", ['driver_allowance_cents' => 10_000])->assertOk();
+    $this->getJson($history)->assertOk()->assertJsonPath('data.0.amount_cents', 160_000);
+
+    expect(($this->sheet)($id)->fuel_cents)->toBe(0)
+        ->and(($this->lines)()->pluck('amount_cents', 'kind')->all())->toBe(['Driver allowance' => 10_000]);
+});
+
+it('keeps earlier expenses and their fuel details when a trip gets another history entry', function (): void {
+    $id = ($this->enter)();
+    $log = DeliveryLog::where('trip_id', $id)->firstOrFail();
+    $cash = PaymentSource::query()->where('kind', 'cash')->firstOrFail();
+    $log->update(['fuel_litres' => 30, 'fuel_cost_cents' => 180_000, 'payment_source_id' => $cash->id]);
+    app(TripCostPostingService::class)->sync($log);
+
+    $history = "/api/v1/delivery-logs/{$log->id}/fuel-entries";
+    $fill = ['filled_on' => '2026-06-09', 'litres' => 10, 'amount_cents' => 60_000, 'paid_by_owner' => false];
+    $this->postJson($history, $fill)->assertCreated()->assertJsonPath('data.fuel_litres', 40);
+    $entries = $this->getJson($history)->assertOk()->assertJsonCount(2, 'data')
+        ->assertJsonPath('data.0.recorded_as_expense', true)->assertJsonPath('data.0.amount_cents', 180_000)->json('data');
+    $this->patchJson("{$history}/{$entries[0]['id']}", $fill)->assertConflict();
+    expect(($this->sheet)($id)->fuel_cents)->toBe(180_000)
+        ->and(($this->lines)()->sum('amount_cents'))->toBe(180_000);
+    $sources = collect($this->getJson('/api/v1/payment-sources')->assertOk()->json('data'));
+    expect($sources->firstWhere('id', $cash->id)['fuel_spend_cents'])->toBe(180_000);
 });
 
 it('posts one allowance and separate salaries once and reverses them when the trip is cancelled', function (): void {
@@ -108,7 +186,7 @@ it('posts one allowance and separate salaries once and reverses them when the tr
         ->and($sheet->helper_salary_cents)->toBe(0);
 });
 
-it('does not count the same cost twice on the expenses list', function (): void {
+it('lists only the posted allowance when fuel is recorded in history', function (): void {
     $id = ($this->enter)(['driver_allowance_cents' => 50_000]);
     $log = DeliveryLog::where('trip_id', $id)->firstOrFail();
 
@@ -120,7 +198,7 @@ it('does not count the same cost twice on the expenses list', function (): void 
         ->getJson('/api/v1/finance/expense-lines?from=2026-06-01&to=2026-06-30')
         ->json('data.lines'));
 
-    expect($all->whereIn('kind', ['Fuel', 'Allowance', 'Driver allowance'])->sum('amount_cents'))->toBe(150_000);
+    expect($all->whereIn('kind', ['Fuel', 'Allowance', 'Driver allowance'])->sum('amount_cents'))->toBe(50_000);
 });
 
 it('follows a change to the allowance on a delivered trip', function (): void {
@@ -138,9 +216,8 @@ it('takes the costs back off when the trip is reopened', function (): void {
     $id = ($this->enter)(['driver_allowance_cents' => 50_000]);
     $log = DeliveryLog::where('trip_id', $id)->firstOrFail();
 
-    $this->actingAs($this->admin)
-        ->patchJson("/api/v1/delivery-logs/{$log->id}/fuel", ['fuel_cost_cents' => 100_000, 'fuel_litres' => null])
-        ->assertOk();
+    $log->update(['fuel_cost_cents' => 100_000]);
+    app(TripCostPostingService::class)->sync($log);
 
     $this->actingAs($this->admin)
         ->patchJson("/api/v1/trips/{$id}", ['status' => StatusValue::Cancelled->value])
@@ -196,11 +273,12 @@ it('lists fuel encoded after trips on fuel monitoring', function (): void {
         ->assertJsonPath('data.0.trip_id', $id)
         ->assertJsonPath('data.0.vehicle_plate', 'NCR 4412')
         ->assertJsonPath('data.0.litres', 35.5)
-        ->assertJsonPath('data.0.amount_cents', 210_000)
-        ->assertJsonPath('data.0.posted_on', '2026-06-10');
+        ->assertJsonPath('data.0.recorded_amount_cents', 210_000)
+        ->assertJsonPath('data.0.amount_cents', 0)
+        ->assertJsonPath('data.0.posted_on', null);
 });
 
-it('counts trip fuel in the day\'s fuel spend', function (): void {
+it('keeps history-only trip fuel out of the day\'s fuel spend', function (): void {
     $id = ($this->enter)();
     $log = DeliveryLog::where('trip_id', $id)->firstOrFail();
 
@@ -212,7 +290,7 @@ it('counts trip fuel in the day\'s fuel spend', function (): void {
 
     $this->actingAs($this->admin)->getJson('/api/v1/fuel/budget?date=2026-06-10')
         ->assertOk()
-        ->assertJsonPath('data.spent_today_cents', $before + 210_000)
-        ->assertJsonPath('data.trip_fuel_today_cents', 210_000)
-        ->assertJsonPath('data.trip_fuel_month_cents', 210_000);
+        ->assertJsonPath('data.spent_today_cents', $before)
+        ->assertJsonPath('data.trip_fuel_today_cents', 0)
+        ->assertJsonPath('data.trip_fuel_month_cents', 0);
 });

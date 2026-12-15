@@ -95,13 +95,28 @@ describe('Financial Activity records', () => {
     expect(page.querySelector('tbody')?.textContent).toContain('BILL-001');
     expect(page.querySelector('tbody')?.textContent).not.toContain('INV-001');
     expect(page.querySelector('input[name="from"]')).toBeNull();
+
+    const range = { from: '2026-05-20', to: '2026-06-02' };
+    await harness.navigateByUrl(`${url}?from=${range.from}&to=${range.to}`);
+    const cutoff = request(http, 'receivables');
+    expect(cutoff.request.params.get('from')).toBe(range.from);
+    expect(cutoff.request.params.get('to')).toBe(range.to);
+    cutoff.flush({ data: { ...report, range } });
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    expect(page.querySelector<HTMLInputElement>('input[name="from"]')?.value).toBe(range.from);
+    expect(page.querySelector<HTMLInputElement>('input[name="to"]')?.value).toBe(range.to);
+    expect(page.querySelector('table')?.getAttribute('aria-label')).toBe(
+      'Open receivables issued in this cutoff',
+    );
+    expect(page.querySelector('tbody')?.textContent).toContain('INV-001');
   });
 
   it('keeps the date draft when refreshing payment records and paginates within that date range', async () => {
     vi.useFakeTimers();
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     const http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(FinancialActivityPage);
@@ -159,7 +174,9 @@ describe('Financial Activity records', () => {
       size.dispatchEvent(new Event('change'));
       const resized = request(http, 'payments', 1, 25);
       expect(resized.request.params.get('from')).toBe('2026-06-03');
-      resized.flush({ data: { ...filtered, per_page: 25, total: 1, last_page: 1, has_more: false } });
+      resized.flush({
+        data: { ...filtered, per_page: 25, total: 1, last_page: 1, has_more: false },
+      });
       fixture.detectChanges();
       expect(page.querySelector('nav[aria-label="Record pages"]')).toBeNull();
 

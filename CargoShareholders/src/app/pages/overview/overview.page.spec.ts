@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
+import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { environment } from '../../../environments/environment';
@@ -14,6 +15,7 @@ describe('Shareholder overview', () => {
   const zero = { groups: [], total_cents: 0 };
   const report: ShareholderDashboard = {
     today: '2026-06-08',
+    receivables_cents: 37_500,
     income: {
       range: { from: '2026-06-01', to: '2026-06-08' },
       revenue: { ...zero, total_cents: 100_000 },
@@ -32,6 +34,7 @@ describe('Shareholder overview', () => {
       revenue_cents: 20_000,
       expenses_cents: 10_000,
       gross_profit_cents: null,
+      receivables_cents: 25_000,
       net_income_cents: 20_000,
     },
     balance_sheet: {
@@ -42,6 +45,15 @@ describe('Shareholder overview', () => {
       balanced: true,
     },
     billing: { billed_cents: 112_000, collected_cents: 50_000, supplier_payments_cents: 40_000 },
+    cash_flow_account: {
+      id: 'bank',
+      name: 'Operating account',
+      provider: 'Company Bank',
+      last_four: '0412',
+      remaining_balance_cents: 120_035,
+      balance_recorded_at: '2026-06-08T02:00:00Z',
+    },
+    can_edit_cash_flow_account: false,
     share_register: {
       version: 3,
       holdings: [
@@ -58,6 +70,7 @@ describe('Shareholder overview', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideRouter([]),
         {
           provide: IdentityService,
           useValue: { me: signal({ company_name: 'Cargo Rush' }), can: () => canManage },
@@ -84,11 +97,31 @@ describe('Shareholder overview', () => {
     const { fixture, http, page, button } = setup(false);
 
     expect(page.textContent).toContain('₱1,000.00');
-    expect(page.textContent).toContain('₱600.00');
+    expect(page.textContent).not.toContain('Gross profit');
+    const receivablesCard = [...page.querySelectorAll('.portal-metric')].find((card) =>
+      card.querySelector('h2')?.textContent?.includes('Receivables'),
+    );
+    expect(receivablesCard?.textContent).toContain('₱375.00');
+    expect(receivablesCard?.textContent).toContain('Outstanding at period end');
+    expect(receivablesCard?.getAttribute('href')).toBe(
+      '/shareholder/financial-activity?from=2026-06-01&to=2026-06-08',
+    );
     expect(page.textContent).toContain('75%');
+    expect(page.querySelector('app-cash-flow-bank-account-card')?.textContent).toContain(
+      '•••• 0412',
+    );
+    expect(page.querySelector('app-cash-flow-bank-account-card a')).toBeNull();
+    expect(page.querySelector('app-cash-flow-bank-account-card')?.textContent).toContain(
+      '₱1,200.35',
+    );
     expect(button('Edit register')).toBeUndefined();
-    expect(page.querySelectorAll('app-financial-chart .plot-column')).toHaveLength(7);
-    expect(page.querySelector('app-financial-chart details')?.textContent).toContain('Unavailable');
+    expect(page.querySelectorAll('app-financial-chart .plot-column')).toHaveLength(8);
+    const receivablesRow = [...page.querySelectorAll('app-financial-chart tbody tr')].find(
+      (row) => row.querySelector('th')?.textContent?.trim() === 'Receivables',
+    );
+    expect(
+      [...receivablesRow!.querySelectorAll('td')].map((cell) => cell.textContent?.trim()),
+    ).toEqual(['₱375', '₱250']);
     expect(page.querySelector('#outstanding-heading')).toBeNull();
 
     button('Year to date')?.click();
@@ -101,6 +134,9 @@ describe('Shareholder overview', () => {
     });
     fixture.detectChanges();
     expect(page.textContent).toContain('Jan 1, 2026');
+    expect(receivablesCard?.getAttribute('href')).toBe(
+      '/shareholder/financial-activity?from=2026-01-01&to=2026-06-08',
+    );
   });
 
   it('saves staged shareholdings with the version the manager opened', async () => {
