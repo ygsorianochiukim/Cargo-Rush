@@ -2,15 +2,18 @@ import {
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   OnChanges,
   OnDestroy,
   computed,
+  inject,
   input,
+  signal,
   viewChild,
 } from '@angular/core';
-import * as L from 'leaflet';
 
+import { DEFAULT_MAP_CENTER, GoogleMapLibraries, GoogleMapsService } from '../../services/geo/google-maps.service';
 import { DeliveryStore } from '../../services/trip/delivery-store.service';
 
 type PinnedStore = DeliveryStore & { latitude: number; longitude: number };
@@ -25,12 +28,20 @@ type PinnedStore = DeliveryStore & { latitude: number; longitude: number };
         Edit a store to add its latitude and longitude.
       }
     </p>
-    <div #canvas role="region" aria-label="Map of delivery stores"
-      class="isolate h-[min(56vh,480px)] min-h-64 w-full overflow-hidden rounded-card border border-cr-line"></div>
+    <div class="relative isolate h-[min(56vh,480px)] min-h-64 w-full overflow-hidden rounded-card border border-cr-line">
+      <div #canvas role="region" aria-label="Google Maps view of delivery stores" class="absolute inset-0"></div>
+      @if (mapUnavailable() || loadingMap()) {
+        <p role="status" class="absolute inset-0 grid place-items-center bg-cr-tint text-center text-sm text-cr-ink-muted">
+          {{ mapUnavailable() ? 'Google Maps is unavailable.' : 'Loading Google Maps…' }}
+        </p>
+      }
+    </div>
   `,
 })
 export class StoreMap implements AfterViewInit, OnChanges, OnDestroy {
   readonly stores = input.required<readonly DeliveryStore[]>();
+  private readonly googleMaps = inject(GoogleMapsService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly canvas = viewChild.required<ElementRef<HTMLDivElement>>('canvas');
 
   protected readonly pinnedStores = computed(() => this.stores().filter((store): store is PinnedStore =>
@@ -38,19 +49,37 @@ export class StoreMap implements AfterViewInit, OnChanges, OnDestroy {
     && store.longitude !== null && Number.isFinite(store.longitude) && Math.abs(store.longitude) <= 180,
   ));
 
-  private map?: L.Map;
-  private markers?: L.LayerGroup;
-  private readonly pin = new L.Icon.Default({ imagePath: 'leaflet/' });
+  protected readonly loadingMap = signal(true);
+  private readonly mapLoadFailed = signal(false);
+  protected readonly mapUnavailable = computed(() => this.mapLoadFailed() || this.googleMaps.authenticationFailed());
 
-  ngAfterViewInit(): void {
-    this.map = L.map(this.canvas().nativeElement, { scrollWheelZoom: false })
-      .setView([8.4856, 124.5808], 12);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-    }).addTo(this.map);
-    this.markers = L.layerGroup().addTo(this.map);
-    this.renderMarkers();
+  private map?: google.maps.Map;
+  private info?: google.maps.InfoWindow;
+  private libraries?: GoogleMapLibraries;
+  private readonly markers: google.maps.marker.AdvancedMarkerElement[] = [];
+  private fitListener?: google.maps.MapsEventListener;
+
+  async ngAfterViewInit(): Promise<void> {
+    try {
+      const libraries = await this.googleMaps.load();
+      if (this.destroyRef.destroyed) return;
+
+      this.libraries = libraries;
+      this.map = new libraries.Map(this.canvas().nativeElement, {
+        mapId: libraries.mapId,
+        center: DEFAULT_MAP_CENTER,
+        zoom: 12,
+        gestureHandling: 'cooperative',
+        streetViewControl: false,
+        mapTypeControl: false,
+      });
+      this.info = new libraries.InfoWindow();
+      this.renderMarkers();
+    } catch {
+      if (!this.destroyRef.destroyed) this.mapLoadFailed.set(true);
+    } finally {
+      if (!this.destroyRef.destroyed) this.loadingMap.set(false);
+    }
   }
 
   ngOnChanges(): void {
@@ -58,12 +87,15 @@ export class StoreMap implements AfterViewInit, OnChanges, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.map?.remove();
+    this.clearMarkers();
+    this.map?.unbindAll();
   }
 
   private renderMarkers(): void {
-    if (!this.map || !this.markers) return;
-    this.markers.clearLayers();
+    const { map, info, libraries } = this;
+    if (!map || !info || !libraries) return;
+    this.clearMarkers();
+
     const byPoint = new Map<string, PinnedStore[]>();
     for (const store of this.pinnedStores()) {
       const key = `${store.latitude},${store.longitude}`;
@@ -71,18 +103,37 @@ export class StoreMap implements AfterViewInit, OnChanges, OnDestroy {
       stores.push(store);
       byPoint.set(key, stores);
     }
-    const bounds = L.latLngBounds([]);
+    const bounds = new libraries.LatLngBounds();
 
     for (const stores of byPoint.values()) {
-      const point = L.latLng(stores[0].latitude, stores[0].longitude);
+      const point = { lat: stores[0].latitude, lng: stores[0].longitude };
       const title = stores.length === 1 ? this.storeLabel(stores[0]) : `${stores.length} stores at this location`;
-      L.marker(point, { icon: this.pin, title, alt: title })
-        .bindPopup(this.popup(stores))
-        .addTo(this.markers);
+      const marker = new libraries.AdvancedMarkerElement({ map, position: point, title, gmpClickable: true });
+      marker.addEventListener('gmp-click', () => {
+        info.setContent(this.popup(stores));
+        info.open({ map, anchor: marker });
+      });
+      this.markers.push(marker);
       bounds.extend(point);
     }
 
-    if (bounds.isValid()) this.map.fitBounds(bounds, { maxZoom: 15, padding: [24, 24] });
+    if (byPoint.size === 1) {
+      map.setCenter(bounds.getCenter());
+      map.setZoom(15);
+    } else if (byPoint.size > 1) {
+      this.fitListener = map.addListener('idle', () => {
+        this.fitListener?.remove();
+        if ((map.getZoom() ?? 0) > 15) map.setZoom(15);
+      });
+      map.fitBounds(bounds, 24);
+    }
+  }
+
+  private clearMarkers(): void {
+    this.fitListener?.remove();
+    this.info?.close();
+    for (const marker of this.markers) marker.map = null;
+    this.markers.length = 0;
   }
 
   private popup(stores: readonly PinnedStore[]): HTMLElement {

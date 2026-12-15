@@ -34,7 +34,6 @@ export class GeoService {
 
     return this.http.get<NominatimPlace[]>(`${this.base}/search?${params}`).pipe(
       map((places) => places.map((place) => this.toResult(place))),
-      catchError(() => of([])),
     );
   }
 

@@ -75,6 +75,48 @@ beforeEach(function (): void {
 });
 
 describe('what prices a run', function (): void {
+    it('previews the road path before choosing a truck and reuses the same distance for the quote', function (): void {
+        config(['cargo.routing.ors_key' => 'test-routing-key', 'cargo.routing.ors_url' => 'https://routing.example.test']);
+        Http::fake(['https://routing.example.test/v2/directions/driving-hgv/geojson' => Http::response([
+            'features' => [[
+                'properties' => ['summary' => ['distance' => 41_250]],
+                'geometry' => ['type' => 'LineString', 'coordinates' => [[124.65, 8.48], [124.7, 8.4], [124.86, 8.35]]],
+            ]],
+        ])]);
+        $pins = ['origin' => ['lat' => 8.48, 'lng' => 124.65], 'destination' => ['lat' => 8.35, 'lng' => 124.86]];
+        $routePath = '/api/v1/pricing/quote-route';
+
+        $this->actingAs($this->admin)->postJson($routePath, $pins)->assertOk()
+            ->assertJsonPath('data.distance_m', 41_250)
+            ->assertJsonPath('data.distance_source', 'road')
+            ->assertJsonPath('data.path.1', ['lat' => 8.4, 'lng' => 124.7]);
+        $this->postJson($routePath, $pins)->assertOk()->assertJsonCount(3, 'data.path');
+        $this->postJson($routePath, ['origin' => $pins['origin']])->assertUnprocessable()
+            ->assertJsonValidationErrors(['destination.lat', 'destination.lng']);
+        $this->postJson($routePath, ['origin' => $pins['origin'], 'destination' => $pins['origin']])
+            ->assertUnprocessable()->assertJsonValidationErrors('destination');
+
+        $payload = [
+            ...$pins,
+            'truck_category_id' => $this->tenWheeler->id,
+            'truck_size_id' => TruckSize::query()->where('cbm', 17)->firstOrFail()->id,
+            'driving_distance_m' => 43_500,
+        ];
+        ($this->quote)($payload)->assertOk()
+            ->assertJsonPath('data.distance_m', 41_250)
+            ->assertJsonPath('data.distance_source', 'road');
+        Http::assertSentCount(1);
+
+        config(['cargo.routing.ors_key' => '']);
+        $this->postJson($routePath, $pins)->assertOk()
+            ->assertJsonPath('data.distance_source', 'estimate')
+            ->assertJsonPath('data.path', []);
+        ($this->quote)($payload)->assertOk()
+            ->assertJsonPath('data.distance_m', 43_500)
+            ->assertJsonPath('data.distance_source', 'driving')
+            ->assertJsonPath('data.km', 44);
+    });
+
     it('quotes a mapped trip using the selected truck rate, road distance and company VAT', function (): void {
         config(['cargo.routing.ors_key' => 'test-routing-key', 'cargo.routing.ors_url' => 'https://routing.example.test']);
         Http::fake(['https://routing.example.test/*' => Http::response([

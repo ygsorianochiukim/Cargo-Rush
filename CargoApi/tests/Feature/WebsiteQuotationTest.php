@@ -25,9 +25,15 @@ beforeEach(function (): void {
     $this->company->update(['vat_registered' => true, 'vat_rate_bp' => 1200, 'prices_include_vat' => false]);
     $this->transport = new ArrayTransport;
     Mail::extend('smtp', fn () => $this->transport);
-    Http::fake(['https://routing.example.test/*' => Http::response([
-        'routes' => [['summary' => ['distance' => 41_250]]],
-    ])]);
+    Http::fake([
+        'https://routing.example.test/*/geojson' => Http::response([
+            'features' => [[
+                'properties' => ['summary' => ['distance' => 41_250]],
+                'geometry' => ['type' => 'LineString', 'coordinates' => [[124.65, 8.48], [124.71, 8.39], [124.86, 8.35]]],
+            ]],
+        ]),
+        'https://routing.example.test/*' => Http::response(['routes' => [['summary' => ['distance' => 41_250]]]]),
+    ]);
     $zone = PricingZone::create([
         'name' => 'Regional', 'code' => 'REG', 'min_km' => 0, 'max_km' => 100, 'status' => 'active',
     ]);
@@ -116,6 +122,38 @@ it('leaves estimates and routes outside coverage for review and rejects expired 
     expect($this->transport->messages())->toBeEmpty();
 });
 
+it('provides the road path and prefers the Dry Goods zone when no class is selected', function (): void {
+    $dryGoods = TruckCategory::where('key', 'class-2')->firstOrFail();
+    $dryGoods->update(['key' => 'dry-goods', 'name' => 'Dry Goods']);
+    $zone = PricingZone::create([
+        'name' => 'Zone B', 'code' => 'B', 'min_km' => 42, 'max_km' => 81, 'status' => 'active',
+        'truck_category_id' => $dryGoods->id,
+    ]);
+    PricingBracket::where('truck_category_id', $dryGoods->id)->update(['zone_id' => $zone->id]);
+
+    $zoneUrl = $this->url.'quotation-zone';
+    $this->postJson($zoneUrl, ['distance_m' => 41_250])->assertForbidden();
+    $this->postJson($zoneUrl, ['distance_m' => 41_250], $this->headers)->assertOk()
+        ->assertJsonPath('data.zone', ['name' => 'Zone B', 'band' => $zone->band(), 'pricing_km' => 42]);
+    $this->postJson($zoneUrl, ['distance_m' => 41_000], $this->headers)->assertOk()
+        ->assertJsonPath('data.zone', null);
+
+    $pins = array_intersect_key($this->shipment, array_flip(['origin', 'destination']));
+    $this->postJson($this->url.'quotation-distance', [...$pins, 'include_path' => true], $this->headers)
+        ->assertOk()->assertJsonPath('data.distance_m', 41_250)
+        ->assertJsonPath('data.path.1', ['lat' => 8.39, 'lng' => 124.71]);
+    $this->postJson($this->url.'quotation-estimate', [...$this->shipment, 'distance_m' => 41_250], $this->headers)
+        ->assertOk()->assertJsonPath('data.option.zone_name', 'Zone B')
+        ->assertJsonPath('data.option.truck_category_key', 'dry-goods');
+
+    $box = Vehicle::where('plate', 'TEST-1')->firstOrFail();
+    $this->postJson($this->url.'quotation-estimate', [
+        ...$this->shipment, 'distance_m' => 41_250,
+        'truck_category_id' => $box->truck_category_id, 'truck_size_id' => $box->truck_size_id,
+    ], $this->headers)->assertOk()->assertJsonPath('data.option.zone_name', 'Regional');
+    Http::assertSentCount(1);
+});
+
 it('publishes available vehicle classes and prices the class in the matching distance zone without a mailer', function (): void {
     config(['services.marketing.website_quotation_mailer' => null]);
     PricingZone::where('code', 'REG')->update(['min_km' => 335, 'max_km' => 400]);
@@ -136,14 +174,18 @@ it('publishes available vehicle classes and prices the class in the matching dis
         ->assertJsonPath('data.option.pricing_km', 335)
         ->assertJsonPath('data.option.total_cents', 448_000);
     $this->postJson($this->url.'quotation-estimate', [...$request, 'distance_m' => 334_000], $this->headers)
-        ->assertOk()->assertJsonPath('data.option', null);
+        ->assertOk()->assertJsonPath('data.option', null)->assertJsonPath('data.reason', 'no_zone');
     $this->postJson($this->url.'quotation-estimate', [...$request, 'weight_kg' => 4001], $this->headers)
-        ->assertOk()->assertJsonPath('data.option', null);
+        ->assertOk()->assertJsonPath('data.option', null)->assertJsonPath('data.reason', 'no_eligible_vehicle');
+    PricingBracket::where('truck_category_id', $box['truck_category_id'])->delete();
+    $this->postJson($this->url.'quotation-estimate', $request, $this->headers)
+        ->assertOk()->assertJsonPath('data.option', null)->assertJsonPath('data.reason', 'no_rate');
     Http::assertNothingSent();
     expect($this->transport->messages())->toBeEmpty();
 });
 
 it('estimates the total multi-stop distance without cargo volume and checks intermediate coverage', function (): void {
+    $this->company->forceFill(['quote_additional_drop_cents' => 15_000])->saveOrFail();
     PricingZone::where('code', 'REG')->update(['min_km' => 335, 'max_km' => 400]);
     $request = [
         ...$this->shipment,
@@ -154,11 +196,13 @@ it('estimates the total multi-stop distance without cargo volume and checks inte
     $this->postJson($this->url.'quotation-estimate', $request, $this->headers)->assertOk()
         ->assertJsonPath('data.option.label', 'Box truck / 28 CBM')
         ->assertJsonPath('data.option.pricing_km', 335)
-        ->assertJsonPath('data.option.total_cents', 448_000);
+        ->assertJsonPath('data.option.additional_drop_count', 2)
+        ->assertJsonPath('data.option.additional_drop_cents', 30_000)
+        ->assertJsonPath('data.option.total_cents', 481_600);
 
     $this->postJson($this->url.'quotation-estimate', [
         ...$request, 'intermediate_stops' => [['lat' => 14, 'lng' => 121]],
-    ], $this->headers)->assertOk()->assertJsonPath('data.option', null);
+    ], $this->headers)->assertOk()->assertJsonPath('data.option', null)->assertJsonPath('data.reason', 'outside_coverage');
     $this->postJson($this->url.'quotation-estimate', [
         ...$request, 'intermediate_stops' => [['lat' => 9]],
     ], $this->headers)->assertUnprocessable();

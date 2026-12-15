@@ -1,7 +1,10 @@
-export interface GeoPoint {
-  place: string;
+export interface Coordinates {
   lat: number;
   lng: number;
+}
+
+export interface GeoPoint extends Coordinates {
+  place: string;
 }
 
 export interface GeoResult extends GeoPoint {

@@ -254,7 +254,7 @@ class PricingService
             ->all();
     }
 
-    private function kilometres(int $distanceM): int
+    public function kilometres(int $distanceM): int
     {
         return (int) ceil(max(0, $distanceM) / 1000);
     }

@@ -37,6 +37,11 @@ return [
         'transport' => env('OWNER_EMAIL_TRANSPORT', 'mail'),
     ],
 
+    'google_maps' => [
+        'browser_key' => env('GOOGLE_MAPS_BROWSER_KEY'),
+        'map_id' => env('GOOGLE_MAPS_MAP_ID'),
+    ],
+
     'marketing' => [
         'pdftoppm' => env('MARKETING_PDFTOPPM'),
         'ffmpeg' => env('MARKETING_FFMPEG'),

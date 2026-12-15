@@ -7,6 +7,8 @@ namespace App\Domain\Marketing\Controllers;
 use App\Domain\Billing\Services\PricingService;
 use App\Domain\Billing\Services\TaxService;
 use App\Domain\Marketing\Services\MarketingLeadTracking;
+use App\Domain\Pricing\Models\TruckCategory;
+use App\Domain\Pricing\Services\ZoneResolver;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
@@ -29,11 +31,34 @@ class WebsiteQuotationController extends ApiController
     public function distance(Request $request, RoadDistance $roads): JsonResponse
     {
         return $this->forWebsite($request, function () use ($request, $roads): JsonResponse {
-            $route = $request->validate($this->routeRules());
+            $route = $request->validate([...$this->routeRules(), 'include_path' => ['sometimes', 'boolean']]);
+
+            if (($route['include_path'] ?? false) && $route['origin'] != $route['destination']) {
+                $result = $roads->route(...$this->coordinates($route['origin'], $route['destination']));
+                if ($result['source'] === 'road' && $result['metres'] > 0) {
+                    return $this->payload(['distance_m' => $result['metres'], 'path' => $result['path']]);
+                }
+            }
 
             return $this->payload([
                 'distance_m' => $this->confirmedDistance($roads, $route['origin'], $route['destination']),
             ]);
+        });
+    }
+
+    public function zone(Request $request, ZoneResolver $zones, PricingService $pricing): JsonResponse
+    {
+        return $this->forWebsite($request, function () use ($request, $zones, $pricing): JsonResponse {
+            $input = $request->validate(['distance_m' => ['required', 'integer', 'between:1,6000000']]);
+            $dryGoods = TruckCategory::query()->active()->where('key', 'dry-goods')->value('id');
+            $km = $pricing->kilometres((int) $input['distance_m']);
+            $zone = $dryGoods === null ? null : $zones->resolve(null, $km, truckCategoryId: $dryGoods);
+
+            return $this->payload(['zone' => $zone === null ? null : [
+                'name' => $zone->name,
+                'band' => $zone->band(),
+                'pricing_km' => $km,
+            ]]);
         });
     }
 
@@ -64,14 +89,18 @@ class WebsiteQuotationController extends ApiController
             if (config('services.marketing.website_quotation_bounds')) {
                 foreach ([$input['origin'], ...($input['intermediate_stops'] ?? []), $input['destination']] as $point) {
                     if (! $this->inCoverage($point)) {
-                        return $this->payload(['option' => null]);
+                        return $this->payload(['option' => null, 'reason' => 'outside_coverage']);
                     }
                 }
             }
 
-            $options = $this->vehicleOptions($input, (int) $input['distance_m'], $pricing, $tax);
+            $dropCount = count($input['intermediate_stops'] ?? []) + 1;
+            $result = $this->priceVehicleClasses($input, (int) $input['distance_m'], $pricing, $tax, preferDryGoods: true, dropCount: $dropCount);
+            $option = $result['options'][0] ?? null;
 
-            return $this->payload(['option' => $options[0] ?? null]);
+            return $this->payload($option === null
+                ? ['option' => null, 'reason' => $result['reason']]
+                : ['option' => $option]);
         });
     }
 
@@ -109,8 +138,8 @@ class WebsiteQuotationController extends ApiController
                 return $this->payload(['options' => []]);
             }
 
-            $options = array_map(fn (array $option): array => ['id' => (string) Str::uuid(), ...$option],
-                $this->vehicleOptions($input, $metres, $pricing, $tax));
+            $result = $this->priceVehicleClasses($input, $metres, $pricing, $tax);
+            $options = array_map(fn (array $option): array => ['id' => (string) Str::uuid(), ...$option], $result['options']);
             if ($options === []) {
                 return $this->payload(['options' => []]);
             }
@@ -148,7 +177,7 @@ class WebsiteQuotationController extends ApiController
             ->where('capacity_kg', '>=', $weightKg)
             ->whereHas('truckCategory', fn ($query) => $query->active())
             ->whereHas('size', fn ($query) => $query->active()->where('cbm', '>=', $volumeCbm))
-            ->with(['truckCategory:id,name', 'size:id,name,cbm'])
+            ->with(['truckCategory:id,key,name', 'size:id,name,cbm'])
             ->select('truck_category_id', 'truck_size_id')->distinct();
     }
 
@@ -156,21 +185,33 @@ class WebsiteQuotationController extends ApiController
     {
         return [
             'truck_category_id' => $vehicle->truck_category_id,
+            'truck_category_key' => $vehicle->truckCategory->key,
             'truck_size_id' => $vehicle->truck_size_id,
             'label' => $vehicle->truckCategory->name.' / '.$vehicle->size->name,
             'capacity_cbm' => $vehicle->size->cbm,
         ];
     }
 
-    private function vehicleOptions(array $input, int $metres, PricingService $pricing, TaxService $tax): array
-    {
+    private function priceVehicleClasses(
+        array $input,
+        int $metres,
+        PricingService $pricing,
+        TaxService $tax,
+        bool $preferDryGoods = false,
+        int $dropCount = 1,
+    ): array {
         $fleet = $this->websiteFleet((int) $input['weight_kg'], (float) ($input['volume_cbm'] ?? 0));
         if (! empty($input['truck_category_id']) && ! empty($input['truck_size_id'])) {
             $fleet->where('truck_category_id', $input['truck_category_id'])->where('truck_size_id', $input['truck_size_id']);
         }
 
+        $additionalDrops = $dropCount - 1;
+        $dropRate = app(Tenant::class)->company()?->quote_additional_drop_cents ?? 0;
+        $dropCharge = $additionalDrops * $dropRate;
+        $vehicles = $fleet->get();
         $options = [];
-        foreach ($fleet->get() as $vehicle) {
+        $hasZone = false;
+        foreach ($vehicles as $vehicle) {
             $rate = $pricing->breakdownFor(
                 distanceM: $metres,
                 weightKg: (int) $input['weight_kg'],
@@ -178,10 +219,11 @@ class WebsiteQuotationController extends ApiController
                 truckSizeId: $vehicle->truck_size_id,
                 tripType: 'normal',
             );
+            $hasZone = $hasZone || $rate->zoneId !== null;
             if ($rate->cents === null || $rate->cents <= 0 || $rate->cardCents === null) {
                 continue;
             }
-            $charges = $tax->on($rate->cents);
+            $charges = $tax->on($rate->cents + $dropCharge);
             $options[] = [
                 ...$this->vehicleClass($vehicle),
                 'zone_name' => $rate->zoneName,
@@ -190,15 +232,30 @@ class WebsiteQuotationController extends ApiController
                 'currency' => $rate->currency,
                 'freight_cents' => $rate->cardCents,
                 'fuel_cents' => $rate->cents - $rate->cardCents,
+                'additional_drop_count' => $additionalDrops,
+                'additional_drop_cents' => $dropCharge,
                 'net_cents' => $charges->net_cents,
                 'vat_cents' => $charges->vat_cents,
                 'total_cents' => $charges->grossCents(),
             ];
         }
 
-        usort($options, fn (array $a, array $b): int => [$a['total_cents'], $a['label']] <=> [$b['total_cents'], $b['label']]);
+        $order = fn (array $option): array => [
+            $preferDryGoods && $option['truck_category_key'] !== 'dry-goods',
+            $option['total_cents'],
+            $option['label'],
+        ];
+        usort($options, fn (array $a, array $b): int => $order($a) <=> $order($b));
 
-        return $options;
+        return [
+            'options' => $options,
+            'reason' => match (true) {
+                $options !== [] => null,
+                $vehicles->isEmpty() => 'no_eligible_vehicle',
+                $hasZone => 'no_rate',
+                default => 'no_zone',
+            },
+        ];
     }
 
     public function email(Request $request, MarketingLeadTracking $tracking): JsonResponse
@@ -309,9 +366,15 @@ class WebsiteQuotationController extends ApiController
         if ($from == $to) {
             return null;
         }
-        $route = $roads->between((float) $from['lat'], (float) $from['lng'], (float) $to['lat'], (float) $to['lng']);
+        $route = $roads->between(...$this->coordinates($from, $to));
 
         return $route['source'] === 'road' && $route['metres'] > 0 ? $route['metres'] : null;
+    }
+
+    /** @return array{float, float, float, float} */
+    private function coordinates(array $from, array $to): array
+    {
+        return [(float) $from['lat'], (float) $from['lng'], (float) $to['lat'], (float) $to['lng']];
     }
 
     private function inCoverage(array $point): bool
