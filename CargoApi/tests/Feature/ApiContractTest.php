@@ -18,6 +18,20 @@ beforeEach(function (): void {
 });
 
 describe('authentication', function (): void {
+    it('supplies only browser Maps configuration before sign-in', function (): void {
+        config([
+            'services.google_maps.browser_key' => null,
+            'services.google_maps.map_id' => null,
+            'services.marketing.google_places_key' => 'server-only-test-key',
+        ]);
+        $this->getJson('/api/v1/maps/config')->assertOk()->assertExactJson(['data' => null]);
+
+        config(['services.google_maps.browser_key' => 'browser-test-key', 'services.google_maps.map_id' => 'store-map']);
+        $this->getJson('/api/v1/maps/config')->assertOk()->assertExactJson([
+            'data' => ['api_key' => 'browser-test-key', 'map_id' => 'store-map'],
+        ]);
+    });
+
     it('turns anyone away without credentials', function (): void {
         $this->getJson('/api/v1/me')->assertUnauthorized();
     });

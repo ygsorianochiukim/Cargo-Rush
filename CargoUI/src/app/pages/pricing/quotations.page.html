@@ -26,13 +26,42 @@
           <app-location-field label="Delivery location" [required]="true" [usePinName]="true"
             [value]="delivery()" placeholder="Search using the map"
             (changed)="changeLocation('delivery', $event)" />
+          @if (routePins(); as pins) {
+            <section class="space-y-2 rounded-control border border-cr-line bg-cr-tint p-3" aria-label="Route preview">
+              @if (routing()) {
+                <p role="status" class="text-sm text-cr-ink-muted">Calculating route…</p>
+              } @else {
+                @if (route(); as tripRoute) {
+                  <div class="flex flex-wrap items-baseline justify-between gap-2" aria-live="polite">
+                    <h3 class="text-sm font-semibold">Expected distance</h3>
+                    <p class="cr-num text-base font-semibold">{{ fmt.km(tripRoute.distance_m / 1000) }}</p>
+                  </div>
+                  @if (tripRoute.distance_source === 'driving') {
+                    <p class="cr-meta">Google Maps driving estimate. Check truck restrictions before dispatch.</p>
+                  }
+                  <app-quote-route-map [pins]="pins" [path]="tripRoute.path" />
+                  @if (tripRoute.path.length > 0 && tripRoute.distance_source === 'road') {
+                    <p class="cr-meta">Route by openrouteservice · © OpenStreetMap contributors</p>
+                  }
+                }
+                @if (!route()?.path?.length) {
+                  <p class="cr-meta" role="status">
+                    Road route unavailable.
+                    @if (route()?.distance_source === 'estimate') { Distance is approximate. }
+                    <button type="button" class="font-semibold text-cr-blue hover:underline" (click)="loadRoute()">Retry</button>
+                  </p>
+                }
+              }
+            </section>
+          }
         } @else {
           <app-field label="Total road distance (km)" [required]="true">
             <input type="number" min="0" step="any" formControlName="distance_km"
               [class]="inputClass + ' cr-num'" />
           </app-field>
         }
-        <app-field label="Pricing zone" hint="Available zones depend on the selected vehicle type.">
+        <app-field label="Pricing zone" [hint]="!zoneOverridden && previewForm.controls.pricing_zone_id.value
+          ? 'Selected using the route distance and vehicle type.' : 'Available zones depend on the selected vehicle type.'">
           <select formControlName="pricing_zone_id" [class]="inputClass">
             <option value="">Automatic (by distance)</option>
             @for (zone of selectableZones(); track zone.id) {
@@ -87,7 +116,7 @@
         }
         <button
           type="submit"
-          [disabled]="quoting()"
+          [disabled]="quoting() || routing()"
           class="h-10 w-full rounded-control bg-cr-blue text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
         >
           {{ quoting() ? 'Calculating…' : 'Calculate quote' }}
@@ -112,7 +141,7 @@
             </p>
           } @else {
           <p class="mb-1 text-sm font-semibold">
-            {{ q.distance_source === 'estimate' ? 'Estimated trip total' : 'Current trip total' }}{{ q.vat_cents ? ' including VAT' : '' }}
+            {{ q.distance_source === 'estimate' || q.distance_source === 'driving' ? 'Estimated trip total' : 'Current trip total' }}{{ q.vat_cents ? ' including VAT' : '' }}
           </p>
           <p class="cr-num text-[24px] leading-none font-semibold">
             {{ fmt.pesos(q.total_cents ?? q.cents, q.currency) }}{{ q.currency === 'PHP' ? '' : ' ' + q.currency }}
@@ -152,7 +181,7 @@
             }
             @if (q.distance_m !== undefined && q.distance_source !== 'manual') {
               <div class="flex justify-between">
-                <dt class="text-cr-ink-muted">{{ q.distance_source === 'road' ? 'Road distance' : 'Estimated distance' }}</dt>
+                <dt class="text-cr-ink-muted">{{ q.distance_source === 'road' ? 'Road distance' : q.distance_source === 'driving' ? 'Driving estimate' : 'Estimated distance' }}</dt>
                 <dd class="cr-num">{{ fmt.km(q.distance_m / 1000) }}</dd>
               </div>
             }
@@ -180,7 +209,7 @@
             </div>
           }
 
-          @if (previewForm.controls.pricing_zone_id.value) {
+          @if (zoneOverridden) {
             <button
               type="button"
               class="mt-2 text-[12px] font-semibold text-cr-blue hover:underline"

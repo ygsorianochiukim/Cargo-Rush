@@ -12,6 +12,12 @@ ng serve
 
 Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
 
+## Google Maps
+
+For the back-office maps, set `GOOGLE_MAPS_BROWSER_KEY` and `GOOGLE_MAPS_MAP_ID` in the CargoApi environment. Enable Maps JavaScript API, Places API (New), Routes API, and billing in the Google Cloud project. Restrict the browser key to those APIs and the CargoUI website origins, and create a JavaScript map ID. The API also serves this browser configuration to the registration page. [Google Maps setup](https://developers.google.com/maps/documentation/javascript/get-api-key)
+
+For local testing, use `DEMO_MAP_ID` and a Google Maps Demo Key, which is available without billing for eligible personal Google accounts. [Get a Maps Demo Key](https://developers.google.com/maps/documentation/javascript/demo-key)
+
 ## Code scaffolding
 
 Angular CLI includes powerful code scaffolding tools. To generate a new component, run:

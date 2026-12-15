@@ -1,3 +1,4 @@
+import type { Coordinates } from '../geo/geo.model';
 import { StatusValue } from '../shared/status.model';
 import { Timestamped } from '../shared/envelope.model';
 import type { TripType } from '../trip/trip.model';
@@ -170,7 +171,7 @@ export interface QuoteBreakdown {
   vat_cents?: number | null;
   total_cents?: number | null;
   distance_m?: number;
-  distance_source?: 'manual' | 'road' | 'estimate';
+  distance_source?: 'manual' | QuoteRoute['distance_source'];
   card_cents: number | null;
   fuel_adjustment_bp: number;
   fuel_adjustment_cents: number;
@@ -206,12 +207,24 @@ export interface QuoteRequest {
   drop_count?: number;
   trip_type?: TripType;
   distance_km?: number;
-  origin?: { lat: number; lng: number };
-  destination?: { lat: number; lng: number };
+  driving_distance_m?: number;
+  origin?: Coordinates;
+  destination?: Coordinates;
   weight_kg?: number;
   truck_category_id?: string | null;
   truck_size_id?: string | null;
   pricing_zone_id?: string | null;
+}
+
+export interface QuoteRoutePins {
+  origin: Coordinates;
+  destination: Coordinates;
+}
+
+export interface QuoteRoute {
+  distance_m: number;
+  distance_source: 'road' | 'driving' | 'estimate';
+  path: Coordinates[];
 }
 
 export interface QuoteSettings {
