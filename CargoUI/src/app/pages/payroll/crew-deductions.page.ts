@@ -159,7 +159,7 @@ export class CrewDeductionsPage {
   }))).pipe(switchMap(({ period }) => period ? (
     this.isCashAdvance
       ? this.payroll.cashAdvances(period.start, period.end)
-      : this.reports.deductions(period.start, period.end)
+      : this.payroll.loans(period.start, period.end)
   ).pipe(
     map((items) => ({ items: items.filter((item) => item.kind === this.kind), failed: false })),
     catchError(() => of({ items: [] as CrewCutoffDeduction[], failed: true })),

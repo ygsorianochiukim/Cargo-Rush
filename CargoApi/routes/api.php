@@ -21,6 +21,7 @@ use App\Domain\Billing\Controllers\PaymentController;
 use App\Domain\Customer\Controllers\CustomerController;
 use App\Domain\Customer\Controllers\PortalController;
 use App\Domain\Customer\Controllers\ShipperRegistrationController;
+use App\Domain\Dashboard\Controllers\CashFlowBankAccountController;
 use App\Domain\Dashboard\Controllers\DashboardController;
 use App\Domain\Dashboard\Controllers\ShareholderCashReportController;
 use App\Domain\Dashboard\Controllers\ShareholderDashboardController;
@@ -31,6 +32,7 @@ use App\Domain\DeveloperTicket\Controllers\TicketRunnerController;
 use App\Domain\DeveloperTicket\Http\BindTicketRunner;
 use App\Domain\Dispatch\Controllers\DispatchController;
 use App\Domain\Driver\Controllers\DriverController;
+use App\Domain\Finance\Controllers\BudgetRequisitionController;
 use App\Domain\Finance\Controllers\DiscordExpenseReceiptController;
 use App\Domain\Finance\Controllers\ExpenseController;
 use App\Domain\Finance\Controllers\FinanceController;
@@ -129,6 +131,10 @@ Route::prefix('v1')->group(function (): void {
         Route::post('quote', [MarketingLeadController::class, 'quote']);
         Route::post('quotation-distance', [WebsiteQuotationController::class, 'distance'])
             ->middleware('throttle:60,1,website-quotation-distance');
+        Route::post('quotation-catalog', [WebsiteQuotationController::class, 'catalog'])
+            ->middleware('throttle:120,1,website-quotation-catalog');
+        Route::post('quotation-estimate', [WebsiteQuotationController::class, 'estimate'])
+            ->middleware('throttle:60,1,website-quotation-estimate');
         Route::post('quotation-options', [WebsiteQuotationController::class, 'options'])
             ->middleware('throttle:30,1,website-quotation-options');
         Route::post('quotation-email', [WebsiteQuotationController::class, 'email'])
@@ -303,6 +309,7 @@ Route::prefix('v1')->group(function (): void {
         Route::middleware('permission:'.Permission::DEVELOPER_ACCESS)->group(function (): void {
             Route::get('access/portals', [PortalAccessController::class, 'index']);
             Route::put('access/portals/{accountId}', [PortalAccessController::class, 'update'])->whereNumber('accountId');
+            Route::patch('access/portals/{accountId}', [PortalAccessController::class, 'updateCashFlowEdit'])->whereNumber('accountId');
         });
         Route::get('navigation', NavigationController::class);
         Route::post('me/office-presence', OfficePresenceController::class);
@@ -328,6 +335,10 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::put('shareholders/cash-report', [ShareholderCashReportController::class, 'update'])
             ->middleware(['permission:'.Permission::SHAREHOLDERS_ACCESS, 'permission:company.manage']);
+        Route::middleware('permission:'.Permission::CASH_FLOW_ACCOUNT_LINK)->group(function (): void {
+            Route::get('shareholders/cash-flow-account/options', [CashFlowBankAccountController::class, 'index']);
+            Route::put('shareholders/cash-flow-account', [CashFlowBankAccountController::class, 'update']);
+        });
 
         /* ------------------------------------------------------ Operations */
 
@@ -392,6 +403,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('delivery-stores', [DeliveryStoreController::class, 'store']);
             Route::patch('delivery-stores/{store}', [DeliveryStoreController::class, 'update']);
             Route::post('trips', [TripController::class, 'store']);
+            Route::post('trips/analyze', [TripController::class, 'analyze'])->middleware('throttle:10,1');
             Route::patch('trips/{trip}/delivery-stores', [TripController::class, 'updateDeliveryStores'])->name('trips.delivery-stores.update');
             Route::patch('trips/{trip}/crew-salaries', [TripController::class, 'updateCrewSalaries']);
             Route::match(['put', 'patch'], 'trips/{trip}', [TripController::class, 'update']);
@@ -417,12 +429,19 @@ Route::prefix('v1')->group(function (): void {
             Route::get('delivery-logs/report', [DeliveryController::class, 'report']);
             Route::get('delivery-logs', [DeliveryController::class, 'index']);
             Route::get('delivery-logs/{delivery}', [DeliveryController::class, 'show']);
+            Route::get('delivery-logs/{delivery}/fuel-entries', [DeliveryController::class, 'fuelHistory']);
         });
 
         Route::post('delivery-logs/{delivery}/proof', [DeliveryController::class, 'proof'])
             ->middleware('permission:delivery.write');
         Route::patch('delivery-logs/{delivery}/fuel', [DeliveryController::class, 'fuel'])
             ->middleware('permission:delivery.write');
+        Route::post('delivery-logs/{delivery}/fuel-entries', [DeliveryController::class, 'addFuelEntry'])
+            ->middleware('permission:delivery.write');
+        Route::patch('delivery-logs/{delivery}/fuel-entries/{entry}', [DeliveryController::class, 'updateFuelEntry'])
+            ->middleware('permission:delivery.write');
+        Route::patch('delivery-logs/{delivery}/odometer', [DeliveryController::class, 'odometer'])
+            ->middleware('permission:trips.manage');
 
         /* ---------------------------------------------------------- Assets */
 
@@ -771,6 +790,17 @@ Route::prefix('v1')->group(function (): void {
         /* --------------------------------------------------------- Finance */
 
         Route::prefix('finance')->group(function (): void {
+            Route::prefix('budget-requisitions')->group(function (): void {
+                Route::middleware('permission:finance.view')->group(function (): void {
+                    Route::get('/', [BudgetRequisitionController::class, 'index']);
+                    Route::post('/', [BudgetRequisitionController::class, 'store']);
+                });
+                Route::middleware('permission:'.Permission::BUDGET_APPROVE)->group(function (): void {
+                    Route::get('approvals', [BudgetRequisitionController::class, 'approvals']);
+                    Route::post('{requisition}/decision', [BudgetRequisitionController::class, 'decide'])->whereUlid('requisition');
+                });
+            });
+
             Route::middleware('permission:finance.view')->group(function (): void {
                 Route::get('trucks', [FinanceController::class, 'trucks']);
                 Route::get('routes', [FinanceController::class, 'routes']);
@@ -886,6 +916,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('crew-report/deductions', [CrewCutoffDeductionController::class, 'index']);
                 Route::get('crew-report/{employee}', [CrewPayReportController::class, 'show'])->withTrashed();
                 Route::get('cash-advances', [CrewCutoffDeductionController::class, 'cashAdvances']);
+                Route::get('loans', [CrewCutoffDeductionController::class, 'loans']);
                 Route::get('cash-advances/employees', [CrewCutoffDeductionController::class, 'employees']);
                 Route::get('deduction-settings', [PayrollDeductionSettingsController::class, 'show']);
 
@@ -1112,7 +1143,7 @@ Route::prefix('v1')->group(function (): void {
         Route::prefix('pricing')->group(function (): void {
             // Quoting is a read of the card, not a change to it — the desk
             // needs it to answer a customer on the phone.
-            Route::post('quote', [PricingController::class, 'quote'])->middleware('permission:pricing.view');
+            Route::post('quote', [PricingController::class, 'quote'])->middleware('permission:pricing.view,trips.manage');
             Route::get('quote-settings', [PricingController::class, 'quoteSettings'])->middleware('permission:pricing.manage');
             Route::put('quote-settings', [PricingController::class, 'saveQuoteSettings'])->middleware('permission:pricing.manage');
             Route::get('diesel', [PricingController::class, 'diesel'])->middleware('permission:pricing.view');
@@ -1137,7 +1168,7 @@ Route::prefix('v1')->group(function (): void {
              * price distance forced the desk to quote it off-system.
              */
             Route::get('truck-categories', [PricingController::class, 'truckCategories'])
-                ->middleware('permission:pricing.view,pricing.manage,vehicles.manage');
+                ->middleware('permission:pricing.view,pricing.manage,vehicles.manage,trips.manage');
 
             Route::middleware('permission:pricing.manage')->group(function (): void {
                 Route::post('truck-categories', [PricingController::class, 'storeTruckCategory']);
@@ -1155,7 +1186,7 @@ Route::prefix('v1')->group(function (): void {
             });
         });
 
-        Route::get('pricing/zones', [PricingController::class, 'index'])->middleware('permission:pricing.view');
+        Route::get('pricing/zones', [PricingController::class, 'index'])->middleware('permission:pricing.view,trips.manage');
         Route::get('pricing/zones/{zone}', [PricingController::class, 'show'])->middleware('permission:pricing.view');
 
         Route::middleware('permission:pricing.manage')->group(function (): void {
@@ -1251,6 +1282,7 @@ Route::prefix('v1')->group(function (): void {
              * read as an invoice id.
              */
             Route::get('billing/export', [BillingController::class, 'export']);
+            Route::get('billing/cutoff.pdf', [BillingController::class, 'downloadCutoff']);
             Route::get('billing', [BillingController::class, 'index']);
             Route::post('billing/reprint.pdf', [BillingController::class, 'reprint']);
             /**
@@ -1342,6 +1374,8 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('{reel}/video', 'video')->whereUlid('reel');
                 Route::get('{reel}/download', 'download')->whereUlid('reel');
                 Route::post('{reel}/approve', 'approveVideo')->whereUlid('reel');
+                Route::post('{reel}/facebook', 'publishFacebook')->whereUlid('reel')->middleware('throttle:6,1,marketing-reel-facebook');
+                Route::post('{reel}/facebook-status', 'checkFacebook')->whereUlid('reel')->middleware('throttle:12,1,marketing-reel-status');
                 Route::post('{reel}/published', 'publish')->whereUlid('reel');
                 Route::post('{reel}/review', 'review')->whereUlid('reel');
             });

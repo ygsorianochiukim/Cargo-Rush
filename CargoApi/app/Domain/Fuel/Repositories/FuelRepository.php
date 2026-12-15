@@ -78,9 +78,10 @@ class FuelRepository extends Repository
     public function tripFuel(int $limit = 200): Collection
     {
         return NumberOrder::newestTripFirst(DeliveryLog::query()
-            ->where('posted_fuel_cents', '>', 0)
+            ->where('status', StatusValue::Delivered->value)
+            ->where(fn (Builder $log) => $log->where('posted_fuel_cents', '>', 0)->orWhereHas('fuelEntries'))
+            ->withSum('fuelEntries as recorded_fuel_cents', 'amount_cents')
             ->with(['trip' => static fn ($q) => $q->with(['vehicle:id,plate', 'driver:id,name'])]))
-            ->orderByDesc('posted_on')
             ->orderByDesc('delivered_at')
             ->limit($limit)
             ->get();

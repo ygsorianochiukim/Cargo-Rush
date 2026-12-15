@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Pricing\Services;
 
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Pricing\DTO\PricingZoneData;
 use App\Domain\Pricing\Models\DieselPrice;
 use App\Domain\Pricing\Models\PricingBracket;
@@ -264,7 +265,7 @@ class PricingZoneService extends CrudService
     public function dieselState(): array
     {
         $current = $this->diesel->current();
-        $adjustmentBp = $this->fuel->adjustmentBp();
+        $adjustmentBp = $current === null ? 0 : $this->fuel->adjustmentBp(dieselCents: $current->price_per_litre_cents);
 
         return [
             'current' => $current === null ? null : [
@@ -287,7 +288,7 @@ class PricingZoneService extends CrudService
     {
         $date = isset($validated['effective_on'])
             ? Carbon::parse($validated['effective_on'])->toDateString()
-            : Carbon::now()->toDateString();
+            : Carbon::today(BillingCutoff::TIMEZONE)->toDateString();
 
         return $this->diesel->record(
             date: $date,

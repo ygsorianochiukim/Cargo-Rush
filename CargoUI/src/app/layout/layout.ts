@@ -3,9 +3,11 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
@@ -20,7 +22,9 @@ import {
   interval,
   map,
   merge,
+  of,
   startWith,
+  switchMap,
   timeout,
   timer,
 } from 'rxjs';
@@ -36,9 +40,8 @@ import { RecordForm } from '../shared/record-form';
 import { TripDialog } from '../shared/trip-dialog';
 import { TripForm } from '../shared/trip-form';
 import { ReportIssue } from '../pages/developer-tickets/report-issue';
+import { PageFinder } from './page-finder';
 import { Sidebar } from './sidebar';
-
-type Breakpoint = 'wide' | 'rail' | 'drawer' | 'mobile';
 
 @Component({
   selector: 'app-layout',
@@ -47,6 +50,7 @@ type Breakpoint = 'wide' | 'rail' | 'drawer' | 'mobile';
     RouterOutlet,
     RouterLink,
     Sidebar,
+    PageFinder,
     Icon,
     TripForm,
     LedgerForm,
@@ -68,8 +72,12 @@ export class Layout {
 
   private readonly width = signal(typeof window === 'undefined' ? 1440 : window.innerWidth);
   private readonly desktopCollapsed = signal<boolean | null>(null);
+  private readonly drawer = viewChild.required<ElementRef<HTMLDialogElement>>('drawer');
 
   protected readonly drawerOpen = signal(false);
+  protected readonly navigationFailed = signal(false);
+  protected readonly canCreateTrip = computed(() => this.identity.can('trips.manage'));
+  protected readonly canSeeNotifications = computed(() => this.identity.can('notifications.view'));
 
   protected readonly unread = signal(0);
   protected readonly reportOpen = signal(false);
@@ -94,22 +102,11 @@ export class Layout {
     { initialValue: 'Dashboard' },
   );
 
-  protected readonly breakpoint = computed<Breakpoint>(() => {
-    const w = this.width();
-    if (w >= 1280) return 'wide';
-    if (w >= 1024) return 'rail';
-    if (w >= 768) return 'drawer';
-
-    return 'mobile';
-  });
-
-  protected readonly collapsed = computed(() => this.desktopCollapsed() ?? (this.breakpoint() === 'rail'));
-
-  protected readonly overlay = computed(
-    () => this.breakpoint() === 'drawer' || this.breakpoint() === 'mobile',
+  protected readonly collapsed = computed(
+    () => this.desktopCollapsed() ?? this.width() < 1280,
   );
+  protected readonly overlay = computed(() => this.width() < 1024);
 
-  protected readonly compact = computed(() => this.breakpoint() === 'mobile');
   protected readonly navigationExpanded = computed(() => this.overlay() ? this.drawerOpen() : !this.collapsed());
   protected readonly navigationLabel = computed(() =>
     this.overlay()
@@ -118,25 +115,38 @@ export class Layout {
   );
 
   constructor() {
-    this.identity.loadNavigation().subscribe();
+    this.loadNavigation();
 
-    timer(0, 60_000).pipe(
-      exhaustMap(() => this.notifications.list({ per_page: 1 }).pipe(catchError(() => EMPTY))),
+    toObservable(this.canSeeNotifications).pipe(
+      switchMap((allowed) =>
+        allowed
+          ? timer(0, 60_000).pipe(
+              exhaustMap(() => this.notifications.list({ per_page: 1 }).pipe(catchError(() => EMPTY))),
+            )
+          : of(null),
+      ),
       takeUntilDestroyed(),
-    ).subscribe((res) => this.unread.set(Number(res.meta?.['unread'] ?? 0)));
+    ).subscribe((res) => this.unread.set(Number(res?.meta?.['unread'] ?? 0)));
 
     if (typeof window !== 'undefined') {
       if (new URLSearchParams(window.location.search).get('new') === 'trip') {
-        this.tripDialog.create();
+        this.newTrip();
       }
 
       this.reportOfficePresence(window);
 
-      window.addEventListener('resize', () => {
+      fromEvent(window, 'resize').pipe(takeUntilDestroyed()).subscribe(() => {
         this.width.set(window.innerWidth);
-        if (!this.overlay()) this.drawerOpen.set(false);
+        if (!this.overlay() && this.drawerOpen()) this.closeDrawer();
       });
     }
+  }
+
+  protected loadNavigation(): void {
+    this.navigationFailed.set(false);
+    this.identity.loadNavigation().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      error: () => this.navigationFailed.set(true),
+    });
   }
 
   private reportOfficePresence(window: Window): void {
@@ -181,12 +191,13 @@ export class Layout {
   }
 
   protected newTrip(): void {
-    this.tripDialog.create();
+    if (this.canCreateTrip()) this.tripDialog.create();
   }
 
   protected toggleNavigation(): void {
     if (this.overlay()) {
-      this.drawerOpen.update((open) => !open);
+      this.drawer().nativeElement.showModal();
+      this.drawerOpen.set(true);
       return;
     }
 
@@ -194,6 +205,22 @@ export class Layout {
   }
 
   protected closeDrawer(): void {
+    this.drawer().nativeElement.close();
     this.drawerOpen.set(false);
+  }
+
+  protected onDrawerClosed(): void {
+    this.drawerOpen.set(this.drawer().nativeElement.open);
+  }
+
+  protected onDrawerClick(event: MouseEvent): void {
+    if (event.target === this.drawer().nativeElement) this.closeDrawer();
+  }
+
+  protected onDrawerEscape(event: Event): void {
+    // Let an open account menu or dialog handle Escape before the drawer closes.
+    if (this.drawer().nativeElement.querySelector('[role="menu"], [aria-modal="true"]')) {
+      event.preventDefault();
+    }
   }
 }

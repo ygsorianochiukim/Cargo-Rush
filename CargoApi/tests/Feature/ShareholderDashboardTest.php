@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Accounting\Models\Account;
+use App\Domain\Accounting\Models\PaymentSource;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\Payment;
 use App\Domain\Customer\Models\Customer;
@@ -263,6 +264,23 @@ it('updates shareholder balances from company finance records without exposing c
         ->assertOk()->assertJsonPath('data.payments', [])
         ->assertJsonPath('data.receivables.0.overdue_cents', $customerDue - 30_000);
 
+    $invoice(['currency' => 'USD', 'amount_cents' => 25_000]);
+    $this->actingAs($this->shareholder)->getJson($this->dashboardPath)->assertOk()
+        ->assertJsonPath('data.receivables_cents', $customerDue - 30_000)
+        ->assertJsonPath('data.previous.receivables_cents', $customerDue)
+        ->assertDontSee('Private customer account');
+    $this->getJson($this->dashboardPath.'?from=2026-06-01&to=2026-06-07')->assertOk()
+        ->assertJsonPath('data.receivables_cents', $customerDue);
+
+    $cutoffInvoice = $invoice(['issued_at' => '2026-06-03', 'due_at' => '2026-06-06']);
+    $invoice(['issued_at' => '2026-06-03', 'currency' => 'USD']);
+    $pay($cutoffInvoice, 'receivable', 20_000);
+    $this->actingAs($this->shareholder)->getJson($this->activityPath.'?type=receivables&from=2026-06-01&to=2026-06-07')
+        ->assertOk()->assertJsonPath('data.total', 1)
+        ->assertJsonPath('data.records.0.key', 'invoice:'.$cutoffInvoice)
+        ->assertJsonPath('data.records.0.amount_cents', Invoice::findOrFail($cutoffInvoice)->dueCents())
+        ->assertJsonPath('data.records.0.status', 'Overdue');
+
     $other = $this->makeCompany('Another company');
     $otherOwner = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
     $this->actingAs($otherOwner)->getJson($this->activityPath)
@@ -272,6 +290,7 @@ it('updates shareholder balances from company finance records without exposing c
     $this->getJson($this->statisticsPath)->assertOk()
         ->assertJsonPath('data.receivables', [])->assertJsonPath('data.payables', [])
         ->assertJsonPath('data.expenses.total_cents', 0)->assertJsonPath('data.payments', []);
+    $this->getJson($this->dashboardPath)->assertOk()->assertJsonPath('data.receivables_cents', 0);
 });
 
 it('returns bounded pages of payment records', function (): void {
@@ -356,4 +375,89 @@ it('publishes cash inputs only to shareholders in the company and rejects invali
     $otherOwner = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
     $this->actingAs($otherOwner)->getJson($path)
         ->assertOk()->assertJsonPath('data.report', null);
+});
+
+it('locks the recorded bank balance after each save until a developer grants another edit', function (): void {
+    $path = '/api/v1/shareholders/cash-flow-account';
+    $cashReport = '/api/v1/shareholders/cash-report';
+    $grant = '/api/v1/access/portals/'.$this->shareholder->id;
+    $developer = User::factory()->create();
+    $developer->forceFill(['developer_access' => true])->save();
+    $ceo = User::factory()->create(['role' => 'ceo']);
+    $ceoGrant = '/api/v1/access/portals/'.$ceo->id;
+    $oneEdit = ['shareholders' => true, 'marketing' => null, 'cash_flow_account_link' => true];
+
+    $bank = PaymentSource::create([
+        'name' => 'Operating bank', 'kind' => 'bank', 'provider' => 'Company Bank',
+        'last_four' => '0412', 'note' => 'Internal accounting note', 'status' => 'active',
+    ]);
+    $replacement = PaymentSource::create(['name' => 'Reserve bank', 'kind' => 'bank', 'status' => 'active']);
+    $inactive = PaymentSource::create(['name' => 'Old bank', 'kind' => 'bank', 'status' => 'inactive']);
+    $cash = PaymentSource::create(['name' => 'Office cash', 'kind' => 'cash', 'status' => 'active']);
+    $other = $this->makeCompany('Separate bank owner');
+    [$otherOwner, $foreignBank] = $this->asCompany($other, fn () => [
+        User::factory()->create(['role' => 'owner']),
+        PaymentSource::create(['name' => 'Foreign bank', 'kind' => 'bank', 'status' => 'active']),
+    ]);
+
+    $selection = ['payment_source_id' => $bank->id, 'remaining_balance_cents' => 120_035];
+    $this->putJson($path, $selection)->assertUnauthorized();
+    $this->actingAs($this->manager)->putJson($path, $selection)->assertForbidden();
+    $this->actingAs($this->shareholder)->getJson($path.'/options')->assertForbidden();
+    $this->putJson($grant, $oneEdit)->assertForbidden();
+    $this->getJson($this->dashboardPath)->assertOk()->assertJsonPath('data.cash_flow_account', null);
+
+    $this->actingAs($developer)->putJson($grant, ['shareholders' => false, 'marketing' => null, 'cash_flow_account_link' => true])
+        ->assertOk()->assertJsonPath('data.access.cash_flow_account_link', false);
+    $this->patchJson($grant, ['cash_flow_account_link' => true])->assertUnprocessable();
+    $this->patchJson('/api/v1/access/portals/'.$otherOwner->id, ['cash_flow_account_link' => true])->assertNotFound();
+    $this->actingAs($this->shareholder->fresh())->putJson($path, $selection)->assertForbidden();
+    $this->actingAs($developer)->putJson($grant, ['shareholders' => null, 'marketing' => null])
+        ->assertOk()->assertJsonPath('data.access.cash_flow_account_link', true);
+    $this->putJson($ceoGrant, $oneEdit)->assertOk()->assertJsonPath('data.access.cash_flow_account_link', true);
+
+    $this->actingAs($this->shareholder->fresh())->getJson($path.'/options')->assertOk()
+        ->assertJsonCount(2, 'data')->assertJsonPath('data.0.id', $bank->id)->assertJsonPath('data.1.id', $replacement->id);
+    $this->putJson($cashReport, [])->assertForbidden();
+    $this->putJson($path, ['payment_source_id' => $bank->id])->assertUnprocessable()->assertJsonValidationErrors('remaining_balance_cents');
+    foreach ([$foreignBank, $cash, $inactive] as $ineligible) {
+        $this->putJson($path, [...$selection, 'payment_source_id' => $ineligible->id])
+            ->assertUnprocessable()->assertJsonValidationErrors('payment_source_id');
+    }
+
+    $summary = [
+        'id' => $bank->id, 'name' => 'Operating bank', 'provider' => 'Company Bank', 'last_four' => '0412',
+        'remaining_balance_cents' => 120_035, 'balance_recorded_at' => now()->toIso8601String(),
+    ];
+    $this->putJson($path, $selection)->assertOk()->assertJsonPath('data', $summary);
+    $this->putJson($path, [...$selection, 'remaining_balance_cents' => 0])->assertForbidden();
+    $this->actingAs($ceo->fresh())->getJson($cashReport)->assertOk()
+        ->assertJsonPath('data.can_edit_cash_flow_account', false)
+        ->assertJsonPath('data.cash_flow_account', $summary);
+    $this->putJson($path, $selection)->assertForbidden();
+    $this->patchJson($ceoGrant, ['cash_flow_account_link' => true])->assertForbidden();
+
+    $this->actingAs($this->manager)->getJson($this->dashboardPath)->assertOk()->assertJsonPath('data.cash_flow_account', $summary);
+    $this->getJson($cashReport)->assertOk()->assertJsonPath('data.cash_flow_account', $summary);
+    $this->actingAs($otherOwner)->getJson($this->dashboardPath)->assertOk()->assertJsonPath('data.cash_flow_account', null);
+
+    $this->actingAs($developer)->putJson($ceoGrant, ['shareholders' => true, 'marketing' => null])
+        ->assertOk()->assertJsonPath('data.overrides.cash_flow_account_link', false);
+    $this->patchJson($ceoGrant, ['cash_flow_account_link' => true])->assertOk()
+        ->assertJsonPath('data.overrides', $oneEdit)
+        ->assertJsonPath('data.access.cash_flow_account_link', true);
+    $this->actingAs($ceo->fresh())->putJson($path, [...$selection, 'remaining_balance_cents' => 0])
+        ->assertOk()->assertJsonPath('data.remaining_balance_cents', 0);
+    $this->putJson($path, $selection)->assertForbidden();
+    $this->actingAs($developer)->patchJson($ceoGrant, ['cash_flow_account_link' => true])->assertOk();
+    $this->patchJson($ceoGrant, ['cash_flow_account_link' => false])->assertOk()
+        ->assertJsonPath('data.access.cash_flow_account_link', false);
+    $this->patchJson($ceoGrant, ['cash_flow_account_link' => true])->assertOk();
+    $this->actingAs($ceo->fresh())->putJson($path, ['payment_source_id' => $replacement->id, 'remaining_balance_cents' => -2_000])
+        ->assertOk()->assertJsonPath('data.remaining_balance_cents', -2_000);
+    $this->actingAs($ceo->fresh())->getJson($cashReport)->assertOk()->assertJsonPath('data.cash_flow_account.id', $replacement->id);
+    $replacement->update(['status' => 'inactive']);
+    $this->getJson($cashReport)->assertOk()->assertJsonPath('data.cash_flow_account', null);
+    $replacement->forceDelete();
+    $this->assertDatabaseMissing('company_cash_flow_accounts', ['payment_source_id' => $replacement->id]);
 });

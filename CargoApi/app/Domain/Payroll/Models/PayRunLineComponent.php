@@ -16,7 +16,7 @@ class PayRunLineComponent extends Model
 
     protected $fillable = [
         'pay_run_line_id', 'pay_component_id', 'name', 'kind', 'taxable', 'amount_cents',
-        'added_by_hand', 'loan_interest_cents',
+        'added_by_hand', 'loan_interest_cents', 'crew_cutoff_deduction_id',
     ];
 
     protected function casts(): array
@@ -40,8 +40,22 @@ class PayRunLineComponent extends Model
         return $this->belongsTo(PayComponent::class, 'pay_component_id');
     }
 
+    public function cutoffDeduction(): BelongsTo
+    {
+        return $this->belongsTo(CrewCutoffDeduction::class, 'crew_cutoff_deduction_id');
+    }
+
     public function isEarning(): bool
     {
         return $this->kind === PayComponentKind::Earning;
+    }
+
+    public function isScheduledDebt(): bool
+    {
+        return $this->kind === PayComponentKind::Deduction
+            && ($this->crew_cutoff_deduction_id !== null || ($this->pay_component_id === null
+                && ! $this->added_by_hand
+                && ($this->name === 'Cash advance' || str_starts_with($this->name, 'Loan installment ')
+                    || str_starts_with($this->name, 'Mart loan installment '))));
     }
 }

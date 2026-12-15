@@ -155,6 +155,12 @@ export class IdentityService {
     );
   }
 
+  linkOwnAdministratorLogin(): Observable<Me> {
+    return this.api.post<Me>('me/employee-link', {}).pipe(
+      tap((me) => this.meSignal.set(me)),
+    );
+  }
+
   logout(): Observable<void> {
     return this.api.postVoid('logout').pipe(
       finalize(() => {

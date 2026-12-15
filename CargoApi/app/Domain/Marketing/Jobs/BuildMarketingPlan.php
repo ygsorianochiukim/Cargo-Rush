@@ -22,7 +22,7 @@ class BuildMarketingPlan implements ShouldQueue
 {
     use Queueable;
 
-    public const SEND = MarketingPlan::DAYS + 1;
+    public const SEND = MarketingPlan::DAYS * 2 + 1;
 
     public int $tries = 1;
 
@@ -42,7 +42,7 @@ class BuildMarketingPlan implements ShouldQueue
             }
             $settings = AssistantSetting::query()->first();
 
-            if ($this->day === self::SEND) {
+            if ($this->isSendJob($plan)) {
                 if ($plan->status === 'ready' && MarketingPlan::query()->whereKey($plan->id)
                     ->where('discord_status', 'pending')->update(['discord_status' => 'sending', 'failure_reason' => null])) {
                     try {
@@ -76,12 +76,20 @@ class BuildMarketingPlan implements ShouldQueue
                     $drafts = $generator->generate($settings, $company->name, $plan->brand,
                         $plan->brief ?? 'Create a five-day Facebook plan for our logistics business.',
                         true, plan: true, dailyTopics: $plan->daily_topics ?? []);
+                    if ($plan->hasAfternoonPosts()) {
+                        $afternoon = $generator->generate($settings, $company->name, $plan->brand, json_encode([
+                            'campaign' => $plan->brief,
+                            'morning_topics' => array_column($drafts, 'topic'),
+                        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), true, plan: true,
+                            dailyTopics: $plan->afternoon_topics ?? [], afternoon: true);
+                        $drafts = array_merge(...array_map(static fn (array $morning, array $later): array => [$morning, $later], $drafts, $afternoon));
+                    }
                     DB::transaction(function () use ($plan, $drafts): void {
                         foreach ($drafts as $index => $draft) {
                             $plan->drafts()->create([
                                 ...$draft,
                                 'plan_day' => $index + 1,
-                                'publish_at' => $plan->first_publish_at?->addDays($index),
+                                'publish_at' => $plan->publishAtForSlot($index + 1),
                                 'review_status' => $plan->first_publish_at === null ? null : 'pending',
                             ]);
                         }
@@ -95,8 +103,11 @@ class BuildMarketingPlan implements ShouldQueue
                 if ($draft->image_path === null) {
                     $images->generate($company, $plan, $draft);
                 }
-                if ($this->day === MarketingPlan::DAYS) {
+                if ($this->day === $plan->slotCount()) {
                     $plan->update(['status' => 'ready']);
+                    self::dispatch($this->companyId, $this->planId, self::SEND);
+
+                    return;
                 }
             }
 
@@ -108,7 +119,7 @@ class BuildMarketingPlan implements ShouldQueue
     {
         app(Tenant::class)->use($this->companyId, function () use ($error): void {
             $plan = MarketingPlan::query()->whereKey($this->planId);
-            if ($this->day === self::SEND) {
+            if ($this->isSendJob($plan->first())) {
                 $plan->whereIn('discord_status', ['pending', 'sending'])->update(['discord_status' => 'failed']);
             } else {
                 $reason = $error instanceof HttpException && $error->getStatusCode() === 502
@@ -117,5 +128,11 @@ class BuildMarketingPlan implements ShouldQueue
                 $plan->whereIn('status', ['queued', 'generating'])->update(['status' => 'failed', 'failure_reason' => $reason]);
             }
         });
+    }
+
+    private function isSendJob(?MarketingPlan $plan): bool
+    {
+        // Previously queued single-post plans used 6 as the Discord delivery step.
+        return $this->day === self::SEND || ($this->day === MarketingPlan::DAYS + 1 && ! $plan?->hasAfternoonPosts());
     }
 }

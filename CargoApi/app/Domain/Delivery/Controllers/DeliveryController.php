@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace App\Domain\Delivery\Controllers;
 
 use App\Domain\Delivery\Models\DeliveryLog;
+use App\Domain\Delivery\Requests\DeliveryFuelEntryRequest;
 use App\Domain\Delivery\Requests\DeliveryFuelRequest;
 use App\Domain\Delivery\Requests\ProofOfDeliveryRequest;
+use App\Domain\Delivery\Resources\DeliveryFuelEntryResource;
 use App\Domain\Delivery\Resources\DeliveryLogResource;
+use App\Domain\Delivery\Services\DeliveryFuelService;
 use App\Domain\Delivery\Services\DeliveryService;
-use App\Domain\Delivery\Services\TripCostPostingService;
 use App\Domain\Shared\Enums\Role;
+use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class DeliveryController extends ApiController
 {
@@ -41,13 +45,52 @@ class DeliveryController extends ApiController
         ));
     }
 
-    public function fuel(DeliveryFuelRequest $request, DeliveryLog $delivery, TripCostPostingService $costs): JsonResponse
+    public function fuel(DeliveryFuelRequest $request, DeliveryLog $delivery, DeliveryFuelService $fuel): JsonResponse
     {
         $this->assertTheirs($request, $delivery);
 
-        DB::transaction(function () use ($request, $delivery, $costs): void {
-            $delivery->update($request->fuel());
-            $costs->sync($delivery);
+        return $this->item(new DeliveryLogResource($fuel->updateLegacy($delivery, $request->fuel())));
+    }
+
+    public function fuelHistory(Request $request, DeliveryLog $delivery, DeliveryFuelService $fuel): JsonResponse
+    {
+        $this->assertTheirs($request, $delivery);
+        $entries = $fuel->history($delivery);
+
+        return $this->collection(DeliveryFuelEntryResource::collection($entries), $entries);
+    }
+
+    public function addFuelEntry(DeliveryFuelEntryRequest $request, DeliveryLog $delivery, DeliveryFuelService $fuel): JsonResponse
+    {
+        $this->assertTheirs($request, $delivery);
+
+        return $this->item(new DeliveryLogResource($fuel->save($delivery, $request->entry())), status: 201);
+    }
+
+    public function updateFuelEntry(DeliveryFuelEntryRequest $request, DeliveryLog $delivery, string $entry, DeliveryFuelService $fuel): JsonResponse
+    {
+        $this->assertTheirs($request, $delivery);
+
+        return $this->item(new DeliveryLogResource($fuel->save($delivery, $request->entry(), $entry)));
+    }
+
+    public function odometer(Request $request, DeliveryLog $delivery): JsonResponse
+    {
+        $this->assertTheirs($request, $delivery);
+        $reading = $request->validate(['end_odometer_km' => ['present', 'nullable', 'integer', 'between:0,9999999']]);
+
+        DB::transaction(function () use ($delivery, $reading): void {
+            $trip = $delivery->trip()->lockForUpdate()->firstOrFail();
+            abort_unless($trip->status === StatusValue::Delivered, 422, 'Record the ending odometer after delivery.');
+            abort_if($trip->end_odometer_photo_path !== null, 422, 'This reading was recorded from the driver’s photo.');
+
+            $start = $trip->start_odometer_km ?? $trip->pre_trip_odometer_km;
+            $end = $reading['end_odometer_km'];
+            if ($end !== null && $start !== null && $end < $start) {
+                throw ValidationException::withMessages(['end_odometer_km' => 'The ending odometer must be at least the starting reading.']);
+            }
+
+            $trip->update($reading);
         });
 
         return $this->item(new DeliveryLogResource($delivery->refresh()));

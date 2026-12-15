@@ -111,38 +111,29 @@
               A booking like this is saved unpriced until a zone line covers it or somebody enters a price.
             </p>
           } @else {
-          <p class="mb-1 text-sm font-semibold">Estimated trip total{{ q.vat_cents ? ' including VAT' : '' }}</p>
+          <p class="mb-1 text-sm font-semibold">
+            {{ q.distance_source === 'estimate' ? 'Estimated trip total' : 'Current trip total' }}{{ q.vat_cents ? ' including VAT' : '' }}
+          </p>
           <p class="cr-num text-[24px] leading-none font-semibold">
             {{ fmt.pesos(q.total_cents ?? q.cents, q.currency) }}{{ q.currency === 'PHP' ? '' : ' ' + q.currency }}
           </p>
           <p class="cr-meta mt-1">
-            Zone {{ q.zone?.code }} · {{ q.zone?.band }} · {{ q.bracket?.label }}
+            {{ q.zone?.name }} · {{ q.zone?.band }} · {{ q.bracket?.label }}
             @if (q.volume; as v) {
-              ÷ {{ v.card_cbm }} cbm × {{ v.cbm }} cbm
+              · {{ v.cbm }} cbm
             }
           </p>
+          @if (q.diesel.effective_on; as effectiveOn) {
+            <p class="mt-2 text-[13px] text-cr-ink-muted">Uses fuel pricing effective {{ fmt.date(effectiveOn) }}</p>
+          } @else if (q.source === 'zone' && q.diesel.price_per_litre_cents === null) {
+            <p class="mt-2 text-[13px] text-cr-ink-muted">The card rate applies until a diesel price is in effect.</p>
+          }
 
           <dl class="mt-3 space-y-1 text-[13px]">
-            <div class="flex justify-between">
-              <dt class="text-cr-ink-muted">Card price</dt>
-              <dd class="cr-num">{{ fmt.pesos(q.card_cents ?? q.cents, q.currency) }}</dd>
+            <div class="flex justify-between gap-3">
+              <dt class="text-cr-ink-muted">{{ q.diesel.price_per_litre_cents !== null ? 'Fuel-adjusted trip rate' : 'Trip rate' }}</dt>
+              <dd class="cr-num">{{ fmt.pesos(q.trip_rate_cents ?? (q.cents - (q.drops?.charge_cents ?? 0)), q.currency) }}</dd>
             </div>
-            @if (q.fuel_adjustment_cents !== 0) {
-              <div class="flex justify-between">
-                <dt class="text-cr-ink-muted">
-                  @if (q.fuel_rule === 'step' && q.cents !== 0) {
-                    Diesel · {{ q.diesel.peso_steps_from_baseline ?? q.diesel.pesos_above_baseline }} ×
-                    {{ fmt.pesos(q.diesel.step_cents, q.currency) }}
-                  } @else {
-                    Diesel adjustment
-                  }
-                </dt>
-                <dd class="cr-num" [class.text-cr-warning]="q.fuel_adjustment_cents > 0">
-                  {{ q.fuel_adjustment_cents > 0 ? '+' : ''
-                  }}{{ fmt.pesos(q.fuel_adjustment_cents, q.currency) }}
-                </dd>
-              </div>
-            }
             @if (q.drops; as drops) {
               @if (drops.additional_count > 0 && drops.charge_cents !== null) {
                 <div class="flex justify-between">

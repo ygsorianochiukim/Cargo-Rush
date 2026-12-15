@@ -29,6 +29,7 @@ export interface PricingZone extends Timestamped {
   name: string;
   code: string;
   truck_category_id?: string | null;
+  truck_category_key?: string | null;
   min_km: number;
   max_km: number | null;
   band: string;
@@ -104,7 +105,18 @@ export interface PricingZonePayload {
 
 export function pricingZonesForClass(zones: PricingZone[], categoryId: string | null): PricingZone[] {
   const dedicated = categoryId ? zones.filter((zone) => zone.truck_category_id === categoryId) : [];
-  return dedicated.length ? dedicated : zones.filter((zone) => !zone.truck_category_id);
+  if (dedicated.length) return dedicated;
+
+  const general = zones.filter((zone) => !zone.truck_category_id);
+  if (general.length) return general;
+
+  return zones.filter((zone) => canPinPricingZone(zone, categoryId));
+}
+
+export function canPinPricingZone(zone: PricingZone, categoryId: string | null): boolean {
+  return !zone.truck_category_id || zone.truck_category_id === categoryId
+    || (zone.truck_category_key === 'dry-goods'
+      && (categoryId === null || zone.brackets.some((bracket) => bracket.truck_category_id === categoryId)));
 }
 
 export interface DieselState {
@@ -153,6 +165,7 @@ export interface QuoteBreakdown {
     charge_cents: number | null;
   };
   cents: number | null;
+  trip_rate_cents?: number | null;
   net_cents?: number | null;
   vat_cents?: number | null;
   total_cents?: number | null;
@@ -181,6 +194,7 @@ export interface QuoteBreakdown {
   volume: { cbm: number; card_cbm: number } | null;
   diesel: {
     price_per_litre_cents: number | null;
+    effective_on?: string | null;
     baseline_cents: number | null;
     step_cents: number;
     pesos_above_baseline: number;

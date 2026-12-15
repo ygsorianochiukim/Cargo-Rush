@@ -95,6 +95,29 @@ it('lists delivered trips once per cutoff with all helpers and recorded pay shar
     $this->getJson('/api/v1/payroll/crew-report/trips?from=2026-09-01&to=2026-09-14')->assertUnprocessable();
 });
 
+it('separates later Mart charges from deductions applied to a crew payroll cutoff', function (): void {
+    $driver = ($this->crew)('Mart Driver');
+    $employeeId = $driver['employee_id'];
+    ($this->haul)('2026-09-20', $driver['id']);
+    $this->postJson("/api/v1/payroll/store-credits/employees/{$employeeId}", [
+        'kind' => 'charge', 'charged_on' => '2026-09-20', 'amount_cents' => 32_300,
+    ])->assertCreated();
+    $report = fn (string $from, string $to): array => collect($this->getJson("/api/v1/payroll/crew-report/salaries?from={$from}&to={$to}")
+        ->assertOk()->json('data'))->firstWhere('employee_id', $employeeId)['mart'];
+
+    expect($report('2026-09-01', '2026-09-15'))->toMatchArray([
+        'cutoff_balance_cents' => 0, 'later_balance_cents' => 32_300, 'deduction_cents' => 0,
+    ]);
+    expect($report('2026-09-16', '2026-09-30'))->toMatchArray([
+        'cutoff_balance_cents' => 32_300, 'later_balance_cents' => 0, 'deduction_cents' => 0,
+    ]);
+
+    $this->postJson('/api/v1/payroll', [
+        'scope' => 'crew', 'period_start' => '2026-09-16', 'period_end' => '2026-09-30', 'pay_date' => '2026-09-30',
+    ])->assertCreated();
+    expect($report('2026-09-16', '2026-09-30')['deduction_cents'])->toBe(32_300);
+});
+
 it('keeps reference deductions with their employee and payroll cutoff without a pay run', function (): void {
     $helper = ($this->crew)('Cutoff Helper', role: 'helper');
     $dates = ['from' => '2026-09-01', 'to' => '2026-09-15'];

@@ -27,7 +27,7 @@ class InvoiceDocumentService
             'trip.driver:id,name',
             'trip.vehicle:id,plate',
             'trip.customer:id,name',
-            'trip.deliveryLog:id,trip_id,delivered_at',
+            'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner',
             'allocations.payment.recordedBy:id,name',
         ]);
 
@@ -220,6 +220,7 @@ class InvoiceDocumentService
 
         return [[
             'description' => sprintf('Hauling: %s to %s', $trip->origin, $trip->destination),
+            'fuel_paid_by_owner' => (bool) $trip->deliveryLog?->fuel_paid_by_owner,
             'reference' => $trip->reference,
             'origin' => $trip->origin,
             'destination' => $trip->destination,

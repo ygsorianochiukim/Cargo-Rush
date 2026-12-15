@@ -48,7 +48,7 @@ class BillingSheet
     public function data(Collection $invoices): array
     {
         $invoices->loadMissing([
-            'customer:id,name,address,tin', 'trip.deliveryLog:id,trip_id,delivered_at',
+            'customer:id,name,address,tin', 'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner',
             'trip.vehicle:id,plate,truck_size_id', 'trip.vehicle.size:id,cbm',
             'trip.truckerVehicle:id,plate,truck_size_id', 'trip.truckerVehicle.size:id,cbm',
             'trip.pricingZone:id,code', 'trip.truckSize:id,cbm',
@@ -75,9 +75,11 @@ class BillingSheet
             };
             $cbm = $trip->truckSize?->cbm ?? $trip->truckerVehicle?->size?->cbm ?? $trip->vehicle?->size?->cbm
                 ?? ($trip->trip_type === 'stock_transfer' ? 28 : $this->pricing->cardCbm());
+            $pending = $invoice->tripBillingStatus() === 'pending';
 
             return [
-                'key' => BillingCutoff::sheetGroupKey($invoice),
+                'key' => ($pending ? 'pending:' : '').BillingCutoff::sheetGroupKey($invoice),
+                'pending' => $pending,
                 'cutoff' => $cutoff,
                 'invoice' => $invoice,
                 'date' => $date,
@@ -100,6 +102,7 @@ class BillingSheet
                 'zone' => $trip->trip_type === 'stock_transfer' ? null : $trip->pricingZone?->code,
                 'size' => "{$cbm} CBM",
                 'reference' => $trip->reference,
+                'fuel_paid_by_owner' => (bool) $trip->deliveryLog?->fuel_paid_by_owner,
                 'type' => $type,
             ];
         })->sortBy([['date', 'asc'], ['reference', 'asc']])->groupBy('key')->values()

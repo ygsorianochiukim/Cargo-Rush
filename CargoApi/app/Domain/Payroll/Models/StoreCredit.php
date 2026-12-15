@@ -21,7 +21,7 @@ class StoreCredit extends Model
     protected $fillable = [
         'employee_id', 'kind', 'amount_cents', 'description',
         'outlet', 'charged_on', 'pay_run_line_id', 'recorded_by', 'notes',
-        'emart_checkout_key', 'emart_receipt',
+        'emart_checkout_key', 'emart_receipt', 'mart_loan_transition_id',
     ];
 
     protected function casts(): array

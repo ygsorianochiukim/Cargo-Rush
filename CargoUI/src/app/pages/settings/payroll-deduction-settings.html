@@ -47,6 +47,20 @@
         </label>
       </fieldset>
     </app-card>
+    <app-card heading="Mart Utang conversion" icon="tag" class="@min-[50rem]:col-span-2">
+      <fieldset [disabled]="saving()" class="grid gap-2">
+        <label class="grid gap-1 text-sm font-semibold">
+          Default conversion term (payroll cutoffs)
+          <input [class]="input" type="number" min="1" [max]="value.loan_max_cutoffs" step="1" name="martLoanTerm"
+            [ngModel]="value.mart_loan_term ?? null" (ngModelChange)="set('mart_loan_term', $event)" />
+        </label>
+        <p class="text-sm text-cr-ink-muted">
+          Set a term to enable the 50% limit on take-home pay before loans, cash advances, and Mart Utang. When the combined amount exceeds the limit,
+          approval transfers the full Mart balance to a loan. Repayments start next cutoff at the configured term rate.
+          This also enables automatic deductions for new crew cash advances. Leave blank to keep the existing Mart carry-forward rules.
+        </p>
+      </fieldset>
+    </app-card>
     <div class="flex flex-wrap items-center gap-3 @min-[50rem]:col-span-2">
       <button type="submit" [disabled]="settingsForm.invalid || saving()"
         class="h-10 w-fit rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface disabled:opacity-60">

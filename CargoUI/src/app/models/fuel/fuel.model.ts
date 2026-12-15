@@ -43,6 +43,8 @@ export interface TripFuel {
   driver_name: string | null;
   litres: number | null;
   amount_cents: number;
+  recorded_amount_cents?: number | null;
+  fuel_paid_by_owner?: boolean;
   currency: string;
   delivered_at: string | null;
   posted_on: string | null;

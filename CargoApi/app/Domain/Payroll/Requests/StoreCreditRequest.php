@@ -13,7 +13,7 @@ class StoreCreditRequest extends ApiFormRequest
     public function rules(): array
     {
         return [
-            'kind' => ['sometimes', Rule::enum(StoreCreditKind::class)],
+            'kind' => ['sometimes', Rule::enum(StoreCreditKind::class)->only([StoreCreditKind::Charge, StoreCreditKind::Payment])],
 
             'amount_cents' => ['required', 'integer', 'min:1'],
 

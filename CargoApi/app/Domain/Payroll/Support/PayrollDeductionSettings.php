@@ -21,7 +21,13 @@ final class PayrollDeductionSettings
             'loan_rates' => [],
             'cash_advance_max_amount_cents' => self::MAX_AMOUNT_CENTS,
             'apply_crew_cash_advances' => false,
+            'mart_loan_term' => null,
             ...($company?->payroll_deduction_settings ?? []),
         ];
+    }
+
+    public static function rateForTerm(array $settings, int $term): int
+    {
+        return (int) (collect($settings['loan_rates'])->firstWhere('term', $term)['rate_bp'] ?? 0);
     }
 }

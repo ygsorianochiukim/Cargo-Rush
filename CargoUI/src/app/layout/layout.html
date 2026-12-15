@@ -5,95 +5,105 @@
   Skip to content
 </a>
 
-<div class="flex h-full gap-4 bg-cr-tint p-4">
+<div class="flex h-full gap-4 bg-cr-tint p-2 sm:p-4">
+  <dialog
+    #drawer
+    id="cr-navigation-drawer"
+    aria-label="Navigation"
+    class="fixed inset-auto top-3 left-3 m-0 h-[calc(100%_-_1.5rem)] max-h-none w-[min(17rem,calc(100%_-_1.5rem))] max-w-none overflow-visible bg-transparent p-0 text-cr-ink backdrop:bg-cr-shell/50"
+    (click)="onDrawerClick($event)"
+    (close)="onDrawerClosed()"
+    (keydown.escape)="onDrawerEscape($event)"
+  >
+    @if (overlay()) {
+      <app-sidebar
+        [drawer]="true"
+        [loadFailed]="navigationFailed()"
+        (retry)="loadNavigation()"
+        (navigate)="closeDrawer()"
+      />
+    }
+  </dialog>
+
   @if (!overlay()) {
     <div
       id="cr-navigation"
       class="flex-none transition-[width] duration-200 motion-reduce:transition-none"
       [style.width.px]="collapsed() ? 72 : 240"
     >
-      <app-sidebar [collapsed]="collapsed()" />
-    </div>
-  } @else if (drawerOpen()) {
-    <div class="fixed inset-0 z-40">
-      <div class="absolute inset-0 bg-cr-shell/50" (click)="closeDrawer()" aria-hidden="true"></div>
-      <div id="cr-navigation" class="absolute top-4 bottom-4 left-4 w-[240px]">
-        <app-sidebar (navigate)="closeDrawer()" />
-      </div>
+      <app-sidebar
+        [collapsed]="collapsed()"
+        [loadFailed]="navigationFailed()"
+        (retry)="loadNavigation()"
+      />
     </div>
   }
 
-  <main id="cr-main" class="flex min-w-0 flex-1 flex-col overflow-hidden">
-    <header class="flex flex-none items-center gap-3 px-2 pt-1 pb-5">
+  <main id="cr-main" tabindex="-1" class="flex min-w-0 flex-1 flex-col overflow-hidden">
+    <header
+      class="mb-3 flex flex-none flex-wrap items-center gap-x-1 gap-y-2 rounded-card border border-cr-line bg-cr-surface px-2.5 py-2.5 sm:mb-4 sm:flex-nowrap sm:gap-x-3 sm:px-3.5"
+    >
       <button
         type="button"
-        class="flex h-10 w-10 flex-none items-center justify-center rounded-control bg-cr-surface text-cr-ink transition-colors hover:text-cr-blue"
+        class="flex size-10 flex-none items-center justify-center rounded-control border border-cr-line text-cr-ink-muted transition-colors hover:bg-cr-tint hover:text-cr-blue"
         (click)="toggleNavigation()"
         [attr.aria-label]="navigationLabel()"
         [attr.title]="navigationLabel()"
         [attr.aria-expanded]="navigationExpanded()"
-        [attr.aria-controls]="!overlay() || drawerOpen() ? 'cr-navigation' : null"
+        [attr.aria-controls]="overlay() ? 'cr-navigation-drawer' : 'cr-navigation'"
       >
         <app-icon [name]="overlay() ? 'menu' : 'sidebar'" [size]="20" />
       </button>
 
-      <h1 class="cr-page-title min-w-0 truncate">{{ title() }}</h1>
+      <h1 class="cr-page-title order-last min-w-0 basis-full px-0.5 leading-tight wrap-break-word sm:order-none sm:flex-1 sm:basis-auto">
+        {{ title() }}
+      </h1>
 
-      <div class="ml-auto flex flex-none items-center gap-2">
-        @if (!compact()) {
-          <label class="relative flex items-center">
-            <span class="sr-only">Search trips, vehicles and drivers</span>
-            <app-icon
-              name="search"
-              [size]="16"
-              class="pointer-events-none absolute left-3 text-cr-ink-muted"
-            />
-            <input
-              type="search"
-              placeholder="Search…"
-              class="h-10 w-56 rounded-control border border-cr-line bg-cr-surface pr-3 pl-9 text-[14px] placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none"
-            />
-          </label>
-        }
+      <div class="ml-auto flex flex-none items-center gap-1 sm:gap-1.5">
+        <app-page-finder [loadFailed]="navigationFailed()" (retry)="loadNavigation()" />
 
         <button
           type="button"
-          aria-label="Snip and report an issue"
-          title="Snip and report an issue"
-          class="flex h-10 items-center gap-1.5 rounded-control bg-cr-surface px-2.5 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+          aria-label="Report an issue"
+          title="Report an issue"
+          class="flex h-10 min-w-10 items-center justify-center gap-2 rounded-control px-2 text-sm font-semibold text-cr-ink-muted transition-colors hover:bg-cr-tint hover:text-cr-blue"
           (click)="reportIssue()"
         >
-          <app-icon name="camera" [size]="16" />
-          @if (!compact()) { <span>Report issue</span> }
-        </button>
-        <button
-          type="button"
-          class="relative flex h-10 w-10 items-center justify-center rounded-control bg-cr-surface text-cr-ink transition-colors hover:text-cr-blue"
-          [attr.aria-label]="unread() ? 'Notifications, ' + unread() + ' unread' : 'Notifications'"
-          routerLink="/notifications"
-        >
-          <app-icon name="bell" [size]="18" />
-          @if (unread()) {
-            <span
-              class="absolute top-2 right-2 h-2 w-2 rounded-full bg-cr-red ring-2 ring-cr-surface"
-            ></span>
-          }
+          <app-icon name="camera" [size]="18" />
+          <span class="hidden 2xl:inline">Report issue</span>
         </button>
 
-        <button
-          type="button"
-          class="flex h-10 items-center gap-1.5 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover"
-          (click)="newTrip()"
-        >
-          <app-icon name="plus" [size]="16" />
-          @if (!compact()) {
-            <span>New trip</span>
-          }
-        </button>
+        @if (canSeeNotifications()) {
+          <a
+            class="relative flex size-10 items-center justify-center rounded-control text-cr-ink-muted transition-colors hover:bg-cr-tint hover:text-cr-blue"
+            [attr.aria-label]="unread() ? 'Notifications, ' + unread() + ' unread' : 'Notifications'"
+            title="Notifications"
+            routerLink="/notifications"
+          >
+            <app-icon name="bell" [size]="18" />
+            @if (unread()) {
+              <span
+                aria-hidden="true"
+                class="absolute top-2 right-2 size-2 rounded-full bg-cr-red ring-2 ring-cr-surface"
+              ></span>
+            }
+          </a>
+        }
+
+        @if (canCreateTrip()) {
+          <button
+            type="button"
+            class="flex h-10 items-center gap-1.5 rounded-control bg-cr-blue px-3 text-sm font-semibold whitespace-nowrap text-cr-surface transition-colors hover:bg-cr-blue-hover"
+            (click)="newTrip()"
+          >
+            <app-icon name="plus" [size]="16" />
+            New trip
+          </button>
+        }
       </div>
     </header>
 
-    <div class="cr-scroll min-h-0 flex-1 px-2 pb-2">
+    <div class="cr-scroll min-h-0 flex-1 px-0.5 pb-2">
       <router-outlet />
     </div>
   </main>

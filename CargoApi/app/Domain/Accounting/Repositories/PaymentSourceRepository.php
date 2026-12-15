@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Accounting\Repositories;
 
 use App\Domain\Accounting\Models\PaymentSource;
+use App\Domain\Delivery\Models\DeliveryFuelEntry;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Repositories\Repository;
 use Illuminate\Database\Eloquent\Builder;
@@ -32,8 +33,14 @@ class PaymentSourceRepository extends Repository
             ], 'amount_cents')
             ->withSum([
                 'deliveryLogs as trip_fuel_spend_cents' => fn (Builder $q) => $q
+                    ->whereDoesntHave('fuelEntries', fn (Builder $entry) => $entry->where('kind', DeliveryFuelEntry::EXPENSE))
                     ->where('status', StatusValue::Delivered->value),
             ], 'fuel_cost_cents')
+            ->withSum([
+                'deliveryFuelEntries as trip_fill_spend_cents' => fn (Builder $q) => $q
+                    ->where('kind', DeliveryFuelEntry::EXPENSE)
+                    ->whereHas('deliveryLog', fn (Builder $delivery) => $delivery->where('status', StatusValue::Delivered->value)),
+            ], 'amount_cents')
             ->orderByRaw("CASE WHEN {$kind} = 'cash' THEN 0 ELSE 1 END")
             ->orderBy('kind')
             ->orderBy('name');

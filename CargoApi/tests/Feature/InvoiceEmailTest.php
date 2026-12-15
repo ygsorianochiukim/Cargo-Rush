@@ -14,6 +14,7 @@ use App\Domain\Tenancy\Services\CompanyProvisioner;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\View;
 
 beforeEach(function (): void {
     Http::preventStrayRequests();
@@ -81,6 +82,54 @@ it('sends one combined PDF per customer and cutoff in a billing selection', func
     $this->getJson('/api/v1/billing/email-history?search='.$second->number)->assertOk()
         ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.invoice_numbers', [$first->number, $second->number])
         ->assertJsonPath('data.0.status', 'sent');
+});
+
+it('downloads the full cutoff as billing sheets without changing its invoices or emails', function (): void {
+    Bus::fake([SendInvoiceEmail::class]);
+    $this->travelTo(now()->setDate(2026, 12, 10));
+    $this->actingAs($this->admin)->putJson('/api/v1/automation/invoice-email', $this->sender)->assertOk();
+
+    $address = 'customer@example.com';
+    $first = ($this->invoice)($address, date: '2026-11-25T16:00:00Z');
+    $second = ($this->invoice)($address, $first->customer, '2026-12-01T02:00:00Z');
+    $second->trip->deliveryLog()->update(['delivered_at' => null]);
+    $paid = ($this->invoice)($address, date: '2026-12-04T02:00:00Z');
+    $pending = ($this->invoice)($address, $first->customer, '2026-12-05T15:59:59Z');
+    $nextCutoff = ($this->invoice)($address, $first->customer, '2026-12-05T16:00:00Z');
+    $nextCutoff->trip->update(['scheduled_at' => '2026-12-05 01:00:00']);
+    $cancelled = ($this->invoice)($address, $first->customer, '2026-12-03T02:00:00Z');
+    $cancelled->update(['status' => 'cancelled']);
+
+    ($this->bill)($first, ['invoice_ids' => [$first->id, $second->id, $paid->id]])->assertNoContent();
+    $this->postJson('/api/v1/billing/trip-status', [
+        'action' => 'paid', 'invoice_ids' => [$paid->id], 'method' => 'cash',
+    ])->assertNoContent();
+
+    $sections = [];
+    View::composer('pdf.billing-sheet', static function ($view) use (&$sections): void {
+        $sections = $view->getData()['sections']->map(static fn (array $section): array => [
+            'invoices' => $section['rows']->pluck('invoice.id')->all(),
+            'pending' => $section['rows']->first()['pending'],
+        ])->all();
+    });
+
+    $url = '/api/v1/billing/cutoff.pdf?cutoff=2026-11-26';
+    $response = $this->getJson($url)->assertOk()->assertDownload('billing-cutoff-2026-11-26-to-2026-12-05.pdf');
+    expect($response->getContent())->toStartWith('%PDF-')
+        ->and($sections)->toBe([
+            ['invoices' => [$first->id, $second->id], 'pending' => false],
+            ['invoices' => [$paid->id], 'pending' => false],
+            ['invoices' => [$pending->id], 'pending' => true],
+        ])
+        ->and($pending->refresh()->tripBillingStatus())->toBe('pending')
+        ->and(InvoiceEmailDelivery::query()->count())->toBe(2);
+    Bus::assertDispatchedTimes(SendInvoiceEmail::class, 2);
+    Http::assertNothingSent();
+
+    $this->getJson('/api/v1/billing/cutoff.pdf?cutoff=all')->assertUnprocessable()->assertJsonValidationErrors('cutoff');
+    $other = $this->makeCompany('Other Billing Company');
+    $otherAdmin = $this->asCompany($other, fn () => User::factory()->create(['role' => Role::Administrator]));
+    $this->actingAs($otherAdmin)->getJson($url)->assertNotFound();
 });
 
 it('queues the downloaded billing sheet layout once and records the confirmed send', function (): void {

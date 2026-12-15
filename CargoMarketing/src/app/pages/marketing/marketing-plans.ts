@@ -36,6 +36,8 @@ interface Plan {
   id: string;
   brief: string | null;
   daily_topics?: (string | null)[] | null;
+  afternoon_topics?: (string | null)[] | null;
+  include_afternoon?: boolean;
   status: 'queued' | 'generating' | 'ready' | 'failed';
   discord_status: 'pending' | 'sending' | 'sent' | 'failed';
   approved_ids: string[] | null;
@@ -43,6 +45,7 @@ interface Plan {
   drafts?: PlanDraft[];
   created_at: string;
   first_publish_at?: string | null;
+  second_publish_at?: string | null;
 }
 
 interface Settings {
@@ -60,7 +63,9 @@ interface PublishingSettings {
   page_id: string | null;
   reviewer_id: string | null;
   publish_time: string;
+  second_publish_time?: string | null;
   has_token: boolean;
+  token_needs_replacement: boolean;
   enabled: boolean;
 }
 
@@ -83,14 +88,18 @@ export class MarketingPlans {
   protected readonly channel = signal('');
   protected readonly brief = signal('');
   protected readonly dailyTopics = signal(['', '', '', '', '']);
-  protected readonly duplicateTopics = computed(() => {
-    const filled = this.dailyTopics().map((topic) => topic.trim().toLowerCase()).filter(Boolean);
-    return new Set(filled).size !== filled.length;
-  });
+  protected readonly afternoonTopics = signal(['', '', '', '', '']);
+  protected readonly twoDailyPosts = signal(false);
+  protected readonly duplicateTopics = computed(() => this.hasDuplicateTopics(this.dailyTopics())
+    || (this.twoDailyPosts() && this.hasDuplicateTopics(this.afternoonTopics())));
   protected readonly pageId = signal('');
   protected readonly reviewerId = signal('');
   protected readonly pageAccessToken = signal('');
   protected readonly publishTime = signal('09:00');
+  protected readonly secondPostEnabled = signal(false);
+  protected readonly secondPublishTime = signal('15:00');
+  protected readonly validSecondPublishTime = computed(() =>
+    !this.secondPostEnabled() || /^(?:1[2-9]|2[0-3]):[0-5][0-9]$/.test(this.secondPublishTime()));
   protected readonly plans = signal<Plan[]>([]);
   protected readonly plan = signal<Plan | null>(null);
   protected readonly scheduledDrafts = computed(() => (this.plan()?.drafts ?? []).filter((draft) => draft.plan_day !== null));
@@ -164,6 +173,9 @@ export class MarketingPlans {
       this.pageId.set(settings.publishing.page_id ?? '');
       this.reviewerId.set(settings.publishing.reviewer_id ?? '');
       this.publishTime.set(settings.publishing.publish_time);
+      this.secondPostEnabled.set(!!settings.publishing.second_publish_time);
+      this.secondPublishTime.set(settings.publishing.second_publish_time ?? '15:00');
+      this.twoDailyPosts.set(!!settings.publishing.second_publish_time);
       this.plans.set(settings.plans);
       if (!this.publishingOnly) {
         const id = this.route.snapshot.queryParamMap.get('plan') ?? settings.plans[0]?.id;
@@ -188,11 +200,14 @@ export class MarketingPlans {
   }
 
   protected savePublishing(): void {
+    if (!this.validSecondPublishTime()) return;
+
     const token = this.pageAccessToken().trim();
     this.request(this.api.put<PublishingSettings>('marketing/plans/publishing', {
       page_id: this.pageId().trim(),
       reviewer_id: this.reviewerId().trim(),
       publish_time: this.publishTime(),
+      second_publish_time: this.secondPostEnabled() ? this.secondPublishTime() : null,
       ...(token ? { page_access_token: token } : {}),
     }), (publishing) => {
       this.settings.update((settings) => settings && { ...settings, publishing });
@@ -201,17 +216,33 @@ export class MarketingPlans {
     });
   }
 
-  protected setDailyTopic(index: number, value: string): void {
-    this.dailyTopics.update((topics) => topics.map((topic, i) => i === index ? value : topic));
+  protected slotLabel(plan: Plan, slot: number | null | undefined): string {
+    if (slot == null) return '';
+    if (!plan.include_afternoon && !plan.second_publish_at) return `Day ${slot}`;
+
+    return `Day ${Math.ceil(slot / 2)} ${slot % 2 === 0 ? 'afternoon' : 'morning'}`;
+  }
+
+  private hasDuplicateTopics(topics: string[]): boolean {
+    const filled = topics.map((topic) => topic.trim().toLowerCase()).filter(Boolean);
+    return new Set(filled).size !== filled.length;
+  }
+
+  protected setDailyTopic(index: number, value: string, afternoon = false): void {
+    const field = afternoon ? this.afternoonTopics : this.dailyTopics;
+    field.update((topics) => topics.map((topic, i) => i === index ? value : topic));
   }
 
   protected generate(): void {
     if (this.busy() || !this.canGenerate()) return;
     this.selected.set([]);
     const topics = this.dailyTopics().map((topic) => topic.trim() || null);
+    const afternoonTopics = this.afternoonTopics().map((topic) => topic.trim() || null);
     this.request(this.api.post<Plan>('marketing/plans', {
       brief: this.brief().trim() || null,
+      include_afternoon: this.twoDailyPosts(),
       ...(topics.some(Boolean) ? { daily_topics: topics } : {}),
+      ...(this.twoDailyPosts() && afternoonTopics.some(Boolean) ? { afternoon_topics: afternoonTopics } : {}),
     }), (plan) => this.store(plan));
   }
 

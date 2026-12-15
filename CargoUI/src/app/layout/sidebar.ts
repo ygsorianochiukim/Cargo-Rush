@@ -31,6 +31,7 @@ const sectionIcons: Record<string, string> = {
   'Sales & Billing': 'billing',
   Reports: 'trend',
   Accounting: 'wallet',
+  Treasury: 'wallet',
   People: 'customers',
   Payroll: 'billing',
   Custodian: 'shipments',
@@ -53,7 +54,10 @@ export class Sidebar {
   );
 
   readonly collapsed = input(false);
+  readonly drawer = input(false);
+  readonly loadFailed = input(false);
   readonly navigate = output<void>();
+  readonly retry = output<void>();
 
   protected readonly groups = computed(
     () =>

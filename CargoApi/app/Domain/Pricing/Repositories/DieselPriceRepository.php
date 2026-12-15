@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Pricing\Repositories;
 
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Pricing\Models\DieselPrice;
 use App\Domain\Shared\Repositories\Repository;
 use Illuminate\Database\Eloquent\Builder;
@@ -25,7 +26,7 @@ class DieselPriceRepository extends Repository
     public function current(?Carbon $on = null): ?DieselPrice
     {
         return $this->query()
-            ->whereDate('effective_on', '<=', ($on ?? Carbon::now())->toDateString())
+            ->whereDate('effective_on', '<=', ($on ?? Carbon::today(BillingCutoff::TIMEZONE))->toDateString())
             ->first();
     }
 

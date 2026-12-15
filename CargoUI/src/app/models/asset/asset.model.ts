@@ -63,6 +63,13 @@ export interface AssetLogRow extends AssetTurnover {
   asset_tag: string | null;
 }
 
+export interface AssetActivityDay {
+  date: string;
+  issued: number;
+  transferred: number;
+  returned: number;
+}
+
 export interface AssetTally {
   count: number;
   cost_cents: number;

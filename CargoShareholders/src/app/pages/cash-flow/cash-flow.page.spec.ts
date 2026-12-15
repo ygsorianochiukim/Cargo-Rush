@@ -37,7 +37,7 @@ describe('Cash Flow menu', () => {
     })),
   };
 
-  async function setup(canManage: boolean, path = url) {
+  async function setup(canManage: boolean, path = url, canLink = false) {
     HTMLElement.prototype.scrollTo ??= () => {};
     TestBed.configureTestingModule({
       providers: [
@@ -56,7 +56,9 @@ describe('Cash Flow menu', () => {
     });
     const harness = await RouterTestingHarness.create(path);
     const http = TestBed.inject(HttpTestingController);
-    http.expectOne({ url: endpoint, method: 'GET' }).flush({ data: { report } });
+    http
+      .expectOne({ url: endpoint, method: 'GET' })
+      .flush({ data: { report, cash_flow_account: null, can_edit_cash_flow_account: canLink } });
     harness.detectChanges();
     const page = harness.routeNativeElement!;
     const button = (label: string) =>
@@ -101,6 +103,7 @@ describe('Cash Flow menu', () => {
 
   it('lets a manager publish from a direct report link and updates the visible figures', async () => {
     const { harness, http, page, button } = await setup(true, url + '?view=monthly');
+    expect(button('Link account')).toBeUndefined();
     button('Edit cash report')!.click();
     harness.detectChanges();
     await harness.fixture.whenStable();
@@ -117,5 +120,65 @@ describe('Cash Flow menu', () => {
     expect(page.querySelector('table[aria-label="Monthly cash detail"]')).toBeTruthy();
     await harness.navigateByUrl(url);
     expect(page.querySelector('app-cash-report-panel')!.textContent).toContain('₱525.50');
+  });
+
+  it('saves a recorded balance, locks the account, and opens editing after a fresh grant', async () => {
+    const { harness, http, page, button } = await setup(false, url, true);
+    const bank = {
+      id: 'bank',
+      name: 'Operating account',
+      provider: 'Company Bank',
+      last_four: '0412',
+    };
+    const accountEndpoint = `${environment.apiUrl}/api/v1/shareholders/cash-flow-account`;
+
+    expect(button('Edit cash report')).toBeUndefined();
+    button('Link account')!.click();
+    http.expectOne({ url: `${accountEndpoint}/options`, method: 'GET' }).flush({ data: [bank] });
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+
+    const select = page.querySelector<HTMLSelectElement>('select[name="payment_source_id"]')!;
+    select.value = bank.id;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    harness.detectChanges();
+    expect(button('Save primary account')?.disabled).toBe(true);
+    const balance = page.querySelector<HTMLInputElement>('input[name="remaining_balance"]')!;
+    balance.value = '1200.35';
+    balance.dispatchEvent(new Event('input', { bubbles: true }));
+    harness.detectChanges();
+    expect(button('Save primary account')?.disabled).toBe(false);
+    select.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const request = http.expectOne({ url: accountEndpoint, method: 'PUT' });
+    expect(request.request.body).toEqual({
+      payment_source_id: bank.id,
+      remaining_balance_cents: 120_035,
+    });
+    const linkedBank = {
+      ...bank,
+      remaining_balance_cents: 120_035,
+      balance_recorded_at: '2026-06-08T02:00:00Z',
+    };
+    request.flush({ data: linkedBank });
+    harness.detectChanges();
+    expect(page.querySelector('app-cash-flow-bank-account-card')?.textContent).toContain(
+      '•••• 0412',
+    );
+    expect(page.textContent).toContain('₱1,200.35');
+    expect(page.textContent).toContain('saved and locked');
+    expect(button('Edit account or balance')).toBeUndefined();
+
+    button('Refresh')!.click();
+    http
+      .expectOne({ url: endpoint, method: 'GET' })
+      .flush({ data: { report, cash_flow_account: linkedBank, can_edit_cash_flow_account: true } });
+    harness.detectChanges();
+    button('Edit account or balance')!.click();
+    http.expectOne({ url: `${accountEndpoint}/options`, method: 'GET' }).flush({ data: [bank] });
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    expect(page.querySelector<HTMLInputElement>('input[name="remaining_balance"]')?.value).toBe(
+      '1200.35',
+    );
   });
 });

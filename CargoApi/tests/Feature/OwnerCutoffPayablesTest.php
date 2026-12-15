@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Delivery\Models\DeliveryLog;
+use App\Domain\Delivery\Services\TripCostPostingService;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Jobs\SendOwnerDocument;
 use App\Domain\Finance\Mail\OwnerDocument;
@@ -83,9 +84,8 @@ beforeEach(function (): void {
     $this->fuelOnRun = function (Trip $trip, int $cents): void {
         $log = DeliveryLog::where('trip_id', $trip->getKey())->firstOrFail();
 
-        $this->actingAs($this->admin)
-            ->patchJson("/api/v1/delivery-logs/{$log->id}/fuel", ['fuel_litres' => 40, 'fuel_cost_cents' => $cents])
-            ->assertOk();
+        $log->update(['fuel_litres' => 40, 'fuel_cost_cents' => $cents]);
+        app(TripCostPostingService::class)->sync($log);
     };
 
     $this->fill = function (int $cents, Carbon $on, ?Vehicle $vehicle = null): void {
@@ -187,6 +187,29 @@ describe('what the owner is due', function (): void {
 
         expect(($this->group)(($this->payables)()->assertOk()->json('data'), 'truck_owners')['lines'][0]['amount_cents'])
             ->toBe(240_000);
+    });
+
+    it('shows owner-paid fuel in the statement without deducting it', function (): void {
+        $run = ($this->haul)(500_000, $this->closed->start->copy()->addDays(2));
+        $log = DeliveryLog::where('trip_id', $run->id)->firstOrFail();
+        $this->actingAs($this->admin)->postJson("/api/v1/delivery-logs/{$log->id}/fuel-entries", [
+            'filled_on' => $this->closed->start->copy()->addDays(2)->toDateString(),
+            'litres' => 25, 'amount_cents' => 150_000, 'paid_by_owner' => true,
+        ])->assertCreated();
+        $this->postJson("/api/v1/delivery-logs/{$log->id}/fuel-entries", [
+            'filled_on' => $this->closed->start->copy()->addDays(2)->toDateString(),
+            'litres' => 10, 'amount_cents' => 60_000, 'paid_by_owner' => false,
+        ])->assertCreated();
+
+        $statement = ($this->statement)();
+        $cutoff = ($this->cutoff)($statement, $this->closed->start->toDateString());
+        $data = app(OwnerBillingStatement::class)->data($statement['owners'][0], $cutoff);
+
+        expect($cutoff['fuel_cents'])->toBe(0)
+            ->and($cutoff['costs_cents'])->toBe(0)
+            ->and($cutoff['net_cents'])->toBe(440_000)
+            ->and($data['rows']->sole()['fuel_paid_by_owner'])->toBeTrue();
+        expect(view('pdf.owner-billing-statement', $data)->render())->toContain('Paid by owner');
     });
 
     it('keeps one line per cutoff', function (): void {

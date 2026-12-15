@@ -33,8 +33,16 @@ The API and worker need access to the same private Laravel local storage.
 For recordings, configure PHP and the reverse proxy to accept a multipart
 request of at least 26 MB and individual files of 5 MB.
 
-Choose an idea, approve the edited script, and render a preview. For narrated
-video, record each caption and upload one audio file per scene. You can also
-render a silent captioned video. Approve the preview to download the MP4, then
-publish it manually. Recording publication opens the review after seven days.
+Enter a creative prompt, and optionally upload up to five JPG, PNG, or WebP
+photos (3 MB and 3000 × 3000 pixels each). Choose an idea, assign uploaded
+photos or built-in backgrounds to the script scenes, and choose a camera motion
+for each photo. Approve the script and render a preview. The included instrumental
+can play on its own or under recorded narration. For narration, upload one audio
+file per scene. Turn off both audio options for a silent preview. To change the
+motion or audio on an approved reel, use **Edit video** before publishing.
+After approving the preview, select **Post to
+Facebook** to publish to the Page configured in Publishing settings. The Page
+token must have publishing permissions, and the queue worker uploads the MP4.
+You can also download the MP4 and record a manual post. Confirmed publication
+opens the review after seven days.
 Enter the available metrics and a lesson for the next round of ideas.

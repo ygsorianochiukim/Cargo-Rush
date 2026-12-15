@@ -74,7 +74,7 @@ class ReviseMarketingDraft implements ShouldBeUnique, ShouldQueue
                     ->get(['content'])->pluck('content.caption');
             $brief = json_encode([
                 'campaign' => $plan->brief,
-                'day' => $draft->plan_day,
+                'day' => $plan->dayForSlot($draft->plan_day),
                 'previous_topic' => $draft->topic,
                 'previous_caption' => $draft->content['caption'],
                 ...($publishedCaptions->isNotEmpty() ? [
@@ -83,9 +83,11 @@ class ReviseMarketingDraft implements ShouldBeUnique, ShouldQueue
                 ] : []),
                 'other_topics' => $plan->drafts()->where('id', '!=', $draft->id)->pluck('topic')->all(),
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-            $assignedTopic = $plan->daily_topics[$draft->plan_day - 1] ?? null;
+            $afternoon = $plan->isAfternoonSlot($draft->plan_day);
+            $topics = $afternoon ? $plan->afternoon_topics : $plan->daily_topics;
+            $assignedTopic = $topics[$plan->dayForSlot($draft->plan_day) - 1] ?? null;
             [$replacement] = $generator->generate($settings, $company->name, $plan->brand, $brief, true,
-                plan: true, revision: true, dailyTopics: $assignedTopic === null ? [] : [$assignedTopic]);
+                plan: true, revision: true, dailyTopics: $assignedTopic === null ? [] : [$assignedTopic], afternoon: $afternoon);
             $caption = Str::lower(Str::squish($replacement['content']['caption']));
             if ($publishedCaptions->contains(fn (string $published): bool => Str::lower(Str::squish($published)) === $caption)) {
                 throw new RuntimeException('The generated caption repeats the post that went live early.');

@@ -48,10 +48,17 @@ class ShareholderFinanceService
     }
 
     /** @return array{records: array, page: int, per_page: int, total: int, last_page: int, has_more: bool} */
-    public function records(string $type, CarbonInterface $asOf, Carbon $from, Carbon $to, int $page, int $perPage): array
-    {
+    public function records(
+        string $type,
+        CarbonInterface $asOf,
+        Carbon $from,
+        Carbon $to,
+        int $page,
+        int $perPage,
+        bool $explicitRange = false,
+    ): array {
         $paginate = fn (int $page): LengthAwarePaginator => match ($type) {
-            'receivables' => $this->receivableRecords($asOf, $page, $perPage),
+            'receivables' => $this->receivableRecords($explicitRange ? $to : $asOf, $page, $perPage, $explicitRange ? $from : null),
             'payables' => $this->payableRecords($asOf, $page, $perPage),
             'expenses' => $this->expenseRecords($from, $to, $page, $perPage),
             'payments' => $this->paymentRecords($from, $to, $page, $perPage),
@@ -71,9 +78,14 @@ class ShareholderFinanceService
         ];
     }
 
-    private function receivableRecords(CarbonInterface $asOf, int $page, int $perPage): LengthAwarePaginator
+    private function receivableRecords(CarbonInterface $asOf, int $page, int $perPage, ?Carbon $issuedFrom = null): LengthAwarePaginator
     {
         $records = collect($this->receivables->linesAsOf($asOf));
+        if ($issuedFrom !== null) {
+            $from = $issuedFrom->toDateString();
+            $records = $records->filter(static fn (array $line): bool => $line['currency'] === 'PHP'
+                && $line['issued_at'] !== null && $line['issued_at'] >= $from);
+        }
 
         return $this->paginateCollection($records, $page, $perPage)->through(static fn (array $line): array => [
             'key' => $line['key'],

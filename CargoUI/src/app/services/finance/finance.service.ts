@@ -2,6 +2,7 @@ import { HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
+import { BudgetDecision, BudgetRequisition, BudgetRequisitionPayload } from '../../models/finance/budget-requisition.model';
 import {
   OwnerCutoffSettlePayload,
   OwnerStatement,
@@ -30,6 +31,19 @@ import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 @Injectable({ providedIn: 'root' })
 export class FinanceService {
   private readonly api = inject(ApiService);
+
+  budgetRequisitions(view: 'requests' | 'approvals', query: ListQuery): Observable<Envelope<BudgetRequisition[]>> {
+    const path = view === 'approvals' ? 'finance/budget-requisitions/approvals' : 'finance/budget-requisitions';
+    return this.api.envelope<BudgetRequisition[]>(path, query);
+  }
+
+  requestBudget(payload: BudgetRequisitionPayload): Observable<BudgetRequisition> {
+    return this.api.post<BudgetRequisition>('finance/budget-requisitions', payload);
+  }
+
+  decideBudget(id: string, status: BudgetDecision, note: string | null): Observable<BudgetRequisition> {
+    return this.api.post<BudgetRequisition>(`finance/budget-requisitions/${id}/decision`, { status, note });
+  }
 
   trucks(): Observable<Truck[]> {
     return this.api.get<Truck[]>('finance/trucks');

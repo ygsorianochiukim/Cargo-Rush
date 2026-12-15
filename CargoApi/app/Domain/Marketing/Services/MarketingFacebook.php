@@ -6,6 +6,7 @@ namespace App\Domain\Marketing\Services;
 
 use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Marketing\Models\MarketingProfile;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
@@ -18,18 +19,27 @@ class MarketingFacebook
 
     public function __construct(private readonly MarketingLeadTracking $leads) {}
 
-    /** @return array{page_id: ?string, token: ?string, reviewer_id: ?string, publish_time: string} */
+    /** @return array{page_id: ?string, token: ?string, token_needs_replacement: bool, reviewer_id: ?string, publish_time: string, second_publish_time: ?string} */
     public function configurationFor(?string $companyId): array
     {
         $profile = $companyId === null ? null : MarketingProfile::query()->where('company_id', $companyId)->first();
         $legacy = $companyId !== null && $companyId === config('services.marketing.facebook_test_company_id')
             && $profile?->facebook_test_page_id === null;
+        $tokenNeedsReplacement = false;
+        try {
+            $token = $legacy ? config('services.marketing.facebook_test_page_token') : $profile?->facebook_test_page_token;
+        } catch (DecryptException) {
+            $token = null;
+            $tokenNeedsReplacement = true;
+        }
 
         return [
             'page_id' => $legacy ? config('services.marketing.facebook_test_page_id') : $profile?->facebook_test_page_id,
-            'token' => $legacy ? config('services.marketing.facebook_test_page_token') : $profile?->facebook_test_page_token,
+            'token' => $token,
+            'token_needs_replacement' => $tokenNeedsReplacement,
             'reviewer_id' => $legacy ? config('services.marketing.discord_reviewer_id') : $profile?->discord_reviewer_id,
             'publish_time' => $legacy ? (string) config('services.marketing.publish_time', '09:00') : ($profile?->publish_time ?? '09:00'),
+            'second_publish_time' => $profile?->second_publish_time,
         ];
     }
 
@@ -54,6 +64,87 @@ class MarketingFacebook
         }
 
         return $identity->successful() && $identity->json('id') === $page;
+    }
+
+    public function uploadReel(string $page, string $token, string $path): string
+    {
+        try {
+            $session = $this->client($token)->timeout(12)->asForm()
+                ->post(self::GRAPH.'/'.$page.'/video_reels', ['upload_phase' => 'start']);
+            $id = $session->json('video_id');
+            $url = $session->json('upload_url');
+            if (! $session->successful() || ! is_string($id) || ! preg_match('/\A[0-9]{1,32}\z/', $id)
+                || ! is_string($url) || ! preg_match('~\Ahttps://rupload\.facebook\.com/video-upload/v[0-9]+\.[0-9]+/'.$id.'/?\z~', $url)) {
+                throw new RuntimeException('Facebook could not start the reel upload. Check the Page token and its publishing permissions.');
+            }
+
+            $stream = fopen($path, 'rb');
+            if ($stream === false) {
+                throw new RuntimeException('The approved MP4 could not be opened.');
+            }
+
+            try {
+                $response = $this->client($token)->withToken($token, 'OAuth')->timeout(30)
+                    ->withHeaders(['offset' => '0', 'file_size' => (string) fstat($stream)['size']])
+                    ->withBody($stream, 'application/octet-stream')->send('POST', $url);
+            } finally {
+                fclose($stream);
+            }
+
+            if (! $response->successful() || $response->json('success') !== true) {
+                throw new RuntimeException('Facebook did not accept the MP4. Check the video and try again.');
+            }
+
+            return $id;
+        } catch (ConnectionException) {
+            throw new RuntimeException('Facebook could not be reached to upload the MP4. Try again.');
+        }
+    }
+
+    public function finishReel(string $page, string $token, string $video, string $title, ?string $caption): ?bool
+    {
+        try {
+            $response = $this->client($token)->timeout(12)->asForm()->post(self::GRAPH.'/'.$page.'/video_reels', [
+                'upload_phase' => 'finish',
+                'video_state' => 'PUBLISHED',
+                'video_id' => $video,
+                'title' => $title,
+                ...($caption === null ? [] : ['description' => $caption]),
+            ]);
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        if ($response->successful() && $response->json('success') === true) {
+            return true;
+        }
+        if ($response->clientError() && $response->status() !== 408) {
+            return false;
+        }
+
+        return null;
+    }
+
+    public function reelStatus(string $token, string $video): ?string
+    {
+        try {
+            $response = $this->client($token)->timeout(10)->get(self::GRAPH.'/'.$video, ['fields' => 'status']);
+        } catch (ConnectionException) {
+            return null;
+        }
+        if (! $response->successful() || ! is_array($status = $response->json('status'))) {
+            return null;
+        }
+        $publishStatus = data_get($status, 'publishing_phase.publish_status');
+        if ($publishStatus === 'published') {
+            return 'published';
+        }
+        if ($publishStatus === 'error' || data_get($status, 'publishing_phase.status') === 'error'
+            || in_array($status['video_status'] ?? null, ['error', 'expired', 'upload_failed'], true)) {
+            return 'failed';
+        }
+
+        return 'processing';
     }
 
     public function publish(MarketingDraft $draft, ?string $hiringPage = null): string

@@ -15,6 +15,7 @@ use App\Domain\Asset\Services\AssetService;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Printing\Printables\AssetReportPrintable;
 use App\Domain\Printing\Services\PrintRenderer;
+use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -92,19 +93,42 @@ class AssetController extends ApiController
 
     public function log(Request $request): JsonResponse
     {
-        $rows = AssetTurnover::query()
-            ->with(['asset' => fn ($q) => $q->withTrashed(), 'from', 'to', 'recorder'])
+        $history = AssetTurnover::query()
             ->when($request->query('from'), fn ($q, $from) => $q->whereDate('turned_over_on', '>=', $from))
             ->when($request->query('to'), fn ($q, $to) => $q->whereDate('turned_over_on', '<=', $to))
             ->when($request->query('employee_id'), fn ($q, $id) => $q->where(
                 fn ($w) => $w->where('from_employee_id', $id)->orWhere('to_employee_id', $id),
-            ))
+            ));
+
+        $rows = (clone $history)
+            ->with(['asset' => fn ($q) => $q->withTrashed(), 'from', 'to', 'recorder'])
             ->orderByDesc('turned_over_on')
             ->orderByDesc('created_at')
             ->limit(500)
             ->get();
 
-        return $this->collection(AssetTurnoverResource::collection($rows), $rows);
+        $assigned = StatusValue::Assigned->value;
+        $activityQuery = $history->toBase();
+        $day = $activityQuery->getConnection()->getDriverName() === 'sqlite'
+            ? 'DATE(turned_over_on)'
+            : 'CAST(turned_over_on AS DATE)';
+
+        $activity = $activityQuery
+            ->selectRaw("{$day} AS activity_date")
+            ->selectRaw('SUM(CASE WHEN status = ? AND from_employee_id IS NULL THEN 1 ELSE 0 END) AS issued', [$assigned])
+            ->selectRaw('SUM(CASE WHEN status = ? AND from_employee_id IS NOT NULL THEN 1 ELSE 0 END) AS transferred', [$assigned])
+            ->selectRaw('SUM(CASE WHEN status <> ? THEN 1 ELSE 0 END) AS returned', [$assigned])
+            ->groupByRaw($day)
+            ->orderBy('activity_date')
+            ->get()
+            ->map(fn (object $day) => [
+                'date' => $day->activity_date,
+                'issued' => (int) $day->issued,
+                'transferred' => (int) $day->transferred,
+                'returned' => (int) $day->returned,
+            ]);
+
+        return $this->collection(AssetTurnoverResource::collection($rows), $rows, ['activity' => $activity]);
     }
 
     public function custodians(): JsonResponse

@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormArray, FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { finalize, switchMap } from 'rxjs';
 
 import {
@@ -36,7 +35,6 @@ import { TableView } from '../../shared/table-view';
     Field,
     Icon,
     ListToolbar,
-    RouterLink,
     ErrorState,
     SkeletonRows,
     StatusPill,

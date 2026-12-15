@@ -16,6 +16,7 @@ use App\Domain\Customer\Models\Customer;
 use App\Domain\Printing\Printables\InvoicePrintable;
 use App\Domain\Printing\Services\PrintRenderer;
 use App\Domain\Shared\Enums\InvoiceDirection;
+use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -111,6 +112,23 @@ class BillingController extends ApiController
         return $sheet->download($invoices);
     }
 
+    public function downloadCutoff(Request $request, BillingSheet $sheet): Response
+    {
+        $data = $request->validate(['cutoff' => ['required', 'date_format:Y-m-d']]);
+        $cutoff = BillingCutoff::forDate(Carbon::parse($data['cutoff'], BillingCutoff::TIMEZONE));
+        $invoices = BillingCutoff::receivables($cutoff)
+            ->where('status', '!=', StatusValue::Cancelled->value)
+            ->with('trip.deliveryLog')
+            ->orderBy('id')
+            ->get();
+
+        abort_if($invoices->isEmpty(), 404, 'There are no active trip invoices for this cutoff.');
+
+        $filename = "billing-cutoff-{$cutoff['start']}-to-{$cutoff['end']}.pdf";
+
+        return $sheet->document($sheet->html($invoices))->download($filename);
+    }
+
     public function export(Request $request): StreamedResponse
     {
         $invoices = $this->billing->all($this->filters($request));
@@ -129,6 +147,7 @@ class BillingController extends ApiController
                 'Net', 'VAT', 'Total', 'Withholding', 'Due to us', 'Paid', 'Balance',
                 'VAT treatment', 'Paid on',
                 'Cutoff start', 'Cutoff end', 'Billing from', 'Billing through', 'Recommended payment date', 'Trip billing status',
+                'KFuel remarks',
             ]);
 
             foreach ($invoices as $invoice) {
@@ -161,6 +180,7 @@ class BillingController extends ApiController
                     $cutoff['billing_to'] ?? null,
                     $cutoff['payment_target'] ?? null,
                     $invoice->tripBillingStatus(),
+                    $invoice->trip?->deliveryLog?->fuel_paid_by_owner ? 'Paid by owner' : '',
                 ]);
             }
 

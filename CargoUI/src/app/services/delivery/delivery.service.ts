@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { ApiService } from '../shared/api.service';
-import { DeliveryFuelPayload, DeliveryLog, DeliveryReport } from '../../models/delivery/delivery.model';
+import { DeliveryFuelEntry, DeliveryFuelPayload, DeliveryLog, DeliveryReport } from '../../models/delivery/delivery.model';
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 
 @Injectable({ providedIn: 'root' })
@@ -17,8 +17,19 @@ export class DeliveryService {
     return this.api.get<DeliveryLog>(`delivery-logs/${id}`);
   }
 
-  encodeFuel(id: string, payload: DeliveryFuelPayload): Observable<DeliveryLog> {
-    return this.api.patch<DeliveryLog>(`delivery-logs/${id}/fuel`, payload);
+  fuelHistory(id: string): Observable<DeliveryFuelEntry[]> {
+    return this.api.get<DeliveryFuelEntry[]>(`delivery-logs/${id}/fuel-entries`);
+  }
+
+  saveFuelEntry(id: string, payload: DeliveryFuelPayload, entry: DeliveryFuelEntry | null): Observable<DeliveryLog> {
+    const path = `delivery-logs/${id}/fuel-entries`;
+    return entry === null
+      ? this.api.post<DeliveryLog>(path, payload)
+      : this.api.patch<DeliveryLog>(`${path}/${entry.id ?? 'legacy'}`, payload);
+  }
+
+  recordOdometer(id: string, reading: number | null): Observable<DeliveryLog> {
+    return this.api.patch<DeliveryLog>(`delivery-logs/${id}/odometer`, { end_odometer_km: reading });
   }
 
   report(): Observable<DeliveryReport> {

@@ -7,6 +7,7 @@ import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 
 type Portal = 'shareholders' | 'marketing';
+type AccessSetting = Portal | 'cash_flow_account_link';
 type PortalOverrides = Record<Portal, boolean | null>;
 
 interface Account {
@@ -14,8 +15,8 @@ interface Account {
   name: string;
   email: string;
   role: string;
-  access: Record<Portal, boolean>;
-  overrides: PortalOverrides;
+  access: Record<AccessSetting, boolean>;
+  overrides: Record<AccessSetting, boolean | null>;
 }
 
 @Component({
@@ -31,7 +32,10 @@ export class PortalAccessPage {
   protected readonly accounts = signal<Account[] | null>(null);
   protected readonly search = signal('');
   protected readonly selected = signal<Account | null>(null);
-  protected readonly overrides = signal<PortalOverrides>({ shareholders: null, marketing: null });
+  protected readonly overrides = signal<PortalOverrides>({
+    shareholders: null,
+    marketing: null,
+  });
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
@@ -59,14 +63,20 @@ export class PortalAccessPage {
     this.busy.set(true);
     this.error.set('');
     this.api.get<Account[]>('access/portals').pipe(finalize(() => this.busy.set(false))).subscribe({
-      next: accounts => this.accounts.set(accounts),
+      next: accounts => {
+        const selected = accounts.find(account => account.id === this.selected()?.id);
+        this.accounts.set(accounts);
+        if (selected) this.select(selected);
+        else this.selected.set(null);
+      },
       error: () => this.error.set('Could not load employee accounts.'),
     });
   }
 
   protected select(account: Account): void {
     this.selected.set(account);
-    this.overrides.set(account.overrides);
+    const { shareholders, marketing } = account.overrides;
+    this.overrides.set({ shareholders, marketing });
     this.notice.set('');
     this.error.set('');
   }
@@ -74,6 +84,30 @@ export class PortalAccessPage {
   protected setAccess(portal: Portal, value: boolean | null): void {
     this.overrides.update(current => ({ ...current, [portal]: value }));
     this.notice.set('');
+  }
+
+  protected setCashFlowEdit(enabled: boolean): void {
+    const account = this.selected();
+    if (!account || this.busy() || (enabled && !account.access.shareholders)) return;
+
+    this.busy.set(true);
+    this.error.set('');
+    this.notice.set('');
+    this.api.patch<Account>(`access/portals/${account.id}`, { cash_flow_account_link: enabled })
+      .pipe(finalize(() => this.busy.set(false)))
+      .subscribe({
+        next: updated => {
+          this.updateAccount(updated);
+          const draft = this.overrides();
+          this.overrides.set({
+            shareholders: draft.shareholders === account.overrides.shareholders ? updated.overrides.shareholders : draft.shareholders,
+            marketing: draft.marketing === account.overrides.marketing ? updated.overrides.marketing : draft.marketing,
+          });
+          this.selected.set(updated);
+          this.notice.set(enabled ? 'Cash Flow editing enabled for one save.' : 'Cash Flow editing locked.');
+        },
+        error: () => this.error.set('Could not update Cash Flow editing access. Refresh and try again.'),
+      });
   }
 
   protected save(): void {
@@ -87,7 +121,7 @@ export class PortalAccessPage {
       .pipe(finalize(() => this.busy.set(false)))
       .subscribe({
         next: updated => {
-          this.accounts.update(accounts => accounts?.map(item => item.id === updated.id ? updated : item) ?? null);
+          this.updateAccount(updated);
           this.select(updated);
           this.notice.set('Portal access saved.');
           if (updated.id === this.identity.me()?.id) {
@@ -98,5 +132,9 @@ export class PortalAccessPage {
         },
         error: () => this.error.set('Could not save portal access. Try again.'),
       });
+  }
+
+  private updateAccount(updated: Account): void {
+    this.accounts.update(accounts => accounts?.map(item => item.id === updated.id ? updated : item) ?? null);
   }
 }

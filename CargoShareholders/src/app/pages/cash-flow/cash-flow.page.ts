@@ -12,13 +12,15 @@ import { finalize } from 'rxjs';
 
 import { IdentityService } from '../../services/identity/identity.service';
 import { ApiService } from '../../services/shared/api.service';
+import { CashFlowBankAccount } from './cash-flow-bank-account';
+import { CashFlowBankAccountCard } from './cash-flow-bank-account-card';
 import { CashReport } from './cash-report';
 import { CashReportPanel } from './cash-report-panel';
 
 @Component({
   selector: 'app-cash-flow',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CashReportPanel, RouterLink],
+  imports: [CashFlowBankAccountCard, CashReportPanel, RouterLink],
   templateUrl: './cash-flow.page.html',
   styleUrl: '../../shared/report-controls.css',
 })
@@ -38,6 +40,8 @@ export class CashFlowPage {
   );
   protected readonly canPublish = computed(() => this.identity.can('company.manage'));
   protected readonly report = signal<CashReport | null>(null);
+  protected readonly cashFlowAccount = signal<CashFlowBankAccount | null>(null);
+  protected readonly canEditCashFlowAccount = signal(false);
   protected readonly loading = signal(false);
   protected readonly loadFailed = signal(false);
 
@@ -49,13 +53,21 @@ export class CashFlowPage {
     this.loadFailed.set(false);
     this.loading.set(true);
     this.api
-      .get<{ report: CashReport | null }>('shareholders/cash-report')
+      .get<{
+        report: CashReport | null;
+        cash_flow_account: CashFlowBankAccount | null;
+        can_edit_cash_flow_account: boolean;
+      }>('shareholders/cash-report')
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
       .subscribe({
-        next: ({ report }) => this.report.set(report),
+        next: ({ report, cash_flow_account, can_edit_cash_flow_account }) => {
+          this.report.set(report);
+          this.cashFlowAccount.set(cash_flow_account ?? null);
+          this.canEditCashFlowAccount.set(can_edit_cash_flow_account === true);
+        },
         error: () => this.loadFailed.set(true),
       });
   }

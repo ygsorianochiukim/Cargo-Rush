@@ -13,6 +13,7 @@ use Database\Seeders\AssetCategorySeeder;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Str;
 
 beforeEach(function (): void {
     $this->seed(PermissionSeeder::class);
@@ -357,18 +358,47 @@ describe('the register', function (): void {
         ($this->register)(['name' => 'Floor jack', 'tag' => 'TL-01']);
 
         ($this->turnover)($laptop['id'], ['to_employee_id' => $this->liza->id, 'turned_over_on' => '2026-09-10']);
+        ($this->turnover)($laptop['id'], ['to_employee_id' => null, 'turned_over_on' => '2026-09-10']);
 
-        $all = $this->actingAs($this->admin)->getJson('/api/v1/assets/turnovers')->assertOk()->json('data');
+        $all = $this->actingAs($this->admin)->getJson('/api/v1/assets/turnovers')->assertOk();
         $september = $this->actingAs($this->admin)
-            ->getJson('/api/v1/assets/turnovers?from=2026-09-01&to=2026-09-30')->json('data');
+            ->getJson('/api/v1/assets/turnovers?from=2026-09-01&to=2026-09-30')->assertOk();
         $liza = $this->actingAs($this->admin)
-            ->getJson("/api/v1/assets/turnovers?employee_id={$this->liza->id}")->json('data');
+            ->getJson("/api/v1/assets/turnovers?employee_id={$this->liza->id}")->assertOk();
 
-        expect($all)->toHaveCount(2)
-            ->and($september)->toHaveCount(1)
-            ->and($september[0]['asset_tag'])->toBe('IT-0001')
-            ->and($september[0]['from_name'])->toBe('Marco Reyes')
-            ->and($liza)->toHaveCount(1);
+        $march = ['date' => '2026-03-01', 'issued' => 1, 'transferred' => 0, 'returned' => 0];
+        $septemberDay = ['date' => '2026-09-10', 'issued' => 0, 'transferred' => 1, 'returned' => 1];
+
+        $all->assertJsonCount(3, 'data')->assertJsonPath('meta.activity', [$march, $septemberDay]);
+        $september->assertJsonCount(2, 'data')->assertJsonPath('meta.activity', [$septemberDay]);
+        expect(array_column($september->json('data'), 'from_name'))
+            ->toEqualCanonicalizing(['Liza Santos', 'Marco Reyes']);
+        expect(array_unique(array_column($september->json('data'), 'asset_tag')))->toBe(['IT-0001']);
+        $liza->assertJsonCount(2, 'data')->assertJsonPath('meta.activity', [$septemberDay]);
+    });
+
+    it('counts asset movements beyond the history table limit', function (): void {
+        $asset = ($this->register)()->assertCreated()->json('data');
+        $rows = array_map(fn (int $index) => [
+            'id' => strtolower((string) Str::ulid()),
+            'company_id' => $this->company->id,
+            'asset_id' => $asset['id'],
+            'from_employee_id' => $index % 2 === 0 ? $this->marco->id : null,
+            'to_employee_id' => $index % 2 === 0 ? null : $this->marco->id,
+            'turned_over_on' => '2026-09-10',
+            'status' => $index % 2 === 0 ? 'available' : 'assigned',
+        ], range(1, 501));
+
+        foreach (array_chunk($rows, 100) as $chunk) {
+            AssetTurnover::insert($chunk);
+        }
+
+        $this->actingAs($this->admin)->getJson('/api/v1/assets/turnovers')
+            ->assertOk()
+            ->assertJsonCount(500, 'data')
+            ->assertJsonPath('meta.activity', [
+                ['date' => '2026-09-10', 'issued' => 251, 'transferred' => 0, 'returned' => 250],
+            ]);
     });
 
     it('puts the screens in their own Custodian group', function (): void {

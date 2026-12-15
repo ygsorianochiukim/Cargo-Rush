@@ -12,6 +12,7 @@ use App\Domain\Payroll\Models\PayRunLineTrip;
 use App\Domain\Payroll\Support\MonthlyShare;
 use App\Domain\Payroll\Support\PayPeriod;
 use App\Domain\Payroll\Support\PayrollCalendar;
+use App\Domain\Payroll\Support\PayrollDeductionSettings;
 use App\Domain\Shared\Enums\CrewEmployment;
 use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\PayBasis;
@@ -31,6 +32,8 @@ class CrewPayReportService
         private readonly HiredOutCrew $hiredOut,
         private readonly TripPayService $tripPay,
         private readonly Tenant $tenant,
+        private readonly StoreCreditService $storeCredit,
+        private readonly PayrollDebtRecovery $debtRecovery,
     ) {}
 
     /** @return list<array<string, mixed>> */
@@ -163,13 +166,23 @@ class CrewPayReportService
         }
         $byId = $trips->keyBy('id')->toBase();
         $spans = $this->hiredOut->spansFor($driverIds, $period->start, $period->end);
+        $martConversion = PayrollDeductionSettings::for($this->tenant->company())['mart_loan_term'] !== null;
         $run = $this->crewRunQuery($period->start, $period->end)
             ->whereDate('period_start', $period->start->toDateString())
             ->whereDate('period_end', $period->end->toDateString())
-            ->with('lines')->first();
+            ->with('lines.martLoanTransition')
+            ->when($martConversion, fn ($query) => $query->with('lines.components'))
+            ->first();
         $lines = $run?->lines->keyBy('employee_id') ?? collect();
+        $withoutPayroll = array_values(array_diff($people->modelKeys(), $lines->keys()->all()));
+        $scheduledDebt = $withoutPayroll === [] ? collect() : $this->debtRecovery->due(
+            $run ?? new PayRun(['scope' => PayrollScope::Crew->value, 'period_end' => $period->end]),
+            $withoutPayroll,
+        );
+        $outstanding = $this->storeCredit->balances($people->modelKeys());
+        $cutoffBalances = $this->storeCredit->available($people->modelKeys(), $period->end->toDateString(), reservations: false);
 
-        return $people->map(function (Employee $employee) use ($period, $byCrew, $paid, $history, $byId, $spans, $run, $lines, $driversOnly): ?array {
+        return $people->map(function (Employee $employee) use ($period, $byCrew, $paid, $history, $byId, $spans, $run, $lines, $driversOnly, $outstanding, $cutoffBalances, $martConversion, $scheduledDebt): ?array {
             $driverId = $employee->driver_id;
             $linked = $paid[$employee->getKey()] ?? [];
             $contract = $employee->contractOn($period->end);
@@ -181,6 +194,7 @@ class CrewPayReportService
                 ->when($driversOnly, fn (Collection $rows) => $rows->where('seat', 'driver'))
                 ->sortBy([['on', 'asc'], ['reference', 'asc']])->values();
             $line = $lines->get($employee->getKey());
+            $cutoffBalance = $cutoffBalances[$employee->id] ?? 0;
 
             if (($employee->trashed() || $employee->driver->trashed()) && $rows->isEmpty() && $line === null) {
                 return null;
@@ -196,6 +210,17 @@ class CrewPayReportService
                 'trips' => $rows->all(),
                 'recorded_cents' => $rows->whereNotNull('salary_cents')->isEmpty() ? null : (int) $rows->sum('salary_cents'),
                 'trip_pay_cents' => $basis === PayBasis::PerTrip ? (int) $rows->sum('pay_cents') : null,
+                'scheduled_debt_due_cents' => $scheduledDebt->get($employee->id)?->sum(
+                    fn ($deduction): int => $deduction->amount_cents - (int) $deduction->collected_cents,
+                ) ?? 0,
+                'mart' => [
+                    'cutoff_balance_cents' => $cutoffBalance,
+                    'later_balance_cents' => max(0, ($outstanding[$employee->id] ?? 0) - $cutoffBalance),
+                    'deduction_cents' => $line?->store_deduction_cents ?? 0,
+                    'pending_transfer_cents' => $martConversion && $run?->isDraft()
+                        ? ($line?->pendingMartTransferCents($cutoffBalance) ?? 0) : 0,
+                    'transferred_cents' => $line?->martLoanTransition?->principal_cents ?? 0,
+                ],
                 'run' => $line === null ? null : [
                     'reference' => $run->reference, 'status' => $run->status, 'net_cents' => $line->net_cents,
                 ],

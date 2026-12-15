@@ -127,7 +127,15 @@ export interface CrewCutoffSalary {
   trips: CrewPayTripRow[];
   recorded_cents: number | null;
   trip_pay_cents: number | null;
+  scheduled_debt_due_cents?: number;
   run: { reference: string; status: PayRunStatus; net_cents: number } | null;
+  mart?: {
+    cutoff_balance_cents: number;
+    later_balance_cents: number;
+    deduction_cents: number;
+    pending_transfer_cents: number;
+    transferred_cents: number;
+  };
 }
 
 export interface PayRunStatutory {
@@ -191,6 +199,10 @@ export interface PayRunLine {
   employer_contributions_cents: number;
   other_deductions_cents: number;
   store_deduction_cents: number;
+  debt_carried_forward_cents?: number;
+  mart_pending_transfer_cents?: number;
+  mart_transferred_cents?: number;
+  debt_limit_exceeded?: boolean;
   store_outstanding_cents?: number | null;
   store_carry_forward_cents?: number | null;
   deduction_note: string | null;
@@ -205,7 +217,7 @@ export interface PayRunLine {
 export interface StoreCredit {
   id: string;
   employee_id: string;
-  kind: 'charge' | 'payment';
+  kind: 'charge' | 'payment' | 'loan_transfer';
   kind_label: string;
   sign: number;
   amount_cents: number;
@@ -214,6 +226,7 @@ export interface StoreCredit {
   outlet: string | null;
   charged_on: string;
   pay_run_line_id: string | null;
+  mart_loan_transition_id?: string | null;
   from_payroll: boolean;
   from_emart?: boolean;
   emart_receipt?: {
@@ -236,6 +249,36 @@ export interface StoreCreditEmployee {
 export interface StoreCreditState {
   rows: StoreCredit[];
   balance_cents: number;
+  mart_loan_term?: number | null;
+  debt_transactions?: PayrollDebtTransaction[];
+  mart_loan_transitions?: MartLoanTransition[];
+}
+
+export interface PayrollDebtTransaction {
+  id: string;
+  kind: 'loan' | 'cash_advance';
+  amount_cents: number;
+  period_end: string;
+  note: string | null;
+  loan_interest_cents: number | null;
+  payroll_status: string | null;
+  payroll_reference: string | null;
+  collected_cents?: number;
+}
+
+export interface MartLoanTransition {
+  id: string;
+  created_at: string;
+  recorded_by: string | null;
+  source_reference: string;
+  cutoff_end: string;
+  principal_cents: number;
+  deduction_limit_cents: number;
+  scheduled_debt_cents: number;
+  loan_term: number;
+  loan_rate_bp: number;
+  first_cutoff_end: string;
+  total_repayment_cents: number;
 }
 
 export interface StoreCreditPayload {
@@ -256,6 +299,8 @@ export interface PayslipComponent {
   taxable: boolean;
   amount_cents: number;
   added_by_hand: boolean;
+  scheduled_debt?: boolean;
+  cutoff_deduction_id?: string | null;
 }
 
 export interface PayRun extends Timestamped {
@@ -300,6 +345,7 @@ export interface PayRun extends Timestamped {
   can_edit: boolean;
   can_approve: boolean;
   can_pay: boolean;
+  mart_conversion_enabled?: boolean;
 
   notes: string | null;
 
@@ -345,6 +391,7 @@ export interface PayrollDeductionSettings {
   loan_rates: { term: number; rate_bp: number }[];
   cash_advance_max_amount_cents: number;
   apply_crew_cash_advances: boolean;
+  mart_loan_term?: number | null;
 }
 
 export interface CrewCutoffDeduction {

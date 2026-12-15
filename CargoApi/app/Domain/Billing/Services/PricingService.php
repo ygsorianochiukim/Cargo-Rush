@@ -134,7 +134,8 @@ class PricingService
         }
 
         $card = $bracket->priceFor($cardKm, $weightKg);
-        $dieselCents ??= $this->fuel->currentPriceCents();
+        $currentDiesel = $dieselCents === null ? $this->fuel->currentPrice() : null;
+        $dieselCents ??= $currentDiesel?->price_per_litre_cents;
         $fuel = $this->fuel->surchargeFor($bracket, $card, $zone, $dieselCents);
         $step = (int) $bracket->diesel_step_cents;
         $cbm = $bracket->truck_size_id === null ? $this->scaledCbm($truckSizeId) : null;
@@ -174,6 +175,7 @@ class PricingService
             driverSalaryCents: $bracket->driver_salary_cents,
             helperSalaryCents: $bracket->helper_salary_cents,
             allowanceCents: $bracket->allowance_cents,
+            dieselEffectiveOn: $currentDiesel?->effective_on?->toDateString(),
         );
     }
 

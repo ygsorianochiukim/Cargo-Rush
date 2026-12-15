@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Accounting\Models;
 
+use App\Domain\Delivery\Models\DeliveryFuelEntry;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Finance\Models\Expense;
 use App\Domain\Fuel\Models\FuelRecord;
@@ -45,6 +46,11 @@ class PaymentSource extends Model
         return $this->hasMany(DeliveryLog::class);
     }
 
+    public function deliveryFuelEntries(): HasMany
+    {
+        return $this->hasMany(DeliveryFuelEntry::class);
+    }
+
     public function label(): string
     {
         return $this->last_four ? $this->name.' ···· '.$this->last_four : $this->name;
@@ -54,7 +60,8 @@ class PaymentSource extends Model
     {
         return $this->expenses()->withTrashed()->exists()
             || $this->fuelRecords()->withTrashed()->exists()
-            || $this->deliveryLogs()->withTrashed()->exists();
+            || $this->deliveryLogs()->withTrashed()->exists()
+            || $this->deliveryFuelEntries()->exists();
     }
 
     public function scopeActive(Builder $query): Builder

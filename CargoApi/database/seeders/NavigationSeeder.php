@@ -81,6 +81,9 @@ class NavigationSeeder extends Seeder
             ['automation', 'Automation Dashboard', 'gauge', '/automation', 1300, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],
             ['developer-tickets', 'Reported Issues', 'inbox', '/developer-tickets', 1310, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],
 
+            ['budget-requisitions', 'Budget Requests', 'wallet', '/budget-requisitions', 1400, false, true, 'Treasury', 'finance.view', null],
+            ['budget-approvals', 'Budget Approvals', 'clipboard', '/budget-approvals', 1410, false, true, 'Treasury', Permission::BUDGET_APPROVE, null],
+
             ['cargo', 'Cargo', 'shipments', '/cargo', 1100, true, false, 'Driver', 'delivery.view', null],
             ['tracking', 'Tracking', 'map-pin', '/tracking', 1110, true, false, 'Driver', 'gps.write', null],
             ['inspect', 'Inspect', 'clipboard', '/inspect', 1120, true, false, 'Driver', 'inspection.write', null],

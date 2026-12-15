@@ -11,6 +11,9 @@ it('opens the existing store tab from the balance list with read-only payroll ac
   const forEmployee = vi.fn(() => of({
     balance_cents: 2460,
     rows: [{ id: 'row-1', kind: 'charge', description: 'eMart purchase', amount_cents: 2460 }],
+    debt_transactions: [{ id: 'advance-1', kind: 'cash_advance', amount_cents: 20000, payroll_status: 'paid', payroll_reference: 'PAY-01' }],
+    mart_loan_transitions: [{ id: 'transition-1', principal_cents: 12500, loan_term: 2, loan_rate_bp: 150,
+      source_reference: 'PAY-02', first_cutoff_end: '2026-09-30', total_repayment_cents: 12782 }],
   }));
   const employees = vi.fn(() => of({
     data: [{ id: 'employee-1', employee_no: 'EMP-001', full_name: 'Test Employee', balance_cents: 2460 }],
@@ -40,6 +43,17 @@ it('opens the existing store tab from the balance list with read-only payroll ac
   expect(ledger.querySelector('form')).toBeNull();
   expect(ledger.querySelector('[aria-label="Remove line"]')).toBeNull();
   expect(ledger.textContent).not.toContain('Add existing balance');
+
+  const openHistory = (label: string) => {
+    [...ledger.querySelectorAll('button')].find((button) => button.textContent?.trim() === label)!.click();
+    fixture.detectChanges();
+  };
+  openHistory('Loans & cash advances');
+  expect(ledger.textContent).toContain('PAY-01');
+  expect(ledger.textContent).not.toContain('eMart purchase');
+  openHistory('Transition history');
+  expect(ledger.textContent).toContain('₱125.00 transferred from Mart Utang to loan');
+  expect(ledger.textContent).toContain('2 cutoffs at 1.5% per cutoff');
 });
 
 it('adds an existing balance using only the amount and refreshes the ledger total', async () => {
