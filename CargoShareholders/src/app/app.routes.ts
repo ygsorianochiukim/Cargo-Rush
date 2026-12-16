@@ -48,6 +48,13 @@ export const routes: Routes = [
           import('./pages/financial-statistics/financial-statistics.page').then((page) => page.FinancialStatisticsPage),
       },
       {
+        path: 'quarterly-summary',
+        title: 'Quarterly Summary · Cargo Rush',
+        data: { title: 'Quarterly Summary' },
+        loadComponent: () =>
+          import('./pages/quarterly-summary/quarterly-summary.page').then((page) => page.QuarterlySummaryPage),
+      },
+      {
         path: 'cash-flow',
         title: 'Cash Flow · Cargo Rush',
         data: { title: 'Cash Flow' },

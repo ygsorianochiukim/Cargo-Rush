@@ -45,6 +45,10 @@ export class FinanceService {
     return this.api.post<BudgetRequisition>(`finance/budget-requisitions/${id}/decision`, { status, note });
   }
 
+  budgetDiscordLink(): Observable<{ code: string }> {
+    return this.api.post<{ code: string }>('finance/budget-requisitions/discord-link', {});
+  }
+
   trucks(): Observable<Truck[]> {
     return this.api.get<Truck[]>('finance/trucks');
   }

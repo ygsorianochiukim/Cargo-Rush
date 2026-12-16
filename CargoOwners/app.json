@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Cargo Rush Owners",
+    "slug": "cargo-owners",
+    "version": "1.0.0",
+    "platforms": ["ios", "android"],
+    "orientation": "portrait",
+    "icon": "./assets/logo-mark.png",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true }
+  }
+}

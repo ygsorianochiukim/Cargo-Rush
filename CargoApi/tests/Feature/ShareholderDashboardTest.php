@@ -92,6 +92,28 @@ it('reads posted accounts for the selected and prior periods and uses Manila dat
     $this->getJson($this->dashboardPath.'?from=2026-06-01&to=2026-06-09')->assertUnprocessable();
     $this->getJson($this->dashboardPath.'?from=2026-06-08&to=2026-06-01')->assertUnprocessable();
 
+    $this->getJson($this->dashboardPath.'?cutoff=2026-06-08')->assertOk()
+        ->assertJsonPath('data.cutoff', ['from' => '2026-06-06', 'to' => '2026-06-08'])
+        ->assertJsonPath('data.recent_cutoffs.0.from', '2026-06-06')
+        ->assertJsonPath('data.previous.range', ['from' => '2026-05-26', 'to' => '2026-06-05'])
+        ->assertJsonPath('data.income.revenue.total_cents', 100_000)
+        ->assertJsonPath('data.income.expenses.total_cents', 50_000)
+        ->assertJsonPath('data.income.net_income_cents', 50_000);
+    $this->getJson($this->dashboardPath.'?cutoff=2026-06-09')->assertUnprocessable();
+    $this->getJson($this->dashboardPath.'?cutoff=2026-06-08&from=2026-06-01&to=2026-06-08')->assertUnprocessable();
+
+    $quarterly = '/api/v1/shareholders/quarterly-summary';
+    $this->getJson($quarterly)->assertOk()->assertJsonPath('data.year', 2026)
+        ->assertJsonCount(2, 'data.quarters')
+        ->assertJsonPath('data.quarters.0.in_progress', false)
+        ->assertJsonPath('data.quarters.1', [
+            'quarter' => 2, 'range' => ['from' => '2026-04-01', 'to' => '2026-06-08'], 'in_progress' => true,
+            'revenue_cents' => 120_000, 'expenses_cents' => 60_000, 'receivables_cents' => 0, 'net_income_cents' => 60_000,
+        ]);
+    $this->getJson($quarterly.'?year=2025')->assertOk()->assertJsonCount(4, 'data.quarters')
+        ->assertJsonPath('data.quarters.3.range.to', '2025-12-31');
+    $this->getJson($quarterly.'?year=2027')->assertUnprocessable();
+
     $other = $this->makeCompany('Other operator');
     $otherManager = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
     $this->actingAs($otherManager)->getJson($this->dashboardPath)
@@ -119,6 +141,7 @@ it('restricts register edits to company managers and rejects stale updates', fun
     $this->actingAs($driver)->getJson($this->dashboardPath)->assertForbidden();
     $this->getJson($this->activityPath)->assertForbidden();
     $this->getJson($this->statisticsPath)->assertForbidden();
+    $this->getJson('/api/v1/shareholders/quarterly-summary')->assertForbidden();
 
     $other = $this->makeCompany('Other operator');
     $otherManager = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
@@ -266,11 +289,11 @@ it('updates shareholder balances from company finance records without exposing c
 
     $invoice(['currency' => 'USD', 'amount_cents' => 25_000]);
     $this->actingAs($this->shareholder)->getJson($this->dashboardPath)->assertOk()
-        ->assertJsonPath('data.receivables_cents', $customerDue - 30_000)
+        ->assertJsonPath('data.receivables_cents', 0)
         ->assertJsonPath('data.previous.receivables_cents', $customerDue)
         ->assertDontSee('Private customer account');
     $this->getJson($this->dashboardPath.'?from=2026-06-01&to=2026-06-07')->assertOk()
-        ->assertJsonPath('data.receivables_cents', $customerDue);
+        ->assertJsonPath('data.receivables_cents', 0);
 
     $cutoffInvoice = $invoice(['issued_at' => '2026-06-03', 'due_at' => '2026-06-06']);
     $invoice(['issued_at' => '2026-06-03', 'currency' => 'USD']);
@@ -280,6 +303,11 @@ it('updates shareholder balances from company finance records without exposing c
         ->assertJsonPath('data.records.0.key', 'invoice:'.$cutoffInvoice)
         ->assertJsonPath('data.records.0.amount_cents', Invoice::findOrFail($cutoffInvoice)->dueCents())
         ->assertJsonPath('data.records.0.status', 'Overdue');
+    $cutoffDue = Invoice::findOrFail($cutoffInvoice)->dueCents();
+    $this->getJson($this->dashboardPath.'?from=2026-06-01&to=2026-06-07')->assertOk()
+        ->assertJsonPath('data.receivables_cents', $cutoffDue);
+    $this->getJson('/api/v1/shareholders/quarterly-summary')->assertOk()
+        ->assertJsonPath('data.quarters.1.receivables_cents', $customerDue + $cutoffDue - 50_000);
 
     $other = $this->makeCompany('Another company');
     $otherOwner = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));

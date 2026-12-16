@@ -81,6 +81,24 @@ export class BudgetRequisitionsPage {
   protected readonly busy = signal(false);
   protected readonly formError = signal<string | null>(null);
   protected readonly feedback = signal<{ message: string; error?: boolean } | null>(null);
+  protected readonly discordCode = signal<string | null>(null);
+
+  protected linkDiscord(): void {
+    if (this.view !== 'approvals' || !this.canAccess() || this.busy()) return;
+
+    this.busy.set(true);
+    this.discordCode.set(null);
+    this.feedback.set(null);
+    this.finance.budgetDiscordLink().pipe(
+      takeUntilDestroyed(this.destroy),
+      finalize(() => this.busy.set(false)),
+    ).subscribe({
+      next: ({ code }) => this.discordCode.set(code),
+      error: (error: HttpErrorResponse) => {
+        this.feedback.set({ message: this.message(error, 'Could not create a Discord link code.'), error: true });
+      },
+    });
+  }
 
   protected filter(status: string): void {
     this.query.update((query) => ({ ...query, status, page: 1 }));

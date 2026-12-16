@@ -1,0 +1,91 @@
+<app-card heading="Quarterly financial results">
+  @if (report(); as result) {
+    <form class="mb-4 flex flex-wrap items-end gap-3" (ngSubmit)="applyYear()" ngNativeValidate>
+      <label class="grid gap-1 text-sm font-medium">
+        Year
+        <input
+          class="report-input w-28"
+          type="number"
+          name="year"
+          min="1900"
+          [max]="result.current_year"
+          step="1"
+          required
+          [(ngModel)]="year"
+          [disabled]="loading()"
+        />
+      </label>
+      <button type="submit" class="report-button report-primary" [disabled]="loading()">
+        View year
+      </button>
+    </form>
+  }
+  @if (loading()) {
+    <p role="status" class="mb-3 text-sm">Loading quarterly results…</p>
+  }
+  @if (loadFailed()) {
+    <div role="alert" class="mb-3 flex flex-wrap items-center gap-3 text-sm">
+      <p>The quarterly summary could not be loaded.</p>
+      <button type="button" class="report-button" (click)="retry()">Try again</button>
+    </div>
+  }
+  @if (report(); as result) {
+    <div class="overflow-x-auto">
+      <table class="w-full border-collapse text-sm" [attr.aria-busy]="loading()">
+        <caption class="pb-2 text-left text-cr-ink-muted">
+          {{
+            result.year
+          }}
+          · Philippine pesos (PHP)
+        </caption>
+        <thead class="border-y border-cr-line text-left">
+          <tr>
+            <th scope="col" class="p-3">Quarter</th>
+            <th scope="col" class="p-3">Date range</th>
+            <th scope="col" class="p-3 text-right">Revenue</th>
+            <th scope="col" class="p-3 text-right">Expenses</th>
+            <th scope="col" class="p-3 text-right">Receivables</th>
+            <th scope="col" class="p-3 text-right">Net income</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-cr-line">
+          @for (row of result.quarters; track row.quarter) {
+            <tr>
+              <th scope="row" class="whitespace-nowrap p-3 text-left">
+                <a
+                  routerLink="/shareholder"
+                  [queryParams]="row.range"
+                  class="text-cr-blue underline underline-offset-2"
+                  >Q{{ row.quarter }} {{ result.year }}</a
+                >
+                @if (row.in_progress) {
+                  <span class="block text-xs font-normal text-cr-ink-muted">To date</span>
+                }
+              </th>
+              <td class="min-w-36 p-3">
+                {{ row.range.from + 'T00:00:00Z' | date: 'MMM d' : 'UTC' }} –
+                {{ row.range.to + 'T00:00:00Z' | date: 'MMM d' : 'UTC' }}
+              </td>
+              <td class="cr-num p-3 text-right">
+                {{ row.revenue_cents / 100 | currency: 'PHP' : '₱' }}
+              </td>
+              <td class="cr-num p-3 text-right">
+                {{ row.expenses_cents / 100 | currency: 'PHP' : '₱' }}
+              </td>
+              <td class="cr-num p-3 text-right">
+                {{ row.receivables_cents / 100 | currency: 'PHP' : '₱' }}
+              </td>
+              <td class="cr-num p-3 text-right" [class.text-cr-red]="row.net_income_cents < 0">
+                {{ row.net_income_cents / 100 | currency: 'PHP' : '₱' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-3 text-xs text-cr-ink-muted">
+      Receivables shows what was still unpaid at the end of each date range on invoices issued
+      during that range.
+    </p>
+  }
+</app-card>

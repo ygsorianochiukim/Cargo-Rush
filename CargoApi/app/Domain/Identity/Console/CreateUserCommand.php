@@ -11,6 +11,7 @@ use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
+use App\Domain\Trucker\Models\Trucker;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -27,10 +28,11 @@ class CreateUserCommand extends Command
         {--company= : Company name, code or id}
         {--name= : Full name}
         {--email= : Email address}
-        {--role= : administrator, dispatcher, accountant, driver or customer}
+        {--role= : administrator, dispatcher, accountant, driver, customer or trucker}
         {--licence= : Licence number (drivers only)}
         {--licence-expiry= : Licence expiry, YYYY-MM-DD (drivers only)}
-        {--customer= : Customer name or id (customers only)}';
+        {--customer= : Customer name or id (customers only)}
+        {--owner= : Existing truck owner ID (trucker accounts only)}';
 
     protected $description = 'Create a Cargo Rush account';
 
@@ -80,6 +82,14 @@ class CreateUserCommand extends Command
             return self::FAILURE;
         }
 
+        $roleEnum = Role::from($role);
+        $ownerId = $this->option('owner');
+        if ($ownerId !== null && ($roleEnum !== Role::Trucker || $ownerId === '')) {
+            $this->error('Use --owner with a truck owner ID and --role=trucker.');
+
+            return self::FAILURE;
+        }
+
         $secret = password('Password', required: true);
 
         $confirmation = password('Confirm password', required: true);
@@ -103,8 +113,6 @@ class CreateUserCommand extends Command
             return self::FAILURE;
         }
 
-        $roleEnum = Role::from($role);
-
         $customerId = null;
 
         if ($roleEnum === Role::Customer) {
@@ -115,7 +123,13 @@ class CreateUserCommand extends Command
             }
         }
 
-        $user = DB::transaction(function () use ($name, $email, $secret, $roleEnum, $customerId): User {
+        $user = DB::transaction(function () use ($name, $email, $secret, $roleEnum, $customerId, $ownerId): ?User {
+            $owner = $ownerId === null ? null : Trucker::query()->whereKey($ownerId)
+                ->whereNull('user_id')->where('status', StatusValue::Active->value)->lockForUpdate()->first();
+            if ($ownerId !== null && $owner === null) {
+                return null;
+            }
+
             $user = User::create([
                 'name' => $name,
                 'email' => $email,
@@ -127,9 +141,16 @@ class CreateUserCommand extends Command
             if ($roleEnum === Role::Driver) {
                 $this->driverFor($user);
             }
+            $owner?->update(['user_id' => $user->getKey()]);
 
             return $user;
         });
+
+        if ($user === null) {
+            $this->error('Choose an active truck owner in this company who does not already have a login.');
+
+            return self::FAILURE;
+        }
 
         $this->info("Created {$user->name} <{$user->email}> as {$roleEnum->label()} at {$company->name}.");
 

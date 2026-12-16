@@ -43,6 +43,12 @@ Set a dedicated private **HR assistant channel** in the Automation Dashboard. Gi
 
 Under **Benefits → Payroll cutoff**, set any planned pay date overrides and enable **Prepare Office and Crew payroll drafts automatically**. Laravel checks daily at noon Manila time and creates drafts on their planned pay date after the cutoff has closed. Review, approval, and payment continue through the existing payroll screens.
 
+## Budget approvals
+
+Save a private text channel under **Development → Automation Dashboard → Manage Discord bots → Budget approvals channel**. Give the bot access to view the channel, send messages, embed links, and read message history. Pending budget requests appear on the bot's next check, normally within a minute.
+
+Each approver opens **Budget Approvals → Link Discord** in Cargo Rush, clicks **Link Cargo Rush** on a request in Discord, and pastes the one-time code in the dialog. The bot records **Approve** and **Decline** under the linked Cargo Rush account and updates the card when a request is decided in either app.
+
 ## Billing fuel reviews
 
 Open **Development → Automation Dashboard → Manage Discord bots**. Choose a server under **Create private Billing channel in** and save the settings. The bot needs **Manage Channels** to create **#billing**. You can also enter an existing private channel ID. Grant the billing team access to the channel and allow the uploaders in Assistant Settings.

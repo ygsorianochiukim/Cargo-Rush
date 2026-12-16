@@ -32,6 +32,7 @@ use App\Domain\DeveloperTicket\Controllers\TicketRunnerController;
 use App\Domain\DeveloperTicket\Http\BindTicketRunner;
 use App\Domain\Dispatch\Controllers\DispatchController;
 use App\Domain\Driver\Controllers\DriverController;
+use App\Domain\Finance\Controllers\BudgetDiscordController;
 use App\Domain\Finance\Controllers\BudgetRequisitionController;
 use App\Domain\Finance\Controllers\DiscordExpenseReceiptController;
 use App\Domain\Finance\Controllers\ExpenseController;
@@ -304,6 +305,8 @@ Route::prefix('v1')->group(function (): void {
 
         // The two endpoints that make the shell data-driven (section 7.2, 7.3).
         Route::get('me', MeController::class);
+        Route::get('owners/me/statement', [OwnerPayablesController::class, 'myStatement'])->middleware('permission:partner.view');
+        Route::get('owners/me/statement.pdf', [OwnerPayablesController::class, 'myStatementPdf'])->middleware('permission:partner.view');
         Route::post('me/employee-link', [EmployeeController::class, 'linkOwnAdministratorLogin'])
             ->middleware('permission:hr.manage');
         Route::get('me/driver-pay', DriverPayController::class);
@@ -327,6 +330,8 @@ Route::prefix('v1')->group(function (): void {
         Route::post('me/office-presence', OfficePresenceController::class);
 
         Route::get('shareholders/dashboard', [ShareholderDashboardController::class, 'show'])
+            ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
+        Route::get('shareholders/quarterly-summary', [ShareholderDashboardController::class, 'showQuarterlySummary'])
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::get('shareholders/financial-activity', [ShareholderDashboardController::class, 'showActivity'])
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
@@ -809,6 +814,7 @@ Route::prefix('v1')->group(function (): void {
                 });
                 Route::middleware('permission:'.Permission::BUDGET_APPROVE)->group(function (): void {
                     Route::get('approvals', [BudgetRequisitionController::class, 'approvals']);
+                    Route::post('discord-link', [BudgetDiscordController::class, 'linkCode'])->middleware('throttle:6,1');
                     Route::post('{requisition}/decision', [BudgetRequisitionController::class, 'decide'])->whereUlid('requisition');
                 });
             });
@@ -1444,6 +1450,14 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::prefix('assistant')->group(function (): void {
+            Route::prefix('budget-approvals')->controller(BudgetDiscordController::class)->group(function (): void {
+                Route::get('/', 'index');
+                Route::post('link', 'link')->middleware('throttle:30,1')->name('assistant.budget.link');
+                Route::post('{requisition}/delivered', 'delivered')->whereUlid('requisition')->name('assistant.budget.delivered');
+                Route::post('{requisition}/resolved', 'resolved')->whereUlid('requisition')->name('assistant.budget.resolved');
+                Route::post('{requisition}/decision', 'decide')->whereUlid('requisition')->middleware('throttle:60,1')
+                    ->name('assistant.budget.decide');
+            });
             Route::post('marketing/{draft}/review', MarketingDiscordReviewController::class)
                 ->whereUlid('draft')->middleware('throttle:30,1')->name('assistant.marketing.review');
             Route::post('billing-fuel/channel', [BillingFuelController::class, 'channel'])->name('assistant.billing-fuel.channel');

@@ -6,6 +6,7 @@ export type AssistantChannelField =
   | 'discord_finance_channel_id'
   | 'discord_finance_alerts_channel_id'
   | 'discord_billing_channel_id'
+  | 'discord_budget_channel_id'
   | 'discord_hr_channel_id';
 
 export interface DiscordBotConfiguration extends Record<AssistantChannelField, string | null> {
@@ -87,6 +88,7 @@ export interface AssistantDiscordStatus {
   finance_error?: string | null;
   hr_error?: string | null;
   billing_error?: string | null;
+  budget_error?: string | null;
   guilds?: { id: string; name: string }[];
   reported_at: string;
 }

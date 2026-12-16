@@ -135,8 +135,7 @@ class OwnerPayablesService
         $calendar = $this->calendar();
         $periods = $calendar->between($from, $to);
 
-        $owners = $this->fleetByOwner()
-            ->when($truckerId !== null, static fn (Collection $fleet) => $fleet->only([$truckerId]))
+        $owners = $this->fleetByOwner($truckerId)
             ->map(function (Collection $trucks) use ($from, $to, $calendar): ?array {
                 $owner = $trucks->first()?->ownerPartner;
 
@@ -696,12 +695,13 @@ class OwnerPayablesService
     }
 
     /** @return Collection<string, Collection<int, Vehicle>> */
-    private function fleetByOwner(): Collection
+    private function fleetByOwner(?string $truckerId = null): Collection
     {
         return Vehicle::query()
             ->withTrashed()
             ->with('ownerPartner')
             ->whereNotNull('owner_trucker_id')
+            ->when($truckerId !== null, static fn (Builder $query) => $query->where('owner_trucker_id', $truckerId))
             ->orderBy('plate')
             ->get()
             ->filter(static fn (Vehicle $vehicle): bool => $vehicle->sharesRevenue())
