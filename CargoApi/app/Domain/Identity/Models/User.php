@@ -36,7 +36,7 @@ class User extends Authenticatable
         'name', 'email', 'phone', 'password', 'role', 'customer_id', 'chooses_carrier', 'avatar_url',
     ];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'discord_budget_user_id'];
 
     protected function casts(): array
     {

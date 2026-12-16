@@ -45,19 +45,10 @@ class BudgetRequisitionController extends ApiController
             'status' => ['required', Rule::in([BudgetRequisition::APPROVED, BudgetRequisition::DECLINED])],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
-        abort_unless($requisition->allowsDecisionBy($reviewer, $decision['status']), 403, 'Another approver must decide your budget request.');
 
-        $updated = BudgetRequisition::query()->whereKey($requisition->id)->where('status', BudgetRequisition::PENDING)
-            ->update([
-                'status' => $decision['status'],
-                'decision_note' => $decision['note'] ?? null,
-                'decided_by' => $reviewer->id,
-                'decided_at' => now(),
-            ]);
-
-        abort_unless($updated === 1, 409, 'This budget request has already been decided.');
-
-        return $this->item(new BudgetRequisitionResource($requisition->refresh()->load(['requester:id,name', 'reviewer:id,name'])));
+        return $this->item(new BudgetRequisitionResource(
+            $requisition->recordDecision($reviewer, $decision['status'], $decision['note'] ?? null),
+        ));
     }
 
     /** @param Builder<BudgetRequisition> $query */

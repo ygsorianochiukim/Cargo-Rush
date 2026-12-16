@@ -26,6 +26,45 @@
   }
 
   @if (dashboard(); as report) {
+    <div class="portal-surface flex flex-wrap items-end gap-3 px-4 py-3">
+      <label class="grid gap-1 text-sm font-medium">
+        Recent billing cutoff
+        <select
+          class="report-input"
+          [disabled]="loading() || editing() !== null"
+          [ngModel]="report.cutoff?.from ?? ''"
+          (ngModelChange)="selectCutoff($event)"
+        >
+          <option [ngValue]="''" disabled>Select a cutoff</option>
+          @for (range of cutoffOptions(); track range.from) {
+            <option [ngValue]="range.from">
+              {{ range.from + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }} –
+              {{ range.to + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }}
+            </option>
+          }
+        </select>
+      </label>
+      <form
+        class="flex flex-wrap items-end gap-2"
+        (ngSubmit)="selectCutoff(cutoffDate.value)"
+        ngNativeValidate
+      >
+        <label class="grid gap-1 text-sm font-medium">
+          Date in any billing cutoff
+          <input
+            #cutoffDate
+            class="report-input"
+            type="date"
+            [max]="today()"
+            required
+            [disabled]="loading() || editing() !== null"
+          />
+        </label>
+        <button type="submit" class="report-button" [disabled]="loading() || editing() !== null">
+          View cutoff
+        </button>
+      </form>
+    </div>
     <app-cash-flow-bank-account-card
       [account]="report.cash_flow_account"
       [canEdit]="report.can_edit_cash_flow_account"

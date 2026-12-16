@@ -1,0 +1,29 @@
+{
+  "name": "cargo-owners",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "private": true,
+  "scripts": {
+    "start": "expo start --go --port 8084",
+    "android": "expo start --go --android --port 8084",
+    "ios": "expo start --go --ios --port 8084",
+    "typecheck": "tsc --noEmit"
+  },
+  "packageManager": "npm@11.11.0",
+  "dependencies": {
+    "expo": "~57.0.15",
+    "expo-constants": "~57.0.13",
+    "expo-crypto": "~57.0.4",
+    "expo-device": "~57.0.1",
+    "expo-file-system": "~57.0.5",
+    "expo-secure-store": "~57.0.1",
+    "expo-sharing": "~57.0.14",
+    "react": "19.2.3",
+    "react-native": "0.86.2",
+    "react-native-safe-area-context": "~5.7.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.2",
+    "typescript": "~6.0.3"
+  }
+}

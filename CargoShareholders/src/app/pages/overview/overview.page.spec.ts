@@ -15,6 +15,8 @@ describe('Shareholder overview', () => {
   const zero = { groups: [], total_cents: 0 };
   const report: ShareholderDashboard = {
     today: '2026-06-08',
+    cutoff: null,
+    recent_cutoffs: [{ from: '2026-06-06', to: '2026-06-08' }],
     receivables_cents: 37_500,
     income: {
       range: { from: '2026-06-01', to: '2026-06-08' },
@@ -102,7 +104,9 @@ describe('Shareholder overview', () => {
       card.querySelector('h2')?.textContent?.includes('Receivables'),
     );
     expect(receivablesCard?.textContent).toContain('₱375.00');
-    expect(receivablesCard?.textContent).toContain('Outstanding at period end');
+    expect(receivablesCard?.textContent).toContain(
+      'Unpaid at period end on invoices issued in the range',
+    );
     expect(receivablesCard?.getAttribute('href')).toBe(
       '/shareholder/financial-activity?from=2026-06-01&to=2026-06-08',
     );
@@ -136,6 +140,30 @@ describe('Shareholder overview', () => {
     expect(page.textContent).toContain('Jan 1, 2026');
     expect(receivablesCard?.getAttribute('href')).toBe(
       '/shareholder/financial-activity?from=2026-01-01&to=2026-06-08',
+    );
+  });
+
+  it('reloads the cards and invoice link for a selected billing cutoff', async () => {
+    const { fixture, http, page } = setup(false);
+    await fixture.whenStable();
+    const select = page.querySelector('select')!;
+    select.value = select.options[1].value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+
+    const range = report.recent_cutoffs[0];
+    http.expectOne(`${endpoint}?cutoff=2026-06-06`).flush({
+      data: {
+        ...report,
+        cutoff: range,
+        receivables_cents: 14_000,
+        income: { ...report.income, range },
+      },
+    });
+    fixture.detectChanges();
+    const card = page.querySelector('a[aria-label="View receivables for the selected cutoff"]');
+    expect(card?.textContent).toContain('₱140.00');
+    expect(card?.getAttribute('href')).toBe(
+      '/shareholder/financial-activity?from=2026-06-06&to=2026-06-08',
     );
   });
 

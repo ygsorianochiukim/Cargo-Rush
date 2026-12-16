@@ -16,7 +16,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 
 import { IdentityService } from '../../services/identity/identity.service';
@@ -26,6 +26,8 @@ import { FinancialChart } from '../../shared/financial-chart';
 import { ReportPeriodPicker, ReportRange } from '../../shared/report-period-picker';
 import { CashFlowBankAccountCard } from '../cash-flow/cash-flow-bank-account-card';
 import { ShareRegister, ShareholderDashboard, Shareholding } from './shareholder-dashboard.model';
+
+type DashboardPeriod = ReportRange | { cutoff: string };
 
 @Component({
   selector: 'app-shareholder-overview',
@@ -50,7 +52,7 @@ export class OverviewPage {
   private readonly api = inject(ApiService);
   private readonly identity = inject(IdentityService);
   private readonly destroyRef = inject(DestroyRef);
-  private lastRange?: ReportRange;
+  private lastPeriod?: DashboardPeriod;
 
   protected readonly me = this.identity.me;
   protected readonly canEdit = computed(() => this.identity.can('company.manage'));
@@ -63,6 +65,14 @@ export class OverviewPage {
     ];
   });
   protected readonly displayedRange = computed(() => this.dashboard()?.income.range ?? null);
+  protected readonly cutoffOptions = computed(() => {
+    const report = this.dashboard();
+    if (!report) return [];
+    const { cutoff, recent_cutoffs } = report;
+    return cutoff && !recent_cutoffs.some((range) => range.from === cutoff.from)
+      ? [...recent_cutoffs, cutoff]
+      : recent_cutoffs;
+  });
   protected readonly today = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
@@ -96,7 +106,7 @@ export class OverviewPage {
         opensReceivables: true,
         value: report.receivables_cents,
         previous: previous.receivables_cents,
-        detail: 'Outstanding at period end',
+        detail: 'Unpaid at period end on invoices issued in the range',
       },
       {
         label: 'Net income',
@@ -131,15 +141,22 @@ export class OverviewPage {
   );
 
   constructor() {
-    this.load();
+    const params = inject(ActivatedRoute).snapshot.queryParamMap;
+    const from = params.get('from');
+    const to = params.get('to');
+    this.load(from && to ? { from, to } : undefined);
+  }
+
+  protected selectCutoff(cutoff: string): void {
+    if (cutoff) this.load({ cutoff });
   }
 
   protected retry(): void {
-    this.load(this.lastRange);
+    this.load(this.lastPeriod);
   }
 
   protected refresh(): void {
-    this.load(this.lastRange);
+    this.load(this.lastPeriod);
   }
 
   protected editRegister(register: ShareRegister): void {
@@ -213,14 +230,14 @@ export class OverviewPage {
       });
   }
 
-  protected load(range?: ReportRange): void {
+  protected load(period?: DashboardPeriod): void {
     if (this.loading() || this.editing()) return;
-    this.lastRange = range;
+    this.lastPeriod = period;
     this.error.set('');
     this.saved.set(false);
     this.loading.set(true);
     this.api
-      .get<ShareholderDashboard>('shareholders/dashboard', range && { ...range })
+      .get<ShareholderDashboard>('shareholders/dashboard', period && { ...period })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),

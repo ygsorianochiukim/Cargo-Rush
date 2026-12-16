@@ -130,6 +130,16 @@ export class CargoClient {
     return this.fetch("assistant/payroll-alerts", { channel_id: channelId });
   }
 
+  budgetApprovals(channelId: string): Promise<unknown> {
+    return this.fetch("assistant/budget-approvals", { channel_id: channelId });
+  }
+
+  budgetApprovalAction(path: string, input: object): Promise<unknown> {
+    return this.fetch("assistant/budget-approvals/" + path, {}, {
+      method: "POST", body: JSON.stringify(input), headers: { "Content-Type": "application/json" },
+    });
+  }
+
   async markPayrollAlertDelivered(id: string, channelId: string): Promise<void> {
     await this.fetch("assistant/payroll-alerts/" + id + "/delivered", {}, {
       method: "POST", body: JSON.stringify({ channel_id: channelId }), headers: { "Content-Type": "application/json" },

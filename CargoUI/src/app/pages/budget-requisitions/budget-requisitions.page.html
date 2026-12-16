@@ -8,6 +8,20 @@
         Request budget
       </button>
     </div>
+  } @else {
+    <div class="mb-4 flex justify-end">
+      <button type="button" [disabled]="busy()"
+        class="rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-60"
+        (click)="linkDiscord()">Link Discord</button>
+    </div>
+    @if (discordCode(); as code) {
+      <div class="mb-4 rounded-control border border-cr-line bg-cr-surface p-4 text-sm" role="status">
+        <p>On a budget request in Discord, click <strong>Link Cargo Rush</strong> and paste this code. It expires in 10 minutes.</p>
+        <p class="cr-num mt-2 break-all font-semibold">{{ code }}</p>
+        <button type="button" class="mt-2 font-semibold text-cr-blue hover:underline"
+          (click)="discordCode.set(null)">Hide code</button>
+      </div>
+    }
   }
 
   @if (feedback(); as result) {

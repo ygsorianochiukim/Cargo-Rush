@@ -129,6 +129,7 @@ class AssistantController extends ApiController
             'finance_error' => ['nullable', 'string', 'max:300'],
             'hr_error' => ['nullable', 'string', 'max:300'],
             'billing_error' => ['nullable', 'string', 'max:300'],
+            'budget_error' => ['nullable', 'string', 'max:300'],
         ]);
 
         $this->assistant->reportStatus($status);

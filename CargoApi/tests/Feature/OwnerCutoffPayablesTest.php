@@ -12,9 +12,11 @@ use App\Domain\Finance\Services\OwnerBillingStatement;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Support\PayrollCalendar;
 use App\Domain\Pricing\Models\PricingZone;
+use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\VehicleArrangement;
 use App\Domain\Shared\Enums\WalletEntryKind;
+use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Models\WalletEntry;
@@ -140,6 +142,46 @@ beforeEach(function (): void {
 
     $this->cutoff = fn (array $statement, string $start): array => collect($statement['owners'][0]['cutoffs'])
         ->firstWhere('start', $start);
+});
+
+it('shows signed-in truck owners only their own cutoffs and lets them download a statement', function (): void {
+    $this->getJson('/api/v1/owners/me/statement')->assertUnauthorized();
+    app(Tenant::class)->set($this->company);
+
+    ($this->haul)(500_000, $this->closed->start->copy()->addDay());
+    $login = User::factory()->create(['role' => Role::Trucker]);
+    $this->owner->update(['user_id' => $login->id]);
+    $other = Trucker::factory()->approved()->create();
+    Vehicle::create([
+        'plate' => 'OTHER-1', 'model' => 'Isuzu', 'registration_no' => 'OTHER-1',
+        'capacity_kg' => 8_000, 'arrangement' => VehicleArrangement::SubContracted->value,
+        'owner_trucker_id' => $other->id, 'share_bp' => 1200,
+    ]);
+
+    $url = '/api/v1/owners/me/statement';
+    $this->actingAs(User::factory()->create(['role' => Role::Trucker]))->getJson($url)->assertForbidden();
+    $response = $this->actingAs($login)->getJson("{$url}?trucker={$other->id}")->assertOk()
+        ->assertJsonPath('data.name', 'Jun Abad')
+        ->assertJsonCount(1, 'data.trucks')->assertJsonPath('data.trucks.0.plate', 'SUB-1')
+        ->assertJsonMissing(['plate' => 'OTHER-1']);
+    $start = $this->closed->start->toDateString();
+    $end = $this->closed->end->toDateString();
+    expect(collect($response->json('data.cutoffs'))->firstWhere('start', $start)['net_cents'])->toBe(440_000);
+    $this->get("{$url}.pdf?from={$start}&to={$end}")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+});
+
+it('signs a truck owner into the mobile app with a revocable device token', function (): void {
+    $owner = User::factory()->create(['role' => Role::Trucker]);
+    $this->owner->update(['user_id' => $owner->id]);
+
+    $token = $this->postJson('/api/v1/login', [
+        'email' => $owner->email, 'password' => 'password', 'device_name' => 'Cargo Rush Owners test',
+    ])->assertCreated()->json('meta.token');
+
+    $this->withToken($token)->getJson('/api/v1/owners/me/statement')->assertOk()
+        ->assertJsonPath('data.trucks.0.plate', 'SUB-1');
+    $this->postJson('/api/v1/logout')->assertNoContent();
+    expect($owner->tokens()->exists())->toBeFalse();
 });
 
 describe('what the owner is due', function (): void {

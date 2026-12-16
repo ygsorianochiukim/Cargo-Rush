@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Finance\Models\BudgetRequisition;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\Permission;
@@ -201,3 +202,45 @@ it('adds approval access for existing executive roles when the migration runs', 
         ->and($this->manager->fresh()->hasPermission(Permission::BUDGET_APPROVE))->toBeTrue()
         ->and($this->treasury->fresh()->hasPermission(Permission::BUDGET_APPROVE))->toBeFalse();
 });
+
+it('posts a budget card to the selected channel and records a linked Discord approver only once', function (string $decision): void {
+    $channel = '111111111111111111';
+    $message = '222222222222222222';
+    $discordUser = '333333333333333333';
+    $assistant = app(AssistantService::class);
+    $assistant->update(['enabled' => true, 'discord_budget_channel_id' => $channel]);
+    $token = $assistant->issueToken();
+    $botUrl = '/api/v1/assistant/budget-approvals';
+    $list = $botUrl.'?channel_id='.$channel;
+    $identity = ['channel_id' => $channel, 'message_id' => $message];
+
+    $id = $this->actingAs($this->treasury)->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
+    $this->postJson($this->url.'/discord-link')->assertForbidden();
+    $this->actingAs($this->manager)->getJson($list)->assertForbidden();
+    $code = $this->postJson($this->url.'/discord-link')->assertOk()->json('data.code');
+    $this->app['auth']->forgetGuards();
+
+    $this->withToken($token)->getJson($botUrl.'?channel_id='.$message)->assertForbidden();
+    $this->getJson($list)->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.message_id', null);
+    $card = "$botUrl/$id";
+    $this->postJson($card.'/delivered', $identity)->assertNoContent();
+    $this->postJson($card.'/delivered', $identity)->assertNoContent();
+    $this->postJson($card.'/delivered', [...$identity, 'message_id' => $discordUser])->assertConflict();
+    $this->getJson($list)->assertOk()->assertJsonCount(0, 'data');
+
+    $input = [...$identity, 'discord_user_id' => $discordUser, 'status' => $decision];
+    $this->postJson($card.'/decision', $input)->assertForbidden();
+    $link = ['channel_id' => $channel, 'discord_user_id' => $discordUser, 'code' => $code];
+    $this->postJson($botUrl.'/link', $link)->assertNoContent();
+    $this->postJson($botUrl.'/link', $link)->assertUnprocessable();
+    $this->postJson($card.'/decision', [...$input, 'message_id' => $discordUser])->assertNotFound();
+    $this->postJson($card.'/decision', $input)->assertOk()
+        ->assertJsonPath('data.status', $decision)->assertJsonPath('data.reviewer_name', $this->manager->name);
+    $this->postJson($card.'/decision', $input)->assertConflict();
+    $this->getJson($list)->assertOk()->assertJsonPath('data.0.message_id', $message);
+    $this->postJson($card.'/resolved', $identity)->assertNoContent();
+    $this->getJson($list)->assertOk()->assertJsonCount(0, 'data');
+
+    $this->assertDatabaseHas('budget_requisitions', ['id' => $id, 'status' => $decision, 'decided_by' => $this->manager->id]);
+})->with(['approved', 'declined']);

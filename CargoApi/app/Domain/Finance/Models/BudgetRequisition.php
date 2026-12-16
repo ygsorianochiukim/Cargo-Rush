@@ -54,6 +54,21 @@ class BudgetRequisition extends Model
                 || ($decision === self::APPROVED && $this->isOfficerInCharge($user)));
     }
 
+    public function recordDecision(User $reviewer, string $status, ?string $note = null): self
+    {
+        abort_unless($this->allowsDecisionBy($reviewer, $status), 403, 'Another approver must decide your budget request.');
+
+        $updated = self::query()->whereKey($this->id)->where('status', self::PENDING)->update([
+            'status' => $status,
+            'decision_note' => $note,
+            'decided_by' => $reviewer->id,
+            'decided_at' => now(),
+        ]);
+        abort_unless($updated === 1, 409, 'This budget request has already been decided.');
+
+        return $this->refresh()->load(['requester:id,name', 'reviewer:id,name']);
+    }
+
     private function isOfficerInCharge(User $user): bool
     {
         if (in_array($user->role, self::OIC_ROLES, true)) {

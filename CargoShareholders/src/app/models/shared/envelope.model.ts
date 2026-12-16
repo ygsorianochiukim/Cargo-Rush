@@ -49,6 +49,7 @@ export interface ListQuery {
   account_id?: string;
   as_of?: string;
   month?: string;
+  year?: number;
   period?: string;
   date?: string;
   cutoff?: string;
