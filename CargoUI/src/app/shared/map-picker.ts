@@ -5,6 +5,7 @@ import {
   DestroyRef,
   ElementRef,
   OnDestroy,
+  computed,
   inject,
   input,
   output,
@@ -12,21 +13,19 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subject, debounceTime, distinctUntilChanged, switchMap } from 'rxjs';
-import * as L from 'leaflet';
+import { EMPTY, Subject, catchError, of, switchMap, timer } from 'rxjs';
 
-import { GeoPoint, GeoResult } from '../models/geo/geo.model';
+import { GeoPoint } from '../models/geo/geo.model';
 import { GeoService } from '../services/geo/geo.service';
+import { DEFAULT_MAP_CENTER, GoogleMapsService } from '../services/geo/google-maps.service';
+import { PlaceSearchResults, PlaceSearchService, PlaceSuggestion } from '../services/geo/place-search.service';
 import { Icon } from './icon';
-
-const DEFAULT_CENTRE: L.LatLngTuple = [8.4856, 124.5808];
-
-L.Icon.Default.imagePath = 'leaflet/';
 
 @Component({
   selector: 'app-map-picker',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Icon],
+  providers: [PlaceSearchService],
   template: `
     <div class="flex flex-col gap-3">
       <label class="relative flex items-center">
@@ -39,36 +38,60 @@ L.Icon.Default.imagePath = 'leaflet/';
           type="search"
           [value]="term()"
           (input)="onSearch($any($event.target).value)"
-          (keydown.enter)="$event.preventDefault()"
-          placeholder="Search a town, depot or landmark…"
+          (keydown.enter)="chooseFirst($event)"
+          placeholder="Search a business, address or landmark…"
           class="h-10 w-full rounded-control border border-cr-line bg-cr-surface pr-3 pl-9 text-[14px] placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none" />
       </label>
 
-      @if (results().length > 0) {
-        <ul class="max-h-40 overflow-y-auto rounded-control border border-cr-line">
-          @for (result of results(); track result.id) {
-            <li>
-              <button
-                type="button"
-                class="flex w-full flex-col items-start gap-0.5 border-b border-cr-line/70 px-3 py-2 text-left transition-colors last:border-0 hover:bg-cr-tint"
-                (click)="choose(result)">
-                <span class="text-[13px] font-semibold">{{ result.place }}</span>
-                @if (result.detail) {
-                  <span class="text-[12px] text-cr-ink-muted">{{ result.detail }}</span>
-                }
-              </button>
-            </li>
+      @if (results(); as matches) {
+        @if (matches.suggestions.length > 0) {
+          <div class="rounded-control border border-cr-line">
+            <ul aria-label="Place suggestions" class="max-h-40 divide-y divide-cr-line/70 overflow-y-auto">
+              @for (result of matches.suggestions; track result.id) {
+                <li>
+                  <button
+                    type="button"
+                    class="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left transition-colors hover:bg-cr-tint"
+                    (click)="choose(result)">
+                    <span class="text-[13px] font-semibold">{{ result.place }}</span>
+                    @if (result.detail) {
+                      <span class="text-[12px] text-cr-ink-muted">{{ result.detail }}</span>
+                    }
+                  </button>
+                </li>
+              }
+            </ul>
+            <p class="border-t border-cr-line px-3 py-1 text-right text-xs text-cr-ink-muted">{{ matches.source }}</p>
+          </div>
+        } @else {
+          <p role="status" class="text-xs text-cr-ink-muted">No places found. Try adding the city or a nearby landmark.</p>
+        }
+      } @else {
+        @switch (searchStatus()) {
+          @case ('searching') {
+            <p role="status" class="text-xs text-cr-ink-muted">Searching…</p>
           }
-        </ul>
-      } @else if (searching()) {
-        <p class="text-[12px] text-cr-ink-muted">Searching…</p>
+          @case ('selecting') {
+            <p role="status" class="text-xs text-cr-ink-muted">Locating the selected place…</p>
+          }
+          @case ('failed') {
+            <p role="status" class="text-xs text-cr-red">Place search is unavailable. Press Enter to try again.</p>
+          }
+          @case ('no-location') {
+            <p role="status" class="text-xs text-cr-ink-muted">This place has no available pin. Try a nearby address or landmark.</p>
+          }
+        }
       }
 
-      <div
-        #canvas
-        class="h-[280px] w-full overflow-hidden rounded-card border border-cr-line"
-        role="application"
-        aria-label="Map. Click to place the pin, or use the search box above."></div>
+      <div class="relative h-[280px] w-full overflow-hidden rounded-card border border-cr-line">
+        <div #canvas class="absolute inset-0" role="region"
+          aria-label="Google Maps. Click to place the pin, or use the search box above."></div>
+        @if (mapUnavailable() || loadingMap()) {
+          <p role="status" class="absolute inset-0 grid place-items-center bg-cr-tint px-4 text-center text-sm text-cr-ink-muted">
+            {{ mapUnavailable() ? 'Google Maps is unavailable. Use the search box to pin a location.' : 'Loading Google Maps…' }}
+          </p>
+        }
+      </div>
 
       <div class="flex items-center gap-2">
         <app-icon name="map-pin" [size]="14" class="flex-none text-cr-blue" />
@@ -93,15 +116,19 @@ L.Icon.Default.imagePath = 'leaflet/';
           </button>
         } @else {
           <p class="flex-1 text-[13px] text-cr-ink-muted">
-            Nothing pinned yet — search above, or click the map.
+            {{ mapUnavailable() ? 'Nothing pinned yet. Search above.' : 'Nothing pinned yet. Search above or click the map.' }}
           </p>
         }
       </div>
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer"
+        class="self-end text-[11px] text-cr-ink-muted hover:underline">Location data © OpenStreetMap contributors</a>
     </div>
   `,
 })
 export class MapPicker implements AfterViewInit, OnDestroy {
   private readonly geo = inject(GeoService);
+  private readonly googleMaps = inject(GoogleMapsService);
+  private readonly placeSearch = inject(PlaceSearchService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly resolving = signal(false);
@@ -114,93 +141,133 @@ export class MapPicker implements AfterViewInit, OnDestroy {
   private readonly canvas = viewChild.required<ElementRef<HTMLElement>>('canvas');
 
   protected readonly term = signal('');
-  protected readonly results = signal<GeoResult[]>([]);
-  protected readonly searching = signal(false);
+  protected readonly results = signal<PlaceSearchResults | null>(null);
+  protected readonly searchStatus = signal<'idle' | 'searching' | 'selecting' | 'failed' | 'no-location'>('idle');
   protected readonly picked = signal<GeoPoint | null>(null);
+  protected readonly loadingMap = signal(true);
+  private readonly mapLoadFailed = signal(false);
+  protected readonly mapUnavailable = computed(() => this.mapLoadFailed() || this.googleMaps.authenticationFailed());
 
-  private map: L.Map | null = null;
-  private marker: L.Marker | null = null;
+  private map?: google.maps.Map;
+  private marker?: google.maps.marker.AdvancedMarkerElement;
+  private markerClass?: typeof google.maps.marker.AdvancedMarkerElement;
+  private mapClick?: google.maps.MapsEventListener;
 
   private readonly terms = new Subject<string>();
+  private selectionRequest = 0;
 
   constructor() {
     this.terms
       .pipe(
-        debounceTime(450),
-        distinctUntilChanged(),
-        switchMap((term) => {
-          this.searching.set(term.trim().length >= 3);
-
-          return this.geo.search(term);
-        }),
+        switchMap((term) => term.length < 3 ? EMPTY : timer(350).pipe(
+          switchMap(() => this.placeSearch.search(term, this.map?.getBounds())),
+          catchError(() => of(null)),
+        )),
         takeUntilDestroyed(),
       )
       .subscribe((results) => {
         this.results.set(results);
-        this.searching.set(false);
+        this.searchStatus.set(results ? 'idle' : 'failed');
       });
   }
 
-  ngAfterViewInit(): void {
-    const existing = this.value();
-    this.picked.set(existing);
+  async ngAfterViewInit(): Promise<void> {
+    this.picked.set(this.value());
 
-    this.map = L.map(this.canvas().nativeElement, {
-      center: existing ? [existing.lat, existing.lng] : DEFAULT_CENTRE,
-      zoom: 13,
-      scrollWheelZoom: false,
-    });
+    try {
+      const { Map, AdvancedMarkerElement, mapId } = await this.googleMaps.load();
+      if (this.destroyRef.destroyed) return;
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap contributors',
-    }).addTo(this.map);
-
-    if (existing) this.placeMarker(existing.lat, existing.lng);
-
-    this.map.on('click', (event: L.LeafletMouseEvent) => {
-      this.dropPin(event.latlng.lat, event.latlng.lng);
-    });
-
-    setTimeout(() => this.map?.invalidateSize(), 60);
+      const point = this.picked();
+      this.markerClass = AdvancedMarkerElement;
+      this.map = new Map(this.canvas().nativeElement, {
+        mapId,
+        center: point ? { lat: point.lat, lng: point.lng } : DEFAULT_MAP_CENTER,
+        zoom: 13,
+        gestureHandling: 'cooperative',
+        clickableIcons: false,
+        streetViewControl: false,
+        mapTypeControl: false,
+      });
+      this.mapClick = this.map.addListener('click', (event: google.maps.MapMouseEvent) => {
+        const position = event.latLng?.toJSON();
+        if (position) this.dropPin(position.lat, position.lng);
+      });
+      if (point) this.placeMarker(point.lat, point.lng);
+    } catch {
+      if (!this.destroyRef.destroyed) this.mapLoadFailed.set(true);
+    } finally {
+      if (!this.destroyRef.destroyed) this.loadingMap.set(false);
+    }
   }
 
   ngOnDestroy(): void {
-    this.map?.remove();
-    this.map = null;
+    this.mapClick?.remove();
+    this.removeMarker();
+    this.map?.unbindAll();
   }
 
   protected onSearch(term: string): void {
+    const query = term.trim();
+    this.selectionRequest++;
     this.term.set(term);
-    this.terms.next(term);
-
-    if (term.trim().length < 3) this.results.set([]);
+    this.results.set(null);
+    this.searchStatus.set(query.length >= 3 ? 'searching' : 'idle');
+    if (query.length < 3) this.placeSearch.resetSession();
+    this.terms.next(query);
   }
 
-  protected choose(result: GeoResult): void {
-    this.results.set([]);
-    this.term.set(result.place);
+  protected chooseFirst(event: Event): void {
+    event.preventDefault();
+    const first = this.results()?.suggestions[0];
+    if (first) {
+      void this.choose(first);
+    } else if (this.searchStatus() === 'failed') {
+      this.onSearch(this.term());
+    }
+  }
+
+  protected async choose(result: PlaceSuggestion): Promise<void> {
+    this.resetSearch();
+    const request = this.selectionRequest;
+    this.searchStatus.set('selecting');
+    let point: GeoPoint | null;
+    try {
+      point = await result.resolve();
+    } catch {
+      if (request === this.selectionRequest && !this.destroyRef.destroyed) this.searchStatus.set('failed');
+      return;
+    }
+
+    if (request !== this.selectionRequest || this.destroyRef.destroyed) return;
+    if (!point) {
+      this.searchStatus.set('no-location');
+      return;
+    }
+
+    this.searchStatus.set('idle');
+    this.term.set(point.place);
     this.resolving.set(false);
 
-    this.map?.setView([result.lat, result.lng], 14);
-    this.placeMarker(result.lat, result.lng);
-    this.commit({ place: result.place, lat: result.lat, lng: result.lng });
+    this.map?.setCenter({ lat: point.lat, lng: point.lng });
+    this.map?.setZoom(14);
+    this.placeMarker(point.lat, point.lng);
+    this.commit(point);
   }
 
   protected clear(): void {
+    this.resetSearch();
     this.picked.set(null);
     this.term.set('');
     this.resolving.set(false);
 
-    if (this.marker) {
-      this.marker.remove();
-      this.marker = null;
-    }
+    this.removeMarker();
 
     this.changed.emit(null);
   }
 
   private dropPin(lat: number, lng: number): void {
+    this.resetSearch();
     this.placeMarker(lat, lng);
 
     const known = this.refreshNameOnMove() ? '' : this.picked()?.place.trim() ?? '';
@@ -227,32 +294,50 @@ export class MapPicker implements AfterViewInit, OnDestroy {
     return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
   }
 
+  private resetSearch(): void {
+    this.selectionRequest++;
+    this.terms.next('');
+    this.placeSearch.resetSession();
+    this.results.set(null);
+    this.searchStatus.set('idle');
+  }
+
   private placeMarker(lat: number, lng: number): void {
-    if (this.map === null) return;
+    if (!this.map || !this.markerClass) return;
 
-    if (this.marker === null) {
-      this.marker = L.marker([lat, lng], { draggable: true }).addTo(this.map);
-
-      this.marker.on('dragend', () => {
-        const position = this.marker?.getLatLng();
-        if (!position) return;
-
-        const known = this.picked()?.place.trim() ?? '';
-
-        if (this.refreshNameOnMove() || known === '') {
-          this.dropPin(position.lat, position.lng);
-
-          return;
-        }
-
-        this.commit({ place: known, lat: position.lat, lng: position.lng });
+    const position = { lat, lng };
+    if (!this.marker) {
+      this.marker = new this.markerClass({
+        map: this.map, position, title: 'Selected location', gmpDraggable: true,
       });
 
+      this.marker.addEventListener('gmp-dragend', this.onMarkerDrag);
       return;
     }
 
-    this.marker.setLatLng([lat, lng]);
+    this.marker.position = position;
   }
+
+  private removeMarker(): void {
+    if (this.marker) {
+      this.marker.removeEventListener('gmp-dragend', this.onMarkerDrag);
+      this.marker.map = null;
+      this.marker = undefined;
+    }
+  }
+
+  private readonly onMarkerDrag = (): void => {
+    const position = this.marker?.position;
+    if (!position) return;
+
+    const known = this.picked()?.place.trim() ?? '';
+    if (this.refreshNameOnMove() || known === '') {
+      this.dropPin(position.lat, position.lng);
+      return;
+    }
+
+    this.commit({ place: known, lat: position.lat, lng: position.lng });
+  };
 
   private commit(point: GeoPoint): void {
     this.picked.set(point);

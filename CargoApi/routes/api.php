@@ -114,6 +114,16 @@ use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 */
 
 Route::prefix('v1')->group(function (): void {
+    // The location picker is also used during registration, before sign-in.
+    Route::get('maps/config', function () {
+        $apiKey = trim((string) config('services.google_maps.browser_key'));
+        $mapId = trim((string) config('services.google_maps.map_id'));
+
+        return response()->json([
+            'data' => $apiKey !== '' && $mapId !== '' ? ['api_key' => $apiKey, 'map_id' => $mapId] : null,
+        ]);
+    });
+
     Route::prefix('interview')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)
         ->middleware('throttle:60,1,interview-public')->group(function (): void {
             Route::get('positions', [PublicInterviewController::class, 'positions']);
@@ -131,6 +141,8 @@ Route::prefix('v1')->group(function (): void {
         Route::post('quote', [MarketingLeadController::class, 'quote']);
         Route::post('quotation-distance', [WebsiteQuotationController::class, 'distance'])
             ->middleware('throttle:60,1,website-quotation-distance');
+        Route::post('quotation-zone', [WebsiteQuotationController::class, 'zone'])
+            ->middleware('throttle:60,1,website-quotation-zone');
         Route::post('quotation-catalog', [WebsiteQuotationController::class, 'catalog'])
             ->middleware('throttle:120,1,website-quotation-catalog');
         Route::post('quotation-estimate', [WebsiteQuotationController::class, 'estimate'])
@@ -1144,6 +1156,7 @@ Route::prefix('v1')->group(function (): void {
             // Quoting is a read of the card, not a change to it — the desk
             // needs it to answer a customer on the phone.
             Route::post('quote', [PricingController::class, 'quote'])->middleware('permission:pricing.view,trips.manage');
+            Route::post('quote-route', [PricingController::class, 'quoteRoute'])->middleware('permission:pricing.view,trips.manage');
             Route::get('quote-settings', [PricingController::class, 'quoteSettings'])->middleware('permission:pricing.manage');
             Route::put('quote-settings', [PricingController::class, 'saveQuoteSettings'])->middleware('permission:pricing.manage');
             Route::get('diesel', [PricingController::class, 'diesel'])->middleware('permission:pricing.view');

@@ -5,28 +5,23 @@ declare(strict_types=1);
 namespace App\Domain\Pricing\Requests;
 
 use App\Domain\Pricing\Repositories\PricingZoneRepository;
-use App\Domain\Shared\Http\Requests\ApiFormRequest;
 use App\Domain\Tenancy\Support\Tenant;
 use Closure;
 use Illuminate\Validation\Rule;
 
-class QuotePreviewRequest extends ApiFormRequest
+class QuotePreviewRequest extends QuoteRouteRequest
 {
     public function rules(): array
     {
-        $hasRoute = $this->hasAny(['origin', 'destination']);
+        $hasRoute = $this->hasAny(['origin', 'destination', 'driving_distance_m']);
         $category = $this->input('truck_category_id');
         $category = is_string($category) ? $category : null;
 
         return [
             'distance_m' => ['sometimes', 'integer', 'min:0'],
             'distance_km' => ['sometimes', 'numeric', 'min:0'],
-            'origin' => [Rule::requiredIf($hasRoute), 'array:lat,lng'],
-            'origin.lat' => [Rule::requiredIf($hasRoute), 'numeric', 'between:-90,90'],
-            'origin.lng' => [Rule::requiredIf($hasRoute), 'numeric', 'between:-180,180'],
-            'destination' => [Rule::requiredIf($hasRoute), 'array:lat,lng'],
-            'destination.lat' => [Rule::requiredIf($hasRoute), 'numeric', 'between:-90,90'],
-            'destination.lng' => [Rule::requiredIf($hasRoute), 'numeric', 'between:-180,180'],
+            ...$this->routeRules($hasRoute),
+            'driving_distance_m' => ['sometimes', 'integer', 'between:1,100000000'],
             'weight_kg' => ['sometimes', 'integer', 'min:0'],
             'drop_count' => ['sometimes', 'integer', 'between:1,1000'],
             'trip_type' => ['sometimes', Rule::in(['normal', 'stock_transfer', 'special'])],

@@ -13,6 +13,7 @@ use App\Domain\Pricing\Requests\DieselPriceRequest;
 use App\Domain\Pricing\Requests\PricingCardRequest;
 use App\Domain\Pricing\Requests\PricingZoneRequest;
 use App\Domain\Pricing\Requests\QuotePreviewRequest;
+use App\Domain\Pricing\Requests\QuoteRouteRequest;
 use App\Domain\Pricing\Requests\TruckCategoryRequest;
 use App\Domain\Pricing\Requests\TruckSizeRequest;
 use App\Domain\Pricing\Resources\DieselPriceResource;
@@ -202,20 +203,28 @@ class PricingController extends ApiController
         return $this->quoteSettings();
     }
 
+    public function quoteRoute(QuoteRouteRequest $request, RoadDistance $roads): JsonResponse
+    {
+        $route = $roads->route(...$request->routeCoordinates());
+        if ($route['metres'] <= 0) {
+            throw ValidationException::withMessages(['destination' => 'Choose locations farther apart, or enter a road distance.']);
+        }
+
+        return $this->payload([
+            'distance_m' => $route['metres'],
+            'distance_source' => $route['source'],
+            'path' => $route['path'],
+        ]);
+    }
+
     public function quote(QuotePreviewRequest $request, RoadDistance $roads, TaxService $tax): JsonResponse
     {
         $distance = ['metres' => $request->distanceMetres(), 'source' => 'manual'];
         if ($request->has('origin')) {
-            $origin = $request->validated('origin');
-            $destination = $request->validated('destination');
-            $fromLat = (float) $origin['lat'];
-            $fromLng = (float) $origin['lng'];
-            $toLat = (float) $destination['lat'];
-            $toLng = (float) $destination['lng'];
-            if ($fromLat === $toLat && $fromLng === $toLng) {
-                throw ValidationException::withMessages(['destination' => 'Choose a delivery location different from pickup.']);
+            $distance = $roads->between(...$request->routeCoordinates());
+            if ($distance['source'] === 'estimate' && $request->has('driving_distance_m')) {
+                $distance = ['metres' => $request->integer('driving_distance_m'), 'source' => 'driving'];
             }
-            $distance = $roads->between($fromLat, $fromLng, $toLat, $toLng);
             if ($distance['metres'] <= 0) {
                 throw ValidationException::withMessages(['destination' => 'Choose locations farther apart, or enter a road distance.']);
             }
