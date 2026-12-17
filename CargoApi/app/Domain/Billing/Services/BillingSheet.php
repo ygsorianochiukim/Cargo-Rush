@@ -18,7 +18,7 @@ class BillingSheet
 {
     private const SHEET_DEDUCTION_PERCENT = 2;
 
-    public function __construct(private readonly PricingService $pricing) {}
+    public function __construct(private readonly PricingService $pricing, private readonly TaxService $tax) {}
 
     /** @param Collection<int, Invoice> $invoices */
     public function download(Collection $invoices): Response
@@ -106,15 +106,17 @@ class BillingSheet
                 'type' => $type,
             ];
         })->sortBy([['date', 'asc'], ['reference', 'asc']])->groupBy('key')->values()
-            ->map(static function ($rows): array {
+            ->map(function ($rows): array {
                 $subtotal = (int) $rows->sum('rate_cents');
-                $total = (int) $rows->sum('invoice.amount_cents');
+                $savedVat = (int) $rows->sum('invoice.vat_cents');
+                $vat = $rows->first()['pending'] ? array_sum($this->tax->tripInvoiceVat($rows->pluck('invoice'))) : $savedVat;
+                $total = (int) $rows->sum('invoice.amount_cents') + $vat - $savedVat;
                 $deduction = TaxService::roundDiv($subtotal * self::SHEET_DEDUCTION_PERCENT, 100);
 
                 return [
                     'rows' => $rows,
                     'subtotal_cents' => $subtotal,
-                    'vat_cents' => (int) $rows->sum('invoice.vat_cents'),
+                    'vat_cents' => $vat,
                     'total_cents' => $total,
                     'deduction_percent' => self::SHEET_DEDUCTION_PERCENT,
                     'deduction_cents' => $deduction,
