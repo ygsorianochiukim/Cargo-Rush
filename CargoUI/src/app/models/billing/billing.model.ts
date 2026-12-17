@@ -1,4 +1,5 @@
 import { StatusValue } from '../shared/status.model';
+import { CashFlowSource } from '../finance/cash-flow-source.model';
 import { Timestamped } from '../shared/envelope.model';
 
 export type InvoiceDirection = 'receivable' | 'payable';
@@ -71,6 +72,7 @@ export interface Payment extends Timestamped {
 }
 
 export interface PaymentPayload {
+  funding_source?: CashFlowSource;
   customer_id?: string | null;
   direction?: InvoiceDirection;
   amount_cents: number;

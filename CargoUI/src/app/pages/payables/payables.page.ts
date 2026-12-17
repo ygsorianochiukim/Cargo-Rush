@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { Observable, Subject, catchError, map, of, startWith, switchMap } from 'rxjs';
 
 import { OwnerPaymentRow, PayableGroup, Payables, PayableLine, TruckPayablesCutoff } from '../../models/finance/payables.model';
+import { Expense } from '../../models/expense/expense.model';
 import { BillingService } from '../../services/billing/billing.service';
 import { expenseSpec } from '../../services/expense/expense.form';
 import { ExpenseService } from '../../services/expense/expense.service';
@@ -22,6 +23,7 @@ import { WalletPanel } from '../../shared/wallet-panel';
 import { ScheduledExpenses } from '../expenses/scheduled-expenses';
 import { cutoffState } from '../owner-pay-report/owner-pay';
 import { OwnerCutoffDialog, OwnerCutoffSelection } from './owner-cutoff-dialog';
+import { ExpenseSettleDialog } from './expense-settle-dialog';
 import { PayrollSettleDialog } from './payroll-settle-dialog';
 import { SubcontractorRatesDialog } from './subcontractor-rates-dialog';
 
@@ -43,6 +45,7 @@ const PAYABLE_TABS = [
     ErrorState,
     SkeletonRows,
     OwnerCutoffDialog,
+    ExpenseSettleDialog,
     PayrollSettleDialog,
     SubcontractorRatesDialog,
     RouterLink,
@@ -67,6 +70,7 @@ export class PayablesPage {
   protected readonly payables = signal<Payables | null>(null);
 
   protected readonly walletFor = signal<PayableLine | null>(null);
+  protected readonly expenseFor = signal<Expense | null>(null);
 
   protected readonly opening = signal<string | null>(null);
 
@@ -115,10 +119,7 @@ export class PayablesPage {
     this.reload();
 
     this.payments.recorded.pipe(takeUntilDestroyed()).subscribe(() => this.reload());
-    this.records
-      .savedFor(this.expenseForm)
-      .pipe(takeUntilDestroyed())
-      .subscribe(() => this.reload());
+    this.records.savedFor(this.expenseForm).pipe(takeUntilDestroyed()).subscribe(() => this.reload());
   }
 
   protected readonly groups = computed(() => {
@@ -211,16 +212,18 @@ export class PayablesPage {
 
       case '/billing':
         this.fetch(line, this.billing.find(line.id), (invoice) => {
-          if (invoice.balance_cents > 0) this.payments.forInvoice(invoice);
+          if (invoice.balance_cents > 0) this.payments.forInvoice(invoice, true);
           else this.reload();
         });
 
         return;
 
       case '/expenses':
-        this.fetch(line, this.expenses.find(line.id), (expense) =>
-          this.records.edit(this.expenseForm, expense),
-        );
+        this.fetch(line, this.expenses.find(line.id), (expense) => {
+          if (expense.status !== 'pending') this.reload();
+          else if (expense.currency === 'PHP') this.expenseFor.set(expense);
+          else this.records.edit(this.expenseForm, expense);
+        });
 
         return;
     }
@@ -232,6 +235,11 @@ export class PayablesPage {
 
   protected payrollSettled(): void {
     this.payrollFor.set(null);
+    this.reload();
+  }
+
+  protected expenseSettled(): void {
+    this.expenseFor.set(null);
     this.reload();
   }
 

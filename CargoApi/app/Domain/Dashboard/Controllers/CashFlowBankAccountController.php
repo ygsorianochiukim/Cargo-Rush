@@ -9,6 +9,7 @@ use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 class CashFlowBankAccountController extends ApiController
 {
@@ -29,6 +30,10 @@ class CashFlowBankAccountController extends ApiController
         $data = $request->validate([
             'payment_source_id' => ['required', 'ulid'],
             'remaining_balance_cents' => ['required', 'integer', 'min:-10000000000000', 'max:10000000000000'],
+            'cash_on_hand_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:10000000000000'],
+            'checking_balance_cents' => ['sometimes', 'nullable', 'integer', 'min:-10000000000000', 'max:10000000000000'],
+            'savings_balance_cents' => ['sometimes', 'nullable', 'integer', 'min:-10000000000000', 'max:10000000000000'],
+            'fund_version' => ['sometimes', 'integer', 'min:0'],
         ]);
 
         return $this->payload($this->accounts->link(
@@ -36,6 +41,8 @@ class CashFlowBankAccountController extends ApiController
             $request->user()->id,
             $data['payment_source_id'],
             (int) $data['remaining_balance_cents'],
+            Arr::only($data, CashFlowBankAccount::ADDITIONAL_BALANCES),
+            isset($data['fund_version']) ? (int) $data['fund_version'] : null,
         ));
     }
 }

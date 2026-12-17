@@ -10,7 +10,9 @@ import {
 } from '@angular/core';
 
 import { OwnerCutoff, PayableLine } from '../../models/finance/payables.model';
+import { CashFlowSource } from '../../models/finance/cash-flow-source.model';
 import { FinanceService } from '../../services/finance/finance.service';
+import { CashFlowSourceField } from '../../shared/cash-flow-source-field';
 import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
 import { Modal } from '../../shared/modal';
@@ -26,7 +28,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
 @Component({
   selector: 'app-owner-cutoff-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Field, Modal, OwnerHistoryList, OwnerStatementDownload, SkeletonRows],
+  imports: [TableView, Field, Modal, OwnerHistoryList, OwnerStatementDownload, SkeletonRows, CashFlowSourceField],
   template: `
     <app-modal
       [open]="true"
@@ -319,6 +321,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
           </div>
 
           @if (c.net_cents > 0) {
+            <app-cash-flow-source-field class="mt-3 block" [(source)]="fundingSource" [disabled]="busy()" />
             <label class="mt-3 flex cursor-pointer items-start gap-2">
               <input
                 type="checkbox"
@@ -373,7 +376,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
           <button
             type="button"
             class="h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
-            [disabled]="busy() || !on()"
+            [disabled]="busy() || !on() || ((cutoff()?.net_cents ?? 0) > 0 && !fundingSource())"
             (click)="confirm()"
           >
             {{ busy() ? 'Saving…' : payLabel() }}
@@ -403,6 +406,7 @@ export class OwnerCutoffDialog {
   protected readonly reference = signal('');
   protected readonly note = signal('');
   protected readonly cleared = signal(false);
+  protected readonly fundingSource = signal<CashFlowSource | ''>('');
   protected readonly busy = signal(false);
   protected readonly failure = signal<string | null>(null);
 
@@ -455,8 +459,9 @@ export class OwnerCutoffDialog {
   protected confirm(): void {
     const line = this.line();
     const c = this.cutoff();
+    const source = this.fundingSource();
 
-    if (!c || !line.trucker_id) return;
+    if (!c || !line.trucker_id || this.busy() || (c.net_cents > 0 && !source)) return;
 
     this.busy.set(true);
     this.failure.set(null);
@@ -470,6 +475,7 @@ export class OwnerCutoffDialog {
         reference: this.reference().trim() || null,
         note: this.note().trim() || null,
         occurred_on: this.on() || null,
+        ...(c.net_cents > 0 && source ? { funding_source: source } : {}),
       })
       .subscribe({
         next: () => {

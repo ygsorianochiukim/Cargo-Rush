@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Trucker\Services;
 
 use App\Domain\Billing\Services\TaxService;
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Notification\Services\NotificationService;
 use App\Domain\Shared\Enums\BookingSource;
 use App\Domain\Shared\Enums\StatusValue;
@@ -25,6 +26,7 @@ class WalletService
     public function __construct(
         private readonly NotificationService $notifications,
         private readonly TaxService $tax,
+        private readonly CashFlowFunds $funds,
     ) {}
 
     private function splitBase(Trip $trip): int
@@ -158,6 +160,7 @@ class WalletService
         ?CarbonInterface $occurredOn = null,
         string $method = self::DEFAULT_METHOD,
         bool $cleared = false,
+        ?string $fundingSource = null,
     ): WalletEntry {
         return $this->settle(
             trucker: $trucker,
@@ -171,6 +174,7 @@ class WalletService
             occurredOn: $occurredOn,
             method: $method,
             cleared: $cleared,
+            fundingSource: $fundingSource,
         );
     }
 
@@ -238,10 +242,11 @@ class WalletService
         ?CarbonInterface $occurredOn,
         string $method = self::DEFAULT_METHOD,
         bool $cleared = false,
+        ?string $fundingSource = null,
     ): WalletEntry {
         return DB::transaction(function () use (
             $trucker, $settling, $with, $entryIds, $nothingOwed, $reference, $note,
-            $recordedBy, $occurredOn, $method, $cleared
+            $recordedBy, $occurredOn, $method, $cleared, $fundingSource
         ): WalletEntry {
             $netting = $entryIds === [] && $with === WalletEntryKind::Payout;
 
@@ -309,6 +314,8 @@ class WalletService
                     'settled_at' => now(),
                 ]);
 
+            $this->funds->payFrom($trucker->company_id, 'trucker_payout', $settlement->id, $fundingSource, $total, $recordedBy);
+
             return $settlement;
         });
     }
@@ -328,10 +335,11 @@ class WalletService
         ?CarbonInterface $occurredOn = null,
         string $method = self::DEFAULT_METHOD,
         bool $cleared = false,
+        ?string $fundingSource = null,
     ): WalletEntry {
         return DB::transaction(function () use (
             $trucker, $entryIds, $costsCents, $costsNote, $periodStart, $periodEnd, $periodLabel,
-            $reference, $note, $recordedBy, $occurredOn, $method, $cleared
+            $reference, $note, $recordedBy, $occurredOn, $method, $cleared, $fundingSource
         ): WalletEntry {
             Trucker::query()->lockForUpdate()->findOrFail($trucker->getKey());
 
@@ -413,6 +421,8 @@ class WalletService
             WalletEntry::query()
                 ->whereIn('id', $settled)
                 ->update(['settled_by' => $payout->getKey(), 'settled_at' => now()]);
+
+            $this->funds->payFrom($trucker->company_id, 'owner_payout', $payout->id, $fundingSource, $net, $recordedBy);
 
             return $payout;
         });

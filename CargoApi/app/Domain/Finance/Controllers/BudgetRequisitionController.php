@@ -6,6 +6,7 @@ namespace App\Domain\Finance\Controllers;
 
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Dashboard\Services\CashFlowBankAccount;
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Finance\Models\BudgetRequisition;
 use App\Domain\Finance\Resources\BudgetRequisitionResource;
 use App\Domain\Shared\Http\Controllers\ApiController;
@@ -29,7 +30,9 @@ class BudgetRequisitionController extends ApiController
 
     public function store(Request $request): JsonResponse
     {
-        $requisition = BudgetRequisition::query()->create([...$this->attributes($request), 'requested_by' => $request->user()->id]);
+        $attributes = $this->attributes($request);
+        abort_if(isset($attributes['transfer_destination']) && ! BudgetRequisition::canManageFunds($request->user()), 403);
+        $requisition = BudgetRequisition::query()->create([...$attributes, 'requested_by' => $request->user()->id]);
 
         return $this->item(new BudgetRequisitionResource($requisition->refresh()->load('requester:id,name')), status: 201);
     }
@@ -37,13 +40,18 @@ class BudgetRequisitionController extends ApiController
     public function reapply(Request $request, BudgetRequisition $requisition): JsonResponse
     {
         abort_unless($requisition->requested_by === $request->user()->id, 403);
-        $attributes = $this->attributes($request);
+        abort_if($requisition->transfer_destination !== null && ! BudgetRequisition::canManageFunds($request->user()), 403);
+        $attributes = $this->attributes($request, $requisition);
         $new = DB::transaction(function () use ($requisition, $attributes): BudgetRequisition {
             $original = BudgetRequisition::query()->lockForUpdate()->findOrFail($requisition->id);
             abort_unless($original->status === BudgetRequisition::DECLINED && ! $original->resubmission()->exists(), 409,
                 'Only a rejected request without a resubmission can be reapplied.');
 
-            $new = new BudgetRequisition([...$attributes, 'requested_by' => $original->requested_by]);
+            $new = new BudgetRequisition([
+                ...$attributes,
+                'requested_by' => $original->requested_by,
+                'transfer_destination' => $original->transfer_destination,
+            ]);
             $new->forceFill(['reapplied_from_id' => $original->id])->saveOrFail();
 
             return $new->refresh()->load('requester:id,name');
@@ -52,7 +60,7 @@ class BudgetRequisitionController extends ApiController
         return $this->item(new BudgetRequisitionResource($new), status: 201);
     }
 
-    public function disburse(Request $request, BudgetRequisition $requisition, CashFlowBankAccount $accounts): JsonResponse
+    public function disburse(Request $request, BudgetRequisition $requisition, CashFlowBankAccount $accounts, CashFlowFunds $funds): JsonResponse
     {
         abort_unless($requisition->canHandleDisbursement($request->user()), 403);
         $input = $request->validate([
@@ -60,26 +68,48 @@ class BudgetRequisitionController extends ApiController
             'funding_source' => ['required', Rule::in(BudgetRequisition::FUNDING_SOURCES)],
         ]);
 
-        return $this->finishDisbursement($requisition, function (BudgetRequisition $locked) use ($input, $accounts, $request): array {
-            $paymentSourceId = $input['funding_source'] === BudgetRequisition::BANK
-                ? $accounts->recordBudgetWithdrawal($locked->company_id, $locked->amount_cents)
-                : null;
+        return $this->finishDisbursement($requisition, function (BudgetRequisition $locked) use ($input, $accounts, $funds, $request): array {
+            $actor = $request->user()->id;
+            $reserved = in_array($locked->funding_source, BudgetRequisition::APPROVAL_FUNDING_SOURCES, true);
+            $fundingSource = $reserved ? $locked->funding_source : $input['funding_source'];
+            abort_if(! $reserved && $fundingSource === BudgetRequisition::CASH_ON_HAND, 422,
+                'Cash on hand is available for requests funded at approval.');
+            $paymentSourceId = null;
+            if ($fundingSource === BudgetRequisition::BANK) {
+                $paymentSourceId = $accounts->recordBudgetWithdrawal($locked->company_id, $locked->id, $locked->amount_cents, $actor);
+            } elseif ($fundingSource === BudgetRequisition::SAVINGS && ! $reserved) {
+                $funds->post($locked->company_id, 'budget_disbursement', $locked->id, [
+                    'savings_balance_cents' => -$locked->amount_cents,
+                ], $actor);
+            } elseif ($reserved) {
+                $changes = $fundingSource === BudgetRequisition::CASH_ON_HAND
+                    ? ['cash_on_hand_cents' => -$locked->amount_cents]
+                    : [];
+                $funds->post($locked->company_id, 'budget_paid', $locked->id, $changes, $actor, $locked->amount_cents);
+            }
 
             return [
                 ...$input,
+                'funding_source' => $fundingSource,
                 'payment_source_id' => $paymentSourceId,
-                'disbursed_by' => $request->user()->id,
+                'disbursed_by' => $actor,
                 'disbursed_on' => now(BillingCutoff::TIMEZONE)->toDateString(),
                 'disbursed_at' => now(),
             ];
         });
     }
 
-    public function cancelDisbursement(Request $request, BudgetRequisition $requisition): JsonResponse
+    public function cancelDisbursement(Request $request, BudgetRequisition $requisition, CashFlowFunds $funds): JsonResponse
     {
         abort_unless($requisition->canHandleDisbursement($request->user()), 403);
 
-        return $this->finishDisbursement($requisition, static fn (): array => ['disbursement_cancelled_at' => now()]);
+        return $this->finishDisbursement($requisition, function (BudgetRequisition $locked) use ($request, $funds): array {
+            if (in_array($locked->funding_source, BudgetRequisition::APPROVAL_FUNDING_SOURCES, true)) {
+                $funds->reverse($locked->company_id, 'budget_approval', $locked->id, $request->user()->id);
+            }
+
+            return ['disbursement_cancelled_at' => now()];
+        });
     }
 
     private function finishDisbursement(BudgetRequisition $requisition, callable $changes): JsonResponse
@@ -96,13 +126,16 @@ class BudgetRequisitionController extends ApiController
         return $this->item(new BudgetRequisitionResource($saved));
     }
 
-    private function attributes(Request $request): array
+    private function attributes(Request $request, ?BudgetRequisition $original = null): array
     {
         return $request->validate([
             'title' => ['required', 'string', 'max:120'],
             'purpose' => ['required', 'string', 'max:2000'],
             'amount_cents' => ['required', 'integer', 'min:1', 'max:99999999999'],
             'needed_on' => ['nullable', 'date_format:Y-m-d'],
+            'transfer_destination' => $original === null
+                ? ['nullable', Rule::in(array_keys(CashFlowFunds::TRANSFER_DESTINATIONS))]
+                : ['prohibited'],
         ]);
     }
 

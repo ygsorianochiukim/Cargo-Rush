@@ -333,7 +333,7 @@
     size="lg"
     (closed)="closeWallet()"
   >
-    <app-wallet-panel [truckerId]="line.id" (changed)="reload()" />
+    <app-wallet-panel [truckerId]="line.id" [useCashFlow]="true" (changed)="reload()" />
   </app-modal>
 }
 
@@ -343,6 +343,10 @@
     (settled)="payrollSettled()"
     (closed)="payrollFor.set(null)"
   />
+}
+
+@if (expenseFor(); as expense) {
+  <app-expense-settle-dialog [expense]="expense" (settled)="expenseSettled()" (closed)="expenseFor.set(null)" />
 }
 
 @if (ownerFor(); as line) {

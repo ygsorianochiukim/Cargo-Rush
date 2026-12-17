@@ -6,7 +6,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { catchError, exhaustMap, finalize, of, startWith, switchMap, timer } from 'rxjs';
 
-import { BudgetDecision, BudgetFundingSource, BudgetRequisition } from '../../models/finance/budget-requisition.model';
+import { BudgetDecision, BudgetFundingSource, BudgetRequisition, FundTransferDestination } from '../../models/finance/budget-requisition.model';
 import { ApiError } from '../../models/shared/envelope.model';
 import { FinanceService } from '../../services/finance/finance.service';
 import { IdentityService } from '../../services/identity/identity.service';
@@ -35,6 +35,9 @@ export class BudgetRequisitionsPage {
   protected readonly canAccess = computed(() => this.view === 'approvals'
     ? (this.identity.me()?.permissions.includes('finance.budget.approve') ?? false)
     : this.identity.can('finance.view'),
+  );
+  protected readonly canRequestTransfer = computed(() =>
+    this.identity.can('expenses.manage') || this.identity.can('finance.manage'),
   );
   protected readonly query = signal({
     page: 1,
@@ -74,15 +77,27 @@ export class BudgetRequisitionsPage {
       Validators.pattern(/^\d+(\.\d{1,2})?$/),
     ]),
     neededOn: [''],
+    transferDestination: this.fb.nonNullable.control<FundTransferDestination | ''>(''),
   });
-  protected readonly decisionNote = this.fb.nonNullable.control('', Validators.maxLength(1000));
+  protected readonly decisionForm = this.fb.nonNullable.group({
+    note: ['', Validators.maxLength(1000)],
+  });
   protected readonly formOpen = signal(false);
   protected readonly reapplication = signal<BudgetRequisition | null>(null);
+  protected readonly transferRequest = signal(false);
+  protected readonly requestTitle = computed(() => {
+    if (this.transferRequest()) return this.reapplication() ? 'Revise fund transfer request' : 'Request fund transfer';
+    return this.reapplication() ? 'Revise budget request' : 'Request budget';
+  });
+  protected readonly transferDestinations: Record<FundTransferDestination, string> = {
+    checking: 'Checking', cash_on_hand: 'Cash on hand',
+  };
   protected readonly payment = signal<{ request: BudgetRequisition; cancel: boolean } | null>(null);
   protected readonly fundingSources: Record<BudgetFundingSource, string> = {
-    linked_bank: 'Linked bank account', shareholder_funds: 'Additional shareholder funds', net_income: 'Net income',
+    cash_on_hand: 'Cash on hand', savings: 'Savings', linked_bank: 'Linked bank account',
+    shareholder_funds: 'Additional shareholder funds', net_income: 'Net income',
   };
-  protected readonly fundingOptions = Object.entries(this.fundingSources);
+  protected readonly fundingOptions = Object.entries(this.fundingSources).filter(([source]) => source !== 'cash_on_hand');
   protected readonly paymentForm = this.fb.nonNullable.group({
     funding: this.fb.nonNullable.control<BudgetFundingSource | ''>('', Validators.required),
     reference: ['', [Validators.required, Validators.maxLength(120)]],
@@ -126,10 +141,12 @@ export class BudgetRequisitionsPage {
     this.pageTo(0);
   }
 
-  protected openRequest(request: BudgetRequisition | null = null): void {
+  protected openRequest(request: BudgetRequisition | null = null, transfer = false): void {
     this.reapplication.set(request);
+    this.transferRequest.set(transfer || !!request?.transfer_destination);
     this.form.reset(request ? {
       title: request.title, purpose: request.purpose, amount: request.amount_cents / 100, neededOn: request.needed_on ?? '',
+      transferDestination: request.transfer_destination ?? '',
     } : undefined);
     this.formError.set(null);
     this.formOpen.set(true);
@@ -138,7 +155,10 @@ export class BudgetRequisitionsPage {
   protected submitRequest(): void {
     if (this.view !== 'requests' || !this.canAccess() || this.busy() || this.form.invalid) return;
 
-    const { title, purpose, amount, neededOn } = this.form.getRawValue();
+    const { title, purpose, amount, neededOn, transferDestination } = this.form.getRawValue();
+    const transfer = this.transferRequest();
+    const original = this.reapplication();
+    if (transfer && (!this.canRequestTransfer() || !transferDestination)) return;
     if (!title.trim() || !purpose.trim() || amount === null) {
       this.formError.set('Enter a title, a purpose, and an amount for the request.');
       return;
@@ -151,21 +171,22 @@ export class BudgetRequisitionsPage {
       purpose: purpose.trim(),
       amount_cents: Math.round(amount * 100),
       needed_on: neededOn || null,
+      ...(transfer && !original ? { transfer_destination: transferDestination || null } : {}),
     };
-    const original = this.reapplication();
     const submission = original ? this.finance.reapplyBudget(original.id, payload) : this.finance.requestBudget(payload);
     submission.pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
       next: () => {
         this.formOpen.set(false);
         this.filter('all');
-        this.feedback.set({ message: 'Budget request submitted for approval.' });
+        this.feedback.set({ message: `${transfer ? 'Fund transfer' : 'Budget'} request submitted for approval.` });
       },
-      error: (error: HttpErrorResponse) => this.formError.set(this.message(error, 'Could not submit the budget request.')),
+      error: (error: HttpErrorResponse) => this.formError.set(this.message(error, 'Could not submit the request.')),
     });
   }
 
   protected openPayment(request: BudgetRequisition, cancel = false): void {
-    this.paymentForm.reset();
+    const source = request.funding_source;
+    this.paymentForm.reset({ funding: source === 'cash_on_hand' || source === 'savings' ? source : '' });
     this.formError.set(null);
     this.payment.set({ request, cancel });
   }
@@ -192,7 +213,7 @@ export class BudgetRequisitionsPage {
   }
 
   protected openDecision(request: BudgetRequisition, status: BudgetDecision): void {
-    this.decisionNote.reset();
+    this.decisionForm.reset();
     this.formError.set(null);
     this.decision.set({ request, status });
   }
@@ -218,15 +239,19 @@ export class BudgetRequisitionsPage {
 
   protected submitDecision(): void {
     const decision = this.decision();
-    if (!decision || this.view !== 'approvals' || !this.canAccess() || this.busy() || this.decisionNote.invalid) return;
+    if (!decision || this.view !== 'approvals' || !this.canAccess() || this.busy() || this.decisionForm.invalid) return;
 
     this.busy.set(true);
     this.formError.set(null);
-    this.finance.decideBudget(decision.request.id, decision.status, this.decisionNote.value.trim() || null)
+    const note = this.decisionForm.controls.note.value.trim() || null;
+    this.finance.decideBudget(decision.request.id, decision.status, note)
       .pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
         next: ({ status }) => {
           this.decision.set(null);
-          this.feedback.set({ message: status === 'approved' ? 'Budget request approved.' : 'Budget request declined.' });
+          const transfer = !!decision.request.transfer_destination;
+          this.feedback.set({ message: status === 'approved' && transfer
+            ? 'Fund transfer approved and recorded in Cash Flow.'
+            : `${transfer ? 'Fund transfer' : 'Budget'} request ${status}.` });
           this.reload();
         },
         error: (error: HttpErrorResponse) => {

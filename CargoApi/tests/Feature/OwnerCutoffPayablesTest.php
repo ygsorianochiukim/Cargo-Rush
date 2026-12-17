@@ -254,6 +254,17 @@ describe('what the owner is due', function (): void {
         expect(view('pdf.owner-billing-statement', $data)->render())->toContain('Paid by owner');
     });
 
+    it('charges the net owner payout to the selected balance only once', function (): void {
+        ($this->haul)(500_000, $this->closed->start->copy()->addDays(2));
+        $payout = ($this->settle)(['funding_source' => 'checking'])->assertCreated()->json('data.id');
+        ($this->settle)(['funding_source' => 'savings'])->assertUnprocessable();
+
+        $this->assertDatabaseHas('company_cash_flow_movements', [
+            'company_id' => $this->company->id, 'kind' => 'owner_payout', 'reference' => $payout,
+            'checking_balance_cents' => -440_000, 'savings_balance_cents' => 0, 'cash_on_hand_cents' => 0,
+        ]);
+    });
+
     it('keeps one line per cutoff', function (): void {
         ($this->haul)(1_000_000, $this->previous->start->copy()->addDays(3));
         ($this->haul)(500_000, $this->closed->start->copy()->addDays(3));

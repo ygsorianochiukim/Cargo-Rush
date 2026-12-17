@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Domain\Finance\Requests;
 
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Shared\Http\Requests\ApiFormRequest;
+use Illuminate\Validation\Rule;
 
 class OwnerCutoffSettleRequest extends ApiFormRequest
 {
@@ -18,6 +20,7 @@ class OwnerCutoffSettleRequest extends ApiFormRequest
             'reference' => ['nullable', 'string', 'max:120'],
             'note' => ['nullable', 'string', 'max:255'],
             'occurred_on' => ['nullable', 'date'],
+            'funding_source' => ['sometimes', 'required', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))],
         ];
     }
 

@@ -15,7 +15,10 @@
     }
   </nav>
 
-  @if (loading()) {
+  @let activeView = view();
+  @if (activeView === 'history') {
+    <app-cash-flow-history />
+  } @else if (loading()) {
     <p role="status" class="portal-surface px-4 py-3">
       Loading the cash flow report…
     </p>
@@ -47,7 +50,7 @@
       </section>
     }
     <app-cash-report-panel
-      [view]="view()"
+      [view]="activeView"
       [report]="report()"
       [budgetDisbursements]="budgetDisbursements()"
       [canPublish]="canPublish()"

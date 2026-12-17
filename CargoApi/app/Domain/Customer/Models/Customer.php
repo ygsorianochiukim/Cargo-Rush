@@ -60,6 +60,11 @@ class Customer extends Model
         return strcasecmp(trim($this->name), 'Eisenlink') === 0;
     }
 
+    public function isCdiCdo(): bool
+    {
+        return strcasecmp(trim($this->name), 'Convenience Distribution Inc. (CDI) - CDO') === 0;
+    }
+
     /** @return array{mode: string, price_per_litre_cents: ?int} */
     public function rateFuelPreference(): array
     {

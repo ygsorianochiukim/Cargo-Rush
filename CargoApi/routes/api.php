@@ -22,6 +22,7 @@ use App\Domain\Customer\Controllers\CustomerController;
 use App\Domain\Customer\Controllers\PortalController;
 use App\Domain\Customer\Controllers\ShipperRegistrationController;
 use App\Domain\Dashboard\Controllers\CashFlowBankAccountController;
+use App\Domain\Dashboard\Controllers\CashFlowHistoryController;
 use App\Domain\Dashboard\Controllers\DashboardController;
 use App\Domain\Dashboard\Controllers\ShareholderCashReportController;
 use App\Domain\Dashboard\Controllers\ShareholderDashboardController;
@@ -385,6 +386,8 @@ Route::prefix('v1')->group(function (): void {
             });
         });
         Route::get('shareholders/cash-report', [ShareholderCashReportController::class, 'show'])
+            ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
+        Route::get('shareholders/cash-flow/history', CashFlowHistoryController::class)
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::put('shareholders/cash-report', [ShareholderCashReportController::class, 'update'])
             ->middleware(['permission:'.Permission::SHAREHOLDERS_ACCESS, 'permission:company.manage']);
@@ -1183,6 +1186,7 @@ Route::prefix('v1')->group(function (): void {
 
         Route::middleware('permission:expenses.manage')->group(function (): void {
             Route::post('expenses', [ExpenseController::class, 'store']);
+            Route::post('expenses/{expense}/settle', [ExpenseController::class, 'settle']);
             Route::match(['put', 'patch'], 'expenses/{expense}', [ExpenseController::class, 'update']);
             Route::delete('expenses/{expense}', [ExpenseController::class, 'destroy']);
         });

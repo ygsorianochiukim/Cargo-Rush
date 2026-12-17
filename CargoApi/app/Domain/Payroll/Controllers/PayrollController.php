@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Payroll\Controllers;
 
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\PayRunLine;
@@ -216,8 +217,10 @@ class PayrollController extends ApiController
 
     public function pay(Request $request, PayRun $run): JsonResponse
     {
+        $data = $request->validate(['funding_source' => ['sometimes', 'required', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))]]);
+
         return $this->item(new PayRunResource(
-            $this->payroll->markPaid($run, $this->user($request)),
+            $this->payroll->markPaid($run, $this->user($request), $data['funding_source'] ?? null),
         ));
     }
 
@@ -233,6 +236,7 @@ class PayrollController extends ApiController
         $data = $request->validate([
             'remitted_on' => ['required', 'date', 'before_or_equal:today'],
             'reference' => ['nullable', 'string', 'max:120'],
+            'funding_source' => ['sometimes', 'required', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))],
         ], [
             'remitted_on.before_or_equal' => 'A remittance cannot be dated in the future.',
         ]);
@@ -242,6 +246,7 @@ class PayrollController extends ApiController
             Carbon::parse($data['remitted_on'])->toDateString(),
             isset($data['reference']) ? trim((string) $data['reference']) ?: null : null,
             $this->user($request),
+            $data['funding_source'] ?? null,
         )));
     }
 

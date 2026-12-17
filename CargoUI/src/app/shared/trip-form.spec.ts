@@ -136,6 +136,52 @@ describe('trip draft vehicle changes', () => {
     expect(create.mock.lastCall?.[0]).not.toHaveProperty('customer_rate_id');
   });
 
+  it('shows company pricing zones for CDI when its customer rate card is empty', async () => {
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const zone = { id: 'zone-a', code: 'A1', name: 'Zone A1', band: '0–40 km' };
+    const companyZone: PricingZone = {
+      ...zone, min_km: 0, max_km: 41, diesel_baseline_cents: null, position: 0,
+      status: 'active', notes: null, brackets: [], bracket_count: 0,
+    };
+    const quote = vi.fn((request: QuoteRequest) => of<QuoteBreakdown>({
+      cents: 416_500, card_cents: 416_500, currency: 'PHP', zone, zone_pinned: !!request.pricing_zone_id,
+      fuel_adjustment_bp: 0, fuel_adjustment_cents: 0, fuel_surcharge_cents: 0, fuel_rule: 'none',
+      km: request.distance_km ?? 0, weight_kg: request.weight_kg ?? 0, source: 'zone', needs_zone: false,
+      reason: null, zone_alternatives: [], bracket: null, volume: null,
+      diesel: { price_per_litre_cents: null, baseline_cents: null, step_cents: 0, pesos_above_baseline: 0 },
+    }));
+    const fixture = mount(undefined, { create }, {
+      customerRates: () => of({ currency: 'PHP', rates: [], uses_company_zones: true }),
+      list: () => of({ data: [companyZone] }),
+      quote,
+    }, true, true, true, true);
+    const component = fixture.componentInstance;
+    const element = fixture.nativeElement as HTMLElement;
+    component['origin'].set({ place: 'CDO', lat: null, lng: null });
+    component['destination'].set({ place: 'Butuan', lat: null, lng: null });
+    component['addTripCategory']('Dry goods');
+    component['form'].patchValue({ customer_id: 'cdi', vehicle_id: 'one', scheduled_at: '2026-12-01T08:00', weight_kg: 500, km: '34' });
+    await fixture.whenStable();
+
+    expect(element.textContent).not.toContain('This customer has no active rates.');
+    await vi.waitFor(() => expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
+      customer_id: 'cdi', distance_km: 34, pricing_zone_id: null,
+    })));
+    const select = element.querySelector<HTMLSelectElement>('[formcontrolname="zone_id"]')!;
+    expect(Array.from(select.options, (option) => option.value)).toEqual(['', 'zone-a']);
+    select.value = 'zone-a';
+    select.dispatchEvent(new Event('change'));
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({ customer_id: 'cdi', pricing_zone_id: 'zone-a' }));
+      expect(element.querySelector('[aria-label="Trip rate preview"]')?.textContent).toContain('₱4,165');
+    });
+    component['submit']();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ customer_id: 'cdi', pricing_zone_id: 'zone-a' }));
+    expect(create.mock.lastCall?.[0]).not.toHaveProperty('customer_rate_id');
+  });
+
   it('supports automatic and manual customer pricing and clears the choice when the customer changes', async () => {
     const second = new Subject<CustomerRateCard>();
     const customerRates = vi.fn((id: string) => id === 'one' ? of({

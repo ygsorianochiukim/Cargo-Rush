@@ -16,18 +16,22 @@ use Illuminate\Validation\ValidationException;
 
 class CashFlowBankAccount
 {
-    public function __construct(private readonly ShareholderResolutions $resolutions) {}
+    public const ADDITIONAL_BALANCES = CashFlowFunds::BALANCES;
+
+    private const BALANCES = ['remaining_balance_cents', ...self::ADDITIONAL_BALANCES];
+
+    public function __construct(private readonly ShareholderResolutions $resolutions, private readonly CashFlowFunds $funds) {}
 
     public function linked(Company $company): ?array
     {
-        $source = $this->eligible($company)
-            ->join('company_cash_flow_accounts', 'payment_sources.id', '=', 'company_cash_flow_accounts.payment_source_id')
-            ->where('company_cash_flow_accounts.company_id', $company->getKey())
-            ->select('payment_sources.*', 'company_cash_flow_accounts.remaining_balance_cents', 'company_cash_flow_accounts.balance_recorded_at')
-            ->withCasts(['remaining_balance_cents' => 'integer', 'balance_recorded_at' => 'datetime'])
-            ->first();
+        $row = DB::table('company_cash_flow_accounts')->where('company_id', $company->id)->first();
+        if ($row === null) {
+            return null;
+        }
 
-        return $source === null ? null : $this->recordedAccount($source, $source->remaining_balance_cents, $source->balance_recorded_at);
+        $source = $row->payment_source_id === null ? null : $this->eligible($company)->find($row->payment_source_id);
+
+        return $this->recordedAccount($source, $this->balances($row), $row->balance_recorded_at, (int) $row->fund_version);
     }
 
     public function choices(Company $company): array
@@ -35,27 +39,28 @@ class CashFlowBankAccount
         return $this->eligible($company)->orderBy('name')->get()->map($this->summary(...))->all();
     }
 
-    public function recordBudgetWithdrawal(string $companyId, int $amount): string
+    public function recordBudgetWithdrawal(string $companyId, string $reference, int $amount, int $actorId): string
     {
         $company = Company::query()->lockForUpdate()->findOrFail($companyId);
-        $account = DB::table('company_cash_flow_accounts')->where('company_id', $companyId)->first();
-        if ($account?->remaining_balance_cents === null
+        $account = DB::table('company_cash_flow_accounts')->where('company_id', $companyId)->lockForUpdate()->first();
+        if ($account?->payment_source_id === null || $account->remaining_balance_cents === null
             || $this->eligible($company)->lockForUpdate()->find($account->payment_source_id) === null) {
             throw ValidationException::withMessages(['funding_source' => 'Link an active bank account with a recorded balance in Cash Flow first.']);
         }
 
-        DB::table('company_cash_flow_accounts')->where('company_id', $companyId)
-            ->decrement('remaining_balance_cents', $amount);
+        if ($this->funds->post($companyId, 'budget_disbursement', $reference, ['savings_balance_cents' => -$amount], $actorId)) {
+            DB::table('company_cash_flow_accounts')->where('company_id', $companyId)->decrement('remaining_balance_cents', $amount);
+        }
 
         return $account->payment_source_id;
     }
 
-    public function link(Company $company, int $editorId, string $sourceId, int $balance): array
-    {
-        return DB::transaction(function () use ($company, $editorId, $sourceId, $balance): array {
+    public function link(
+        Company $company, int $editorId, string $sourceId, int $balance, array $additionalBalances = [], ?int $expectedVersion = null,
+    ): array {
+        return DB::transaction(function () use ($company, $editorId, $sourceId, $balance, $additionalBalances, $expectedVersion): array {
             $company = Company::query()->lockForUpdate()->findOrFail($company->getKey());
-            $editor = User::query()->findOrFail($editorId);
-            abort_unless($editor->hasPermission(Permission::CASH_FLOW_ACCOUNT_LINK), 403, 'Cash Flow account editing is locked.');
+            $editor = $this->editor($editorId);
 
             $source = $this->eligible($company)->lockForUpdate()->find($sourceId);
             if ($source === null) {
@@ -63,22 +68,47 @@ class CashFlowBankAccount
             }
 
             $recordedAt = now();
-            $previous = $this->linked($company);
-            DB::table('company_cash_flow_accounts')->updateOrInsert(
-                ['company_id' => $company->getKey()],
-                ['payment_source_id' => $source->getKey(), 'remaining_balance_cents' => $balance, 'balance_recorded_at' => $recordedAt],
-            );
+            $previous = DB::table('company_cash_flow_accounts')->where('company_id', $company->getKey())->lockForUpdate()->first();
+            $version = (int) ($previous?->fund_version ?? 0);
+            abort_if($expectedVersion !== null && $expectedVersion !== $version, 409, 'Cash Flow changed while you were editing. Refresh before saving.');
+            $previousBalances = $this->balances($previous);
+            $balances = [
+                ...$previousBalances,
+                ...array_map(static fn ($value): ?int => $value === null ? null : (int) $value, $additionalBalances),
+                'remaining_balance_cents' => $balance,
+            ];
 
-            User::query()->where('company_id', $company->getKey())
-                ->where('portal_access->cash_flow_account_link', true)
-                ->update(['portal_access->cash_flow_account_link' => false]);
-
-            if ($previous === null || $previous['id'] !== $source->getKey() || $previous['remaining_balance_cents'] !== $balance) {
-                $this->resolutions->publish($editor, 'cash_account', 'Cash Flow bank account updated');
+            $version++;
+            $changes = ['payment_source_id' => $source->getKey(), ...$balances, 'balance_recorded_at' => $recordedAt, 'fund_version' => $version];
+            if ($previous === null) {
+                DB::table('company_cash_flow_accounts')->insert(['company_id' => $company->id, ...$changes]);
+            } else {
+                DB::table('company_cash_flow_accounts')->where('company_id', $company->id)->update($changes);
             }
 
-            return $this->recordedAccount($source, $balance, $recordedAt);
+            $this->lockEditing($company);
+
+            if ($previous?->payment_source_id !== $source->getKey() || $previousBalances !== $balances) {
+                $this->funds->recordManualEntry($company->id, $previousBalances, $balances, $editor->id);
+                $this->resolutions->publish($editor, 'cash_account', 'Cash Flow balances updated');
+            }
+
+            return $this->recordedAccount($source, $balances, $recordedAt->toDateTimeString(), $version);
         }, 3);
+    }
+
+    private function editor(int $id): User
+    {
+        $editor = User::query()->lockForUpdate()->findOrFail($id);
+        abort_unless($editor->hasPermission(Permission::CASH_FLOW_ACCOUNT_LINK), 403, 'Cash Flow editing is locked.');
+
+        return $editor;
+    }
+
+    private function lockEditing(Company $company): void
+    {
+        User::query()->where('company_id', $company->id)->where('portal_access->cash_flow_account_link', true)
+            ->update(['portal_access->cash_flow_account_link' => false]);
     }
 
     private function eligible(Company $company): Builder
@@ -97,12 +127,25 @@ class CashFlowBankAccount
         ];
     }
 
-    private function recordedAccount(PaymentSource $source, ?int $balance, ?Carbon $recordedAt): array
+    private function balances(?object $row): array
+    {
+        $balances = [];
+        foreach (self::BALANCES as $field) {
+            $amount = $row?->{$field};
+            $balances[$field] = $amount === null ? null : (int) $amount;
+        }
+
+        return $balances;
+    }
+
+    private function recordedAccount(?PaymentSource $source, array $balances, ?string $recordedAt, int $version): array
     {
         return [
-            ...$this->summary($source),
-            'remaining_balance_cents' => $balance,
-            'balance_recorded_at' => $recordedAt?->toIso8601String(),
+            ...($source === null ? ['id' => null, 'name' => null, 'provider' => null, 'last_four' => null] : $this->summary($source)),
+            ...$balances,
+            'company_fund_cents' => array_sum(array_intersect_key($balances, array_flip(self::ADDITIONAL_BALANCES))),
+            'balance_recorded_at' => $recordedAt === null ? null : Carbon::parse($recordedAt)->toIso8601String(),
+            'fund_version' => $version,
         ];
     }
 }

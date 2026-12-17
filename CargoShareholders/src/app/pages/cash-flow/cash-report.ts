@@ -1,6 +1,8 @@
 export type CashFlowView = 'overview' | 'monthly' | 'outlook';
 
 export const budgetFundingSources = {
+  cash_on_hand: 'Cash on hand',
+  savings: 'Savings',
   shareholder_funds: 'Additional shareholder funds',
   linked_bank: 'Linked bank account',
   net_income: 'Net income',

@@ -15,6 +15,7 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\JournalCategory;
 use Database\Seeders\ChartOfAccountsSeeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 beforeEach(function (): void {
@@ -405,7 +406,7 @@ it('publishes cash inputs only to shareholders in the company and rejects invali
         ->assertOk()->assertJsonPath('data.report', null);
 });
 
-it('locks the recorded bank balance after each save until a developer grants another edit', function (): void {
+it('locks the recorded cash flow balances after each save until a developer grants another edit', function (): void {
     $path = '/api/v1/shareholders/cash-flow-account';
     $cashReport = '/api/v1/shareholders/cash-report';
     $grant = '/api/v1/access/portals/'.$this->shareholder->id;
@@ -429,6 +430,7 @@ it('locks the recorded bank balance after each save until a developer grants ano
     ]);
 
     $selection = ['payment_source_id' => $bank->id, 'remaining_balance_cents' => 120_035];
+    $balances = ['cash_on_hand_cents' => 5_025, 'checking_balance_cents' => -1_500, 'savings_balance_cents' => 0];
     $this->putJson($path, $selection)->assertUnauthorized();
     $this->actingAs($this->manager)->putJson($path, $selection)->assertForbidden();
     $this->actingAs($this->shareholder)->getJson($path.'/options')->assertForbidden();
@@ -448,6 +450,8 @@ it('locks the recorded bank balance after each save until a developer grants ano
         ->assertJsonCount(2, 'data')->assertJsonPath('data.0.id', $bank->id)->assertJsonPath('data.1.id', $replacement->id);
     $this->putJson($cashReport, [])->assertForbidden();
     $this->putJson($path, ['payment_source_id' => $bank->id])->assertUnprocessable()->assertJsonValidationErrors('remaining_balance_cents');
+    $this->putJson($path, [...$selection, 'cash_on_hand_cents' => -1, 'savings_balance_cents' => 12.25])
+        ->assertUnprocessable()->assertJsonValidationErrors(['cash_on_hand_cents', 'savings_balance_cents']);
     foreach ([$foreignBank, $cash, $inactive] as $ineligible) {
         $this->putJson($path, [...$selection, 'payment_source_id' => $ineligible->id])
             ->assertUnprocessable()->assertJsonValidationErrors('payment_source_id');
@@ -455,9 +459,10 @@ it('locks the recorded bank balance after each save until a developer grants ano
 
     $summary = [
         'id' => $bank->id, 'name' => 'Operating bank', 'provider' => 'Company Bank', 'last_four' => '0412',
-        'remaining_balance_cents' => 120_035, 'balance_recorded_at' => now()->toIso8601String(),
+        'remaining_balance_cents' => 120_035, ...$balances, 'company_fund_cents' => 3_525,
+        'balance_recorded_at' => now()->toIso8601String(), 'fund_version' => 1,
     ];
-    $this->putJson($path, $selection)->assertOk()->assertJsonPath('data', $summary);
+    $this->putJson($path, [...$selection, ...$balances])->assertOk()->assertJsonPath('data', $summary);
     $this->putJson($path, [...$selection, 'remaining_balance_cents' => 0])->assertForbidden();
     $this->actingAs($ceo->fresh())->getJson($cashReport)->assertOk()
         ->assertJsonPath('data.can_edit_cash_flow_account', false)
@@ -474,18 +479,83 @@ it('locks the recorded bank balance after each save until a developer grants ano
     $this->patchJson($ceoGrant, ['cash_flow_account_link' => true])->assertOk()
         ->assertJsonPath('data.overrides', [...$oneEdit, 'shareholder_document_upload' => null, 'shareholder_document_companies' => null])
         ->assertJsonPath('data.access.cash_flow_account_link', true);
-    $this->actingAs($ceo->fresh())->putJson($path, [...$selection, 'remaining_balance_cents' => 0])
-        ->assertOk()->assertJsonPath('data.remaining_balance_cents', 0);
+    $this->actingAs($ceo->fresh())->putJson($path, [...$selection, 'cash_on_hand_cents' => 0, 'savings_balance_cents' => null])
+        ->assertOk()->assertJsonPath('data.remaining_balance_cents', 120_035)
+        ->assertJsonPath('data.cash_on_hand_cents', 0)
+        ->assertJsonPath('data.checking_balance_cents', -1_500)
+        ->assertJsonPath('data.savings_balance_cents', null);
+    $this->assertDatabaseHas('shareholder_resolutions', [
+        'company_id' => $this->company->id, 'kind' => 'cash_account', 'submitted_by' => $ceo->id, 'status' => 'published',
+    ]);
     $this->putJson($path, $selection)->assertForbidden();
     $this->actingAs($developer)->patchJson($ceoGrant, ['cash_flow_account_link' => true])->assertOk();
     $this->patchJson($ceoGrant, ['cash_flow_account_link' => false])->assertOk()
         ->assertJsonPath('data.access.cash_flow_account_link', false);
     $this->patchJson($ceoGrant, ['cash_flow_account_link' => true])->assertOk();
     $this->actingAs($ceo->fresh())->putJson($path, ['payment_source_id' => $replacement->id, 'remaining_balance_cents' => -2_000])
-        ->assertOk()->assertJsonPath('data.remaining_balance_cents', -2_000);
+        ->assertOk()->assertJsonPath('data.remaining_balance_cents', -2_000)
+        ->assertJsonPath('data.cash_on_hand_cents', 0)
+        ->assertJsonPath('data.checking_balance_cents', -1_500);
     $this->actingAs($ceo->fresh())->getJson($cashReport)->assertOk()->assertJsonPath('data.cash_flow_account.id', $replacement->id);
     $replacement->update(['status' => 'inactive']);
-    $this->getJson($cashReport)->assertOk()->assertJsonPath('data.cash_flow_account', null);
+    $this->getJson($cashReport)->assertOk()->assertJsonPath('data.cash_flow_account.id', null)
+        ->assertJsonPath('data.cash_flow_account.company_fund_cents', -1_500);
     $replacement->forceDelete();
-    $this->assertDatabaseMissing('company_cash_flow_accounts', ['payment_source_id' => $replacement->id]);
+    $this->assertDatabaseHas('company_cash_flow_accounts', [
+        'company_id' => $this->company->id, 'payment_source_id' => null, 'checking_balance_cents' => -1_500,
+    ]);
+});
+
+it('requires the budget approval workflow even when a shareholder has a balance edit grant', function (): void {
+    $path = '/api/v1/shareholders/cash-flow-account';
+    $developer = User::factory()->create();
+    $developer->forceFill(['developer_access' => true])->save();
+    $grant = '/api/v1/access/portals/'.$this->shareholder->id;
+    $bank = PaymentSource::create(['name' => 'Funding bank', 'kind' => 'bank', 'status' => 'active']);
+    $opening = ['payment_source_id' => $bank->id, 'remaining_balance_cents' => 120_000,
+        'savings_balance_cents' => 120_000, 'cash_on_hand_cents' => 1_200, 'checking_balance_cents' => 5_000];
+    $this->actingAs($developer)->patchJson($grant, ['cash_flow_account_link' => true])->assertOk();
+    $this->actingAs($this->shareholder->fresh())->putJson($path, $opening)->assertOk()->assertJsonPath('data.company_fund_cents', 126_200);
+    $this->actingAs($developer)->patchJson($grant, ['cash_flow_account_link' => true])->assertOk();
+    $this->actingAs($this->shareholder->fresh())->postJson($path.'/transfers', [
+        'request_key' => (string) Str::uuid(), 'destination' => 'checking', 'amount_cents' => 20_000,
+    ])->assertNotFound();
+    $this->getJson($path.'/options')->assertOk();
+    $this->assertDatabaseMissing('company_cash_flow_movements', ['company_id' => $this->company->id, 'kind' => 'transfer']);
+});
+
+it('filters the fund history by Manila dates and keeps it within the shareholders tenant', function (): void {
+    $history = '/api/v1/shareholders/cash-flow/history';
+    $viewerWithoutAccess = User::factory()->create(['role' => 'driver']);
+    $this->getJson($history)->assertUnauthorized();
+    $this->actingAs($viewerWithoutAccess)->getJson($history)->assertForbidden();
+    $other = $this->makeCompany('Another fund');
+    $otherOwner = $this->asCompany($other, fn () => User::factory()->create(['role' => 'owner']));
+    foreach ([
+        [$this->company->id, 'billing_receipt', '2026-06-07 15:59:59'],
+        [$this->company->id, 'billing_receipt', '2026-06-07 16:00:00'],
+        [$this->company->id, 'budget_approval', '2026-06-08 00:00:00'],
+        [$other->id, 'billing_receipt', '2026-06-08 07:00:00'],
+        [$this->company->id, 'billing_receipt', '2026-06-08 16:00:00'],
+    ] as [$company, $kind, $time]) {
+        DB::table('company_cash_flow_movements')->insert([
+            'company_id' => $company, 'kind' => $kind, 'reference' => (string) Str::ulid(),
+            'savings_balance_cents' => 1_000, 'created_at' => $time,
+        ]);
+    }
+    DB::table('company_cash_flow_movements')->insert([
+        'company_id' => $this->company->id, 'kind' => 'transfer', 'reference' => (string) Str::uuid(),
+        'recorded_by' => $this->manager->id, 'created_at' => '2026-06-09 00:00:00',
+    ]);
+
+    $this->actingAs($this->shareholder)->getJson($history.'?from=2026-06-08&to=2026-06-08&type=billing')->assertOk()
+        ->assertJsonCount(1, 'data.entries')
+        ->assertJsonPath('data.entries.0.approver_name', null)
+        ->assertJsonPath('data.entries.0.recorded_at', '2026-06-07T16:00:00+00:00')
+        ->assertJsonPath('data.entries.0.company_fund_after_cents', null);
+    $this->getJson($history.'?from=2026-06-08&to=2026-06-07')->assertUnprocessable();
+    $this->getJson($history.'?to=2026-06-08')->assertOk()->assertJsonCount(3, 'data.entries');
+    $this->getJson($history.'?type=transfer')->assertOk()->assertJsonCount(1, 'data.entries')
+        ->assertJsonPath('data.entries.0.approver_name', null);
+    $this->actingAs($otherOwner)->getJson($history)->assertOk()->assertJsonCount(1, 'data.entries');
 });

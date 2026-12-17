@@ -11,7 +11,9 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Observable, Subject } from 'rxjs';
 
 import { Invoice } from '../models/billing/billing.model';
+import { CashFlowSource } from '../models/finance/cash-flow-source.model';
 import { BillingService } from '../services/billing/billing.service';
+import { CashFlowSourceField } from './cash-flow-source-field';
 import { Field } from './field';
 import { fmt } from './format';
 import { Modal } from './modal';
@@ -24,12 +26,14 @@ export class PaymentDialog {
 
   readonly choices = signal<Invoice[]>([]);
   readonly settlementIds = signal<string[]>([]);
+  readonly useCashFlow = signal(false);
 
   private readonly recordedSubject = new Subject<void>();
 
   readonly recorded = this.recordedSubject.asObservable();
 
-  forInvoice(invoice: Invoice): void {
+  forInvoice(invoice: Invoice, useCashFlow = false): void {
+    this.useCashFlow.set(useCashFlow && invoice.direction === 'payable' && invoice.currency === 'PHP');
     this.settlementIds.set([]);
     this.invoice.set(invoice);
     this.choices.set([]);
@@ -37,6 +41,7 @@ export class PaymentDialog {
   }
 
   forAny(choices: Invoice[]): void {
+    this.useCashFlow.set(false);
     this.settlementIds.set([]);
     this.invoice.set(null);
     this.choices.set(choices);
@@ -44,6 +49,7 @@ export class PaymentDialog {
   }
 
   forSettlement(ids: string[]): void {
+    this.useCashFlow.set(false);
     this.invoice.set(null);
     this.choices.set([]);
     this.settlementIds.set(ids);
@@ -58,7 +64,7 @@ export class PaymentDialog {
 @Component({
   selector: 'app-payment-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Field, Modal, ReactiveFormsModule],
+  imports: [Field, Modal, ReactiveFormsModule, CashFlowSourceField],
   template: `
     <app-modal
       [open]="dialog.open()"
@@ -126,6 +132,10 @@ export class PaymentDialog {
           </select>
         </app-field>
 
+        @if (dialog.useCashFlow()) {
+          <app-cash-flow-source-field [(source)]="fundingSource" [disabled]="saving()" [error]="errorFor('funding_source')" />
+        }
+
         <app-field
           label="Reference"
           [hint]="
@@ -164,7 +174,7 @@ export class PaymentDialog {
         <button
           type="button"
           class="h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-50"
-          [disabled]="saving()"
+          [disabled]="saving() || (dialog.useCashFlow() && !fundingSource())"
           (click)="save()"
         >
           {{ saving() ? 'Recording…' : 'Record payment' }}
@@ -180,6 +190,7 @@ export class PaymentForm {
 
   protected readonly fmt = fmt;
   protected readonly saving = signal(false);
+  protected readonly fundingSource = signal<CashFlowSource | ''>('');
   protected readonly error = signal<string | null>(null);
   private readonly fieldErrors = signal<Record<string, string[]>>({});
 
@@ -263,7 +274,8 @@ export class PaymentForm {
   }
 
   protected save(): void {
-    if (this.saving()) return;
+    const source = this.fundingSource();
+    if (this.saving() || (this.dialog.useCashFlow() && !source)) return;
 
     const invoice = this.target();
     const ids = this.dialog.settlementIds();
@@ -304,6 +316,7 @@ export class PaymentForm {
             customer_id: invoice.customer_id,
             direction: invoice.direction,
             amount_cents: cents,
+            ...(this.dialog.useCashFlow() && source ? { funding_source: source, currency: invoice.currency } : {}),
             allocations: [{ invoice_id: invoice.id, amount_cents: cents }],
           });
     request.subscribe({
@@ -324,6 +337,7 @@ export class PaymentForm {
   }
 
   private reset(): void {
+    this.fundingSource.set('');
     const invoice = this.dialog.invoice();
     this.form.controls.paid_on.setValidators(this.batch() ? null : Validators.required);
 
