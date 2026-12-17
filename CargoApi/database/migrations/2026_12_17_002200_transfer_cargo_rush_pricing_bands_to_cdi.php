@@ -11,7 +11,5 @@ return new class extends Migration
         // Retain the migration name for installations that ran the earlier transfer.
     }
 
-    public function down(): void
-    {
-    }
+    public function down(): void {}
 };
