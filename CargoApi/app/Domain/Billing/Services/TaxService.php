@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Domain\Billing\Services;
 
 use App\Domain\Billing\DTO\TaxBreakdown;
+use App\Domain\Billing\Models\Invoice;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\VatTreatment;
 use App\Domain\Tenancy\Support\RateBook;
+use Illuminate\Support\Collection;
 
 class TaxService
 {
@@ -65,6 +67,33 @@ class TaxService
         $sign = ($numerator < 0) !== ($denominator < 0) ? -1 : 1;
 
         return $sign * intdiv(2 * abs($numerator) + abs($denominator), 2 * abs($denominator));
+    }
+
+    /**
+     * @param  Collection<int, Invoice>  $invoices
+     * @return array<string, int> VAT cents by invoice ID
+     */
+    public function tripInvoiceVat(Collection $invoices): array
+    {
+        if ($this->rates->pricesIncludeVat()) {
+            return $invoices->mapWithKeys(fn (Invoice $invoice): array => [$invoice->id => (int) $invoice->vat_cents])->all();
+        }
+
+        $allocations = [];
+        foreach ($invoices->groupBy('vat_rate_bp') as $rate => $items) {
+            $subtotal = 0;
+            $vat = 0;
+
+            // Allocate the rounded VAT on the subtotal to each trip invoice.
+            foreach ($items as $invoice) {
+                $subtotal += (int) $invoice->net_amount_cents;
+                $invoiceVat = self::roundDiv($subtotal * (int) $rate, 10_000);
+                $allocations[$invoice->id] = $invoiceVat - $vat;
+                $vat = $invoiceVat;
+            }
+        }
+
+        return $allocations;
     }
 
     public function untaxed(int $amountCents): TaxBreakdown

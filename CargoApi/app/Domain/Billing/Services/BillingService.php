@@ -234,21 +234,13 @@ class BillingService
             return;
         }
 
-        foreach ($group->groupBy('vat_rate_bp') as $rate => $items) {
-            $subtotal = 0;
-            $vat = 0;
-
-            // Allocate the rounded invoice VAT across the trip balances for payment and accounting.
-            foreach ($items as $invoice) {
-                $subtotal += (int) $invoice->net_amount_cents;
-                $invoiceVat = TaxService::roundDiv($subtotal * (int) $rate, 10_000);
-                $tripVat = $invoiceVat - $vat;
-                $invoice->forceFill([
-                    'vat_cents' => $tripVat,
-                    'amount_cents' => (int) $invoice->net_amount_cents + $tripVat,
-                ]);
-                $vat = $invoiceVat;
-            }
+        $vat = $this->tax->tripInvoiceVat($group);
+        foreach ($group as $invoice) {
+            $tripVat = $vat[$invoice->id];
+            $invoice->forceFill([
+                'vat_cents' => $tripVat,
+                'amount_cents' => (int) $invoice->net_amount_cents + $tripVat,
+            ]);
         }
     }
 

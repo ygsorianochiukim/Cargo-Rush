@@ -110,6 +110,7 @@ it('downloads the full cutoff as billing sheets without changing its invoices or
         $sections = $view->getData()['sections']->map(static fn (array $section): array => [
             'invoices' => $section['rows']->pluck('invoice.id')->all(),
             'pending' => $section['rows']->first()['pending'],
+            'vat' => $section['vat_cents'],
         ])->all();
     });
 
@@ -117,11 +118,12 @@ it('downloads the full cutoff as billing sheets without changing its invoices or
     $response = $this->getJson($url)->assertOk()->assertDownload('billing-cutoff-2026-11-26-to-2026-12-05.pdf');
     expect($response->getContent())->toStartWith('%PDF-')
         ->and($sections)->toBe([
-            ['invoices' => [$first->id, $second->id], 'pending' => false],
-            ['invoices' => [$paid->id], 'pending' => false],
-            ['invoices' => [$pending->id], 'pending' => true],
+            ['invoices' => [$first->id, $second->id], 'pending' => false, 'vat' => 30_000],
+            ['invoices' => [$paid->id], 'pending' => false, 'vat' => 15_000],
+            ['invoices' => [$pending->id], 'pending' => true, 'vat' => 15_000],
         ])
         ->and($pending->refresh()->tripBillingStatus())->toBe('pending')
+        ->and($pending->vat_cents)->toBe(0)
         ->and(InvoiceEmailDelivery::query()->count())->toBe(2);
     Bus::assertDispatchedTimes(SendInvoiceEmail::class, 2);
     Http::assertNothingSent();
