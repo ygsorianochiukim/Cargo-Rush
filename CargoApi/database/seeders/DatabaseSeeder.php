@@ -13,6 +13,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             PermissionSeeder::class,
             NavigationSeeder::class,
+            Road2GoRateBookSeeder::class,
 
             CompanySeeder::class,
 

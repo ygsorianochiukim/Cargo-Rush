@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import { Assistant, llmFactory } from "./assistant.js";
 import { BillingFuelWorkflow } from "./billing-fuel.js";
+import { deliverBudgetApprovals, reviewBudgetRequest } from "./budget-approvals.js";
+import { deliverShareholderResolutions } from "./shareholder-resolutions.js";
 import { CargoApiError, CargoClient } from "./cargo.js";
 import { privateTextChannel } from "./channels.js";
 import { loadConfig } from "./config.js";
@@ -284,7 +286,7 @@ function newDiscordClient(): Client {
     botId = ready.user.id;
     const permissions = PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages |
       PermissionFlagsBits.ReadMessageHistory | PermissionFlagsBits.SendMessagesInThreads | PermissionFlagsBits.AttachFiles |
-      PermissionFlagsBits.ManageChannels;
+      PermissionFlagsBits.EmbedLinks | PermissionFlagsBits.ManageChannels;
     const invite = `https://discord.com/oauth2/authorize?client_id=${ready.user.id}&scope=bot&permissions=${permissions}`;
     console.log(`${stamp()} ${config.ASSISTANT_NAME} is online on Discord as ${ready.user.tag}, in ${ready.guilds.cache.size} server(s).`);
     console.log(`Invite: ${invite}`);
@@ -313,6 +315,7 @@ function newDiscordClient(): Client {
   client.on(Events.InteractionCreate, (interaction) => {
     void receipts.interact(interaction).catch(() => console.error("Receipt interaction failed."));
     void reviewMarketingPost(interaction, cargo).catch(() => console.error("Marketing review interaction failed."));
+    void reviewBudgetRequest(interaction, cargo).catch(() => console.error("Budget approval interaction failed."));
   });
 
   return client;
@@ -393,7 +396,18 @@ async function syncReports(current: BotSettings): Promise<void> {
     payrollError = "Payroll alerts could not be delivered. Check the private HR channel and bot permissions.";
     console.error(stamp() + " " + payrollError);
   }
-  discordStatus = { ...discordStatus, finance_error: errors.join(" ").slice(0, 300) || null, hr_error: payrollError, billing_error: billingError };
+  let budgetError: string | null = null;
+  await deliverBudgetApprovals(discord, cargo, current).catch(() => {
+    budgetError = "Budget approvals could not sync. Check the private budget channel and bot permissions.";
+    console.error(stamp() + " " + budgetError);
+  });
+  let shareholdersError: string | null = null;
+  await deliverShareholderResolutions(discord, cargo, current).catch(() => {
+    shareholdersError = "Shareholder resolutions could not be delivered. Check the private Shareholders channel and the bot's Send Messages and Mention Everyone permissions.";
+    console.error(stamp() + " " + shareholdersError);
+  });
+  discordStatus = { ...discordStatus, finance_error: errors.join(" ").slice(0, 300) || null,
+    hr_error: payrollError, billing_error: billingError, budget_error: budgetError, shareholders_error: shareholdersError };
   for (const error of errors) console.error(stamp() + " " + error);
 }
 

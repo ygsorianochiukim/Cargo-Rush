@@ -1,11 +1,11 @@
-# CargoUI, CargoMarketing or CargoShareholders, served as static Angular files.
+# Cargo Rush web apps, served as static Angular files.
 #
 # Placeholders filled in by deploy/scripts/provision.sh:
 #   __SPA_HOST__     app.cargorush-logistics.com
 #   __DEPLOY_PATH__  /var/www/cargo-rush/production
 #   __ENV_NAME__     production
-#   __SPA_DIRECTORY__ CargoUI, CargoMarketing or CargoShareholders
-#   __VHOST_ROLE__    spa, marketing or shareholder
+#   __SPA_DIRECTORY__ CargoUI, CargoMarketing, CargoShareholders, CargoInterview or CargoQuotations
+#   __VHOST_ROLE__    spa, marketing, shareholder, interview or quotations
 #
 # No TLS here. Caddy terminates it at the edge and proxies to this port, so
 # this server block only ever sees plain HTTP from the host bridge.

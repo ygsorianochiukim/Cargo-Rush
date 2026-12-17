@@ -7,6 +7,7 @@ namespace App\Domain\Finance\Controllers;
 use App\Domain\Finance\Requests\OwnerCutoffSettleRequest;
 use App\Domain\Finance\Services\OwnerBillingStatement;
 use App\Domain\Finance\Services\OwnerPayablesService;
+use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Resources\WalletEntryResource;
@@ -37,6 +38,43 @@ class OwnerPayablesController extends ApiController
     public function history(Request $request, Trucker $trucker): JsonResponse
     {
         return $this->payload($this->owners->history($trucker, $this->perPage($request, 100)));
+    }
+
+    public function myStatement(Request $request): JsonResponse
+    {
+        $owner = $this->signedInOwner($request);
+        $user = $request->user();
+        $to = now();
+        $from = $to->copy()->startOfMonth()->subMonthsNoOverflow(2);
+        $statement = $this->owners->statement($from, $to, $owner->getKey());
+        $account = $statement['owners'][0] ?? null;
+
+        return $this->payload([
+            'name' => $owner->business_name ?: $owner->name,
+            'company' => $user->company?->name,
+            'email' => str_ends_with($user->email, User::INTERNAL_OWNER_EMAIL_SUFFIX) ? null : $user->email,
+            'username' => $user->username,
+            'currency' => (string) config('cargo.currency', 'PHP'),
+            'from' => $statement['from'],
+            'to' => $statement['to'],
+            'trucks' => $account['trucks'] ?? [],
+            'unpaid_cents' => $account['totals']['unpaid_cents'] ?? 0,
+            'cutoffs' => array_map(static fn (array $cutoff): array => [
+                'start' => $cutoff['start'],
+                'end' => $cutoff['end'],
+                'due_on' => $cutoff['due_on'],
+                'state' => $cutoff['state'],
+                'runs_count' => $cutoff['runs_count'],
+                'share_cents' => $cutoff['share_cents'],
+                'costs_cents' => $cutoff['costs_cents'],
+                'net_cents' => $cutoff['net_cents'],
+            ], $account['cutoffs'] ?? []),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function myStatementPdf(Request $request, OwnerBillingStatement $pdf): Response
+    {
+        return $this->statementPdf($request, $this->signedInOwner($request), $pdf)->header('Cache-Control', 'private, no-store');
     }
 
     public function statementPdf(Request $request, Trucker $trucker, OwnerBillingStatement $pdf): Response
@@ -76,5 +114,13 @@ class OwnerPayablesController extends ApiController
         return (new WalletEntryResource($entry->load('trip')))
             ->response()
             ->setStatusCode(201);
+    }
+
+    private function signedInOwner(Request $request): Trucker
+    {
+        $owner = $request->user()->trucker;
+        abort_unless($owner?->isVetted(), 403, 'This login needs an active truck owner account.');
+
+        return $owner;
     }
 }

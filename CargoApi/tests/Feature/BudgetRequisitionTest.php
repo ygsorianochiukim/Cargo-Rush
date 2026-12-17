@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Domain\Accounting\Models\PaymentSource;
+use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Finance\Models\BudgetRequisition;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\Permission;
@@ -9,6 +11,7 @@ use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\Role;
 use App\Domain\Identity\Models\User;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     app(CompanyProvisioner::class)->provision($this->company);
@@ -74,6 +77,77 @@ it('lets a CEO decline requests but blocks self-review and cross-company decisio
         ->assertOk()->assertJsonPath('data.status', 'declined')->assertJsonPath('data.reviewer_name', $this->ceo->name);
     $this->actingAs($this->manager)->getJson($this->url)
         ->assertOk()->assertJsonPath('data.0.decision_note', 'Revise the fuel estimate.');
+});
+
+it('preserves a rejection and allows the requester to submit one revised request', function (): void {
+    $id = $this->actingAs($this->treasury)->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
+    $url = "{$this->url}/{$id}";
+    $revised = ['title' => 'Revised fuel budget', 'purpose' => 'Fuel for two dispatches', 'amount_cents' => 95000, 'needed_on' => null];
+
+    $this->postJson($url.'/reapply', $revised)->assertConflict();
+    $this->actingAs($this->manager)->postJson($url.'/decision', ['status' => 'declined', 'note' => 'Reduce the estimate.'])->assertOk();
+    $this->postJson($url.'/reapply', $revised)->assertForbidden();
+
+    $this->actingAs($this->treasury)->getJson($this->url)->assertOk()->assertJsonPath('data.0.can_reapply', true);
+    $this->postJson($url.'/reapply', $revised)->assertCreated()
+        ->assertJsonPath('data.status', 'pending')->assertJsonPath('data.reapplied_from_id', $id)
+        ->assertJsonPath('data.title', $revised['title'])->assertJsonPath('data.amount_cents', 95000)
+        ->assertJsonPath('data.purpose', $revised['purpose'])->assertJsonPath('data.needed_on', null);
+    $this->postJson($url.'/reapply', $revised)->assertConflict();
+    $this->getJson($this->url.'?status=declined')->assertOk()
+        ->assertJsonPath('data.0.amount_cents', 150025)->assertJsonPath('data.0.decision_note', 'Reduce the estimate.')
+        ->assertJsonPath('data.0.can_reapply', false);
+});
+
+it('records cash only once for an approved payout and leaves cash untouched when cancelled', function (): void {
+    $payment = ['payment_reference' => 'CHQ-204', 'funding_source' => 'linked_bank'];
+    $cashReport = '/api/v1/shareholders/cash-report';
+    $bank = PaymentSource::create(['name' => 'Operating bank', 'kind' => 'bank', 'status' => 'active']);
+    $this->manager->forceFill(['portal_access' => ['shareholders' => true]])->save();
+
+    $this->actingAs($this->treasury);
+    $urls = [];
+    foreach (['paid', 'cancelled', 'contributions', 'income'] as $key) {
+        $id = $this->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
+        $urls[$key] = "{$this->url}/{$id}";
+    }
+    $this->postJson($urls['paid'].'/disburse', $payment)->assertConflict();
+
+    $this->actingAs($this->manager);
+    foreach ($urls as $url) {
+        $this->postJson($url.'/decision', ['status' => 'approved'])->assertOk();
+    }
+    $this->postJson($urls['paid'].'/disburse', $payment)->assertForbidden();
+
+    $this->actingAs($this->treasury)->getJson($this->url)->assertOk()->assertJsonPath('data.0.can_disburse', true);
+    $this->postJson($urls['paid'].'/disburse', ['funding_source' => 'linked_bank'])
+        ->assertUnprocessable()->assertJsonValidationErrors('payment_reference');
+    $this->postJson($urls['paid'].'/disburse', $payment)->assertUnprocessable()->assertJsonValidationErrors('funding_source');
+    DB::table('company_cash_flow_accounts')->insert([
+        'company_id' => $this->company->getKey(),
+        'payment_source_id' => $bank->getKey(),
+        'remaining_balance_cents' => 500000,
+        'balance_recorded_at' => now(),
+    ]);
+    $this->postJson($urls['cancelled'].'/cancel-disbursement')->assertOk()
+        ->assertJsonPath('data.can_disburse', false)->assertJsonPath('data.disbursed_at', null);
+    $this->postJson($urls['cancelled'].'/disburse', $payment)->assertConflict();
+
+    $this->actingAs($this->manager)->getJson($cashReport)->assertOk()
+        ->assertJsonCount(0, 'data.budget_disbursements')->assertJsonPath('data.cash_flow_account.remaining_balance_cents', 500000);
+
+    $this->actingAs($this->treasury)->postJson($urls['paid'].'/disburse', $payment)->assertOk()
+        ->assertJsonPath('data.payment_reference', 'CHQ-204')->assertJsonPath('data.can_disburse', false);
+    $this->postJson($urls['paid'].'/disburse', $payment)->assertConflict();
+    $this->postJson($urls['paid'].'/cancel-disbursement')->assertConflict();
+    foreach (['contributions' => 'shareholder_funds', 'income' => 'net_income'] as $key => $source) {
+        $this->postJson($urls[$key].'/disburse', ['payment_reference' => $key, 'funding_source' => $source])->assertOk();
+    }
+    $outflows = $this->actingAs($this->manager)->getJson($cashReport)->assertOk()
+        ->assertJsonCount(3, 'data.budget_disbursements')
+        ->assertJsonPath('data.cash_flow_account.remaining_balance_cents', 349975)->json('data.budget_disbursements');
+    expect(array_column($outflows, 'amount_cents', 'source'))
+        ->toMatchArray(['linked_bank' => 150025, 'shareholder_funds' => 150025, 'net_income' => 150025]);
 });
 
 it('validates the amount and date and grants no approval through the administrator wildcard', function (): void {
@@ -201,3 +275,49 @@ it('adds approval access for existing executive roles when the migration runs', 
         ->and($this->manager->fresh()->hasPermission(Permission::BUDGET_APPROVE))->toBeTrue()
         ->and($this->treasury->fresh()->hasPermission(Permission::BUDGET_APPROVE))->toBeFalse();
 });
+
+it('posts a budget card to the selected channel and records a linked Discord approver only once', function (string $decision): void {
+    $channel = '111111111111111111';
+    $message = '222222222222222222';
+    $discordUser = '333333333333333333';
+    $assistant = app(AssistantService::class);
+    $assistant->update(['enabled' => true, 'discord_budget_channel_id' => $channel]);
+    $token = $assistant->issueToken();
+    $botUrl = '/api/v1/assistant/budget-approvals';
+    $list = $botUrl.'?channel_id='.$channel;
+    $identity = ['channel_id' => $channel, 'message_id' => $message];
+
+    $id = $this->actingAs($this->treasury)->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
+    $this->postJson($this->url.'/discord-link')->assertForbidden();
+    $this->actingAs($this->manager)->getJson($list)->assertForbidden();
+    $code = $this->postJson($this->url.'/discord-link')->assertOk()->json('data.code');
+    $this->app['auth']->forgetGuards();
+
+    $this->withToken($token)->getJson($botUrl.'?channel_id='.$message)->assertForbidden();
+    $this->getJson($list)->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.message_id', null);
+    $card = "$botUrl/$id";
+    $this->postJson($card.'/delivered', $identity)->assertNoContent();
+    $this->postJson($card.'/delivered', $identity)->assertNoContent();
+    $this->postJson($card.'/delivered', [...$identity, 'message_id' => $discordUser])->assertConflict();
+    $this->getJson($list)->assertOk()->assertJsonCount(0, 'data');
+
+    $input = [...$identity, 'discord_user_id' => $discordUser, 'status' => $decision];
+    $this->postJson($card.'/decision', $input)->assertForbidden();
+    $link = ['channel_id' => $channel, 'discord_user_id' => $discordUser, 'code' => $code];
+    $this->postJson($botUrl.'/link', $link)->assertNoContent();
+    $this->postJson($botUrl.'/link', $link)->assertUnprocessable();
+    $this->postJson($card.'/decision', [...$input, 'message_id' => $discordUser])->assertNotFound();
+    $this->postJson($card.'/decision', $input)->assertOk()
+        ->assertJsonPath('data.status', $decision)->assertJsonPath('data.reviewer_name', $this->manager->name);
+    $this->postJson($card.'/decision', $input)->assertConflict();
+    $this->getJson($list)->assertOk()->assertJsonPath('data.0.message_id', $message);
+    $this->postJson($card.'/resolved', $identity)->assertNoContent();
+    $this->getJson($list)->assertOk()->assertJsonCount(0, 'data');
+
+    $this->actingAs($this->treasury)->getJson($this->url)->assertOk()
+        ->assertJsonPath('data.0.status', $decision)->assertJsonPath('data.0.discord_posted', true)
+        ->assertJsonPath('data.0.can_disburse', $decision === 'approved')
+        ->assertJsonPath('data.0.can_reapply', $decision === 'declined');
+    $this->assertDatabaseHas('budget_requisitions', ['id' => $id, 'status' => $decision, 'decided_by' => $this->manager->id]);
+})->with(['approved', 'declined']);

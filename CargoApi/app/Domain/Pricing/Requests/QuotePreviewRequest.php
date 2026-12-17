@@ -25,6 +25,13 @@ class QuotePreviewRequest extends QuoteRouteRequest
             'weight_kg' => ['sometimes', 'integer', 'min:0'],
             'drop_count' => ['sometimes', 'integer', 'between:1,1000'],
             'trip_type' => ['sometimes', Rule::in(['normal', 'stock_transfer', 'special'])],
+            'customer_rate_id' => ['sometimes', 'ulid', Rule::prohibitedIf(! config('cargo.customer_pricing_enabled'))],
+            'customer_id' => [
+                'bail', 'required_with:customer_rate_id', 'ulid',
+                Rule::exists('customers', 'id')
+                    ->where('company_id', app(Tenant::class)->id())
+                    ->whereNull('deleted_at'),
+            ],
 
             'truck_category_id' => [
                 Rule::requiredIf($hasRoute), 'nullable', 'string',

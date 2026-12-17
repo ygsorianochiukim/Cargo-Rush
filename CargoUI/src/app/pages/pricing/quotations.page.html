@@ -1,8 +1,20 @@
 <div class="max-w-3xl">
-  @if (canEditSettings()) {
-    <a routerLink="/settings" [queryParams]="{ category: 'billing-and-pricing' }"
-      class="mb-3 inline-flex text-sm font-semibold text-cr-blue hover:underline">Quote settings</a>
-  }
+  <div class="mb-3 flex flex-wrap gap-x-4 gap-y-2">
+    @if (quotationsPortal) {
+      <a [href]="quotationsPortal" class="text-sm font-semibold text-cr-blue hover:underline">Published freight quotations</a>
+    }
+    @if (canViewPricing()) {
+      @if (customerPricingEnabled()) {
+        <a routerLink="/customer-pricing" class="text-sm font-semibold text-cr-blue hover:underline">Customer pricing</a>
+      }
+      <a routerLink="/customer-pricing" [queryParams]="{ view: 'default' }"
+        class="text-sm font-semibold text-cr-blue hover:underline">Default pricing</a>
+    }
+    @if (canEditSettings()) {
+      <a routerLink="/settings" [queryParams]="{ category: 'billing-and-pricing' }"
+        class="text-sm font-semibold text-cr-blue hover:underline">Quote settings</a>
+    }
+  </div>
 
   @if (loadError()) {
     <app-error-state message="Could not load truck types and sizes." (retry)="loadOptions()" />

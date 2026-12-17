@@ -249,6 +249,7 @@ class AssistantService
             'discord_billing_guild_id' => $settings->discord_billing_guild_id,
             'finance_reports_enabled' => $settings->enabled && $settings->discord_finance_channel_id !== null,
             'hr_alerts_enabled' => $settings->enabled && $settings->discord_hr_channel_id !== null,
+            'budget_approvals_enabled' => $settings->enabled && $settings->discord_budget_channel_id !== null,
             'billing_workflow_enabled' => $settings->enabled,
             'discord_ids' => AssistantDiscordUser::query()->pluck('discord_id')->values()->all(),
             'office_agents' => OfficeAgent::query()->orderBy('id')->get(['id', 'name', 'discord_guild_id', 'discord_channel_id'])->all(),

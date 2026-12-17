@@ -4,9 +4,16 @@ import { Observable, map } from 'rxjs';
 import { ApiService } from '../shared/api.service';
 import {
   BracketPayload,
+  CustomerFuelPreference,
+  CustomerFuelPreferenceResult,
+  CustomerRate,
+  CustomerRateCard,
+  CustomerRateCopyResult,
+  CustomerRatePayload,
   DieselPrice,
   DieselPricePayload,
   DieselState,
+  PricingCustomer,
   PricingBracket,
   PricingZone,
   PricingZonePayload,
@@ -28,6 +35,35 @@ export class PricingService {
 
   list(query?: ListQuery): Observable<Envelope<PricingZone[]>> {
     return this.api.envelope<PricingZone[]>('pricing/zones', query);
+  }
+
+  customerOptions(query?: ListQuery): Observable<Envelope<PricingCustomer[]>> {
+    return this.api.envelope<PricingCustomer[]>('pricing/customers', query);
+  }
+
+  customerRates(customerId: string): Observable<CustomerRateCard> {
+    return this.api.get<CustomerRateCard>(`pricing/customers/${customerId}/rates`);
+  }
+
+  saveCustomerFuelPreference(customerId: string, preference: CustomerFuelPreference): Observable<CustomerFuelPreferenceResult> {
+    return this.api.put<CustomerFuelPreferenceResult>(`pricing/customers/${customerId}/fuel-preference`, preference);
+  }
+
+  saveCustomerRate(customerId: string, payload: CustomerRatePayload, rateId?: string): Observable<CustomerRate> {
+    const path = `pricing/customers/${customerId}/rates`;
+    return rateId ? this.api.put<CustomerRate>(`${path}/${rateId}`, payload) : this.api.post<CustomerRate>(path, payload);
+  }
+
+  removeCustomerRate(customerId: string, rateId: string): Observable<void> {
+    return this.api.delete(`pricing/customers/${customerId}/rates/${rateId}`);
+  }
+
+  copyCustomerBands(customerId: string): Observable<CustomerRateCopyResult> {
+    return this.api.post<CustomerRateCopyResult>(`pricing/customers/${customerId}/rates/copy-bands`, {});
+  }
+
+  publishCustomerDraft(customerId: string, rateId: string): Observable<void> {
+    return this.api.postVoid(`pricing/customers/${customerId}/rates/${rateId}/publish`);
   }
 
   create(payload: PricingZonePayload): Observable<PricingZone> {

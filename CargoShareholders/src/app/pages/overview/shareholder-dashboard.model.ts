@@ -33,6 +33,8 @@ export interface BillingTotals {
 
 export interface ShareholderDashboard {
   today: string;
+  cutoff: ReportRange | null;
+  recent_cutoffs: ReportRange[];
   receivables_cents: number;
   income: {
     range: ReportRange;

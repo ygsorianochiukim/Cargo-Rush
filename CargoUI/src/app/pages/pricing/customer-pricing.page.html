@@ -1,0 +1,231 @@
+@if (customerPricingEnabled()) {
+  <nav aria-label="Pricing views" class="mb-4 flex flex-wrap gap-2">
+    <a routerLink="/customer-pricing" [attr.aria-current]="defaultView() ? null : 'page'"
+      class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue aria-[current=page]:border-cr-blue aria-[current=page]:bg-cr-tint">Customer rates</a>
+    <a routerLink="/customer-pricing" [queryParams]="{ view: 'default' }" [attr.aria-current]="defaultView() ? 'page' : null"
+      class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue aria-[current=page]:border-cr-blue aria-[current=page]:bg-cr-tint">Default pricing</a>
+  </nav>
+}
+
+@if (defaultView()) {
+  <div class="space-y-4">
+    <app-quotations-workspace [ratesOnly]="true" />
+    <app-default-pricing />
+  </div>
+} @else {
+  <div class="space-y-4">
+    <app-card heading="Select a customer" icon="customers">
+      @if (customers() === false) {
+        <app-error-state message="Could not load customers." (retry)="reloadCustomers()" />
+      } @else if (customers() === null) {
+        <app-skeleton-rows [count]="2" />
+      } @else if (!customerOptions().length) {
+        <p class="text-sm text-cr-ink-muted">No customer accounts are available.</p>
+      } @else {
+        <div class="max-w-xl">
+          <app-search-picker [items]="customerOptions()" placeholder="Search customers" resultsLabel="Matching customers"
+            [showAllOnEmpty]="!customer()" [selectedLabel]="customer()?.name ?? null"
+            [disabled]="saving()" (picked)="chooseCustomer($event)" />
+        </div>
+      }
+    </app-card>
+
+    @if (showCdiRateCard()) {
+      <app-pricing [showCustomerPricingLink]="false" />
+    } @else if (customer(); as selected) {
+      <app-card [heading]="selected.name + ' rate card'" icon="tag">
+        @if (canManage() && rateCard()?.card && !editor()) {
+          <div card-actions class="ml-auto flex flex-wrap justify-end gap-2">
+            @if (!showingDrafts()) {
+              @if (canCopyBands()) {
+                <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+                  [disabled]="saving()" (click)="copyBands()">Copy bands to all customers</button>
+              }
+              <button type="button" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50"
+                [disabled]="saving()" (click)="editRate()">{{ hasFuelRates() ? 'Add fixed rate' : 'Add rate' }}</button>
+            }
+          </div>
+        }
+        @if (rateCard()?.failed) {
+          <app-error-state message="Could not load customer rates." (retry)="reloadRates()" />
+        } @else if (rateCard()?.card; as activeCard) {
+          @if (activeCard.draft_rates?.length || showingDrafts()) {
+            <div aria-label="Customer rate status" class="mb-3 flex flex-wrap gap-2">
+              <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue aria-pressed:bg-cr-tint"
+                [attr.aria-pressed]="!showingDrafts()" [disabled]="saving()" (click)="chooseRateView(false)">Active rates</button>
+              <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue aria-pressed:bg-cr-tint"
+                [attr.aria-pressed]="showingDrafts()" [disabled]="saving()" (click)="chooseRateView(true)">Draft rates ({{ activeCard.draft_rates?.length ?? 0 }})</button>
+            </div>
+            @if (showingDrafts() && activeCard.draft_rates?.length) {
+              <p class="mb-3 text-xs text-cr-ink-muted">Adjust the copied rates here, then publish each rate to make it available in New Trip.</p>
+            }
+          }
+          @if (!showingDrafts() && hasCompanyCrewRates()) {
+            <a routerLink="/pricing"
+              class="mb-3 inline-block text-sm font-semibold text-cr-blue hover:underline">Company crew rates by band</a>
+          }
+          @if (!showingDrafts() && hasFuelRates() && fuelPreference(); as preference) {
+            <app-customer-fuel-preference [customerId]="selected.id" [preference]="preference"
+              [editable]="canManage()" [currency]="activeCard.currency" (preferenceSaved)="savedFuelPreference.set($event)" />
+            @if (activeGroup()?.rows?.[0]?.rate?.route_fuel && fuelPreview()?.price_per_litre_cents; as dieselCents) {
+              <p class="mb-3 text-xs text-cr-ink-muted">Diesel {{ fmt.pesos(dieselCents, activeCard.currency) }}/L applies to these route rates.</p>
+            }
+          }
+          @if (message(); as notice) {
+            <p class="mb-3 text-sm font-semibold text-cr-success" role="status">{{ notice }}</p>
+          }
+          @if (actionError(); as error) {
+            <p class="mb-3 text-sm text-cr-red" role="alert">{{ error }}</p>
+          }
+          @if (editor(); as editing) {
+              <form class="mb-4 space-y-3 rounded-control border border-cr-line p-3" [formGroup]="form" (ngSubmit)="save()">
+                <h3 class="text-sm font-semibold">{{ editing.rateId ? 'Edit customer rate' : 'Add customer rate' }}</h3>
+                <div class="grid gap-3 sm:grid-cols-[2fr_1fr]">
+                  <app-field label="Rate name" required>
+                    <input [class]="inputClass" formControlName="label" maxlength="160" placeholder="e.g. CDO to Butuan · 28 CBM" [readOnly]="saving()" />
+                  </app-field>
+                  <app-field [label]="(editing.usesBaseAmount ? 'Base amount (' : 'Amount (') + activeCard.currency + ')'" required
+                    [error]="form.controls.amount.touched && form.controls.amount.invalid ? 'Enter an amount from 0 to 1,000,000 with up to two decimal places.' : null">
+                    <input [class]="inputClass" type="number" min="0" max="1000000" step="0.01" formControlName="amount" [readOnly]="saving()" />
+                  </app-field>
+                </div>
+                @if (editing.editCrew) {
+                  <div class="grid gap-3 sm:grid-cols-3">
+                    <app-field label="Driver per trip (₱)">
+                      <input [class]="inputClass" type="number" min="0" max="1000000" step="0.01" formControlName="driver" [readOnly]="saving()" />
+                    </app-field>
+                    <app-field label="Per helper (₱)">
+                      <input [class]="inputClass" type="number" min="0" max="1000000" step="0.01" formControlName="helper" [readOnly]="saving()" />
+                    </app-field>
+                    <app-field label="Trip allowance (₱)">
+                      <input [class]="inputClass" type="number" min="0" max="2000000" step="0.01" formControlName="allowance" [readOnly]="saving()" />
+                    </app-field>
+                  </div>
+                }
+                <app-field label="Notes (optional)">
+                  <textarea [class]="inputClass" formControlName="notes" maxlength="1000" rows="2" [readOnly]="saving()"></textarea>
+                </app-field>
+                <div class="flex gap-2">
+                  <button type="submit" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50"
+                    [disabled]="form.invalid || saving()">{{ saving() ? 'Saving…' : 'Save rate' }}</button>
+                  <button type="button" class="rounded-control px-3 py-2 text-sm font-semibold hover:bg-cr-tint" [disabled]="saving()" (click)="cancelEdit()">Cancel</button>
+                </div>
+              </form>
+          }
+
+          @if (activeGroup(); as group) {
+            <div class="grid min-w-0 gap-4" [class]="showRateGroups() ? 'md:grid-cols-[14rem_minmax(0,1fr)]' : ''">
+              @if (showRateGroups()) {
+                <div>
+                  <app-field class="block md:hidden" [label]="rateGroupPickerLabel()">
+                    <select #groupSelect [class]="inputClass" [disabled]="saving()" (change)="chooseRateGroup(groupSelect.value)">
+                      @for (option of rateGroups(); track option.id) {
+                        <option [value]="option.id" [selected]="option.id === group.id">
+                          {{ option.label }}{{ option.range ? ' · ' + option.range : '' }}
+                        </option>
+                      }
+                    </select>
+                  </app-field>
+                  <nav [attr.aria-label]="rateGroupPickerLabel()" class="hidden overflow-hidden rounded-control border border-cr-line md:block">
+                    <h3 class="border-b border-cr-line bg-cr-surface px-3 py-2.5 text-sm font-semibold">{{ rateGroupPickerLabel() }}</h3>
+                    <ul class="max-h-96 divide-y divide-cr-line overflow-y-auto">
+                      @for (option of rateGroups(); track option.id) {
+                        <li>
+                          <button type="button" [attr.aria-pressed]="option.id === group.id" [disabled]="saving()"
+                            (click)="chooseRateGroup(option.id)"
+                            class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-cr-tint aria-pressed:bg-cr-tint aria-pressed:text-cr-blue disabled:opacity-50">
+                            <span class="min-w-0">
+                              <span class="block font-semibold">{{ option.label }}</span>
+                              @if (option.range) { <span class="block text-xs text-cr-ink-muted">{{ option.range }}</span> }
+                            </span>
+                            <span class="shrink-0 text-xs text-cr-ink-muted">{{ option.rows.length }} {{ option.rows.length === 1 ? 'rate' : 'rates' }}</span>
+                          </button>
+                        </li>
+                      }
+                    </ul>
+                  </nav>
+                </div>
+              }
+              <section class="min-w-0 overflow-hidden rounded-control border border-cr-line">
+                @if (showRateGroups()) {
+                  <div class="border-b border-cr-line px-4 py-3">
+                    <h3 class="text-sm font-semibold">{{ group.label }}{{ group.range ? ' · ' + group.range : '' }}</h3>
+                    @if (!showingDrafts() && group.rows[0]?.rate?.zoned) {
+                      <p class="mt-1 text-xs text-cr-ink-muted">
+                        @if (fuelPreview()?.price_per_litre_cents; as dieselCents) {
+                          Diesel {{ fmt.pesos(dieselCents, activeCard.currency) }}/L · Trip totals also use distance, weight and truck size.
+                        } @else {
+                          Trip pricing applies the selected rate’s distance, weight and fuel terms.
+                        }
+                      </p>
+                    }
+                  </div>
+                }
+                <ul class="divide-y divide-cr-line">
+                  @for (row of group.rows; track row.rate.id) {
+                    @let rate = row.rate;
+                    <li class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 px-4 py-3">
+                      <div class="min-w-0">
+                        <p class="wrap-break-word text-sm font-semibold">{{ row.label }}</p>
+                        @if (rate.route_fuel; as fuel) {
+                          <p class="mt-1 text-xs text-cr-ink-muted">
+                            {{ fmt.km(fuel.round_trip_m / 1000) }} round trip · {{ fuel.km_per_litre }} km/L · {{ fmt.pesos(fuel.baseline_cents, activeCard.currency) }}/L baseline
+                          </p>
+                        }
+                        @if (rate.notes) { <p class="mt-1 wrap-break-word whitespace-pre-line text-xs leading-relaxed text-cr-ink-muted">{{ rate.notes }}</p> }
+                        @if (rate.crew_rates; as crew) {
+                          <dl aria-label="Crew rates" class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                            @if (crew.driver_salary_cents != null) {
+                              <div class="flex gap-1"><dt class="text-cr-ink-muted">Driver per trip</dt><dd class="cr-num font-semibold">{{ fmt.pesos(crew.driver_salary_cents, activeCard.currency) }}</dd></div>
+                            }
+                            @if (crew.helper_salary_cents != null) {
+                              <div class="flex gap-1"><dt class="text-cr-ink-muted">Per helper</dt><dd class="cr-num font-semibold">{{ fmt.pesos(crew.helper_salary_cents, activeCard.currency) }}</dd></div>
+                            }
+                            @if (crew.allowance_cents != null) {
+                              <div class="flex gap-1"><dt class="text-cr-ink-muted">Trip allowance</dt><dd class="cr-num font-semibold">{{ fmt.pesos(crew.allowance_cents, activeCard.currency) }}</dd></div>
+                            }
+                          </dl>
+                        }
+                      </div>
+                      <div class="text-right">
+                        @let adjusted = fuelPreview()?.adjusted_base_cents?.[rate.id];
+                        @if (adjusted != null && fuelPreview()?.price_per_litre_cents != null) {
+                          <p class="cr-num text-sm font-semibold">{{ fmt.pesos(adjusted, activeCard.currency) }}</p>
+                          <p class="text-xs text-cr-ink-muted">Base + fuel</p>
+                          <p class="cr-num mt-1 text-xs text-cr-ink-muted">
+                            {{ fmt.pesos(rate.amount_cents, activeCard.currency) }} base · {{ formatFuelDifference(adjusted - rate.amount_cents, activeCard.currency) }}
+                          </p>
+                        } @else {
+                          <p class="cr-num text-sm font-semibold">{{ fmt.pesos(rate.amount_cents, activeCard.currency) }}</p>
+                          @if (rate.zoned || rate.route_fuel) { <p class="text-xs text-cr-ink-muted">Base rate</p> }
+                        }
+                      </div>
+                      @if (canManage()) {
+                        <div class="col-span-2 flex flex-wrap justify-end gap-3 text-xs font-semibold">
+                          <button type="button" class="text-cr-blue hover:underline disabled:opacity-50" [disabled]="saving()"
+                            [attr.aria-label]="'Edit ' + rate.label" (click)="editRate(rate)">Edit</button>
+                          @if (rate.is_draft) {
+                            <button type="button" class="text-cr-blue hover:underline disabled:opacity-50" [disabled]="saving()"
+                              [attr.aria-label]="'Publish ' + rate.label" (click)="publishDraft(rate)">Publish</button>
+                          }
+                          <button type="button" class="text-cr-red hover:underline disabled:opacity-50" [disabled]="saving()"
+                            [attr.aria-label]="'Remove ' + rate.label" (click)="remove(rate)">Remove</button>
+                        </div>
+                      }
+                    </li>
+                  }
+                </ul>
+              </section>
+            </div>
+          } @else if (showingDrafts()) {
+            <p class="text-sm text-cr-ink-muted">No draft rates for this customer.</p>
+          } @else {
+            <p class="text-sm text-cr-ink-muted">No rates recorded for this customer.</p>
+          }
+        } @else {
+          <app-skeleton-rows [count]="2" />
+        }
+      </app-card>
+    }
+  </div>
+}

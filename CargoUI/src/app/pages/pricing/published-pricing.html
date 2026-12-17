@@ -1,0 +1,159 @@
+<div class="space-y-4">
+  <div class="grid items-start gap-4 xl:grid-cols-2 print:block">
+    <app-card class="cr-no-print" [heading]="ratesOnly() ? 'Published default rates' : 'Published freight quotation'" icon="tag">
+      <p class="mb-3 text-sm text-cr-ink-muted">{{ catalog().label }}. Select a freight service to use the published Manila routes.</p>
+      <form [formGroup]="form" (ngSubmit)="calculate()" novalidate>
+        <fieldset [disabled]="issuing()" class="min-w-0 space-y-3">
+        <div class="grid gap-3 sm:grid-cols-2">
+          <app-field label="Freight service" required>
+            <select [class]="inputClass" [value]="service().id" (change)="selectService($any($event.target).value)">
+              @for (mode of modes; track mode.id) {
+                <optgroup [label]="mode.label">
+                  @for (option of services; track option.id) {
+                    @if (option.mode === mode.id) {
+                      <option [value]="option.id" [selected]="service().id === option.id">{{ option.label }}</option>
+                    }
+                  }
+                </optgroup>
+              }
+            </select>
+          </app-field>
+          @if (!ratesOnly()) {
+            <app-field label="Direction" required>
+              <select [class]="inputClass" formControlName="direction">
+                <option value="outbound">From Manila</option>
+                @if (service().inbound) { <option value="inbound">To Manila</option> }
+              </select>
+            </app-field>
+            <app-field [label]="direction() === 'inbound' ? 'Origin' : 'Destination'" class="sm:col-span-2" required>
+              <select [class]="inputClass" formControlName="laneId" required (change)="clearAnnex(true)">
+                <option value="">Choose a published route</option>
+                @for (lane of lanes(); track lane.id) {
+                  <option [value]="lane.id">{{ lane.place }} · {{ lane.area }}</option>
+                }
+              </select>
+            </app-field>
+            @if (service().basis !== 'trip') {
+              <app-field [label]="service().basis === 'volume' ? 'Cargo volume (m³)' : 'Chargeable weight (kg)'" required>
+                <input [class]="inputClass" formControlName="quantity" type="number" min="0.01" step="any" required />
+              </app-field>
+              <app-field label="Consignees" required>
+                <input [class]="inputClass" formControlName="consignees" type="number" min="1" step="1" required />
+              </app-field>
+              <app-field label="Declared value (₱)" hint="For cargo valuation">
+                <input [class]="inputClass" formControlName="declaredValue" type="number" min="0" step="0.01" />
+              </app-field>
+            }
+            <app-field label="Prepared for (optional)">
+              <input [class]="inputClass" formControlName="customer" maxlength="120" autocomplete="off" />
+            </app-field>
+          }
+        </div>
+
+        @if (!ratesOnly()) {
+          <details class="rounded-control border border-cr-line p-3">
+            <summary class="cursor-pointer text-sm font-semibold">Quotation and shipment information</summary>
+            <p class="mt-2 text-sm text-cr-ink-muted">For a numbered resolution, fill in the cargo description, both addresses and the resolution statement.</p>
+            <div class="mt-3 grid gap-3 sm:grid-cols-2">
+              <app-field label="Cargo description" class="sm:col-span-2">
+                <input [class]="inputClass" formControlName="cargo" maxlength="240" placeholder="e.g. 12 cartons of dry goods" />
+              </app-field>
+              <app-field label="Pickup address"><input [class]="inputClass" formControlName="pickupAddress" maxlength="240" /></app-field>
+              <app-field label="Delivery address"><input [class]="inputClass" formControlName="deliveryAddress" maxlength="240" /></app-field>
+              <app-field label="Contact name and phone or email"><input [class]="inputClass" formControlName="contact" maxlength="160" /></app-field>
+              <app-field label="Quotation valid until"><input [class]="inputClass" formControlName="validUntil" type="date" /></app-field>
+              <app-field label="Resolution statement" class="sm:col-span-2">
+                <textarea class="w-full rounded-control border border-cr-line p-3 text-sm" formControlName="resolution"
+                  rows="3" maxlength="2000" placeholder="Record the decision, conditions or next action."></textarea>
+              </app-field>
+            </div>
+          </details>
+          <details class="rounded-control border border-cr-line p-3">
+            <summary class="cursor-pointer text-sm font-semibold">Fuel and additional charges</summary>
+            <div class="mt-3 grid gap-3 sm:grid-cols-2">
+              @if (fuel()) {
+                <app-field label="Verified temporary fuel increase (%)" hint="Leave blank when the current rate is pending" class="sm:col-span-2">
+                  <input [class]="inputClass" formControlName="fuelPercent" type="number" min="0" max="100" step="0.01" (input)="clearAnnex()" />
+                </app-field>
+                @if (service().mode === 'land' || (service().mode === 'sea' && service().id.startsWith('lcl-'))) {
+                  <div class="flex flex-wrap items-end gap-2 sm:col-span-2">
+                    <app-field label="Current diesel price (₱/L)" class="min-w-32 flex-1">
+                      <input #diesel [class]="inputClass" type="number" min="50" max="215" step="0.01" />
+                    </app-field>
+                    <button type="button" class="h-10 rounded-control border border-cr-line px-3 text-sm font-semibold hover:bg-cr-tint"
+                      (click)="applyTier(diesel.valueAsNumber)">Apply Annex A tier</button>
+                  </div>
+                }
+              }
+              @if (pickup()) {
+                <label class="flex items-center gap-2 text-sm">
+                  <input type="checkbox" formControlName="pickup" />
+                  {{ service().mode === 'air' && direction() === 'inbound' ? 'Provincial pullout' : 'Pickup' }}
+                </label>
+              }
+              @if (delivery()) {
+                <label class="flex items-center gap-2 text-sm"><input type="checkbox" formControlName="delivery" /> Delivery</label>
+              }
+              @if (returnDocs()) {
+                <app-field label="Return waybills"><input [class]="inputClass" formControlName="returnDocs" type="number" min="0" step="1" /></app-field>
+              }
+              @if (service().mode === 'land') {
+                <app-field label="Boxes to handle"><input [class]="inputClass" formControlName="handledBoxes" type="number" min="0" step="1" /></app-field>
+                <app-field label="Boxes to pack"><input [class]="inputClass" formControlName="packedBoxes" type="number" min="0" step="1" /></app-field>
+              }
+              @if (service().mode === 'truck') {
+                <app-field label="Extra drops within city"><input [class]="inputClass" formControlName="clusterDrops" type="number" min="0" step="1" /></app-field>
+                <app-field label="Extra drops in nearby outer city"><input [class]="inputClass" formControlName="outerDrops" type="number" min="0" step="1" /></app-field>
+              }
+              <app-field label="Labor (headcount)"><input [class]="inputClass" formControlName="labor" type="number" min="0" step="1" /></app-field>
+              <app-field label="Approved extra charge (₱)"><input [class]="inputClass" formControlName="approvedExtra" type="number" min="0" step="0.01" /></app-field>
+              <app-field label="Description of approved charge" class="sm:col-span-2">
+                <input [class]="inputClass" formControlName="approvedExtraLabel" maxlength="100" />
+              </app-field>
+              <app-field label="Source or approval reference" class="sm:col-span-2">
+                <input [class]="inputClass" formControlName="approvedExtraSource" maxlength="160" placeholder="e.g. Approved supplier quote reference" />
+              </app-field>
+            </div>
+          </details>
+          @if (error()) { <p class="text-sm text-cr-red" role="alert">{{ error() }}</p> }
+          <button type="submit" [disabled]="issuing() || !!issued()"
+            class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50">Calculate quotation</button>
+        }
+        </fieldset>
+      </form>
+    </app-card>
+
+    @if (!ratesOnly()) {
+      <app-card heading="Quote breakdown" icon="billing">
+        <div aria-live="polite">
+          @if (estimate(); as quote) {
+            <app-published-quote-sheet [estimate]="issued()?.estimate ?? quote" [record]="issued()" />
+            <div class="cr-no-print mt-4 flex flex-wrap items-center gap-2">
+              @if (canIssue() && !issued()) {
+                <button type="button" [disabled]="issuing()" (click)="recordResolution()"
+                  class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50">
+                  {{ issuing() ? 'Recording…' : 'Record resolution' }}
+                </button>
+              }
+              <button type="button" (click)="print()" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold hover:bg-cr-tint">Print / PDF</button>
+            </div>
+            @if (resolutionError()) { <p class="cr-no-print mt-2 text-sm text-cr-red" role="alert">{{ resolutionError() }}</p> }
+          } @else {
+            <p class="text-sm text-cr-ink-muted">Choose a service and route, then calculate to see the estimated charges.</p>
+          }
+        </div>
+      </app-card>
+    }
+  </div>
+
+  <app-card class="cr-no-print" [heading]="service().label + ' rate card'" icon="tag" [padded]="false">
+    <app-data-table [columns]="columns()" [rows]="lanes()" [minWidth]="540" [rowAction]="ratesOnly() ? 'Quote' : null"
+      searchPlaceholder="Search cities, branches, ports or areas" (open)="openLane($event)" />
+  </app-card>
+  <details class="cr-no-print rounded-card border border-cr-line bg-cr-surface p-4">
+    <summary class="cursor-pointer text-sm font-semibold">Published rate terms</summary>
+    <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-cr-ink-muted">
+      @for (term of terms(); track term) { <li>{{ term }}</li> }
+    </ul>
+  </details>
+</div>

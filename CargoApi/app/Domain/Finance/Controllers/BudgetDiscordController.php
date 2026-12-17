@@ -1,0 +1,166 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Finance\Controllers;
+
+use App\Domain\Assistant\Services\AssistantService;
+use App\Domain\Finance\Models\BudgetRequisition;
+use App\Domain\Identity\Models\Permission;
+use App\Domain\Identity\Models\User;
+use App\Domain\Shared\Http\Controllers\ApiController;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
+use Laravel\Sanctum\PersonalAccessToken;
+
+class BudgetDiscordController extends ApiController
+{
+    private const DISCORD_ID = ['required', 'string', 'regex:/\A[1-9][0-9]{16,19}\z/'];
+
+    public function __construct(private readonly AssistantService $assistant) {}
+
+    public function linkCode(Request $request): JsonResponse
+    {
+        $settings = $this->assistant->settings();
+        abort_unless($settings->enabled && $settings->discord_budget_channel_id !== null, 409,
+            'Set up the Budget approvals channel in Discord bot settings first.');
+
+        $user = $request->user();
+        $code = Str::random(32);
+        Cache::put($this->linkKey($code, $user->company_id), [
+            'user_id' => $user->id,
+            'channel_id' => $settings->discord_budget_channel_id,
+        ], now()->addMinutes(10));
+
+        return $this->payload(['code' => $code])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function link(Request $request): JsonResponse
+    {
+        $channel = $this->channel($request);
+        $input = $request->validate([
+            'discord_user_id' => self::DISCORD_ID,
+            'code' => ['required', 'string', 'regex:/\A[A-Za-z0-9]{32}\z/'],
+        ]);
+        $key = $this->linkKey($input['code'], $request->user()->company_id);
+        $linked = Cache::lock($key.':lock', 15)->get(function () use ($key, $input, $channel): bool {
+            $link = Cache::get($key);
+            abort_unless($link && $link['channel_id'] === $channel, 422, 'This code is invalid or expired. Get a new code in Cargo Rush Budget Approvals.');
+            $approver = User::query()->find($link['user_id']);
+            abort_unless($approver?->hasPermission(Permission::BUDGET_APPROVE), 403, 'This Cargo Rush account no longer has budget approval access.');
+            try {
+                $approver->forceFill(['discord_budget_user_id' => $input['discord_user_id']])->saveOrFail();
+            } catch (UniqueConstraintViolationException) {
+                abort(409, 'This Discord account is already linked to another budget approver.');
+            }
+            Cache::forget($key);
+
+            return true;
+        });
+        abort_unless($linked, 409, 'This code is being used. Try again.');
+
+        return $this->noContent();
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $channel = $this->channel($request);
+        $requisitions = BudgetRequisition::query()
+            ->where(fn ($rows) => $rows
+                ->where(fn ($pending) => $pending->where('status', BudgetRequisition::PENDING)
+                    ->where(fn ($delivery) => $delivery->whereNull('discord_channel_id')->orWhere('discord_channel_id', '!=', $channel)))
+                ->orWhere(fn ($decided) => $decided->where('status', '!=', BudgetRequisition::PENDING)
+                    ->where('discord_channel_id', $channel)->whereNull('discord_resolved_at')))
+            ->with(['requester:id,name', 'reviewer:id,name'])->orderBy('id')->limit(20)->get();
+
+        return $this->payload($requisitions->map(fn (BudgetRequisition $requisition): array => [
+            ...$this->summary($requisition),
+            'message_id' => $requisition->discord_channel_id === $channel ? $requisition->discord_message_id : null,
+        ])->all())->header('Cache-Control', 'private, no-store');
+    }
+
+    public function delivered(Request $request, string $requisition): JsonResponse
+    {
+        $channel = $this->channel($request);
+        $message = $request->validate(['message_id' => self::DISCORD_ID])['message_id'];
+        $row = BudgetRequisition::query()->findOrFail($requisition);
+        $updated = BudgetRequisition::query()->whereKey($row->id)
+            ->where(fn ($rows) => $rows->whereNull('discord_channel_id')
+                ->orWhere('discord_channel_id', '!=', $channel)
+                ->orWhere('discord_message_id', $message))
+            ->update(['discord_channel_id' => $channel, 'discord_message_id' => $message]);
+        if ($updated !== 1) {
+            $row->refresh();
+            abort_unless($row->discord_channel_id === $channel && $row->discord_message_id === $message,
+                409, 'This request already has a card in the budget channel.');
+        }
+
+        return $this->noContent();
+    }
+
+    public function resolved(Request $request, string $requisition): JsonResponse
+    {
+        $row = $this->postedRequest($request, $requisition);
+        abort_if($row->status === BudgetRequisition::PENDING, 409);
+        BudgetRequisition::query()->whereKey($row->id)->update(['discord_resolved_at' => now()]);
+
+        return $this->noContent();
+    }
+
+    public function decide(Request $request, string $requisition): JsonResponse
+    {
+        $row = $this->postedRequest($request, $requisition);
+        $input = $request->validate([
+            'discord_user_id' => self::DISCORD_ID,
+            'status' => ['required', 'in:approved,declined'],
+        ]);
+        $reviewer = User::query()->where('discord_budget_user_id', $input['discord_user_id'])->first();
+        abort_unless($reviewer?->hasPermission(Permission::BUDGET_APPROVE), 403,
+            'Link your Cargo Rush budget approver account before using these buttons.');
+
+        return $this->payload($this->summary($row->recordDecision($reviewer, $input['status'])));
+    }
+
+    private function channel(Request $request): string
+    {
+        $token = $request->user()->currentAccessToken();
+        abort_unless($token instanceof PersonalAccessToken && $this->assistant->isBotToken($token), 403);
+        $channel = $request->validate(['channel_id' => self::DISCORD_ID])['channel_id'];
+        $settings = $this->assistant->settings();
+        abort_unless($settings->enabled && $settings->discord_budget_channel_id === $channel, 403,
+            'Use the configured Discord budget approvals channel.');
+
+        return $channel;
+    }
+
+    private function postedRequest(Request $request, string $id): BudgetRequisition
+    {
+        $channel = $this->channel($request);
+        $message = $request->validate(['message_id' => self::DISCORD_ID])['message_id'];
+
+        return BudgetRequisition::query()->whereKey($id)->where('discord_channel_id', $channel)
+            ->where('discord_message_id', $message)->firstOrFail();
+    }
+
+    private function linkKey(string $code, string $company): string
+    {
+        return 'budget-discord-link:'.$company.':'.hash('sha256', $code);
+    }
+
+    private function summary(BudgetRequisition $row): array
+    {
+        return [
+            'id' => $row->id,
+            'status' => $row->status,
+            'title' => $row->title,
+            'purpose' => $row->purpose,
+            'amount_cents' => $row->amount_cents,
+            'needed_on' => $row->needed_on?->toDateString(),
+            'requester_name' => $row->requester?->name,
+            'reviewer_name' => $row->reviewer?->name,
+        ];
+    }
+}

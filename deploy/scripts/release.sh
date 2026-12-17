@@ -151,6 +151,9 @@ log "Refreshing permissions and navigation"
 "$PHP" artisan db:seed --class='Database\Seeders\PermissionSeeder' --force --no-interaction
 "$PHP" artisan db:seed --class='Database\Seeders\NavigationSeeder' --force --no-interaction
 
+log "Refreshing the published Road2Go rate book"
+"$PHP" artisan db:seed --class='Database\Seeders\Road2GoRateBookSeeder' --force --no-interaction
+
 log "Rebuilding caches"
 "$PHP" artisan config:cache
 "$PHP" artisan route:cache

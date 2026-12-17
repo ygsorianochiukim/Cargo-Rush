@@ -2,7 +2,7 @@ import { HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
-import { BudgetDecision, BudgetRequisition, BudgetRequisitionPayload } from '../../models/finance/budget-requisition.model';
+import { BudgetDecision, BudgetFundingSource, BudgetRequisition, BudgetRequisitionPayload } from '../../models/finance/budget-requisition.model';
 import {
   OwnerCutoffSettlePayload,
   OwnerStatement,
@@ -41,8 +41,24 @@ export class FinanceService {
     return this.api.post<BudgetRequisition>('finance/budget-requisitions', payload);
   }
 
+  reapplyBudget(id: string, payload: BudgetRequisitionPayload): Observable<BudgetRequisition> {
+    return this.api.post<BudgetRequisition>(`finance/budget-requisitions/${id}/reapply`, payload);
+  }
+
+  disburseBudget(id: string, funding_source: BudgetFundingSource, payment_reference: string): Observable<BudgetRequisition> {
+    return this.api.post<BudgetRequisition>(`finance/budget-requisitions/${id}/disburse`, { funding_source, payment_reference });
+  }
+
+  cancelBudgetDisbursement(id: string): Observable<BudgetRequisition> {
+    return this.api.post<BudgetRequisition>(`finance/budget-requisitions/${id}/cancel-disbursement`, {});
+  }
+
   decideBudget(id: string, status: BudgetDecision, note: string | null): Observable<BudgetRequisition> {
     return this.api.post<BudgetRequisition>(`finance/budget-requisitions/${id}/decision`, { status, note });
+  }
+
+  budgetDiscordLink(): Observable<{ code: string }> {
+    return this.api.post<{ code: string }>('finance/budget-requisitions/discord-link', {});
   }
 
   trucks(): Observable<Truck[]> {

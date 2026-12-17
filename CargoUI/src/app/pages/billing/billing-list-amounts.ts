@@ -9,9 +9,10 @@ export function listedAmount(invoice: Invoice): number {
 }
 
 export function listedBalance(invoice: Invoice): number {
-  return isTripReceivable(invoice) && invoice.billing_number
-    ? Math.max(0, invoice.balance_cents - invoice.vat_cents)
-    : invoice.balance_cents;
+  if (!isTripReceivable(invoice) || invoice.balance_cents === 0) return invoice.balance_cents;
+
+  const groupedVat = invoice.billing_number ? invoice.vat_cents : 0;
+  return Math.max(0, invoice.balance_cents + invoice.withholding_cents - groupedVat);
 }
 
 interface BillingInvoiceTotals {
@@ -22,6 +23,7 @@ interface BillingInvoiceTotals {
   subtotal: number;
   vat: number;
   total: number;
+  withholding: number;
   balance: number;
 }
 
@@ -35,11 +37,12 @@ export function billingInvoiceTotals(invoices: readonly Invoice[]): BillingInvoi
       : invoice.id;
     const group = groups.get(key) ?? {
       key, number: invoice.billing_number, customer: invoice.customer, currency: invoice.currency,
-      subtotal: 0, vat: 0, total: 0, balance: 0,
+      subtotal: 0, vat: 0, total: 0, withholding: 0, balance: 0,
     };
     group.subtotal += invoice.net_amount_cents;
     group.vat += invoice.vat_cents;
     group.total += invoice.amount_cents;
+    group.withholding += invoice.withholding_cents;
     group.balance += invoice.balance_cents;
     groups.set(key, group);
   }

@@ -8,6 +8,7 @@ import { routes } from '../../app.routes';
 import { PayrollService } from '../../services/hr/payroll.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { PricingService } from '../../services/pricing/pricing.service';
+import { PublishedPricingService, QuoteSource } from '../../services/pricing/published-pricing.service';
 import { ApiService } from '../../services/shared/api.service';
 import { DeveloperSettingsPage } from './developer-settings.page';
 
@@ -53,6 +54,7 @@ it('opens one available category and preserves payroll edits when browsing other
 
 it('saves the quote fee directly from Settings for a pricing manager', async () => {
   const save = vi.fn((settings: { additional_drop_cents: number }) => of(settings));
+  const saveDefault = vi.fn((source: QuoteSource) => of({ available: true, default_source: source }));
   const legacy = routes.find((route) => route.children)?.children?.find((route) => route.path === 'quotations');
   TestBed.configureTestingModule({ providers: [
     provideRouter([legacy!, { path: 'settings', component: DeveloperSettingsPage }]),
@@ -61,6 +63,9 @@ it('saves the quote fee directly from Settings for a pricing manager', async () 
     } },
     { provide: PricingService, useValue: {
       quoteSettings: () => of({ additional_drop_cents: 12500, currency: 'PHP' }), saveQuoteSettings: save,
+    } },
+    { provide: PublishedPricingService, useValue: {
+      settings: () => of({ available: true, default_source: 'published' }), save: saveDefault,
     } },
   ] });
   const harness = await RouterTestingHarness.create('/quotations?tab=settings');
@@ -74,6 +79,14 @@ it('saves the quote fee directly from Settings for a pricing manager', async () 
   await harness.fixture.whenStable();
   expect(save).toHaveBeenCalledExactlyOnceWith({ additional_drop_cents: 17550 });
   expect(TestBed.inject(Router).url).toBe('/settings?category=billing-and-pricing');
+
+  const source = page.querySelector<HTMLSelectElement>('select[formcontrolname="source"]')!;
+  expect(source.value).toBe('published');
+  source.value = 'distance';
+  source.dispatchEvent(new Event('change'));
+  source.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await harness.fixture.whenStable();
+  expect(saveDefault).toHaveBeenCalledExactlyOnceWith('distance');
 });
 
 it('grants one Cash Flow edit and does not renew it when saving other portal access', async () => {
@@ -90,7 +103,7 @@ it('grants one Cash Flow edit and does not renew it when saving other portal acc
   const put = vi.fn(() => of({
     ...account,
     access: { ...account.access, marketing: false },
-    overrides: { ...account.overrides, marketing: false },
+    overrides: { ...account.overrides, marketing: false, shareholder_document_companies: ['eisenlink'] },
   }));
   TestBed.configureTestingModule({ providers: [
     provideRouter([{ path: 'settings', component: DeveloperSettingsPage }]),
@@ -116,6 +129,18 @@ it('grants one Cash Flow edit and does not renew it when saving other portal acc
   expect(button('Lock editing')).toBeTruthy();
   expect(portal.textContent).toContain('Cash Flow editing enabled for one save.');
 
+  button('Documents')!.click();
+  harness.detectChanges();
+  const documents = portal.querySelector('#portal-access-documents')!;
+  expect(documents.hasAttribute('hidden')).toBe(false);
+  const companies = [...documents.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  expect(companies.map(option => option.checked)).toEqual([true, true]);
+  companies[0].click();
+
   select.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  expect(put).toHaveBeenCalledExactlyOnceWith('access/portals/21', { shareholders: true, marketing: false });
+  expect(put).toHaveBeenCalledExactlyOnceWith('access/portals/21', {
+    shareholders: true,
+    marketing: false,
+    shareholder_document_companies: ['eisenlink'],
+  });
 });

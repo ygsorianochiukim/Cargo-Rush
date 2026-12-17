@@ -8,6 +8,7 @@ use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\PaymentAllocation;
 use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Identity\Models\User;
+use App\Domain\Pricing\Models\CustomerRate;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\VatTreatment;
@@ -40,12 +41,29 @@ class Customer extends Model
             'vat_treatment' => VatTreatment::class,
             'withholds_tax' => 'boolean',
             'withholding_rate_bp' => 'integer',
+            'customer_rate_fuel' => 'array',
         ];
     }
 
     public function isPinned(): bool
     {
         return $this->latitude !== null && $this->longitude !== null;
+    }
+
+    public function rates(): HasMany
+    {
+        return $this->hasMany(CustomerRate::class);
+    }
+
+    public function isEisenlink(): bool
+    {
+        return strcasecmp(trim($this->name), 'Eisenlink') === 0;
+    }
+
+    /** @return array{mode: string, price_per_litre_cents: ?int} */
+    public function rateFuelPreference(): array
+    {
+        return $this->customer_rate_fuel ?? ['mode' => 'live', 'price_per_litre_cents' => null];
     }
 
     public function vatTreatment(): VatTreatment

@@ -6,6 +6,8 @@ export interface TruckOwner {
   name: string;
   business_name: string | null;
   phone: string;
+  login_username?: string | null;
+  default_password?: string;
   trip_ticket_email?: string | null;
   trip_ticket_cc_email?: string | null;
   billing_email?: string | null;

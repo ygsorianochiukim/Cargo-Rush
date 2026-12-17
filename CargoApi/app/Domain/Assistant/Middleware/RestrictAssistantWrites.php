@@ -28,6 +28,11 @@ class RestrictAssistantWrites
                 'assistant.billing-fuel.store',
                 'assistant.billing-fuel.channel',
                 'assistant.marketing.review',
+                'assistant.budget.link',
+                'assistant.budget.delivered',
+                'assistant.budget.resolved',
+                'assistant.budget.decide',
+                'assistant.shareholder-resolutions.delivered',
             ), 403);
         }
 

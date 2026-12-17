@@ -129,7 +129,7 @@ class TripController extends ApiController
         $updated = DB::transaction(function () use ($request, $trip): Trip {
             if ($request->hasAny([
                 'trip_type', 'store_ids', 'store_description', 'warehouse_name', 'pre_trip_odometer_km',
-                'vehicle_id', 'projected_km_per_litre',
+                'vehicle_id', 'projected_km_per_litre', 'customer_id', 'new_customer', 'customer_rate_id',
             ])) {
                 $trip = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
                 $request->route()->setParameter('trip', $trip);

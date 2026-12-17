@@ -1,0 +1,133 @@
+import { createHash } from "node:crypto";
+import {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, DiscordAPIError, EmbedBuilder, escapeMarkdown,
+  MessageFlags, ModalBuilder, RESTJSONErrorCodes, TextInputBuilder, TextInputStyle, type Client, type Interaction,
+} from "discord.js";
+import { z } from "zod";
+
+import { CargoApiError, type CargoClient } from "./cargo.js";
+import { privateTextChannel } from "./channels.js";
+import type { BotSettings } from "./settings.js";
+
+const request = z.object({
+  id: z.string(),
+  status: z.enum(["pending", "approved", "declined"]),
+  title: z.string(),
+  purpose: z.string(),
+  amount_cents: z.number(),
+  needed_on: z.string().nullable(),
+  requester_name: z.string().nullable(),
+  reviewer_name: z.string().nullable(),
+});
+const deliveries = z.object({ data: z.array(request.extend({ message_id: z.string().nullable() })) });
+const result = z.object({ data: request });
+const amounts = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
+const linkButton = "budget-approval:link";
+const linkModal = "budget-approval:link-code";
+const decisions = /^budget-approval:([0-9a-hjkmnp-tv-z]{26}):(approved|declined)$/i;
+
+function card(row: z.infer<typeof request>) {
+  const status = { pending: "Pending", approved: "Approved", declined: "Declined" }[row.status];
+  const colors = { pending: 0xe0a32e, approved: 0x17854b, declined: 0xb42318 };
+  const embed = new EmbedBuilder()
+    .setTitle("Budget request · " + escapeMarkdown(row.title).slice(0, 235))
+    .setDescription(escapeMarkdown(row.purpose).slice(0, 4096))
+    .setColor(colors[row.status])
+    .addFields(
+      { name: "Amount", value: amounts.format(row.amount_cents / 100), inline: true },
+      { name: "Needed by", value: row.needed_on ?? "Unspecified", inline: true },
+      { name: "Status", value: status, inline: true },
+      { name: "Requested by", value: escapeMarkdown(row.requester_name ?? "Former user").slice(0, 1024) },
+    )
+    .setFooter({ text: row.id });
+  if (row.reviewer_name) embed.addFields({ name: "Decided by", value: escapeMarkdown(row.reviewer_name).slice(0, 1024) });
+
+  const components = row.status === "pending" ? [new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`budget-approval:${row.id}:approved`).setLabel("Approve").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`budget-approval:${row.id}:declined`).setLabel("Decline").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(linkButton).setLabel("Link Cargo Rush").setStyle(ButtonStyle.Secondary),
+  )] : [];
+  return { embeds: [embed], components, allowedMentions: { parse: [] as [] } };
+}
+
+export async function deliverBudgetApprovals(client: Client, cargo: CargoClient, settings: BotSettings): Promise<void> {
+  const channelId = settings.discord_budget_channel_id;
+  if (!settings.budget_approvals_enabled || !channelId) return;
+
+  const { data } = deliveries.parse(await cargo.budgetApprovals(channelId));
+  if (!data.length) return;
+  const channel = await privateTextChannel(client, channelId);
+  let failed = false;
+  for (const row of data) {
+    try {
+      if (row.status === "pending") {
+        const nonce = createHash("sha256").update(`budget:${channelId}:${row.id}`).digest("hex").slice(0, 24);
+        const message = await channel.send({ ...card(row), nonce, enforceNonce: true });
+        await cargo.budgetApprovalAction(`${row.id}/delivered`, { channel_id: channelId, message_id: message.id });
+      } else if (row.message_id) {
+        await channel.messages.edit(row.message_id, card(row)).catch((error: unknown) => {
+          if (!(error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMessage)) throw error;
+        });
+        await cargo.budgetApprovalAction(`${row.id}/resolved`, { channel_id: channelId, message_id: row.message_id });
+      }
+    } catch {
+      failed = true;
+    }
+  }
+  if (failed) throw new Error("One or more budget cards could not be synchronized.");
+}
+
+export async function reviewBudgetRequest(interaction: Interaction, cargo: CargoClient): Promise<void> {
+  if (!interaction.inGuild() || !interaction.channelId) return;
+  if (interaction.isModalSubmit() && interaction.customId === linkModal) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+      await privateTextChannel(interaction.client, interaction.channelId);
+      await cargo.budgetApprovalAction("link", {
+        channel_id: interaction.channelId, discord_user_id: interaction.user.id,
+        code: interaction.fields.getTextInputValue("code").trim(),
+      });
+    } catch (error) {
+      await interaction.editReply(error instanceof CargoApiError && error.status < 500
+        ? error.apiMessage ?? "Get a new code in Cargo Rush Budget Approvals."
+        : "Use the private budget approvals channel and try again.");
+      return;
+    }
+    await interaction.editReply("Discord account linked. You can now review budget requests using the buttons.");
+    return;
+  }
+  if (!interaction.isButton() || interaction.message.author.id !== interaction.client.user.id) return;
+  if (interaction.customId === linkButton) {
+    await interaction.showModal(new ModalBuilder().setCustomId(linkModal).setTitle("Link Cargo Rush")
+      .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder().setCustomId("code").setLabel("Code from Cargo Rush Budget Approvals")
+          .setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(64),
+      )));
+    return;
+  }
+  const match = decisions.exec(interaction.customId);
+  if (!match) return;
+
+  const [, id, status] = match;
+  const identity = { channel_id: interaction.channelId, message_id: interaction.message.id };
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  let row: z.infer<typeof request>;
+  try {
+    await privateTextChannel(interaction.client, interaction.channelId);
+    ({ data: row } = result.parse(await cargo.budgetApprovalAction(`${id}/decision`, {
+      ...identity, discord_user_id: interaction.user.id, status,
+    })));
+  } catch (error) {
+    await interaction.editReply(error instanceof CargoApiError && [403, 409].includes(error.status)
+      ? error.apiMessage ?? "You cannot decide this budget request."
+      : error instanceof CargoApiError && error.status === 404
+        ? "This budget card is unavailable. Check Budget Approvals in Cargo Rush."
+        : "Could not save the decision. Check the private budget channel and try again.");
+    return;
+  }
+
+  await interaction.editReply(row.status === "approved" ? "Budget request approved." : "Budget request declined.");
+  await interaction.message.edit(card(row))
+    .then(() => cargo.budgetApprovalAction(`${id}/resolved`, identity))
+    .catch(() => undefined); // The next sync will update the card after a temporary failure.
+}

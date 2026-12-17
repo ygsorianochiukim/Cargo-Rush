@@ -64,5 +64,22 @@ describe('shareholder cash report', () => {
     expect(summarizeCash({ ...report, delayed_receipt: 0 }).delayedShortfall).toBe(
       cash.onScheduleShortfall,
     );
+
+    const withDisbursements = summarizeCash(report, [
+      { on: '2026-11-30', source: 'net_income', amount_cents: 1_000 * cents },
+      { on: '2026-12-07', source: 'linked_bank', amount_cents: 20_000 * cents },
+      { on: '2026-12-08', source: 'shareholder_funds', amount_cents: 30_000 * cents },
+      { on: '2026-12-29', source: 'net_income', amount_cents: 2_000 * cents },
+    ]);
+    expect(withDisbursements.months).toEqual(cash.months);
+    expect(withDisbursements.weeks.map((week) => week.budgetOutflow / cents)).toEqual([
+      20_000, 30_000, 0, 0,
+    ]);
+    expect(withDisbursements.weeks.map((week) => week.onSchedule / cents)).toEqual([
+      615_000, 624_000, 480_000, 435_000,
+    ]);
+    expect(withDisbursements.weeks.map((week) => week.delayed / cents)).toEqual([
+      435_000, 444_000, 480_000, 435_000,
+    ]);
   });
 });

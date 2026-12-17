@@ -2,6 +2,8 @@
   <app-error-state [message]="loadError()!" />
 }
 
+<app-owner-login-notice [spec]="ownerSpec" />
+
 <div class="flex flex-wrap items-center gap-2">
   @for (
     option of [
@@ -118,6 +120,7 @@
           'business_name',
           'phone',
           'licence_no',
+          'login_username',
           'status',
           'trips_completed',
           'commission_bp',
@@ -153,6 +156,9 @@
                           <span class="block text-[12px] text-cr-ink-muted">{{ t.name }}</span>
                         }
                         <span class="cr-num block text-[12px] text-cr-ink-muted">{{ t.phone }}</span>
+                        @if (t.login_username) {
+                          <span class="block text-[12px] text-cr-ink-muted">Username {{ t.login_username }}</span>
+                        }
                       </span>
                     </span>
                   </td>

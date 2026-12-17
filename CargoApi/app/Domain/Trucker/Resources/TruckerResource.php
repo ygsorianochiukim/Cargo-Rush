@@ -11,6 +11,11 @@ use Illuminate\Http\Request;
 /** @mixin Trucker */
 class TruckerResource extends ApiResource
 {
+    public function __construct($resource, private readonly ?string $defaultPassword = null)
+    {
+        parent::__construct($resource);
+    }
+
     public function toArray(Request $request): array
     {
         return [
@@ -18,6 +23,10 @@ class TruckerResource extends ApiResource
             'name' => $this->name,
             'business_name' => $this->business_name,
             'phone' => $this->phone,
+            ...($this->relationLoaded('user') && $request->user()?->hasPermission('truckers.manage') ? [
+                'login_username' => $this->user?->username,
+            ] : []),
+            ...($this->defaultPassword === null ? [] : ['default_password' => $this->defaultPassword]),
             ...($request->routeIs('truckers.owners.*') ? [
                 'trip_ticket_email' => $this->trip_ticket_email,
                 'trip_ticket_cc_email' => $this->trip_ticket_cc_email,

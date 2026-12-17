@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormArray, FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { finalize, switchMap } from 'rxjs';
 
 import {
@@ -10,6 +11,7 @@ import {
   TruckCategory,
   TruckSize,
 } from '../../models/pricing/pricing.model';
+import { IdentityService } from '../../services/identity/identity.service';
 import { PricingService, RateCardService } from '../../services/pricing/pricing.service';
 import { CbmCard } from './cbm-card';
 import { DistanceCard } from './distance-card';
@@ -36,6 +38,7 @@ import { TableView } from '../../shared/table-view';
     Icon,
     ListToolbar,
     ErrorState,
+    RouterLink,
     SkeletonRows,
     StatusPill,
     ReactiveFormsModule,
@@ -43,12 +46,18 @@ import { TableView } from '../../shared/table-view';
   templateUrl: './pricing.page.html',
 })
 export class PricingPage {
+  readonly showCustomerPricingLink = input(true);
+
   private readonly pricingApi = inject(PricingService);
   private readonly rateCard = inject(RateCardService);
   private readonly fb = inject(FormBuilder);
   private readonly confirm = inject(Confirm);
+  private readonly identity = inject(IdentityService);
 
   protected readonly fmt = fmt;
+  protected readonly canOpenCustomerPricing = computed(() =>
+    this.showCustomerPricingLink() && this.identity.customerPricingEnabled() && this.identity.has('pricing.view'),
+  );
 
   protected readonly inputClass =
     'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none';

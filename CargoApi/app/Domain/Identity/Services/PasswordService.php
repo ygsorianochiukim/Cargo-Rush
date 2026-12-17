@@ -15,6 +15,10 @@ class PasswordService
 {
     public function sendResetLink(string $email): void
     {
+        if (Str::endsWith(Str::lower($email), User::INTERNAL_OWNER_EMAIL_SUFFIX)) {
+            return;
+        }
+
         Password::broker()->sendResetLink(['email' => $email]);
     }
 
@@ -54,6 +58,7 @@ class PasswordService
         $user->forceFill([
             'password' => $password,
             'remember_token' => Str::random(60),
+            'must_change_password' => false,
         ])->save();
     }
 }

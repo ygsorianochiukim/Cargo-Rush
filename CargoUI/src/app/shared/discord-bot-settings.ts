@@ -22,6 +22,8 @@ const CHANNELS = [
   { key: 'discord_finance_alerts_channel_id', label: 'Finance alerts channel', hint: 'Optional. Defaults to the Finance channel.' },
   { key: 'discord_billing_channel_id', label: 'Billing channel', hint: 'Private channel for billing reminders and fuel price images' },
   { key: 'discord_hr_channel_id', label: 'HR assistant channel', hint: 'Private payroll alerts with employee names and net pay' },
+  { key: 'discord_budget_channel_id', label: 'Budget approvals channel', hint: 'Private channel for budget requests and decisions' },
+  { key: 'discord_shareholders_channel_id', label: 'Shareholders channel', hint: 'Private channel for numbered notices. Allow the bot to mention @everyone here.' },
 ] as const;
 
 const CONFIGURATION_KEYS = [
@@ -32,6 +34,8 @@ const CONFIGURATION_KEYS = [
   'discord_billing_channel_id',
   'discord_billing_guild_id',
   'discord_hr_channel_id',
+  'discord_budget_channel_id',
+  'discord_shareholders_channel_id',
   'discord_payment_alert_pesos',
 ] as const satisfies readonly (keyof DiscordBotConfiguration)[];
 

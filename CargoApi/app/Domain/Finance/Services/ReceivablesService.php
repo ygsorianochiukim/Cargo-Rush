@@ -29,13 +29,29 @@ class ReceivablesService
     {
         $lines = [...$this->invoiceLines($asOf), ...$this->truckerLines($asOf)];
 
+        return $this->sortLines($lines);
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public function pesoInvoiceLinesBetween(CarbonInterface $from, CarbonInterface $to): array
+    {
+        return $this->sortLines($this->invoiceLines($to, $from));
+    }
+
+    public function pesoOutstandingBetween(CarbonInterface $from, CarbonInterface $to): int
+    {
+        return (int) array_sum(array_column($this->pesoInvoiceLinesBetween($from, $to), 'amount_cents'));
+    }
+
+    private function sortLines(array $lines): array
+    {
         usort($lines, static fn (array $a, array $b): int => [$a['due_at'] === null, $a['due_at'], $a['key']]
             <=> [$b['due_at'] === null, $b['due_at'], $b['key']]);
 
         return $lines;
     }
 
-    private function invoiceLines(CarbonInterface $asOf): array
+    private function invoiceLines(CarbonInterface $asOf, ?CarbonInterface $issuedFrom = null): array
     {
         $date = $asOf->toDateString();
 
@@ -44,6 +60,8 @@ class ReceivablesService
             ->where('direction', InvoiceDirection::Receivable->value)
             ->where('status', '!=', StatusValue::Cancelled->value)
             ->whereDate('issued_at', '<=', $date)
+            ->when($issuedFrom, static fn (Builder $query) => $query->where('currency', 'PHP')
+                ->whereDate('issued_at', '>=', $issuedFrom->toDateString()))
             ->withSum(
                 ['allocations as paid_by_then' => static fn (Builder $query) => $query
                     ->whereHas('payment', static fn (Builder $payment) => $payment

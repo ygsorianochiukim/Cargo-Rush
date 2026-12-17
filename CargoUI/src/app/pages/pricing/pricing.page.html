@@ -6,7 +6,14 @@
   plural="bands"
   actionLabel="Add band"
   (add)="startNew()"
-/>
+>
+  @if (canOpenCustomerPricing()) {
+    <a list-action routerLink="/customer-pricing"
+      class="inline-flex h-10 items-center gap-1.5 rounded-control border border-cr-line px-3 text-sm font-semibold text-cr-blue hover:bg-cr-tint">
+      <app-icon name="tag" [size]="16" /> Customer pricing
+    </a>
+  }
+</app-list-toolbar>
 
 <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
   <app-card heading="Diesel today" icon="fuel">

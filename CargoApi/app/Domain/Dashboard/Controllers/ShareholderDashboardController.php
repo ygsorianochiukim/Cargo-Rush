@@ -8,6 +8,7 @@ use App\Domain\Accounting\Services\FinancialStatementService;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Dashboard\Services\CashFlowBankAccount;
 use App\Domain\Dashboard\Services\ShareholderFinanceService;
+use App\Domain\Dashboard\Services\ShareholderResolutions;
 use App\Domain\Dashboard\Services\ShareRegisterService;
 use App\Domain\Finance\Services\ReceivablesService;
 use App\Domain\Identity\Models\Permission;
@@ -36,7 +37,20 @@ class ShareholderDashboardController extends ApiController
         abort_if($company === null, 403);
 
         $today = now(BillingCutoff::TIMEZONE)->startOfDay();
-        [$from, $to, $previousFrom, $previousTo] = $this->periods($request, $today);
+        $selection = $request->validate([
+            'cutoff' => ['sometimes', 'required', 'date_format:Y-m-d', 'before_or_equal:'.$today->toDateString(), 'prohibits:from,to'],
+        ]);
+        $cutoff = null;
+        if (isset($selection['cutoff'])) {
+            $cutoff = $this->cutoffRange(Carbon::parse($selection['cutoff'], $today->getTimezone()), $today);
+            $from = Carbon::parse($cutoff['from'], $today->getTimezone());
+            $to = Carbon::parse($cutoff['to'], $today->getTimezone());
+            $previous = $this->cutoffRange($from->copy()->subDay(), $today);
+            $previousFrom = Carbon::parse($previous['from'], $today->getTimezone());
+            $previousTo = Carbon::parse($previous['to'], $today->getTimezone());
+        } else {
+            [$from, $to, $previousFrom, $previousTo] = $this->periods($request, $today);
+        }
 
         $income = $statements->incomeStatement($from, $to);
         $previous = $statements->incomeStatement($previousFrom, $previousTo);
@@ -46,14 +60,16 @@ class ShareholderDashboardController extends ApiController
 
         return $this->payload([
             'today' => $today->toDateString(),
+            'cutoff' => $cutoff,
+            'recent_cutoffs' => $this->recentCutoffs($today),
             'income' => $income,
-            'receivables_cents' => $receivables->outstandingAsOf($to, 'PHP'),
+            'receivables_cents' => $receivables->pesoOutstandingBetween($from, $to),
             'previous' => [
                 'range' => $previous['range'],
                 'revenue_cents' => $previous['revenue']['total_cents'],
                 'expenses_cents' => $previous['expenses']['total_cents'],
                 'gross_profit_cents' => $previous['gross_profit_cents'],
-                'receivables_cents' => $receivables->outstandingAsOf($previousTo, 'PHP'),
+                'receivables_cents' => $receivables->pesoOutstandingBetween($previousFrom, $previousTo),
                 'net_income_cents' => $previous['net_income_cents'],
             ],
             'balance_sheet' => $balance,
@@ -62,6 +78,56 @@ class ShareholderDashboardController extends ApiController
             'cash_flow_account' => $accounts->linked($company),
             'can_edit_cash_flow_account' => $request->user()->hasPermission(Permission::CASH_FLOW_ACCOUNT_LINK),
         ]);
+    }
+
+    public function showQuarterlySummary(Request $request, FinancialStatementService $statements, ReceivablesService $receivables, Tenant $tenant): JsonResponse
+    {
+        abort_if($tenant->company() === null, 403);
+
+        $today = now(BillingCutoff::TIMEZONE)->startOfDay();
+        $currentYear = $today->year;
+        $input = $request->validate(['year' => ['sometimes', 'required', 'integer', 'between:1900,'.$currentYear]]);
+        $year = (int) ($input['year'] ?? $currentYear);
+        $quarters = [];
+
+        for ($from = $today->copy()->setDate($year, 1, 1); $from->year === $year && $from->lte($today); $from->addQuarter()) {
+            $quarterEnd = $from->copy()->endOfQuarter()->startOfDay();
+            $to = $quarterEnd->min($today);
+            $income = $statements->incomeStatement($from, $to);
+            $quarters[] = [
+                'quarter' => $from->quarter,
+                'range' => $income['range'],
+                'in_progress' => $to->lt($quarterEnd),
+                'revenue_cents' => $income['revenue']['total_cents'],
+                'expenses_cents' => $income['expenses']['total_cents'],
+                'receivables_cents' => $receivables->pesoOutstandingBetween($from, $to),
+                'net_income_cents' => $income['net_income_cents'],
+            ];
+        }
+
+        return $this->payload(['year' => $year, 'current_year' => $currentYear, 'quarters' => $quarters]);
+    }
+
+    /** @return array{from: string, to: string} */
+    private function cutoffRange(Carbon $reference, Carbon $today): array
+    {
+        $cutoff = BillingCutoff::forDate($reference);
+
+        return ['from' => $cutoff['start'], 'to' => min($cutoff['end'], $today->toDateString())];
+    }
+
+    /** @return list<array{from: string, to: string}> */
+    private function recentCutoffs(Carbon $today): array
+    {
+        $reference = $today;
+        $cutoffs = [];
+        for ($index = 0; $index < 12; $index++) {
+            $range = $this->cutoffRange($reference, $today);
+            $cutoffs[] = $range;
+            $reference = Carbon::parse($range['from'], $today->getTimezone())->subDay();
+        }
+
+        return $cutoffs;
     }
 
     public function showActivity(Request $request, ShareholderFinanceService $finance, Tenant $tenant): JsonResponse
@@ -117,7 +183,7 @@ class ShareholderDashboardController extends ApiController
         return [$from, $to, $previousFrom, $previousTo];
     }
 
-    public function updateRegister(Request $request, Tenant $tenant): JsonResponse
+    public function updateRegister(Request $request, Tenant $tenant, ShareholderResolutions $resolutions): JsonResponse
     {
         $companyId = $tenant->company()?->getKey();
         abort_if($companyId === null, 403);
@@ -130,7 +196,7 @@ class ShareholderDashboardController extends ApiController
             'holdings.*.shares' => ['required', 'integer', 'min:1', 'max:1000000000000'],
         ]);
 
-        return DB::transaction(function () use ($companyId, $data): JsonResponse {
+        return DB::transaction(function () use ($companyId, $data, $request, $resolutions): JsonResponse {
             $company = Company::query()->lockForUpdate()->findOrFail($companyId);
             $current = $this->shares->register($company);
             abort_unless($current['version'] === (int) $data['version'], 409, 'The share register has changed. Refresh the dashboard and try again.');
@@ -150,6 +216,9 @@ class ShareholderDashboardController extends ApiController
                 'holdings' => $holdings,
                 'updated_at' => now()->toIso8601String(),
             ]])->save();
+            if ($holdings !== $current['holdings']) {
+                $resolutions->publish($request->user(), 'register', 'Shareholder register updated');
+            }
 
             return $this->payload($this->shares->register($company));
         }, 3);

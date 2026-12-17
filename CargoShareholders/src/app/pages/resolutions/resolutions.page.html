@@ -1,0 +1,114 @@
+<div class="grid min-w-0 gap-4">
+  @if (list()?.can_submit_memo && !number()) {
+    <app-card heading="New shareholder notice">
+      <form class="grid max-w-2xl gap-3" (ngSubmit)="submitNotice(noticeForm)" #noticeForm ngNativeValidate>
+        <fieldset class="grid gap-3" [disabled]="submitting() || loading()">
+          <label class="grid gap-1 text-sm font-medium">
+            Type
+            <select name="type" class="report-input" required>
+              <option value="memo">Memo</option>
+              <option value="announcement">Announcement</option>
+            </select>
+          </label>
+          <label class="grid gap-1 text-sm font-medium">
+            Title
+            <input name="title" maxlength="150" class="report-input" required />
+          </label>
+          <label class="grid gap-1 text-sm font-medium">
+            Message
+            <textarea name="body" rows="4" maxlength="10000" class="report-input" required></textarea>
+          </label>
+          <button type="submit" class="report-button report-primary w-fit">
+            Publish and notify
+          </button>
+        </fieldset>
+      </form>
+    </app-card>
+  }
+
+  <app-card heading="Resolution register">
+    @if (number()) {
+      <a card-actions class="ml-auto text-sm text-cr-blue underline" routerLink="/shareholder/resolutions">
+        View all resolutions
+      </a>
+    }
+    @if (submitError()) {
+      <p class="mb-3 text-sm text-cr-red" role="alert">{{ submitError() }}</p>
+    }
+    @if (submittedNumber(); as publishedNumber) {
+      <p class="mb-3 text-sm" role="status">
+        Notice saved under
+        <a class="font-semibold text-cr-blue underline" routerLink="/shareholder/resolutions"
+          [queryParams]="{ number: publishedNumber }">{{ publishedNumber }}</a>.
+      </p>
+    }
+    @if (loading()) {
+      <p class="text-sm" role="status">Loading resolutions…</p>
+    } @else if (listFailed()) {
+      <p class="text-sm" role="alert">Could not load resolutions.</p>
+      <button type="button" class="report-button mt-2" (click)="load(list()?.page)">Try again</button>
+    } @else if (list(); as results) {
+      <ul class="divide-y divide-cr-line">
+        @for (resolution of results.resolutions; track resolution.id) {
+          <li class="grid min-w-0 gap-1 py-3">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span class="font-semibold">{{ resolution.number }}</span>
+              <span class="text-cr-ink-muted">{{ resolution.superseded ? 'Earlier version' : statusLabel[resolution.status] }}</span>
+              <span class="text-cr-ink-muted">
+                {{ resolution.decided_at ?? resolution.submitted_at | date: 'MMM d, y' : '+0800' }}
+              </span>
+            </div>
+            <p class="break-words">{{ resolution.title }}</p>
+            @if (resolution.title !== resolution.change) {
+              <p class="text-xs text-cr-ink-muted">{{ resolution.change }}</p>
+            }
+            @if (resolution.memo; as memo) {
+              <details class="text-sm">
+                <summary class="w-fit cursor-pointer">{{ resolution.notice_type === 'announcement' ? 'Read announcement' : 'Read memo' }}</summary>
+                <p class="mt-2 whitespace-pre-wrap break-words">{{ memo }}</p>
+              </details>
+            }
+            @if (resolution.can_publish) {
+              <button type="button" class="report-button report-primary mt-2 w-fit text-sm" [disabled]="submitting()"
+                (click)="publishDraft(resolution)">Publish and notify</button>
+            }
+            @if (resolution.can_edit && editing() !== resolution.id) {
+              <button type="button" class="report-button mt-2 w-fit text-sm" [disabled]="submitting()"
+                (click)="editNotice(resolution)">Edit notice</button>
+            }
+            @if (editing() === resolution.id) {
+              <form class="mt-2 rounded-control bg-cr-tint/40 p-3"
+                (ngSubmit)="submitNotice(editForm, resolution)" #editForm ngNativeValidate>
+                <fieldset class="grid gap-2" [disabled]="submitting()">
+                  <label class="grid gap-1 text-sm font-medium">
+                    Title
+                    <input class="report-input" name="title" [value]="resolution.title" maxlength="150" required />
+                  </label>
+                  <label class="grid gap-1 text-sm font-medium">
+                    Message
+                    <textarea class="report-input" name="body" [value]="resolution.memo ?? ''" rows="4" maxlength="10000" required></textarea>
+                  </label>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="submit" class="report-button report-primary text-sm">Save and notify</button>
+                    <button type="button" class="report-button text-sm" (click)="editNotice(resolution)">Cancel</button>
+                  </div>
+                </fieldset>
+              </form>
+            }
+          </li>
+        } @empty {
+          <li class="text-sm text-cr-ink-muted">{{ number() ? 'Resolution unavailable.' : 'No resolutions yet.' }}</li>
+        }
+      </ul>
+      @if (results.last_page > 1) {
+        <nav class="mt-3 flex flex-wrap items-center gap-3" aria-label="Resolution pages">
+          <button type="button" class="report-button" [disabled]="submitting() || results.page === 1"
+            (click)="load(results.page - 1)">Previous</button>
+          <span class="text-sm">Page {{ results.page }} of {{ results.last_page }}</span>
+          <button type="button" class="report-button" [disabled]="submitting() || results.page === results.last_page"
+            (click)="load(results.page + 1)">Next</button>
+        </nav>
+      }
+    }
+  </app-card>
+</div>

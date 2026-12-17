@@ -53,6 +53,8 @@ class TripResource extends ApiResource
             'needs_zone' => $usesZone && $this->price_cents === null,
             'pricing_note' => $this->pricing_note,
             'pricing_source' => $this->pricing_source,
+            'customer_rate_id' => $this->customer_rate_id,
+            'customer_rate_label' => $this->customer_rate_label,
             'manually_priced' => $this->pricing_source === 'manual',
             'pricing_zone_id' => $usesZone ? $this->pricing_zone_id : null,
             'pricing_zone' => $usesZone ? $this->whenLoaded('pricingZone', fn () => $this->pricingZone?->name) : null,

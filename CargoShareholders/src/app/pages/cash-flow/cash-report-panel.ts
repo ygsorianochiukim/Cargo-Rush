@@ -19,6 +19,7 @@ import { Card } from '../../shared/card';
 import { FinancialChart } from '../../shared/financial-chart';
 import {
   CashFlowView,
+  BudgetCashOutflow,
   CashReport,
   CashReportDraft,
   MonthField,
@@ -50,6 +51,7 @@ export class CashReportPanel {
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
   readonly report = input<CashReport | null>(null);
+  readonly budgetDisbursements = input<BudgetCashOutflow[]>([]);
   readonly view = input.required<CashFlowView>();
   readonly canPublish = input.required<boolean>();
   readonly published = output<CashReport>();
@@ -68,7 +70,7 @@ export class CashReportPanel {
   protected readonly weekly = Object.entries(weeklyFields) as [WeekField, string][];
   protected readonly data = computed(() => {
     const report = this.report();
-    return report ? summarizeCash(report) : null;
+    return report ? summarizeCash(report, this.budgetDisbursements()) : null;
   });
   protected readonly monthRows = [
     ['opening', 'Cash at start'],

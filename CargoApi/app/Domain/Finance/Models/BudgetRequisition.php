@@ -11,6 +11,7 @@ use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 class BudgetRequisition extends Model
@@ -23,6 +24,10 @@ class BudgetRequisition extends Model
 
     public const DECLINED = 'declined';
 
+    public const BANK = 'linked_bank';
+
+    public const FUNDING_SOURCES = [self::BANK, 'shareholder_funds', 'net_income'];
+
     private const OIC_ROLES = ['oic', 'officer-in-charge', 'officer-in-charge-oic'];
 
     protected $fillable = ['requested_by', 'title', 'purpose', 'amount_cents', 'needed_on'];
@@ -34,6 +39,9 @@ class BudgetRequisition extends Model
             'requested_by' => 'integer',
             'needed_on' => 'date',
             'decided_at' => 'datetime',
+            'disbursed_on' => 'date',
+            'disbursed_at' => 'datetime',
+            'disbursement_cancelled_at' => 'datetime',
         ];
     }
 
@@ -47,11 +55,37 @@ class BudgetRequisition extends Model
         return $this->belongsTo(User::class, 'decided_by');
     }
 
+    public function resubmission(): HasOne
+    {
+        return $this->hasOne(self::class, 'reapplied_from_id');
+    }
+
+    public function canHandleDisbursement(User $user): bool
+    {
+        return $this->requested_by === $user->id
+            && ($user->hasPermission('expenses.manage') || $user->hasPermission('finance.manage'));
+    }
+
     public function allowsDecisionBy(User $user, string $decision): bool
     {
         return $user->hasPermission(Permission::BUDGET_APPROVE)
             && ($this->requested_by !== $user->id
                 || ($decision === self::APPROVED && $this->isOfficerInCharge($user)));
+    }
+
+    public function recordDecision(User $reviewer, string $status, ?string $note = null): self
+    {
+        abort_unless($this->allowsDecisionBy($reviewer, $status), 403, 'Another approver must decide your budget request.');
+
+        $updated = self::query()->whereKey($this->id)->where('status', self::PENDING)->update([
+            'status' => $status,
+            'decision_note' => $note,
+            'decided_by' => $reviewer->id,
+            'decided_at' => now(),
+        ]);
+        abort_unless($updated === 1, 409, 'This budget request has already been decided.');
+
+        return $this->refresh()->load(['requester:id,name', 'reviewer:id,name']);
     }
 
     private function isOfficerInCharge(User $user): bool

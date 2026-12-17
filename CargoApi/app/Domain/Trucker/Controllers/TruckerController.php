@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Domain\Trucker\Controllers;
 
-use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\WalletEntryKind;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Trip\Models\Trip;
@@ -16,6 +15,7 @@ use App\Domain\Trucker\Requests\WalletEntryRequest;
 use App\Domain\Trucker\Resources\TruckerResource;
 use App\Domain\Trucker\Resources\TruckerVehicleResource;
 use App\Domain\Trucker\Resources\WalletEntryResource;
+use App\Domain\Trucker\Services\OwnerAccounts;
 use App\Domain\Trucker\Services\TruckerService;
 use App\Domain\Trucker\Services\WalletService;
 use Carbon\Carbon;
@@ -32,6 +32,9 @@ class TruckerController extends ApiController
     public function index(Request $request): JsonResponse
     {
         $truckers = $this->truckers->paginate($this->filters($request), $this->perPage($request));
+        if ($request->user()->hasPermission('truckers.manage')) {
+            $truckers->getCollection()->load('user:id,username');
+        }
 
         return $this->collection(TruckerResource::collection($truckers), $truckers);
     }
@@ -51,21 +54,20 @@ class TruckerController extends ApiController
         return $this->collection(TruckerResource::collection($truckers), $truckers);
     }
 
-    public function storeOwner(Request $request): JsonResponse
+    public function storeOwner(Request $request, OwnerAccounts $accounts): JsonResponse
     {
         $details = $this->validateOwner($request, true);
+        $owner = $accounts->register($details + ['phone' => '']);
 
-        $details['phone'] ??= '';
-        $owner = Trucker::create([...$details, 'status' => StatusValue::Active, 'is_online' => false]);
-
-        return $this->item(new TruckerResource($owner->refresh()), status: 201);
+        return $this->item(new TruckerResource($owner, OwnerAccounts::DEFAULT_PASSWORD), status: 201)
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function updateOwner(Request $request, Trucker $trucker): JsonResponse
     {
         $trucker->update($this->validateOwner($request, false));
 
-        return $this->item(new TruckerResource($trucker->refresh()));
+        return $this->item(new TruckerResource($trucker->refresh()->load('user:id,username')));
     }
 
     private function validateOwner(Request $request, bool $creating): array

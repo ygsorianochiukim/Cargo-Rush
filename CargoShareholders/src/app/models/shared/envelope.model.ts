@@ -15,6 +15,8 @@ export interface ApiError {
 }
 
 export interface ListQuery {
+  document_company?: string;
+  number?: string;
   before?: number;
   page?: number;
   type?: string;
@@ -49,6 +51,7 @@ export interface ListQuery {
   account_id?: string;
   as_of?: string;
   month?: string;
+  year?: number;
   period?: string;
   date?: string;
   cutoff?: string;

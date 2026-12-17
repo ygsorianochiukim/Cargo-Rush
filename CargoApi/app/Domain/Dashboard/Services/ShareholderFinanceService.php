@@ -80,12 +80,9 @@ class ShareholderFinanceService
 
     private function receivableRecords(CarbonInterface $asOf, int $page, int $perPage, ?Carbon $issuedFrom = null): LengthAwarePaginator
     {
-        $records = collect($this->receivables->linesAsOf($asOf));
-        if ($issuedFrom !== null) {
-            $from = $issuedFrom->toDateString();
-            $records = $records->filter(static fn (array $line): bool => $line['currency'] === 'PHP'
-                && $line['issued_at'] !== null && $line['issued_at'] >= $from);
-        }
+        $records = collect($issuedFrom === null
+            ? $this->receivables->linesAsOf($asOf)
+            : $this->receivables->pesoInvoiceLinesBetween($issuedFrom, $asOf));
 
         return $this->paginateCollection($records, $page, $perPage)->through(static fn (array $line): array => [
             'key' => $line['key'],

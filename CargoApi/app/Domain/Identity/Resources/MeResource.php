@@ -37,6 +37,7 @@ class MeResource extends ApiResource
             'role_label' => $this->roleLabel(),
             'avatar_url' => $this->avatar_url,
             'permissions' => $this->permissions(),
+            'customer_pricing_enabled' => (bool) config('cargo.customer_pricing_enabled'),
             'portal_access' => $this->portalAccess(),
             'can_edit_developer_access' => $this->canEditOwnDeveloperAccess(),
             'developer_access' => (bool) $this->developer_access,
@@ -44,6 +45,7 @@ class MeResource extends ApiResource
 
             'driver_id' => $driver?->id,
             'has_fleet_trips' => $this->hasFleetTrips(),
+            'can_manage_delivery_stores' => $this->canManageDeliveryStoresOnMobile(),
             'can_access_payroll' => DriverPayService::employeesFor($this->resource)->count() === 1,
             'can_access_emart' => EmartCheckout::employeeFor($this->resource) !== null,
             'licence_no' => $driver?->licence_no,
