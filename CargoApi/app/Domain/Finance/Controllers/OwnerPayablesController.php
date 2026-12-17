@@ -7,6 +7,7 @@ namespace App\Domain\Finance\Controllers;
 use App\Domain\Finance\Requests\OwnerCutoffSettleRequest;
 use App\Domain\Finance\Services\OwnerBillingStatement;
 use App\Domain\Finance\Services\OwnerPayablesService;
+use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Resources\WalletEntryResource;
@@ -42,6 +43,7 @@ class OwnerPayablesController extends ApiController
     public function myStatement(Request $request): JsonResponse
     {
         $owner = $this->signedInOwner($request);
+        $user = $request->user();
         $to = now();
         $from = $to->copy()->startOfMonth()->subMonthsNoOverflow(2);
         $statement = $this->owners->statement($from, $to, $owner->getKey());
@@ -49,7 +51,9 @@ class OwnerPayablesController extends ApiController
 
         return $this->payload([
             'name' => $owner->business_name ?: $owner->name,
-            'company' => $request->user()->company?->name,
+            'company' => $user->company?->name,
+            'email' => str_ends_with($user->email, User::INTERNAL_OWNER_EMAIL_SUFFIX) ? null : $user->email,
+            'username' => $user->username,
             'currency' => (string) config('cargo.currency', 'PHP'),
             'from' => $statement['from'],
             'to' => $statement['to'],

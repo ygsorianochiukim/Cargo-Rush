@@ -12,6 +12,7 @@ import { VehiclesPage } from './vehicles.page';
 
 it('offers a newly added owner when creating or editing a vehicle', async () => {
   const owner = { id: 'new-owner', name: 'Ana Reyes', business_name: 'Reyes Hauling', phone: '09171234567',
+    login_username: 'areyes', default_password: 'Cargorush@2026',
     trip_ticket_email: 'tickets@example.com', trip_ticket_cc_email: 'dispatch@example.com',
     billing_email: 'billing@example.com', billing_cc_email: 'accounting@example.com' };
   const vehicle = { id: 'truck', plate: 'NCR 4412', model: 'Isuzu', arrangement: 'owned', status: 'available',
@@ -49,6 +50,9 @@ it('offers a newly added owner when creating or editing a vehicle', async () => 
   dialog.spec()!.save(owner).subscribe((saved) => dialog.announceSaved(saved));
   fixture.detectChanges();
   expect(fixture.nativeElement.querySelector('table').textContent).toContain(owner.name);
+  const notice = fixture.nativeElement.querySelector('app-owner-login-notice [role="status"]');
+  expect(notice.textContent).toContain('areyes');
+  expect(notice.textContent).toContain('Cargorush@2026');
 
   click('Edit owner');
   expect(dialog.spec()!.toForm?.(dialog.record())).toMatchObject({

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize, switchMap } from 'rxjs';
 
@@ -6,7 +6,13 @@ import { IdentityService } from '../../services/identity/identity.service';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 
-type Portal = 'shareholders' | 'marketing';
+const DOCUMENT_COMPANIES = [
+  { key: 'cargo_rush', label: 'Cargo Rush' },
+  { key: 'eisenlink', label: 'Eisenlink' },
+] as const;
+type DocumentCompany = typeof DOCUMENT_COMPANIES[number]['key'];
+type AccessTab = 'general' | 'documents';
+type Portal = 'shareholders' | 'marketing' | 'shareholder_document_upload';
 type AccessSetting = Portal | 'cash_flow_account_link';
 type PortalOverrides = Record<Portal, boolean | null>;
 
@@ -15,8 +21,8 @@ interface Account {
   name: string;
   email: string;
   role: string;
-  access: Record<AccessSetting, boolean>;
-  overrides: Record<AccessSetting, boolean | null>;
+  access: Record<AccessSetting, boolean> & { shareholder_document_companies?: DocumentCompany[] };
+  overrides: Record<AccessSetting, boolean | null> & { shareholder_document_companies?: DocumentCompany[] | null };
 }
 
 @Component({
@@ -28,6 +34,7 @@ interface Account {
 export class PortalAccessPage {
   private readonly api = inject(ApiService);
   private readonly identity = inject(IdentityService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly accounts = signal<Account[] | null>(null);
   protected readonly search = signal('');
@@ -35,11 +42,15 @@ export class PortalAccessPage {
   protected readonly overrides = signal<PortalOverrides>({
     shareholders: null,
     marketing: null,
+    shareholder_document_upload: null,
   });
   protected readonly busy = signal(false);
+  protected readonly accessTab = signal<AccessTab>('general');
+  protected readonly documentCompanies = DOCUMENT_COMPANIES;
+  protected readonly documentSelection = signal<readonly DocumentCompany[]>([]);
   protected readonly error = signal('');
   protected readonly notice = signal('');
-  protected readonly portals: readonly { key: Portal; label: string }[] = [
+  protected readonly portals: readonly { key: 'shareholders' | 'marketing'; label: string }[] = [
     { key: 'shareholders', label: 'Shareholders' },
     { key: 'marketing', label: 'Marketing' },
   ];
@@ -49,10 +60,20 @@ export class PortalAccessPage {
       `${name} ${email}`.toLowerCase().includes(query),
     );
   });
+  private readonly documentSelectionChanged = computed(() => {
+    const account = this.selected();
+    if (!account) return false;
+    const saved = this.savedCompanies(account);
+    return this.documentCompanies.some(({ key }) => saved.includes(key) !== this.documentSelection().includes(key));
+  });
   protected readonly dirty = computed(() => {
     const saved = this.selected()?.overrides;
     const changed = this.overrides();
-    return !!saved && this.portals.some(({ key }) => saved[key] !== changed[key]);
+    return !!saved && (
+      this.portals.some(({ key }) => (saved[key] ?? null) !== changed[key]) ||
+      (saved.shareholder_document_upload ?? null) !== changed.shareholder_document_upload ||
+      this.documentSelectionChanged()
+    );
   });
 
   constructor() {
@@ -75,14 +96,27 @@ export class PortalAccessPage {
 
   protected select(account: Account): void {
     this.selected.set(account);
-    const { shareholders, marketing } = account.overrides;
-    this.overrides.set({ shareholders, marketing });
+    const { shareholders, marketing, shareholder_document_upload = null } = account.overrides;
+    this.overrides.set({ shareholders, marketing, shareholder_document_upload });
+    this.documentSelection.set(this.savedCompanies(account));
     this.notice.set('');
     this.error.set('');
   }
 
   protected setAccess(portal: Portal, value: boolean | null): void {
     this.overrides.update(current => ({ ...current, [portal]: value }));
+    this.notice.set('');
+  }
+
+  protected selectAccessTab(tab: AccessTab, focus = false): void {
+    this.accessTab.set(tab);
+    if (focus) this.host.nativeElement.querySelector<HTMLButtonElement>(`#portal-access-tab-${tab}`)?.focus();
+  }
+
+  protected setDocumentCompany(company: DocumentCompany, visible: boolean): void {
+    this.documentSelection.update(current => this.documentCompanies
+      .map(({ key }) => key)
+      .filter(key => key === company ? visible : current.includes(key)));
     this.notice.set('');
   }
 
@@ -102,7 +136,11 @@ export class PortalAccessPage {
           this.overrides.set({
             shareholders: draft.shareholders === account.overrides.shareholders ? updated.overrides.shareholders : draft.shareholders,
             marketing: draft.marketing === account.overrides.marketing ? updated.overrides.marketing : draft.marketing,
+            shareholder_document_upload: draft.shareholder_document_upload === (account.overrides.shareholder_document_upload ?? null)
+              ? updated.overrides.shareholder_document_upload ?? null
+              : draft.shareholder_document_upload,
           });
+          if (!this.documentSelectionChanged()) this.documentSelection.set(this.savedCompanies(updated));
           this.selected.set(updated);
           this.notice.set(enabled ? 'Cash Flow editing enabled for one save.' : 'Cash Flow editing locked.');
         },
@@ -117,7 +155,14 @@ export class PortalAccessPage {
     this.busy.set(true);
     this.error.set('');
     this.notice.set('');
-    this.api.put<Account>(`access/portals/${account.id}`, this.overrides())
+    const { shareholders, marketing, shareholder_document_upload } = this.overrides();
+    const documentAccessChanged = shareholder_document_upload !== (account.overrides.shareholder_document_upload ?? null);
+    this.api.put<Account>(`access/portals/${account.id}`, {
+      shareholders,
+      marketing,
+      ...(documentAccessChanged ? { shareholder_document_upload } : {}),
+      ...(this.documentSelectionChanged() ? { shareholder_document_companies: this.documentSelection() } : {}),
+    })
       .pipe(finalize(() => this.busy.set(false)))
       .subscribe({
         next: updated => {
@@ -136,5 +181,9 @@ export class PortalAccessPage {
 
   private updateAccount(updated: Account): void {
     this.accounts.update(accounts => accounts?.map(item => item.id === updated.id ? updated : item) ?? null);
+  }
+
+  private savedCompanies(account: Account): readonly DocumentCompany[] {
+    return account.overrides.shareholder_document_companies ?? this.documentCompanies.map(({ key }) => key);
   }
 }

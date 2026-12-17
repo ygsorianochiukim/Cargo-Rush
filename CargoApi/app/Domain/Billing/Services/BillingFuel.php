@@ -124,7 +124,7 @@ class BillingFuel
 
         $trip = Trip::query()->lockForUpdate()->find($invoice->trip_id);
         if ($trip === null || ! $trip->isBilled() || $trip->isManuallyPriced() || $trip->price_cents === null
-            || $trip->pricing_source === PricingService::STOCK_TRANSFER_SOURCE
+            || in_array($trip->pricing_source, [PricingService::STOCK_TRANSFER_SOURCE, PricingService::CUSTOMER_RATE_SOURCE], true)
             || $invoice->customer_id !== $trip->customer_id || $invoice->taxBaseCents() !== $trip->price_cents) {
             return false;
         }

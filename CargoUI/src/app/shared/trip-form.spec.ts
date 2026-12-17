@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PricingZone, QuoteBreakdown, QuoteRequest } from '../models/pricing/pricing.model';
+import { CustomerRateCard, PricingZone, QuoteBreakdown, QuoteRequest } from '../models/pricing/pricing.model';
 import { Trip, TripPayload } from '../models/trip/trip.model';
 import { CustomerService } from '../services/customer/customer.service';
 import { DriverService } from '../services/driver/driver.service';
@@ -16,7 +16,7 @@ import { TripDialog } from './trip-dialog';
 import { TripForm } from './trip-form';
 
 describe('trip draft vehicle changes', () => {
-  function mount(existing?: Trip, trips = {}, pricing?: Partial<PricingService>, renderForm = false, canManageTrips = false, canViewPricing = !!pricing) {
+  function mount(existing?: Trip, trips = {}, pricing?: Partial<PricingService>, renderForm = false, canManageTrips = false, canViewPricing = !!pricing, customerPricingEnabled = false) {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -49,10 +49,12 @@ describe('trip draft vehicle changes', () => {
         },
         { provide: IdentityService, useValue: {
           can: (permission: string) => (canManageTrips && permission === 'trips.manage') || (canViewPricing && permission === 'pricing.view'),
+          customerPricingEnabled: () => customerPricingEnabled,
         } },
         { provide: PricingService, useValue: {
           list: () => of({ data: [] }),
           quote: () => of({ cents: null } as QuoteBreakdown),
+          customerRates: () => of({ currency: 'PHP', rates: [] }),
           ...pricing,
         } },
         { provide: RateCardService, useValue: { truckCategories: () => of({ data: [
@@ -102,6 +104,239 @@ describe('trip draft vehicle changes', () => {
     });
     expect(component['helpers']()).toEqual(['helper']);
     expect(component['origin']().lat).toBe(7.8);
+  });
+
+  it('uses only company zones for a customer trip when customer pricing is paused', async () => {
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const customerRates = vi.fn(() => of({ currency: 'PHP', rates: [] }));
+    const quote = vi.fn((_request: QuoteRequest) => of({ cents: 400_000, currency: 'PHP' } as QuoteBreakdown));
+    const zone = { id: 'zone-a', name: 'Company Zone A', band: '0–40 km', brackets: [] } as unknown as PricingZone;
+    const fixture = mount(undefined, { create }, { customerRates, quote, list: () => of({ data: [zone] }) }, true, true);
+    const component = fixture.componentInstance;
+    component['origin'].set({ place: 'CDO', lat: null, lng: null });
+    component['destination'].set({ place: 'Butuan', lat: null, lng: null });
+    component['addTripCategory']('Dry goods');
+    component['form'].patchValue({ vehicle_id: 'one', scheduled_at: '2026-12-01T08:00', weight_kg: 500 });
+    await fixture.whenStable();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const select = element.querySelector<HTMLSelectElement>('[formcontrolname="zone_id"]')!;
+    select.value = 'zone-a';
+    select.dispatchEvent(new Event('change'));
+    component['form'].controls.customer_id.setValue('fast-express');
+    fixture.detectChanges();
+
+    await vi.waitFor(() => expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({ pricing_zone_id: 'zone-a' })));
+    expect(quote.mock.lastCall?.[0]).not.toHaveProperty('customer_id');
+    expect(customerRates).not.toHaveBeenCalled();
+    expect(element.querySelector('[formcontrolname="customer_rate_id"]')).toBeNull();
+    expect(element.querySelector('[formcontrolname="custom_price"]')).not.toBeNull();
+    component['submit']();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ customer_id: 'fast-express', pricing_zone_id: 'zone-a' }));
+    expect(create.mock.lastCall?.[0]).not.toHaveProperty('customer_rate_id');
+  });
+
+  it('supports automatic and manual customer pricing and clears the choice when the customer changes', async () => {
+    const second = new Subject<CustomerRateCard>();
+    const customerRates = vi.fn((id: string) => id === 'one' ? of({
+      currency: 'PHP', rates: [
+        { id: 'line', label: 'CDO to Butuan', amount_cents: 480_125, notes: null, zoned: true },
+        {
+          id: 'express', label: 'Express contract', amount_cents: 480_000, notes: null,
+          route_fuel: { round_trip_m: 100_000, km_per_litre: 7.5, baseline_cents: 6000 },
+        },
+      ],
+    }) : id === 'eisenlink' ? of({ currency: 'PHP', rates: [] }) : second);
+    const quote = vi.fn((request: QuoteRequest) => of({
+      cents: request.customer_rate_id === 'express' ? 520_000 : request.customer_id === 'one' ? 480_125 : 610_000,
+      currency: 'PHP',
+      customer_rate_id: request.customer_rate_id ?? (request.customer_id === 'one' ? 'line' : null),
+      customer_rate_label: request.customer_rate_id === 'express' ? 'Express contract'
+        : request.customer_id === 'one' ? 'CDO to Butuan' : 'Butuan to Davao',
+      diesel: { price_per_litre_cents: request.customer_rate_id === 'express' ? 9000 : null },
+      card_cents: request.customer_rate_id === 'express' ? 480_000 : null,
+      fuel_surcharge_cents: request.customer_rate_id === 'express' ? 40_000 : 0,
+      fuel_rule: request.customer_rate_id === 'express' ? 'route' : 'none',
+      crew_defaults: { driver_salary_cents: 80_000, helper_salary_cents: 50_000, allowance_cents: 10_000 },
+    } as QuoteBreakdown));
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const fixture = mount(undefined, { create }, { customerRates, quote }, true, true, false, true);
+    const component = fixture.componentInstance;
+    const form = component['form'];
+    const element = fixture.nativeElement as HTMLElement;
+    const pricing = () => element.querySelector<HTMLSelectElement>('[formcontrolname="customer_rate_id"]')!;
+    const chooseExpress = () => {
+      pricing().value = 'express';
+      pricing().dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    component['origin'].set({ place: 'CDO', lat: null, lng: null });
+    component['destination'].set({ place: 'Butuan', lat: null, lng: null });
+    component['addTripCategory']('Dry goods');
+    form.patchValue({ vehicle_id: 'one', scheduled_at: '2026-12-01T08:00', weight_kg: 500 });
+    form.patchValue({ zone_id: 'default-zone', custom_price: '5000' });
+
+    form.controls.customer_id.setValue('one');
+    await fixture.whenStable();
+    expect(customerRates).toHaveBeenCalledWith('one');
+    expect(Array.from(pricing().options, (option) => option.value)).toEqual(['', 'line', 'express']);
+    expect(pricing().value).toBe('');
+    expect(element.textContent).not.toContain('Company Bands pricing applies');
+    expect(element.querySelector('[formcontrolname="zone_id"]')).toBeNull();
+    expect(element.querySelector('[formcontrolname="custom_price"]')).toBeNull();
+    expect(form.getRawValue()).toMatchObject({ zone_id: '', custom_price: '' });
+    expect(form.valid).toBe(true);
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.querySelector('[aria-label="Trip rate preview"]')?.textContent).toContain('4,801.25');
+    });
+
+    chooseExpress();
+    form.controls.customer_id.setValue('two');
+    await fixture.whenStable();
+    expect(element.textContent).not.toContain('CDO to Butuan');
+    expect(form.controls.customer_rate_id.value).toBe('');
+    expect(element.querySelector('[aria-label="Trip rate preview"]')).toBeNull();
+    component['submit']();
+    expect(create).not.toHaveBeenCalled();
+    second.next({ currency: 'PHP', rates: [] });
+    await fixture.whenStable();
+    expect(element.textContent).toContain('This customer has no active rates.');
+    expect(element.querySelector('[formcontrolname="zone_id"]')).toBeNull();
+    expect(component['needsCustomerRate']()).toBe(true);
+    second.next({ currency: 'PHP', rates: [{ id: 'other-line', label: 'Butuan to Davao', amount_cents: 610_000, notes: null }] });
+    await fixture.whenStable();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Butuan to Davao');
+    });
+    expect(Array.from(pricing().options, (option) => option.value)).toEqual(['', 'other-line']);
+    expect(element.textContent).not.toContain('CDO to Butuan');
+
+    form.controls.customer_id.setValue('eisenlink');
+    await fixture.whenStable();
+    expect(element.textContent).toContain('This customer has no active rates.');
+    expect(element.querySelector('[formcontrolname="zone_id"]')).toBeNull();
+    expect(quote).not.toHaveBeenCalledWith(expect.objectContaining({ customer_id: 'eisenlink' }));
+
+    form.controls.customer_id.setValue('one');
+    await fixture.whenStable();
+    chooseExpress();
+    form.controls.driver_id.setValue('driver-two');
+    component['helpers'].set(['helper-one', 'helper-two']);
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({ customer_id: 'one', customer_rate_id: 'express' }));
+      expect(element.querySelector('[aria-label="Trip rate preview"]')?.textContent).toContain('5,200.00');
+      expect(element.querySelector('[aria-label="Trip rate preview"]')?.textContent).toContain('₱4,800.00 base + ₱400.00 fuel');
+      expect(component['crewDefaults']()).toEqual({
+        driver_salary_cents: 80_000, helper_salary_cents: 100_000, allowance_cents: 10_000,
+      });
+      expect(element.textContent).toContain('₱500.00 per helper from the card.');
+    });
+    component['submit']();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ customer_id: 'one', customer_rate_id: 'express' }));
+    expect(create.mock.lastCall?.[0]).not.toHaveProperty('price_cents');
+  });
+
+  it('previews an imported customer band using the trip distance and weight', async () => {
+    const quote = vi.fn((request: QuoteRequest) => of({
+      cents: request.customer_id === 'cdi' ? 579_500 : 300_000, currency: 'PHP',
+      customer_rate_id: 'zone-line',
+      customer_rate_label: 'A1',
+      diesel: { price_per_litre_cents: 8000 },
+      crew_defaults: { driver_salary_cents: 100_000, helper_salary_cents: 85_000, allowance_cents: 60_000 },
+    } as QuoteBreakdown));
+    const fixture = mount(undefined, {}, {
+      quote,
+      customerRates: () => of({ currency: 'PHP', rates: [
+        {
+          id: 'zone-line', label: 'A1 · Small Truck', amount_cents: 416_500, notes: null, zoned: true,
+          zone: { code: 'A1', name: 'Zone A1', band: '0–40 km', min_km: 0, truck_category_id: 'dry', truck_size_id: 'small' },
+        },
+        {
+          id: 'larger-truck', label: 'A1 · Standard Truck', amount_cents: 516_500, notes: null, zoned: true,
+          zone: { code: 'A1', name: 'Zone A1', band: '0–40 km', min_km: 0, truck_category_id: 'dry', truck_size_id: 'standard' },
+        },
+      ] }),
+    }, true, true, true, true);
+    const component = fixture.componentInstance;
+    const form = component['form'];
+    form.patchValue({ customer_id: 'cdi', vehicle_id: 'one', weight_kg: 500, km: '34' });
+    form.controls.km.markAsDirty();
+    await fixture.whenStable();
+
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
+        customer_id: 'cdi', distance_km: 34, weight_kg: 500,
+      }));
+      expect(fixture.nativeElement.querySelector('[aria-label="Trip rate preview"]')?.textContent).toContain('₱5,795.00');
+      expect(fixture.nativeElement.querySelector('[aria-label="Trip rate preview"]')?.textContent).toContain('Diesel ₱80.00/L');
+      expect(fixture.nativeElement.textContent).toContain('₱850.00 per helper from the card.');
+    });
+    const element = fixture.nativeElement as HTMLElement;
+    const zones = element.querySelector<HTMLSelectElement>('[formcontrolname="customer_rate_id"]')!;
+    expect(Array.from(zones.options, (option) => option.value)).toEqual(['', 'zone-line']);
+    expect(element.querySelector('[formcontrolname="zone_id"]')).toBeNull();
+    expect(element.querySelector('[placeholder="Search covered destinations"]')).toBeNull();
+  });
+
+  it('shows FastExpress destination rates with only the truck options for the chosen location', async () => {
+    const routeFuel = { round_trip_m: 322_000, km_per_litre: 7.5, baseline_cents: 6000 };
+    const quote = vi.fn((request: QuoteRequest) => of({
+      cents: 1_279_519, customer_rate_id: request.customer_rate_id, customer_rate_label: 'BUTUAN · 4-wheeler',
+      currency: 'PHP', diesel: { price_per_litre_cents: 8000 }, fuel_rule: 'route',
+      card_cents: 1_193_653, fuel_surcharge_cents: 85_866,
+    } as QuoteBreakdown));
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const fixture = mount(undefined, { create }, {
+      quote,
+      customerRates: () => of({ currency: 'PHP', rates: [
+        { id: 'butuan-four', label: 'BUTUAN · 4-wheeler', amount_cents: 1_193_653, notes: null, route_fuel: routeFuel },
+        { id: 'butuan-six', label: 'BUTUAN · 6-wheeler', amount_cents: 1_300_000, notes: null, route_fuel: routeFuel },
+        { id: 'surigao-four', label: 'SURIGAO · 4-wheeler', amount_cents: 1_400_000, notes: null, route_fuel: routeFuel },
+        { id: 'copied-zone', label: 'Zone A1', amount_cents: 416_500, notes: null, zoned: true, copied_band: true },
+      ] }),
+    }, true, true, true, true);
+    const component = fixture.componentInstance;
+    const form = component['form'];
+    const element = fixture.nativeElement as HTMLElement;
+    component['origin'].set({ place: 'CDO Warehouse', lat: null, lng: null });
+    component['addTripCategory']('Dry goods');
+    form.patchValue({ customer_id: 'fastexpress', vehicle_id: 'one', weight_kg: 500, scheduled_at: '2026-12-01T08:00' });
+    await fixture.whenStable();
+
+    const search = element.querySelector<HTMLInputElement>('input[placeholder="Search covered destinations"]')!;
+    const trucks = element.querySelector<HTMLSelectElement>('[aria-label="Truck for this rate"]')!;
+    expect(element.querySelector('[formcontrolname="zone_id"]')).toBeNull();
+    expect(element.querySelector('[formcontrolname="truck_category_id"]')).toBeNull();
+    expect(Array.from(trucks.options, (option) => option.value)).toEqual(['']);
+    expect(component['routeDestinations']().map((destination) => destination.label)).toEqual(['BUTUAN', 'SURIGAO']);
+    search.value = 'butuan';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    const destination = element.querySelector<HTMLButtonElement>('[aria-label="Covered destinations"] button')!;
+    expect(destination.textContent?.trim()).toBe('BUTUAN');
+    destination.click();
+    fixture.detectChanges();
+    expect(component['destination']().place).toBe('BUTUAN');
+    expect(Array.from(trucks.options, (option) => option.value)).toEqual(['', 'butuan-four', 'butuan-six']);
+    expect(component['needsCustomerRate']()).toBe(true);
+
+    trucks.value = 'butuan-four';
+    trucks.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
+        customer_id: 'fastexpress', customer_rate_id: 'butuan-four', pricing_zone_id: null,
+      }));
+      expect(element.querySelector('[aria-label="Trip rate preview"]')?.textContent).toContain('₱12,795.19');
+    });
+    component['submit']();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      customer_id: 'fastexpress', customer_rate_id: 'butuan-four', destination: 'BUTUAN',
+    }));
   });
 
   it('switches from the dry rate card to reefer and submits the selected class as a dispatcher', async () => {

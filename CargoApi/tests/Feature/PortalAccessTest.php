@@ -35,7 +35,12 @@ it('enforces portal access and lets a developer grant and revoke both portals in
     $this->putJson($access.'/'.$foreign->id, $changes)->assertNotFound();
     $this->putJson($access.'/'.$external->id, $changes)->assertNotFound();
     $this->putJson($access.'/'.$manager->id, ['marketing' => true])->assertUnprocessable();
-    $effective = [...$changes, 'cash_flow_account_link' => false];
+    $effective = [
+        ...$changes,
+        'cash_flow_account_link' => false,
+        'shareholder_document_upload' => false,
+        'shareholder_document_companies' => ['cargo_rush', 'eisenlink'],
+    ];
     $this->putJson($access.'/'.$manager->id, $changes)->assertOk()->assertJsonPath('data.access', $effective);
 
     $this->actingAs($manager->fresh())->getJson($shareholders)->assertOk();
@@ -45,7 +50,9 @@ it('enforces portal access and lets a developer grant and revoke both portals in
 
     $reset = ['shareholders' => null, 'marketing' => null];
     $this->actingAs($developer)->putJson($access.'/'.$manager->id, $reset)->assertOk()
-        ->assertJsonPath('data.overrides', [...$reset, 'cash_flow_account_link' => null]);
+        ->assertJsonPath('data.overrides', [
+            ...$reset, 'cash_flow_account_link' => null, 'shareholder_document_upload' => null, 'shareholder_document_companies' => null,
+        ]);
     $this->actingAs($manager->fresh())->getJson($marketing)->assertOk();
     $this->getJson($shareholders)->assertForbidden();
 });
@@ -53,7 +60,13 @@ it('enforces portal access and lets a developer grant and revoke both portals in
 it('grants the leadership defaults by account role', function (string $role, bool $shareholders): void {
     $account = User::factory()->create(['role' => $role]);
     $this->actingAs($account)->getJson('/api/v1/me')->assertOk()
-        ->assertJsonPath('data.portal_access', ['shareholders' => $shareholders, 'marketing' => true, 'cash_flow_account_link' => false]);
+        ->assertJsonPath('data.portal_access', [
+            'shareholders' => $shareholders,
+            'marketing' => true,
+            'cash_flow_account_link' => false,
+            'shareholder_document_upload' => false,
+            'shareholder_document_companies' => $shareholders ? ['cargo_rush', 'eisenlink'] : [],
+        ]);
 })->with([
     ['owner', true],
     ['ceo', false],
@@ -68,5 +81,11 @@ it('gives a newly registered company owner access to both portals', function ():
         'password' => 'CargoOwner2026!',
         'password_confirmation' => 'CargoOwner2026!',
         'device_name' => 'Portal registration test',
-    ])->assertCreated()->assertJsonPath('data.portal_access', ['shareholders' => true, 'marketing' => true, 'cash_flow_account_link' => false]);
+    ])->assertCreated()->assertJsonPath('data.portal_access', [
+        'shareholders' => true,
+        'marketing' => true,
+        'cash_flow_account_link' => false,
+        'shareholder_document_upload' => false,
+        'shareholder_document_companies' => ['cargo_rush', 'eisenlink'],
+    ]);
 });

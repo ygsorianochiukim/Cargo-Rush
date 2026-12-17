@@ -14,7 +14,8 @@ trait GuardsTheTypedPrice
 
     protected function mustBeAllowedToPrice(): void
     {
-        if (! $this->priceMoves()) {
+        $replacesCustomPrice = $this->filled('customer_rate_id') && $this->route('trip')?->isManuallyPriced();
+        if (! $this->priceMoves() && ! $replacesCustomPrice) {
             return;
         }
 

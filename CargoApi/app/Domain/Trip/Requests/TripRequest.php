@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Trip\Requests;
 
+use App\Domain\Pricing\Models\CustomerRate;
 use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Requests\ApiFormRequest;
@@ -79,6 +80,7 @@ class TripRequest extends ApiFormRequest
             'pieces' => ['sometimes', 'integer', 'min:1', 'max:9999'],
             'handling' => ['nullable', 'string', 'max:255'],
             'price_cents' => $this->priceRules(),
+            'customer_rate_id' => ['sometimes', 'nullable', 'ulid', Rule::prohibitedIf(! config('cargo.customer_pricing_enabled'))],
             'driver_allowance_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
             'helper_allowance_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
             'driver_salary_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
@@ -132,7 +134,7 @@ class TripRequest extends ApiFormRequest
             return [];
         }
 
-        return [$this->mustBeAllowedToPrice(...), $this->oneHaulierOnly(...), $this->mayRecordPayment(...), function (Validator $validator): void {
+        return [$this->mustBeAllowedToPrice(...), $this->requireBookedCustomerRate(...), $this->oneHaulierOnly(...), $this->mayRecordPayment(...), function (Validator $validator): void {
             if ($this->input('status') !== StatusValue::Delivered->value) {
                 return;
             }
@@ -155,6 +157,21 @@ class TripRequest extends ApiFormRequest
                 $validator->errors()->add('delivered_at', 'It cannot have been delivered before it was scheduled.');
             }
         }];
+    }
+
+    private function requireBookedCustomerRate(Validator $validator): void
+    {
+        $trip = $this->route('trip');
+        $customerId = $this->input('customer_id');
+        $tripType = $this->input('trip_type') ?? $trip?->trip_type;
+        if (! config('cargo.customer_pricing_enabled') || ! $this->filled('customer_id') || $validator->errors()->has('customer_id')
+            || $trip?->customer_id === $customerId || $this->filled('new_customer') || $tripType === 'stock_transfer' || $this->filled('customer_rate_id')) {
+            return;
+        }
+
+        if (CustomerRate::query()->bookable()->where('customer_id', $customerId)->exists()) {
+            $validator->errors()->add('customer_rate_id', 'Choose a rate from the selected customer’s rate card.');
+        }
     }
 
     private function mayRecordPayment(Validator $validator): void

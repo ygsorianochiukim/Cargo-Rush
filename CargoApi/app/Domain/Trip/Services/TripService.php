@@ -20,6 +20,7 @@ use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Services\FinanceService;
 use App\Domain\Notification\Services\NotificationService;
 use App\Domain\Pricing\DTO\QuoteBreakdown;
+use App\Domain\Pricing\Models\CustomerRate;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
@@ -76,8 +77,10 @@ class TripService
             $this->fillDistance($trip, $data);
             $this->fillTruckSize($trip, $data);
             $this->fillZonePin($trip, $data);
-            $quote = $this->pricing->breakdown($trip);
-            $this->fillCrewDefaults($trip, $quote);
+            $quote = $data->customer_rate_id === null ? $this->pricing->breakdown($trip) : null;
+            if ($quote !== null) {
+                $this->fillCrewDefaults($trip, $quote);
+            }
             $this->fillPrice($trip, $data, $quote);
             $this->mustBePricedToGoOut($trip);
 
@@ -113,7 +116,7 @@ class TripService
                 $this->fillDistance($updated, $data);
                 $this->fillTruckSize($updated, $data, $before->vehicle_id);
                 $this->fillZonePin($updated, $data);
-                $this->fillPrice($updated, $data);
+                $this->fillPrice($updated, $data, customerChanged: $updated->customer_id !== $before->customer_id);
                 $this->mustBePricedToGoOut($updated);
                 if ($before->vehicle_id !== null && $updated->vehicle_id !== $before->vehicle_id && ! $data->wasGiven('projected_km_per_litre')) {
                     $updated->update(['projected_km_per_litre' => null]);
@@ -170,6 +173,8 @@ class TripService
         $pinned = $trip->zone_pinned ? $trip->pricing_zone_id : null;
 
         return ($data->wasGiven('price_cents') && $data->price_cents !== $trip->price_cents)
+            || $differs('customer_rate_id', $trip->customer_rate_id)
+            || ($trip->customer_rate_id !== null && $differs('customer_id', $trip->customer_id))
             || ($data->wasGiven('trip_type') && ($data->trip_type === 'stock_transfer') !== ($trip->trip_type === 'stock_transfer'))
             || $differs('weight_kg', $trip->weight_kg)
             || $differs('distance_total_m', $trip->distance_total_m)
@@ -382,15 +387,25 @@ class TripService
         }
     }
 
-    private function fillPrice(Trip $trip, TripData $data, ?QuoteBreakdown $quote = null): void
+    private function fillPrice(Trip $trip, TripData $data, ?QuoteBreakdown $quote = null, bool $customerChanged = false): void
     {
+        if ($this->frozen($trip)) {
+            return;
+        }
+
         $given = $data->wasGiven('price_cents');
 
-        if ($given && $data->price_cents !== null && ! $this->frozen($trip)) {
+        if ($given && $data->price_cents !== null) {
+            if ($data->customer_rate_id !== null) {
+                throw ValidationException::withMessages(['customer_rate_id' => 'Choose a customer rate or enter a custom price.']);
+            }
+
             $trip->forceFill([
                 'pricing_source' => 'manual',
                 'pricing_note' => null,
                 'pricing_bracket_id' => null,
+                'customer_rate_id' => null,
+                'customer_rate_label' => null,
                 'fuel_adjustment_bp' => 0,
                 'fuel_surcharge_cents' => 0,
                 'diesel_price_cents' => null,
@@ -399,13 +414,33 @@ class TripService
             return;
         }
 
-        $handedBack = $given && $data->price_cents === null;
+        $rateId = $data->customer_rate_id;
+        if ($rateId !== null && ($rateId !== $trip->customer_rate_id || $customerChanged || $trip->trip_type === 'stock_transfer')) {
+            $this->applyCustomerRate($trip, $rateId);
 
-        if ($handedBack && ! $this->frozen($trip)) {
-            $trip->forceFill(['pricing_source' => null])->save();
+            return;
         }
 
-        if ($this->frozen($trip) || ($given && ! $handedBack) || $trip->isManuallyPriced()) {
+        if ($trip->customer_rate_id !== null) {
+            $useDefault = $given || $customerChanged || $trip->trip_type === 'stock_transfer'
+                || ($data->wasGiven('customer_rate_id') && $rateId === null);
+
+            if (! $useDefault) {
+                if ($trip->pricing_zone_id !== null || $trip->zone_pinned) {
+                    $trip->forceFill(['pricing_zone_id' => null, 'zone_pinned' => false])->save();
+                }
+
+                return;
+            }
+
+            $trip->forceFill(['pricing_source' => null, 'customer_rate_id' => null, 'customer_rate_label' => null]);
+        }
+
+        if ($given) {
+            $trip->pricing_source = null;
+        }
+
+        if ($trip->isManuallyPriced()) {
             return;
         }
 
@@ -415,6 +450,48 @@ class TripService
             'price_cents' => $quote->cents,
             'currency' => $trip->currency ?? $quote->currency,
             ...$quote->traceColumns(),
+        ])->save();
+    }
+
+    private function applyCustomerRate(Trip $trip, string $rateId): void
+    {
+        if (! config('cargo.customer_pricing_enabled')) {
+            throw ValidationException::withMessages(['customer_rate_id' => 'Choose a company pricing zone for this trip.']);
+        }
+
+        if ($trip->trip_type === 'stock_transfer') {
+            throw ValidationException::withMessages(['customer_rate_id' => 'Stock transfers use their own pricing.']);
+        }
+
+        $rate = CustomerRate::query()->bookable()->where('customer_id', $trip->customer_id)->find($rateId);
+        if ($rate === null) {
+            throw ValidationException::withMessages(['customer_rate_id' => 'Choose a rate from the selected customer’s current rate card.']);
+        }
+
+        $quote = $this->pricing->breakdownForCustomerRate(
+            $rate, (int) $trip->distance_total_m, (int) $trip->weight_kg, $trip->truck_category_id, $trip->truck_size_id,
+        );
+        if ($quote->cents === null) {
+            throw ValidationException::withMessages(['customer_rate_id' => $quote->reason]);
+        }
+
+        if ($trip->wasRecentlyCreated) {
+            $this->fillCrewDefaults($trip, $quote);
+        }
+
+        $trip->forceFill([
+            'customer_rate_id' => $rate->id,
+            'customer_rate_label' => $rate->label,
+            'price_cents' => $quote->cents,
+            'currency' => $this->pricing->currency(),
+            'pricing_source' => PricingService::CUSTOMER_RATE_SOURCE,
+            'pricing_note' => null,
+            'pricing_zone_id' => null,
+            'pricing_bracket_id' => null,
+            'zone_pinned' => false,
+            'fuel_adjustment_bp' => $quote->fuelAdjustmentBp,
+            'fuel_surcharge_cents' => $quote->fuelSurchargeCents,
+            'diesel_price_cents' => $quote->dieselCents,
         ])->save();
     }
 

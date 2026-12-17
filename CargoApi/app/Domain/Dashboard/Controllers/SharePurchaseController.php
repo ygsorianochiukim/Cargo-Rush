@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Dashboard\Controllers;
 
 use App\Domain\Dashboard\Models\SharePurchase;
+use App\Domain\Dashboard\Services\ShareholderResolutions;
 use App\Domain\Dashboard\Services\ShareRegisterService;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Http\Controllers\ApiController;
@@ -18,7 +19,10 @@ use Illuminate\Validation\Rule;
 
 class SharePurchaseController extends ApiController
 {
-    public function __construct(private readonly ShareRegisterService $register) {}
+    public function __construct(
+        private readonly ShareRegisterService $register,
+        private readonly ShareholderResolutions $resolutions,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -49,7 +53,11 @@ class SharePurchaseController extends ApiController
             abort_if((int) $input['authorized_shares'] < $issued, 422,
                 'Authorized shares cannot be fewer than the shares already issued.');
 
-            $company->forceFill(['share_offer' => array_map(intval(...), $input)])->save();
+            $offer = array_map(intval(...), $input);
+            if ($company->share_offer != $offer) {
+                $company->forceFill(['share_offer' => $offer])->save();
+                $this->resolutions->publish($request->user(), 'share_offer', 'Share offer updated');
+            }
 
             return $this->payload($this->register->availability($company));
         }, 3);
@@ -133,6 +141,9 @@ class SharePurchaseController extends ApiController
                 'decided_by' => $user->id,
                 'decided_at' => now(),
             ]);
+            if ($completed) {
+                $this->resolutions->publish($user, 'share_purchase', 'New shares issued');
+            }
 
             return $this->payload($this->purchase($purchase));
         }, 3);

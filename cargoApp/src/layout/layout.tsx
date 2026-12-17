@@ -33,6 +33,7 @@ const PAYROLL_SETUP_TABS: TabDef[] = [
 ];
 const MORE_TAB: TabDef = { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' };
 const EMART_TAB: TabDef = { name: 'emart', key: 'emart', href: '/emart', label: 'eMart', icon: 'shipments' };
+const STORES_TAB: TabDef = { name: 'stores', key: 'stores', href: '/stores', label: 'Stores', icon: 'map-pin' };
 
 const EMPLOYEE_TABS: TabDef[] = [PAYSLIP_TAB, ...PAYROLL_TABS, { ...MORE_TAB, hidden: true }];
 const ACCOUNT_TABS: TabDef[] = [
@@ -115,7 +116,8 @@ export function AppLayout() {
 
   const [remoteItems, setRemoteItems] = useState<NavItem[]>([]);
   // The signed-in account determines routes. Navigation metadata can update labels, icons and badges.
-  const available = isCompanyAccount(me) ? [...local, EMART_TAB] : local;
+  const available = isCompanyAccount(me) ? [...local, EMART_TAB] : [...local];
+  if (me?.can_manage_delivery_stores) available.push({ ...STORES_TAB, hidden: fleetDriver });
   const tabs = available.map((tab) => {
     const remote = remoteItems.find((item) => item.key === tab.key);
     return remote ? {

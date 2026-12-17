@@ -11,6 +11,7 @@ import { GoogleMapsService } from '../../services/geo/google-maps.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { PricingService, RateCardService } from '../../services/pricing/pricing.service';
 import { allPages } from '../../services/shared/all-pages';
+import { quotationsOrigin } from '../../services/shared/site-origins';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
@@ -35,6 +36,7 @@ export class QuotationsPage {
   private routeRequest?: Subscription;
 
   protected readonly fmt = fmt;
+  protected readonly quotationsPortal = quotationsOrigin();
   protected readonly inputClass =
     'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink focus:border-cr-blue focus:outline-none';
 
@@ -57,6 +59,8 @@ export class QuotationsPage {
   protected readonly route = signal<QuoteRoute | null>(null);
   protected readonly routing = signal(false);
   protected readonly canEditSettings = computed(() => this.identity.can('pricing.manage'));
+  protected readonly canViewPricing = computed(() => this.identity.can('pricing.view'));
+  protected readonly customerPricingEnabled = computed(() => this.identity.customerPricingEnabled?.() === true);
   protected readonly cardDefault = 'rate-card-default';
   protected zoneOverridden = false;
 

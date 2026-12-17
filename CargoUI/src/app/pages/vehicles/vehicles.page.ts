@@ -10,6 +10,7 @@ import { VehicleService } from '../../services/vehicle/vehicle.service';
 import { Card } from '../../shared/card';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
+import { OwnerLoginNotice } from '../../shared/owner-login-notice';
 import { recordList } from '../../shared/record-list';
 import { EmptyState, ErrorState, SkeletonRows } from '../../shared/states';
 import { StatusPill } from '../../shared/status-pill';
@@ -18,7 +19,7 @@ import { TableView } from '../../shared/table-view';
 @Component({
   selector: 'app-vehicles',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, Icon, StatusPill, SkeletonRows, EmptyState, ErrorState, TableView],
+  imports: [Card, Icon, OwnerLoginNotice, StatusPill, SkeletonRows, EmptyState, ErrorState, TableView],
   templateUrl: './vehicles.page.html',
 })
 export class VehiclesPage {
@@ -28,7 +29,8 @@ export class VehiclesPage {
   protected readonly canViewOwners = computed(() => this.canEditVehicles() || this.identity.can('truckers.view'));
   protected readonly canAddOwner = computed(() => this.identity.can('truckers.manage'));
   protected readonly tab = signal<'vehicles' | 'owners'>('vehicles');
-  protected readonly owners = recordList(truckOwnerSpec(), () =>
+  protected readonly ownerSpec = truckOwnerSpec();
+  protected readonly owners = recordList(this.ownerSpec, () =>
     this.canViewOwners() ? allPages((query) => this.vehiclesApi.owners(query)) : of([]),
   );
   private readonly spec = vehicleSpec(this.owners.rows);

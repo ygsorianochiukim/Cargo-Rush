@@ -229,6 +229,23 @@ in existing links. New Discord review links go straight to the Marketing
 host. An environment with an empty `MARKETING_URL` shows a setup message on
 the CargoUI Marketing route.
 
+## Enable the quotations subdomain
+
+CargoQuotations is packaged in the staging and production releases. The
+published rates and calculator run in the browser, and saved estimates stay
+in that browser. The portal needs no CargoApi origin or shared login.
+
+1. Point the chosen hostname at the existing edge proxy. The requested hostname
+   would be `qoutations.cargorush-logistics.com` on the Cargo Rush domain.
+2. Pass the hostname as the seventh argument to `deploy/scripts/provision.sh`.
+   Keep the existing API, CargoUI and portal hostnames in their current
+   positions. Pass an empty argument for each unused optional portal.
+3. Add the Caddy route printed by provisioning. The default Quotations upstream
+   port is `3015` in production or `3025` in staging.
+4. Set `QUOTATIONS_URL` to the HTTPS origin in the matching GitHub Environment.
+   Deploy verifies the portal's `/quotations` route and enables the link from
+   CargoUI's Quotations page.
+
 ## Enable the shareholder subdomain
 
 CargoShareholders ships with the same release as CargoUI and Marketing. Give the

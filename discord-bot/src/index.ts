@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Assistant, llmFactory } from "./assistant.js";
 import { BillingFuelWorkflow } from "./billing-fuel.js";
 import { deliverBudgetApprovals, reviewBudgetRequest } from "./budget-approvals.js";
+import { deliverShareholderResolutions } from "./shareholder-resolutions.js";
 import { CargoApiError, CargoClient } from "./cargo.js";
 import { privateTextChannel } from "./channels.js";
 import { loadConfig } from "./config.js";
@@ -400,8 +401,13 @@ async function syncReports(current: BotSettings): Promise<void> {
     budgetError = "Budget approvals could not sync. Check the private budget channel and bot permissions.";
     console.error(stamp() + " " + budgetError);
   });
+  let shareholdersError: string | null = null;
+  await deliverShareholderResolutions(discord, cargo, current).catch(() => {
+    shareholdersError = "Shareholder resolutions could not be delivered. Check the private Shareholders channel and the bot's Send Messages and Mention Everyone permissions.";
+    console.error(stamp() + " " + shareholdersError);
+  });
   discordStatus = { ...discordStatus, finance_error: errors.join(" ").slice(0, 300) || null,
-    hr_error: payrollError, billing_error: billingError, budget_error: budgetError };
+    hr_error: payrollError, billing_error: billingError, budget_error: budgetError, shareholders_error: shareholdersError };
   for (const error of errors) console.error(stamp() + " " + error);
 }
 

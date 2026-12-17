@@ -20,7 +20,8 @@
         <legend class="mb-2 text-base font-semibold">Prepare the shareholder cash report</legend>
         <p class="text-sm text-cr-ink-muted">
           Enter Philippine pesos, using zero for no activity. Publishing replaces the report
-          shareholders see.
+          shareholders see. The forecast adds budget disbursements posted after the latest
+          month-end. Enter only payments still expected in the weekly fields.
         </p>
         <div class="grid gap-3 sm:grid-cols-3">
           <label class="grid gap-1">
@@ -363,6 +364,14 @@
                   <th scope="row">{{ field[1] }}</th>
                   @for (week of cash.weeks; track week.ending) {
                     <td>{{ week[field[0]] / 100 | currency: 'PHP' : '₱' }}</td>
+                  }
+                </tr>
+              }
+              @if (budgetDisbursements().length) {
+                <tr>
+                  <th scope="row">Budget disbursements</th>
+                  @for (week of cash.weeks; track week.ending) {
+                    <td>{{ week.budgetOutflow / 100 | currency: 'PHP' : '₱' }}</td>
                   }
                 </tr>
               }

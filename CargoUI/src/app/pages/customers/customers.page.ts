@@ -1,9 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 
 import { Customer } from '../../models/customer/customer.model';
 import { customerSpec } from '../../services/customer/customer.form';
 import { CustomerService } from '../../services/customer/customer.service';
+import { IdentityService } from '../../services/identity/identity.service';
 import { Card } from '../../shared/card';
 import { Column, DataTable } from '../../shared/data-table';
 import { fmt } from '../../shared/format';
@@ -18,14 +20,21 @@ import { allPages } from '../../services/shared/all-pages';
 @Component({
   selector: 'app-customers',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DataTable, Icon, ListToolbar, ErrorState],
+  imports: [Card, DataTable, Icon, ListToolbar, ErrorState, RouterLink],
   template: `
     <app-list-toolbar
       [count]="list.rows()?.length ?? null"
       singular="customer"
       plural="customers"
       actionLabel="New customer"
-      (add)="list.create()" />
+      (add)="list.create()">
+      @if (customerPricingEnabled() && identity.can('pricing.view')) {
+        <a list-action routerLink="/customer-pricing"
+          class="inline-flex h-10 items-center gap-1.5 rounded-control border border-cr-line px-3 text-sm font-semibold text-cr-blue hover:bg-cr-tint">
+          <app-icon name="tag" [size]="16" /> Customer pricing
+        </a>
+      }
+    </app-list-toolbar>
 
     @if (created(); as login) {
       <div
@@ -74,6 +83,8 @@ import { allPages } from '../../services/shared/all-pages';
   `,
 })
 export class CustomersPage {
+  protected readonly identity = inject(IdentityService);
+  protected readonly customerPricingEnabled = computed(() => this.identity.customerPricingEnabled?.() === true);
   private readonly customersApi = inject(CustomerService);
   private readonly dialog = inject(RecordDialog);
   private readonly spec = customerSpec();

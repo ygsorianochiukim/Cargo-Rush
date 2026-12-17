@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Vehicle\Controllers;
 
+use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Trucker\Models\Trucker;
@@ -39,11 +40,14 @@ class VehicleController extends ApiController
 
     public function owners(Request $request): JsonResponse
     {
-        $page = Trucker::query()->orderBy('name')->orderBy('id')
-            ->paginate($this->perPage($request), [
-                'id', 'name', 'business_name', 'phone',
-                'trip_ticket_email', 'trip_ticket_cc_email', 'billing_email', 'billing_cc_email',
-            ]);
+        $owners = Trucker::query()->select([
+            'id', 'name', 'business_name', 'phone',
+            'trip_ticket_email', 'trip_ticket_cc_email', 'billing_email', 'billing_cc_email',
+        ]);
+        if ($request->user()->hasPermission('truckers.manage')) {
+            $owners->addSelect(['login_username' => User::query()->select('username')->whereColumn('users.id', 'truckers.user_id')]);
+        }
+        $page = $owners->orderBy('name')->orderBy('id')->paginate($this->perPage($request));
 
         return $this->payload($page->items(), [
             'page' => $page->currentPage(),

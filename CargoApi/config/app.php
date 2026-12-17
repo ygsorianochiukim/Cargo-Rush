@@ -73,6 +73,8 @@ return [
 
     'marketing_url' => env('MARKETING_URL'),
 
+    'shareholder_url' => env('SHAREHOLDER_URL'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

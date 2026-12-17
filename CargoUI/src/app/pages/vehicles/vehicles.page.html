@@ -1,3 +1,5 @@
+<app-owner-login-notice [spec]="ownerSpec" />
+
 @if (canViewOwners()) {
   <div class="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Vehicle management view">
     <button type="button" class="h-9 rounded-control border border-cr-line px-4 text-[13px] font-semibold"
@@ -22,7 +24,7 @@
     }
     @if (owners.rows(); as rows) {
       @if (rows.length) {
-        <app-table-view #ownerTable [rows]="rows" [fields]="['name', 'business_name', 'phone']" label="Search truck owners">
+        <app-table-view #ownerTable [rows]="rows" [fields]="['name', 'business_name', 'phone', 'login_username']" label="Search truck owners">
           <div class="overflow-x-auto">
             <table class="w-full min-w-[450px] border-collapse text-left text-[13px]" aria-label="Truck owners">
               <thead class="bg-cr-tint/55">
@@ -40,7 +42,12 @@
               <tbody class="divide-y divide-cr-line">
                 @for (owner of ownerTable.page(); track owner.id) {
                   <tr>
-                    <td class="px-4 py-3 font-semibold">{{ owner.name }}</td>
+                    <td class="px-4 py-3 font-semibold">
+                      {{ owner.name }}
+                      @if (owner.login_username) {
+                        <div class="text-xs font-normal text-cr-muted">Username {{ owner.login_username }}</div>
+                      }
+                    </td>
                     <td class="px-4 py-3">{{ owner.business_name || '—' }}</td>
                     <td class="px-4 py-3">{{ owner.phone || '—' }}</td>
                     <td class="px-4 py-3">

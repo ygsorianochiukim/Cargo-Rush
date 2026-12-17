@@ -51,6 +51,8 @@ final class TripData extends Data
         public readonly ?int $pre_trip_odometer_km = null,
         public readonly ?int $projected_fuel_price_cents = null,
         public readonly ?float $projected_km_per_litre = null,
+        // TripService validates this selection before writing the booked rate.
+        public readonly ?string $customer_rate_id = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -81,6 +83,7 @@ final class TripData extends Data
             truck_category_id: $attributes['truck_category_id'] ?? null,
             truck_size_id: $attributes['truck_size_id'] ?? null,
             pricing_zone_id: $attributes['pricing_zone_id'] ?? null,
+            customer_rate_id: $attributes['customer_rate_id'] ?? null,
             status: isset($attributes['status']) ? StatusValue::from($attributes['status']) : null,
             pickup_place: $attributes['pickup_place'] ?? null,
             dropoff_place: $attributes['dropoff_place'] ?? null,

@@ -13,7 +13,10 @@ export function truckOwnerSpec(emailsOnly = false): RecordSpec<TruckOwner> {
     title: (owner) => owner.name,
     toForm: (owner) => ({ ...owner }),
     fields: [
-      { key: 'name', label: 'Owner name', kind: 'text', required: true, wide: true, showWhen: () => !emailsOnly },
+      {
+        key: 'name', label: 'Owner name', kind: 'text', required: true, wide: true, showWhen: () => !emailsOnly,
+        hint: (_, editing) => editing ? '' : 'Use the full name. The Owners app username is created from the first initial and surname.',
+      },
       { key: 'business_name', label: 'Business name', kind: 'text', showWhen: () => !emailsOnly },
       { key: 'phone', label: 'Contact number', kind: 'text', showWhen: () => !emailsOnly },
       { key: 'trip_ticket_email', label: 'Trip ticket email', kind: 'email', hint: 'Receives a PDF when you click Print on a trip ticket.' },

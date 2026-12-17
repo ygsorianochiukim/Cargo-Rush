@@ -3,6 +3,73 @@ import { StatusValue } from '../shared/status.model';
 import { Timestamped } from '../shared/envelope.model';
 import type { TripType } from '../trip/trip.model';
 
+export interface CustomerRatePayload {
+  label: string;
+  amount_cents: number;
+  notes: string | null;
+  crew_rates?: PricingCrewRates;
+}
+
+export interface CustomerRate extends CustomerRatePayload {
+  id: string;
+  is_draft?: boolean;
+  copied_band?: boolean;
+  transferred_band?: boolean;
+  zoned?: boolean;
+  route_fuel?: {
+    baseline_cents: number;
+    round_trip_m: number;
+    km_per_litre: number;
+  };
+  zone?: {
+    code: string;
+    name: string;
+    band: string;
+    min_km: number;
+    truck_category_id?: string | null;
+    truck_size_id?: string | null;
+  };
+}
+
+interface PricingCrewRates {
+  driver_salary_cents: number | null;
+  helper_salary_cents: number | null;
+  allowance_cents: number | null;
+}
+
+export interface CustomerRateCard {
+  currency: string;
+  rates: CustomerRate[];
+  draft_rates?: CustomerRate[];
+  uses_eisenlink_default?: boolean;
+  fuel_preference?: CustomerFuelPreference;
+  fuel_preview?: CustomerRateFuelPreview | null;
+}
+
+export interface PricingCustomer {
+  id: string;
+  name: string;
+  contact: string;
+}
+
+export interface CustomerRateCopyResult {
+  customers: number;
+  added: number;
+}
+
+export interface CustomerFuelPreference {
+  mode: 'live' | 'fixed' | 'none';
+  price_per_litre_cents: number | null;
+}
+
+export interface CustomerRateFuelPreview {
+  price_per_litre_cents: number | null;
+  adjusted_base_cents: Record<string, number | undefined>;
+}
+
+export interface CustomerFuelPreferenceResult extends CustomerFuelPreference {
+  fuel_preview?: CustomerRateFuelPreview | null;
+}
 
 export interface PricingBracket extends Timestamped {
   zone_id: string | null;
@@ -159,6 +226,8 @@ export interface ZoneAlternative {
 }
 
 export interface QuoteBreakdown {
+  customer_rate_id?: string | null;
+  customer_rate_label?: string | null;
   drops?: {
     count: number;
     additional_count: number;
@@ -176,21 +245,17 @@ export interface QuoteBreakdown {
   fuel_adjustment_bp: number;
   fuel_adjustment_cents: number;
   fuel_surcharge_cents: number;
-  fuel_rule: 'step' | 'percentage' | 'none';
+  fuel_rule: 'step' | 'percentage' | 'route' | 'none';
   km: number;
   weight_kg: number;
   currency: string;
-  source: 'zone' | 'unzoned' | 'stock_transfer';
+  source: 'zone' | 'unzoned' | 'stock_transfer' | 'customer_rate';
   needs_zone: boolean;
   reason: string | null;
   zone: { id: string; code: string; name: string; band: string } | null;
   zone_pinned: boolean;
   zone_alternatives: ZoneAlternative[];
-  crew_defaults?: {
-    driver_salary_cents: number | null;
-    helper_salary_cents: number | null;
-    allowance_cents: number | null;
-  };
+  crew_defaults?: PricingCrewRates;
   bracket: { id: string; label: string; range: string } | null;
   volume: { cbm: number; card_cbm: number } | null;
   diesel: {
@@ -204,6 +269,8 @@ export interface QuoteBreakdown {
 }
 
 export interface QuoteRequest {
+  customer_id?: string;
+  customer_rate_id?: string;
   drop_count?: number;
   trip_type?: TripType;
   distance_km?: number;

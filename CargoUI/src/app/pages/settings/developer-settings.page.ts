@@ -14,6 +14,7 @@ import { CategoriesPage } from './categories.page';
 import { OfficeAgentSettings } from './office-agent-settings';
 import { PayrollDeductionSettings } from './payroll-deduction-settings';
 import { PrintablesPage } from './printables.page';
+import { PublishedPricingSettingsCard } from './published-pricing-settings';
 import { QuoteSettings } from './quote-settings';
 import { SettingsCategoryLink, SettingsCategoryNav } from './settings-category-nav';
 import { ZoningPage } from './zoning.page';
@@ -38,7 +39,8 @@ const categories: SettingsCategory[] = [
   selector: 'app-developer-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AccessPage, AssistantPage, BenefitsPage, Card, CategoriesPage, DiscordBotSettings, InvoiceEmailSettings,
-    OfficeAgentSettings, PayrollDeductionSettings, PortalAccessPage, PrintablesPage, QuoteSettings, RouterLink, SettingsCategoryNav, ZoningPage],
+    OfficeAgentSettings, PayrollDeductionSettings, PortalAccessPage, PrintablesPage, PublishedPricingSettingsCard,
+    QuoteSettings, RouterLink, SettingsCategoryNav, ZoningPage],
   templateUrl: './developer-settings.page.html',
 })
 export class DeveloperSettingsPage {

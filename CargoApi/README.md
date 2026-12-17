@@ -7,6 +7,28 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Copy the current company rate card to CDI
+
+After the pricing migrations, preview the import from the CargoApi directory.
+
+```sh
+php artisan cargo:seed-cdi-rates --company=cargorush-trucking-services --customer="Convenience Distribution Inc. (CDI) - CDO" --dry-run
+```
+
+Run the same command without `--dry-run` to populate **Rate Card → Customer
+rates → Convenience Distribution Inc. (CDI) - CDO**. The import copies the
+active company bands and their rate rows. CDI rates retain the distance
+range, truck class and size, base amount, distance and weight charges,
+minimum, and diesel rule. The customer's **Fuel preference** in that rate
+card controls whether new quotes and bookings use the latest recorded diesel
+price, a fixed price per litre, or no diesel adjustment. Existing customers
+default to the latest recorded price. When a diesel price applies, the rate
+card shows the adjusted base and the fuel difference.
+
+Rerunning the import refreshes the rows previously copied from the same
+source. Rates entered separately on CDI's card and existing trip prices
+are preserved. The company band editor continues to use its own rate card.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

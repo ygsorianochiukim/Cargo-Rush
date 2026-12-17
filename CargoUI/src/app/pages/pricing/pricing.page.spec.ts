@@ -1,10 +1,11 @@
-import { NO_ERRORS_SCHEMA } from '@angular/core';
+import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PricingZone } from '../../models/pricing/pricing.model';
+import { IdentityService } from '../../services/identity/identity.service';
 import { PricingService, RateCardService } from '../../services/pricing/pricing.service';
 import { Confirm } from '../../shared/confirm';
 import { DistanceCard } from './distance-card';
@@ -43,6 +44,8 @@ const ZONES = [zone('a1', 'A1', 4_165, 14), zone('g', 'G', 17_766, 98)];
 
 function mount(sizes: unknown[] = [], categories: unknown[] = [], zones = ZONES) {
   const update = vi.fn(() => of(zones[0]));
+  const customerPricingEnabled = signal(false);
+  const hasPricingAccess = signal(false);
   let dieselCents = 8500;
   const recordDiesel = vi.fn((payload: { price_per_litre_cents: number }) => {
     dieselCents = payload.price_per_litre_cents;
@@ -51,6 +54,10 @@ function mount(sizes: unknown[] = [], categories: unknown[] = [], zones = ZONES)
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
+      { provide: IdentityService, useValue: {
+        customerPricingEnabled,
+        has: (permission: string) => permission === 'pricing.view' && hasPricingAccess(),
+      } },
       {
         provide: PricingService,
         useValue: {
@@ -99,10 +106,27 @@ function mount(sizes: unknown[] = [], categories: unknown[] = [], zones = ZONES)
     fixture.detectChanges();
   };
 
-  return { el, rateInputs, open, fixture, update, recordDiesel };
+  return { el, rateInputs, open, fixture, update, recordDiesel, customerPricingEnabled, hasPricingAccess };
 }
 
 describe('the rate card editor', () => {
+  it('links to customer pricing when enabled and permitted', () => {
+    const { el, fixture, customerPricingEnabled, hasPricingAccess } = mount();
+    const link = () => el.querySelector('a[href="/customer-pricing"]');
+
+    customerPricingEnabled.set(true);
+    fixture.detectChanges();
+    expect(link()).toBeNull();
+
+    hasPricingAccess.set(true);
+    fixture.detectChanges();
+    expect(link()?.textContent).toContain('Customer pricing');
+
+    customerPricingEnabled.set(false);
+    fixture.detectChanges();
+    expect(link()).toBeNull();
+  });
+
   it('assigns a band to a truck class while keeping its size rates', () => {
     const { el, fixture, update } = mount([], [{ id: 'cold', name: 'Reefer', status: 'active' }]);
     const classField = el.querySelector<HTMLSelectElement>('form select[formcontrolname="truck_category_id"]')!;

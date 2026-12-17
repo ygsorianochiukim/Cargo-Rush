@@ -37,6 +37,10 @@ return [
         'transport' => env('OWNER_EMAIL_TRANSPORT', 'mail'),
     ],
 
+    'owner_push' => [
+        'access_token' => env('OWNER_EXPO_ACCESS_TOKEN'),
+    ],
+
     'google_maps' => [
         'browser_key' => env('GOOGLE_MAPS_BROWSER_KEY'),
         'map_id' => env('GOOGLE_MAPS_MAP_ID'),

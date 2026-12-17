@@ -43,6 +43,7 @@ use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\StoreCredit;
 use App\Domain\Pricing\Console\LoadContisCardCommand;
 use App\Domain\Pricing\Console\LoadSubsidyCardCommand;
+use App\Domain\Pricing\Console\SeedCdiRatesCommand;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Shared\Console\PrefixTablesCommand;
@@ -127,6 +128,7 @@ class DomainServiceProvider extends ServiceProvider
                 RemeasureTripsCommand::class,
                 LoadContisCardCommand::class,
                 LoadSubsidyCardCommand::class,
+                SeedCdiRatesCommand::class,
                 ChargeTruckRentCommand::class,
                 PostFuelFillsCommand::class,
                 DemoPayrollCommand::class,
@@ -190,6 +192,15 @@ class DomainServiceProvider extends ServiceProvider
             ->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
 
         RateLimiter::for('login', static function (Request $request): Limit|array {
+            if ($request->routeIs('owners.login')) {
+                $login = $request->input('login');
+
+                return [
+                    Limit::perMinute(5)->by('owner:'.(is_string($login) ? Str::lower(trim($login)) : '')),
+                    Limit::perMinute(15)->by('owner-ip:'.$request->ip()),
+                ];
+            }
+
             $contact = $request->input('contact');
             if ($request->routeIs('driver-login')) {
                 $number = is_string($contact) ? DriverContact::digits($contact) : '';

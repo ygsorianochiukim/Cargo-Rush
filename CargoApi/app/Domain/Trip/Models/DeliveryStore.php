@@ -14,7 +14,7 @@ class DeliveryStore extends Model
 
     protected $fillable = ['name', 'store_number', 'address', 'contact', 'status', 'latitude', 'longitude'];
 
-    protected $hidden = ['company_id'];
+    protected $hidden = ['company_id', 'photo_path'];
 
     protected $attributes = [
         'status' => 'active',

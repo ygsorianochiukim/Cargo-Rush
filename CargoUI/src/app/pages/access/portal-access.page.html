@@ -35,26 +35,73 @@
 
   <app-card [heading]="selected()?.name ?? 'Portal permissions'" icon="shield">
     @if (selected(); as account) {
+      <div class="mb-4 flex max-w-full gap-1 rounded-control bg-cr-tint p-1"
+        role="tablist" aria-label="Account access"
+        (keydown.arrowleft)="$event.preventDefault(); selectAccessTab(accessTab() === 'general' ? 'documents' : 'general', true)"
+        (keydown.arrowright)="$event.preventDefault(); selectAccessTab(accessTab() === 'general' ? 'documents' : 'general', true)"
+        (keydown.home)="$event.preventDefault(); selectAccessTab('general', true)"
+        (keydown.end)="$event.preventDefault(); selectAccessTab('documents', true)">
+        <button type="button" role="tab" id="portal-access-tab-general" aria-controls="portal-access-general"
+          class="rounded-control px-3 py-2 text-sm font-semibold text-cr-ink-muted hover:text-cr-blue aria-selected:bg-cr-surface aria-selected:text-cr-blue aria-selected:shadow-card"
+          [attr.aria-selected]="accessTab() === 'general'" [tabIndex]="accessTab() === 'general' ? 0 : -1"
+          (click)="selectAccessTab('general')">General access</button>
+        <button type="button" role="tab" id="portal-access-tab-documents" aria-controls="portal-access-documents"
+          class="rounded-control px-3 py-2 text-sm font-semibold text-cr-ink-muted hover:text-cr-blue aria-selected:bg-cr-surface aria-selected:text-cr-blue aria-selected:shadow-card"
+          [attr.aria-selected]="accessTab() === 'documents'" [tabIndex]="accessTab() === 'documents' ? 0 : -1"
+          (click)="selectAccessTab('documents')">Documents</button>
+      </div>
       <form class="grid gap-4" (ngSubmit)="save()">
-        @for (portal of portals; track portal.key) {
+        <div class="grid gap-4" id="portal-access-general" role="tabpanel"
+          aria-labelledby="portal-access-tab-general" [hidden]="accessTab() !== 'general'">
+          @for (portal of portals; track portal.key) {
+            <label class="grid gap-1 text-sm font-semibold">
+              {{ portal.label }}
+              <select class="h-10 rounded-control border border-cr-line px-3 font-normal"
+                [name]="portal.key" [disabled]="busy()" [ngModel]="overrides()[portal.key]"
+                (ngModelChange)="setAccess(portal.key, $event)">
+                <option [ngValue]="null">Use role default</option>
+                <option [ngValue]="true">Grant access</option>
+                <option [ngValue]="false">Remove access</option>
+              </select>
+              <span class="cr-meta font-normal">{{ account.access[portal.key] ? 'Currently allowed' : 'Currently blocked' }}</span>
+            </label>
+          }
+        </div>
+        <div class="grid gap-4" id="portal-access-documents" role="tabpanel"
+          aria-labelledby="portal-access-tab-documents" [hidden]="accessTab() !== 'documents'">
+          <fieldset class="grid gap-2" [disabled]="busy()">
+            <legend class="mb-2 text-sm font-semibold">Visible company documents</legend>
+            <div class="grid gap-2 @min-[34rem]:grid-cols-2">
+              @for (company of documentCompanies; track company.key) {
+                <label class="flex cursor-pointer items-center gap-3 rounded-control border border-cr-line px-3 py-3 text-sm font-semibold has-checked:border-cr-blue has-checked:bg-cr-tint">
+                  <input type="checkbox" class="size-4 accent-cr-blue"
+                    [checked]="documentSelection().includes(company.key)"
+                    (change)="setDocumentCompany(company.key, $any($event.target).checked)" />
+                  {{ company.label }}
+                </label>
+              }
+            </div>
+            <p class="cr-meta">Only the selected company tabs are visible to this account.</p>
+          </fieldset>
           <label class="grid gap-1 text-sm font-semibold">
-            {{ portal.label }}
-            <select class="h-10 rounded-control border border-cr-line px-3 font-normal"
-              [name]="portal.key" [disabled]="busy()" [ngModel]="overrides()[portal.key]"
-              (ngModelChange)="setAccess(portal.key, $event)">
-              <option [ngValue]="null">Use role default</option>
+            Upload shareholder documents
+            <select name="shareholder_document_upload" class="h-10 rounded-control border border-cr-line px-3 font-normal"
+              [disabled]="busy()" [ngModel]="overrides().shareholder_document_upload"
+              (ngModelChange)="setAccess('shareholder_document_upload', $event)">
+              <option [ngValue]="null">View only by default</option>
               <option [ngValue]="true">Grant access</option>
               <option [ngValue]="false">Remove access</option>
             </select>
-            <span class="cr-meta font-normal">{{ account.access[portal.key] ? 'Currently allowed' : 'Currently blocked' }}</span>
+            <span class="cr-meta font-normal">Uploading requires Shareholders access and is limited to the selected companies.</span>
           </label>
-        }
+        </div>
         <div>
           <button type="submit" class="h-10 rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface disabled:opacity-50"
             [disabled]="busy() || !dirty()">Save portal access</button>
         </div>
       </form>
-      <section class="mt-4 grid gap-2 border-t border-cr-line pt-4" aria-labelledby="cash-flow-edit-heading">
+      <section class="mt-4 grid gap-2 border-t border-cr-line pt-4" aria-labelledby="cash-flow-edit-heading"
+        [hidden]="accessTab() !== 'general'">
         <h3 id="cash-flow-edit-heading" class="text-sm font-semibold">Primary Cash Flow bank account and balance</h3>
         @if (account.access.cash_flow_account_link) {
           <p class="cr-meta">Editing is enabled for one save.</p>

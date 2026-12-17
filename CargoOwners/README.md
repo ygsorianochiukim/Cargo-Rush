@@ -1,9 +1,29 @@
 # Cargo Rush Truck Owners
 
-CargoOwners is the Expo Go app for truck owners. It shows linked trucks, billing cutoffs for the current and two previous months, and statement PDFs you can save or share on your phone.
+CargoOwners is the mobile app for truck owners. It shows today's trips, upcoming departures, completed trips by cutoff, billing statements, and the last GPS report for active trips. Trip times are shown in Manila time. Posted trips use their billing date to determine their cutoff. Owners can change their password and manage trip reminders in Settings.
 
-Run `npm ci` and `npm start` from this directory. Metro starts on port 8084. Scan the QR code with an Expo Go client that supports SDK 57. `npm run android` also opens the app in an Android emulator. A physical iPhone requires the same Expo account in Expo CLI and Expo Go. [Expo Go setup](https://docs.expo.dev/get-started/start-developing/)
+Run `npm ci` and `npm start` from this directory. Metro starts on port 8084. Scan the QR code with an Expo Go client that supports SDK 57. A physical iPhone requires the same Expo account in Expo CLI and Expo Go. [Expo Go setup](https://docs.expo.dev/get-started/start-developing/)
+
+For the Android emulator, run `npm run android`. It opens the app using the running Owners Metro server or starts a server when needed. If another app is using port 8084, the command chooses a free port and prints it. To rebuild Metro's cache after dependencies change, stop the running server before running `npm run android -- --clear`. You can also reopen a running server by entering `exp://10.0.2.2:8084` in Expo Go. Use the port printed by the command if it differs.
 
 For a local CargoApi, run `php artisan serve --host=0.0.0.0 --port=8000` from `CargoApi`. A physical phone connects to the API through the Metro host on the same network. The Android emulator uses `10.0.2.2:8000`. To use another API, set `EXPO_PUBLIC_API_URL` to its origin in `.env.local` inside `CargoOwners` and restart Expo.
 
-Sign in with a Cargo Rush trucker account linked to an active truck owner record. To create a login for an existing owner, run `php artisan cargo:user --company=<company-code> --role=trucker --owner=<trucker-id>` from `CargoApi`. The command prompts for the account details and password.
+In the back office, open **Vehicles → Owners → Add owner** or **Truckers → Add owner**. Saving creates an Owners app username using the first initial and surname without spaces. For example, Ana Reyes gets `areyes`, and the next owner with that username gets `areyes2`. The back office shows the username and temporary password `Cargorush@2026` when the account is created. Owners choose a new password during first sign-in before they can open the app.
+
+## Existing owner accounts
+
+After migrating the API database, run this from `CargoApi` to fill in app logins for existing owners in active companies.
+
+```sh
+php artisan db:seed --class=OwnerAccountsSeeder
+```
+
+Active owners who need an account receive a generated username and the temporary password `Cargorush@2026`. They choose a new password on first sign-in. Active owners with a linked trucker account receive a username if needed and can sign in with their current password and either their username or email. The back office lists usernames under **Vehicles → Owners**. You can rerun the seeder after importing more owners.
+
+## Phone reminders
+
+Link the owner app to its Expo project (`extra.eas.projectId`) and configure Android FCM and iOS APNs credentials for the native build. Install that build on a phone and choose **Settings → Enable phone reminders**. Use Expo Go to preview the owner screens. Server-sent push reminders require a native build. [Expo push setup](https://docs.expo.dev/push-notifications/push-notifications-setup/)
+
+Run `php artisan migrate` in `CargoApi` and keep Laravel's scheduler running. The `cargo:owner-trip-reminders` task checks every minute and sends one reminder per device for each scheduled departure in the next hour. A rescheduled departure can send a new reminder. Set `OWNER_EXPO_ACCESS_TOKEN` on the API if your Expo project has enhanced push security enabled.
+
+The GPS screen reads existing Cargo Rush trip reports. A connection to an external tracker provider can be added when its API is available.

@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Domain\Identity\Controllers;
 
+use App\Domain\Dashboard\Models\ShareholderDocument;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Models\Company;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Laravel\Sanctum\PersonalAccessToken;
 
 class PortalAccessController extends ApiController
@@ -31,6 +33,9 @@ class PortalAccessController extends ApiController
             'shareholders' => ['present', 'nullable', 'boolean'],
             'marketing' => ['present', 'nullable', 'boolean'],
             'cash_flow_account_link' => ['sometimes', 'nullable', 'boolean'],
+            'shareholder_document_upload' => ['sometimes', 'nullable', 'boolean'],
+            'shareholder_document_companies' => ['sometimes', 'nullable', 'array', 'list', 'max:2'],
+            'shareholder_document_companies.*' => ['required', 'distinct', Rule::in(array_keys(ShareholderDocument::COMPANIES))],
         ]);
 
         return $this->saveOverrides($request, $accountId, $access);
@@ -54,7 +59,7 @@ class PortalAccessController extends ApiController
 
             $user->portal_access = array_replace(
                 $user->portal_access ?? [],
-                array_map(static fn ($value): ?bool => $value === null ? null : (bool) $value, $access),
+                array_map(static fn ($value) => is_array($value) || $value === null ? $value : (bool) $value, $access),
             );
             $user->saveOrFail();
 
@@ -74,6 +79,8 @@ class PortalAccessController extends ApiController
                 'shareholders' => $user->portal_access['shareholders'] ?? null,
                 'marketing' => $user->portal_access['marketing'] ?? null,
                 'cash_flow_account_link' => $user->portal_access['cash_flow_account_link'] ?? null,
+                'shareholder_document_upload' => $user->portal_access['shareholder_document_upload'] ?? null,
+                'shareholder_document_companies' => $user->portal_access['shareholder_document_companies'] ?? null,
             ],
         ];
     }

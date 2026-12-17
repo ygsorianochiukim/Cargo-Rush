@@ -78,6 +78,8 @@ class AuthService
      */
     public function establish(User $user, ?string $deviceName, Request $request): ?string
     {
+        abort_if($user->must_change_password, 403, 'Change your temporary password in the Cargo Rush Owners app.');
+
         if ($deviceName !== null && $deviceName !== '') {
             $user->tokens()->where('name', $deviceName)->delete();
 

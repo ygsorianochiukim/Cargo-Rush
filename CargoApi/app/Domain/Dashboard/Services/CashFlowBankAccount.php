@@ -16,6 +16,8 @@ use Illuminate\Validation\ValidationException;
 
 class CashFlowBankAccount
 {
+    public function __construct(private readonly ShareholderResolutions $resolutions) {}
+
     public function linked(Company $company): ?array
     {
         $source = $this->eligible($company)
@@ -33,6 +35,21 @@ class CashFlowBankAccount
         return $this->eligible($company)->orderBy('name')->get()->map($this->summary(...))->all();
     }
 
+    public function recordBudgetWithdrawal(string $companyId, int $amount): string
+    {
+        $company = Company::query()->lockForUpdate()->findOrFail($companyId);
+        $account = DB::table('company_cash_flow_accounts')->where('company_id', $companyId)->first();
+        if ($account?->remaining_balance_cents === null
+            || $this->eligible($company)->lockForUpdate()->find($account->payment_source_id) === null) {
+            throw ValidationException::withMessages(['funding_source' => 'Link an active bank account with a recorded balance in Cash Flow first.']);
+        }
+
+        DB::table('company_cash_flow_accounts')->where('company_id', $companyId)
+            ->decrement('remaining_balance_cents', $amount);
+
+        return $account->payment_source_id;
+    }
+
     public function link(Company $company, int $editorId, string $sourceId, int $balance): array
     {
         return DB::transaction(function () use ($company, $editorId, $sourceId, $balance): array {
@@ -46,6 +63,7 @@ class CashFlowBankAccount
             }
 
             $recordedAt = now();
+            $previous = $this->linked($company);
             DB::table('company_cash_flow_accounts')->updateOrInsert(
                 ['company_id' => $company->getKey()],
                 ['payment_source_id' => $source->getKey(), 'remaining_balance_cents' => $balance, 'balance_recorded_at' => $recordedAt],
@@ -54,6 +72,10 @@ class CashFlowBankAccount
             User::query()->where('company_id', $company->getKey())
                 ->where('portal_access->cash_flow_account_link', true)
                 ->update(['portal_access->cash_flow_account_link' => false]);
+
+            if ($previous === null || $previous['id'] !== $source->getKey() || $previous['remaining_balance_cents'] !== $balance) {
+                $this->resolutions->publish($editor, 'cash_account', 'Cash Flow bank account updated');
+            }
 
             return $this->recordedAccount($source, $balance, $recordedAt);
         }, 3);

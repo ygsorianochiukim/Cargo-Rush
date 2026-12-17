@@ -15,6 +15,13 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    'shareholder_documents' => [
+        'bucket' => env('R2_SHAREHOLDER_DOCUMENTS_BUCKET', 'eisenlink'),
+        'endpoint' => env('R2_ENDPOINT'),
+        'key' => env('R2_ACCESS_KEY_ID'),
+        'secret' => env('R2_SECRET_ACCESS_KEY'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks

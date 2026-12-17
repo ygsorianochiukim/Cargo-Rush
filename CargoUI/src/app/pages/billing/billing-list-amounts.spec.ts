@@ -15,6 +15,7 @@ const tripInvoice = (id: string, overrides: Partial<Invoice> = {}): Invoice => (
   status: 'pending',
   net_amount_cents: 4_286_500,
   vat_cents: 514_380,
+  withholding_cents: 0,
   amount_cents: 4_800_880,
   balance_cents: 4_800_880,
   ...overrides,
@@ -36,6 +37,26 @@ describe('amounts in the Billing list', () => {
 
     expect(listedBalance(trip)).toBe(0);
     expect(billingInvoiceTotals([trip])[0].balance).toBe(514_380);
+  });
+
+  it('shows the pending trip balance before withholding and reconciles withholding in the invoice totals', () => {
+    const pending = tripInvoice('0260', {
+      billing_number: null,
+      net_amount_cents: 2_189_800,
+      vat_cents: 0,
+      amount_cents: 2_189_800,
+      withholding_cents: 43_796,
+      balance_cents: 2_146_004,
+    });
+    const billed = tripInvoice('0040', { withholding_cents: 85_730, balance_cents: 4_715_150 });
+
+    expect(listedBalance(pending)).toBe(listedAmount(pending));
+    expect(listedBalance(billed)).toBe(listedAmount(billed));
+    expect(listedBalance({ ...billed, status: 'partial', balance_cents: 4_615_150 })).toBe(4_186_500);
+    expect(listedBalance({ ...billed, status: 'paid', balance_cents: 0 })).toBe(0);
+    expect(billingInvoiceTotals([billed])[0]).toMatchObject({
+      total: 4_800_880, withholding: 85_730, balance: 4_715_150,
+    });
   });
 
   it('shows standalone invoice amounts and separates numbered groups', () => {

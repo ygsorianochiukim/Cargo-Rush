@@ -6,6 +6,8 @@ namespace App\Domain\Dashboard\Controllers;
 
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Dashboard\Services\CashFlowBankAccount;
+use App\Domain\Dashboard\Services\ShareholderResolutions;
+use App\Domain\Finance\Models\BudgetRequisition;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Models\Company;
@@ -37,14 +39,24 @@ class ShareholderCashReportController extends ApiController
 
         $company->refresh();
 
+        $disbursements = BudgetRequisition::query()->whereNotNull('disbursed_on')
+            ->select('disbursed_on', 'funding_source')->selectRaw('SUM(amount_cents) AS total_cents')
+            ->groupBy('disbursed_on', 'funding_source')->orderBy('disbursed_on')->get()
+            ->map(static fn (BudgetRequisition $row): array => [
+                'on' => $row->disbursed_on->toDateString(),
+                'source' => $row->funding_source,
+                'amount_cents' => (int) $row->total_cents,
+            ])->all();
+
         return $this->payload([
             'report' => $company->shareholder_cash_report,
             'cash_flow_account' => $accounts->linked($company),
+            'budget_disbursements' => $disbursements,
             'can_edit_cash_flow_account' => $request->user()->hasPermission(Permission::CASH_FLOW_ACCOUNT_LINK),
         ]);
     }
 
-    public function update(Request $request, Tenant $tenant): JsonResponse
+    public function update(Request $request, Tenant $tenant, ShareholderResolutions $resolutions): JsonResponse
     {
         $companyId = $tenant->company()?->getKey();
         abort_if($companyId === null, 403);
@@ -88,7 +100,7 @@ class ShareholderCashReportController extends ApiController
             }
         }
 
-        return DB::transaction(function () use ($companyId, $data): JsonResponse {
+        return DB::transaction(function () use ($companyId, $data, $request, $resolutions): JsonResponse {
             $company = Company::query()->lockForUpdate()->findOrFail($companyId);
             $version = $company->shareholder_cash_report['version'] ?? 0;
             abort_unless($version === (int) $data['version'], 409, 'The cash report has changed. Refresh Cash Flow before editing.');
@@ -105,7 +117,12 @@ class ShareholderCashReportController extends ApiController
                 ], $data['months']),
                 'weeks' => array_map(static fn (array $week): array => array_map(intval(...), $week), $data['weeks']),
             ];
+            $prior = $company->shareholder_cash_report ?? [];
             $company->forceFill(['shareholder_cash_report' => $report])->save();
+            $fields = array_diff_key($report, array_flip(['version', 'published_at']));
+            if ($fields != array_intersect_key($prior, $fields)) {
+                $resolutions->publish($request->user(), 'cash_report', 'Cash Flow report updated');
+            }
 
             return $this->payload($report);
         }, 3);

@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Domain\Billing\Services;
 
+use App\Domain\Customer\Models\Customer;
 use App\Domain\Pricing\DTO\QuoteBreakdown;
+use App\Domain\Pricing\Models\CustomerRate;
+use App\Domain\Pricing\Models\PricingBracket;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Pricing\Models\TruckSize;
@@ -13,12 +16,15 @@ use App\Domain\Pricing\Services\FuelIndex;
 use App\Domain\Pricing\Services\ZoneResolver;
 use App\Domain\Tenancy\Support\RateBook;
 use App\Domain\Trip\Models\Trip;
+use Illuminate\Support\Collection;
 
 class PricingService
 {
     public const UNPRICED = 'This run has no price yet — add a zone line on the Pricing card or enter a price.';
 
     public const STOCK_TRANSFER_SOURCE = 'stock_transfer';
+
+    public const CUSTOMER_RATE_SOURCE = 'customer_rate';
 
     private const STOCK_TRANSFER_UNPRICED = 'Select a 28 or 54 CBM truck or enter a custom price for this stock transfer.';
 
@@ -36,6 +42,22 @@ class PricingService
 
     public function breakdown(Trip $trip, ?int $dieselCents = null): QuoteBreakdown
     {
+        if ($trip->pricing_source === self::CUSTOMER_RATE_SOURCE) {
+            $fuelSurcharge = (int) $trip->fuel_surcharge_cents;
+
+            return new QuoteBreakdown(
+                cents: $trip->price_cents,
+                cardCents: $trip->price_cents === null ? null : $trip->price_cents - $fuelSurcharge,
+                km: $this->kilometres((int) $trip->distance_total_m),
+                weightKg: (int) $trip->weight_kg,
+                fuelAdjustmentBp: (int) $trip->fuel_adjustment_bp,
+                currency: $trip->currency ?? $this->currency(),
+                source: self::CUSTOMER_RATE_SOURCE,
+                dieselCents: $trip->diesel_price_cents,
+                fuelSurchargeCents: $fuelSurcharge,
+            );
+        }
+
         return $this->breakdownFor(
             distanceM: (int) $trip->distance_total_m,
             weightKg: (int) $trip->weight_kg,
@@ -45,6 +67,7 @@ class PricingService
             pinned: (bool) $trip->zone_pinned,
             dieselCents: $dieselCents,
             tripType: $trip->trip_type,
+            customerId: $trip->customer_id,
         );
     }
 
@@ -57,6 +80,7 @@ class PricingService
         bool $pinned = false,
         ?int $dieselCents = null,
         ?string $tripType = null,
+        ?string $customerId = null,
     ): QuoteBreakdown {
         $km = $this->kilometres($distanceM);
         $weightKg = max(0, $weightKg);
@@ -133,19 +157,10 @@ class PricingService
             );
         }
 
-        $card = $bracket->priceFor($cardKm, $weightKg);
-        $currentDiesel = $dieselCents === null ? $this->fuel->currentPrice() : null;
-        $dieselCents ??= $currentDiesel?->price_per_litre_cents;
-        $fuel = $this->fuel->surchargeFor($bracket, $card, $zone, $dieselCents);
-        $step = (int) $bracket->diesel_step_cents;
-        $cbm = $bracket->truck_size_id === null ? $this->scaledCbm($truckSizeId) : null;
-
-        if ($cbm !== null) {
-            $total = $this->scale($card + $fuel['cents'], $cbm, $cardCbm);
-            $card = $this->scale($card, $cbm, $cardCbm);
-            $fuel['cents'] = $total - $card;
-            $step = $this->scale($step, $cbm, $cardCbm);
-        }
+        [$card, $fuel, $step, $cbm, $dieselCents, $dieselDate] = $this->linePrice(
+            $bracket, $zone, $cardKm, $weightKg, $truckSizeId, $dieselCents,
+        );
+        $crewApplies = $customerId === null || ! config('cargo.customer_pricing_enabled') || $this->crewRatesApplyToCustomer($bracket, $customerId);
 
         return new QuoteBreakdown(
             cents: max(0, $card + $fuel['cents']),
@@ -172,11 +187,259 @@ class PricingService
             cbm: $cbm,
             cardCbm: $cbm === null ? null : $cardCbm,
             zonePinned: $pinned,
-            driverSalaryCents: $bracket->driver_salary_cents,
-            helperSalaryCents: $bracket->helper_salary_cents,
-            allowanceCents: $bracket->allowance_cents,
-            dieselEffectiveOn: $currentDiesel?->effective_on?->toDateString(),
+            driverSalaryCents: $crewApplies ? $bracket->driver_salary_cents : null,
+            helperSalaryCents: $crewApplies ? $bracket->helper_salary_cents : null,
+            allowanceCents: $crewApplies ? $bracket->allowance_cents : null,
+            dieselEffectiveOn: $dieselDate,
         );
+    }
+
+    private function crewRatesApplyToCustomer(PricingBracket $bracket, string $customerId): bool
+    {
+        $linkedCustomers = CustomerRate::query()->bookable()->where('source_bracket_id', $bracket->id)
+            ->distinct()->pluck('customer_id');
+
+        return $linkedCustomers->isEmpty() || $linkedCustomers->containsStrict($customerId);
+    }
+
+    /** @return array{?CustomerRate, ?string} */
+    public function matchCustomerRate(string $customerId, int $distanceM, ?string $truckCategoryId, ?string $truckSizeId): array
+    {
+        $rates = CustomerRate::query()->bookable()->where('customer_id', $customerId)->get();
+        if ($rates->isEmpty()) {
+            return [null, null];
+        }
+
+        // Published copies are selectable while the customer's own card keeps automatic priority.
+        $originalRates = $rates->whereNull('copied_from_rate_id');
+        if ($originalRates->isNotEmpty()) {
+            $rates = $originalRates;
+        }
+
+        $zoned = $rates->filter(fn (CustomerRate $rate): bool => $rate->zone_rate !== null);
+        if ($zoned->isEmpty()) {
+            if ($rates->count() === 1) {
+                return [$rates->first(), null];
+            }
+
+            return [null, $rates->contains(fn (CustomerRate $rate): bool => $rate->route_fuel !== null)
+                ? 'Choose the destination and truck rate for this trip.'
+                : 'This card has multiple fixed rates. Choose a rate for this trip.'];
+        }
+
+        if ($distanceM <= 0) {
+            return [null, 'Choose a pricing zone or enter the trip distance for automatic pricing.'];
+        }
+
+        $km = $this->kilometres($distanceM);
+        $matches = [];
+        foreach ($zoned as $rate) {
+            [$zone, $bracket] = $this->customerRateLine($rate);
+            $bracket->truck_category_id = $rate->zone_rate['truck_category_id'];
+            if ($zone->covers($km) && $bracket->appliesTo($km, $truckCategoryId, $truckSizeId)) {
+                $matches[$bracket->specificity()][] = $rate;
+            }
+        }
+
+        if ($matches === []) {
+            return [null, "No customer rate covers {$km} km for the selected truck class and size."];
+        }
+
+        $best = $matches[max(array_keys($matches))];
+
+        return count($best) === 1
+            ? [$best[0], null]
+            : [null, 'Multiple customer rates match this trip. Choose the rate to apply.'];
+    }
+
+    public function breakdownForCustomerRate(
+        CustomerRate $rate,
+        int $distanceM,
+        int $weightKg,
+        ?string $truckCategoryId,
+        ?string $truckSizeId,
+    ): QuoteBreakdown {
+        $km = $this->kilometres($distanceM);
+        $weightKg = max(0, $weightKg);
+        $rules = $rate->zone_rate;
+        if ($rules === null) {
+            $diesel = null;
+            $dieselCents = null;
+            $applyFuel = false;
+            if ($rate->route_fuel !== null) {
+                [$fixedDiesel, $applyFuel] = $this->customerFuel($rate->customer);
+                $diesel = $applyFuel && $fixedDiesel === null ? $this->fuel->currentPrice() : null;
+                $dieselCents = $applyFuel ? $fixedDiesel ?? $diesel?->price_per_litre_cents : null;
+            }
+            $surcharge = $this->routeFuelSurcharge($rate, $dieselCents);
+            $crewDistanceM = $distanceM > 0 ? $distanceM : intdiv($rate->route_fuel['round_trip_m'] ?? 0, 2);
+
+            return new QuoteBreakdown(
+                ...$this->customerCrewDefaults($rate, $crewDistanceM, $truckCategoryId, $truckSizeId),
+                cents: $rate->amount_cents + $surcharge,
+                cardCents: $rate->amount_cents,
+                km: $km,
+                weightKg: $weightKg,
+                fuelAdjustmentBp: 0,
+                currency: $this->currency(),
+                source: self::CUSTOMER_RATE_SOURCE,
+                dieselCents: $dieselCents,
+                dieselBaselineCents: $applyFuel ? $rate->route_fuel['baseline_cents'] : null,
+                fuelSurchargeCents: $surcharge,
+                fuelRule: $dieselCents === null ? 'none' : 'route',
+                dieselEffectiveOn: $diesel?->effective_on?->toDateString(),
+            );
+        }
+
+        [$zone, $bracket] = $this->customerRateLine($rate);
+        $pricingKm = $km > 0 ? $km : max((int) $zone->min_km, (int) $bracket->min_km);
+        if (! $zone->covers($pricingKm) || ! $bracket->covers($pricingKm)) {
+            return QuoteBreakdown::unzoned($km, $weightKg, $this->currency(), "The selected customer rate does not cover {$km} km.");
+        }
+
+        if (($rules['truck_category_id'] !== null && $truckCategoryId !== null && $rules['truck_category_id'] !== $truckCategoryId)
+            || ($bracket->truck_size_id !== null && $truckSizeId !== null && $bracket->truck_size_id !== $truckSizeId)) {
+            return QuoteBreakdown::unzoned($km, $weightKg, $this->currency(), 'Choose a customer rate for the selected truck class and size.');
+        }
+
+        [$fixedDiesel, $applyFuel] = $this->customerFuel($rate->customer);
+        [$card, $fuel, $step, $cbm, $dieselCents, $dieselDate] = $this->linePrice(
+            $bracket, $zone, $pricingKm, $weightKg, $truckSizeId, $fixedDiesel, $applyFuel,
+        );
+
+        return new QuoteBreakdown(
+            ...$this->customerCrewDefaults($rate, $distanceM > 0 ? $distanceM : $pricingKm * 1000, $truckCategoryId, $truckSizeId),
+            cents: max(0, $card + $fuel['cents']),
+            cardCents: $card,
+            km: $km,
+            weightKg: $weightKg,
+            fuelAdjustmentBp: $fuel['bp'],
+            currency: $this->currency(),
+            source: self::CUSTOMER_RATE_SOURCE,
+            dieselCents: $dieselCents,
+            dieselBaselineCents: $applyFuel ? $this->fuel->baselineFor($zone) : null,
+            dieselStepCents: $step,
+            dieselPesoSteps: $fuel['peso_steps'],
+            fuelSurchargeCents: $fuel['stepped'] ? $fuel['cents'] : 0,
+            fuelRule: $fuel['rule'],
+            cbm: $cbm,
+            cardCbm: $cbm === null ? null : $this->cardCbm(),
+            dieselEffectiveOn: $dieselDate,
+        );
+    }
+
+    /** @return array{driverSalaryCents: ?int, helperSalaryCents: ?int, allowanceCents: ?int} */
+    private function customerCrewDefaults(
+        CustomerRate $rate,
+        int $distanceM,
+        ?string $truckCategoryId,
+        ?string $truckSizeId,
+    ): array {
+        [
+            'driver_salary_cents' => $driver,
+            'helper_salary_cents' => $helper,
+            'allowance_cents' => $allowance,
+        ] = $rate->cardCrewRates();
+
+        $company = ! $rate->isTransferredBand() && ($driver === null || $helper === null || $allowance === null)
+            ? $this->breakdownFor($distanceM, 0, $truckCategoryId, $truckSizeId, customerId: $rate->customer_id)
+            : null;
+
+        return [
+            'driverSalaryCents' => $driver ?? $company?->driverSalaryCents,
+            'helperSalaryCents' => $helper ?? $company?->helperSalaryCents,
+            'allowanceCents' => $allowance ?? $company?->allowanceCents,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, CustomerRate>  $rates
+     * @return array{price_per_litre_cents: ?int, adjusted_base_cents: array<string, int>}|null
+     */
+    public function customerRateFuelPreview(Customer $customer, Collection $rates): ?array
+    {
+        $fuelRates = $rates->filter(static fn (CustomerRate $rate): bool => $rate->zone_rate !== null || $rate->route_fuel !== null);
+        if ($fuelRates->isEmpty()) {
+            return null;
+        }
+
+        [$fixedDiesel, $applyFuel] = $this->customerFuel($customer);
+        $dieselCents = $applyFuel ? ($fixedDiesel ?? $this->fuel->currentPriceCents()) : null;
+        $amounts = [];
+        foreach ($fuelRates as $rate) {
+            if ($rate->zone_rate === null) {
+                $amounts[$rate->id] = $rate->amount_cents + $this->routeFuelSurcharge($rate, $dieselCents);
+
+                continue;
+            }
+
+            [$zone, $bracket] = $this->customerRateLine($rate);
+            $base = $rate->amount_cents;
+            $fuel = $this->fuel->surchargeFor($bracket, $base, $zone, $dieselCents);
+            $amounts[$rate->id] = $base + $fuel['cents'];
+        }
+
+        return ['price_per_litre_cents' => $dieselCents, 'adjusted_base_cents' => $amounts];
+    }
+
+    private function routeFuelSurcharge(CustomerRate $rate, ?int $dieselCents): int
+    {
+        $rules = $rate->route_fuel;
+        if ($rules === null || $dieselCents === null || $dieselCents <= $rules['baseline_cents']) {
+            return 0;
+        }
+
+        $litres = $rules['round_trip_m'] / 1000 / $rules['km_per_litre'];
+        $sourceBaseCents = (float) $rules['source_base_pesos'] * 100;
+        // Use the workbook precision until the total is rounded, unless the base has been edited.
+        $base = (int) round($sourceBaseCents) === $rate->amount_cents ? $sourceBaseCents : $rate->amount_cents;
+
+        return (int) round($base + ($dieselCents - $rules['baseline_cents']) * $litres) - $rate->amount_cents;
+    }
+
+    /** @return array{PricingZone, PricingBracket} */
+    private function customerRateLine(CustomerRate $rate): array
+    {
+        $rules = $rate->zone_rate;
+        $zone = new PricingZone([...$rules['band'], 'diesel_baseline_cents' => $rules['diesel_baseline_cents']]);
+        $bracket = new PricingBracket([...$rules['bracket'], 'base_cents' => $rate->amount_cents]);
+
+        return [$zone, $bracket->setRelation('zone', $zone)];
+    }
+
+    /** @return array{?int, bool} */
+    private function customerFuel(?Customer $customer): array
+    {
+        $preference = $customer?->rateFuelPreference();
+
+        return [$preference['price_per_litre_cents'] ?? null, ($preference['mode'] ?? 'live') !== 'none'];
+    }
+
+    private function linePrice(
+        PricingBracket $bracket,
+        PricingZone $zone,
+        int $km,
+        int $weightKg,
+        ?string $truckSizeId,
+        ?int $dieselCents,
+        bool $applyFuel = true,
+    ): array {
+        $card = $bracket->priceFor($km, $weightKg);
+        $currentDiesel = $applyFuel && $dieselCents === null ? $this->fuel->currentPrice() : null;
+        $dieselCents = $applyFuel ? $dieselCents ?? $currentDiesel?->price_per_litre_cents : null;
+        $fuel = $this->fuel->surchargeFor($bracket, $card, $zone, $dieselCents);
+        $step = $applyFuel ? (int) $bracket->diesel_step_cents : 0;
+        $cbm = $bracket->truck_size_id === null ? $this->scaledCbm($truckSizeId) : null;
+
+        if ($cbm !== null) {
+            $cardCbm = $this->cardCbm();
+            $total = $this->scale($card + $fuel['cents'], $cbm, $cardCbm);
+            $card = $this->scale($card, $cbm, $cardCbm);
+            $fuel['cents'] = $total - $card;
+            $step = $this->scale($step, $cbm, $cardCbm);
+        }
+
+        return [$card, $fuel, $step, $cbm, $dieselCents, $currentDiesel?->effective_on?->toDateString()];
     }
 
     private function scaledCbm(?string $truckSizeId): ?int
