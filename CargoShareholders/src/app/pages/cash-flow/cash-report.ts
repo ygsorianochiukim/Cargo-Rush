@@ -1,5 +1,17 @@
 export type CashFlowView = 'overview' | 'monthly' | 'outlook';
 
+export const budgetFundingSources = {
+  shareholder_funds: 'Additional shareholder funds',
+  linked_bank: 'Linked bank account',
+  net_income: 'Net income',
+} as const;
+
+export interface BudgetCashOutflow {
+  on: string;
+  source: keyof typeof budgetFundingSources;
+  amount_cents: number;
+}
+
 export const monthlyFields = {
   opening: 'Cash at start',
   customer_receipts: 'Cash collected from customers',
@@ -52,7 +64,7 @@ export interface CashReport extends CashReportInputs<number> {
 
 export type CashReportDraft = CashReportInputs<number | null>;
 
-export function summarizeCash(report: CashReport) {
+export function summarizeCash(report: CashReport, budgetDisbursements: readonly BudgetCashOutflow[] = []) {
   const months = report.months.map((month) => {
     const operations =
       month.customer_receipts +
@@ -78,20 +90,27 @@ export function summarizeCash(report: CashReport) {
   });
 
   let closing = months[1].closing;
+  const forecastDisbursements = budgetDisbursements.filter(({ on }) => on.slice(0, 7) > months[1].month);
+  let previousWeekEnd = '';
   const weeks = report.weeks.map((week, index) => {
+    const ending = new Date(report.first_week_ending + 'T00:00:00Z');
+    ending.setUTCDate(ending.getUTCDate() + index * 7);
+    const weekEnd = ending.toISOString().slice(0, 10);
+    const budgetOutflow = forecastDisbursements.reduce((amount, entry) =>
+      entry.on > previousWeekEnd && entry.on <= weekEnd ? amount + entry.amount_cents : amount, 0);
+    previousWeekEnd = weekEnd;
     const change =
       week.customer_receipts +
       week.other_receipts -
       week.fuel_tolls_crew -
       week.subcontractors -
       week.other_payments -
-      week.principal_equipment;
+      week.principal_equipment - budgetOutflow;
     closing += change;
-    const ending = new Date(report.first_week_ending + 'T00:00:00Z');
-    ending.setUTCDate(ending.getUTCDate() + index * 7);
     return {
       ...week,
       ending,
+      budgetOutflow,
       change,
       onSchedule: closing,
       delayed: closing - (index < 2 ? report.delayed_receipt : 0),

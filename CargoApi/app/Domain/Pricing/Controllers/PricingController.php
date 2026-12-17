@@ -6,6 +6,8 @@ namespace App\Domain\Pricing\Controllers;
 
 use App\Domain\Billing\Services\PricingService;
 use App\Domain\Billing\Services\TaxService;
+use App\Domain\Pricing\DTO\QuoteBreakdown;
+use App\Domain\Pricing\Models\CustomerRate;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Pricing\Models\TruckSize;
@@ -230,15 +232,39 @@ class PricingController extends ApiController
             }
         }
 
-        $breakdown = $this->pricing->breakdownFor(
-            distanceM: $distance['metres'],
-            weightKg: (int) $request->integer('weight_kg'),
-            truckCategoryId: $request->input('truck_category_id'),
-            truckSizeId: $request->input('truck_size_id'),
-            zoneId: $request->input('pricing_zone_id'),
-            pinned: $request->filled('pricing_zone_id'),
-            tripType: $request->validated('trip_type'),
-        );
+        $rate = null;
+        $customerRateReason = null;
+        $customerId = config('cargo.customer_pricing_enabled') ? $request->validated('customer_id') : null;
+        $tripType = $request->validated('trip_type');
+        $categoryId = $request->validated('truck_category_id');
+        $sizeId = $request->validated('truck_size_id');
+        if ($request->filled('customer_rate_id')) {
+            $rate = CustomerRate::query()->bookable()->where('customer_id', $customerId)
+                ->find($request->validated('customer_rate_id'));
+            if ($rate === null || $tripType === 'stock_transfer') {
+                throw ValidationException::withMessages(['customer_rate_id' => 'Choose an available rate from this customer’s rate card.']);
+            }
+        } elseif ($customerId !== null && $tripType !== 'stock_transfer') {
+            [$rate, $customerRateReason] = $this->pricing->matchCustomerRate($customerId, $distance['metres'], $categoryId, $sizeId);
+        }
+
+        $weightKg = $request->integer('weight_kg');
+        $breakdown = match (true) {
+            $rate !== null => $this->pricing->breakdownForCustomerRate($rate, $distance['metres'], $weightKg, $categoryId, $sizeId),
+            $customerRateReason !== null => QuoteBreakdown::unzoned(
+                $this->pricing->kilometres($distance['metres']), $weightKg, $this->pricing->currency(), $customerRateReason,
+            ),
+            default => $this->pricing->breakdownFor(
+                distanceM: $distance['metres'],
+                weightKg: $weightKg,
+                truckCategoryId: $categoryId,
+                truckSizeId: $sizeId,
+                zoneId: $request->input('pricing_zone_id'),
+                pinned: $request->filled('pricing_zone_id'),
+                tripType: $tripType,
+                customerId: $customerId,
+            ),
+        };
 
         $dropCount = (int) $request->integer('drop_count', 1);
         $additionalDrops = $dropCount - 1;
@@ -253,6 +279,7 @@ class PricingController extends ApiController
 
         return $this->payload([
             ...$quote,
+            ...($customerId === null ? [] : ['customer_rate_id' => $rate?->id, 'customer_rate_label' => $rate?->label]),
             'trip_rate_cents' => $breakdown->cents,
             'cents' => $cents,
             'drops' => [

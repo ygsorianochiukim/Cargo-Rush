@@ -12,6 +12,7 @@ import { Confirm } from '../../shared/confirm';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { Modal } from '../../shared/modal';
+import { OwnerLoginNotice } from '../../shared/owner-login-notice';
 import { RecordDialog } from '../../shared/record-dialog';
 import { EmptyState, ErrorState, SkeletonRows } from '../../shared/states';
 import { StatusPill } from '../../shared/status-pill';
@@ -26,7 +27,7 @@ import { allPages } from '../../services/shared/all-pages';
 @Component({
   selector: 'app-truckers',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Card, Icon, Modal, StatusPill, SkeletonRows, EmptyState, ErrorState, WalletPanel],
+  imports: [TableView, Card, Icon, Modal, OwnerLoginNotice, StatusPill, SkeletonRows, EmptyState, ErrorState, WalletPanel],
   templateUrl: './truckers.page.html',
 })
 export class TruckersPage {
@@ -40,7 +41,7 @@ export class TruckersPage {
   protected readonly fmt = fmt;
   protected readonly canAddOwner = computed(() => this.identity.can('truckers.manage'));
 
-  private readonly ownerSpec = truckOwnerSpec();
+  protected readonly ownerSpec = truckOwnerSpec();
 
   protected readonly truckers = signal<Trucker[] | null>(null);
   protected readonly loadError = signal<string | null>(null);

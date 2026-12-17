@@ -8,6 +8,7 @@ use App\Domain\Marketing\Jobs\SyncMarketingInsights;
 use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
+use App\Domain\Trucker\Services\OwnerTripPushes;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -118,6 +119,12 @@ Artisan::command('cargo:owner-billing-emails', function (): void {
 })->purpose('Queue owner statements on their billing date');
 
 Schedule::command('cargo:owner-billing-emails')->hourly()->timezone('Asia/Manila')->withoutOverlapping();
+
+Artisan::command('cargo:owner-trip-reminders', function (OwnerTripPushes $pushes): void {
+    $pushes->sendDue();
+})->purpose('Send push reminders for upcoming owner trips');
+
+Schedule::command('cargo:owner-trip-reminders')->everyMinute()->withoutOverlapping();
 
 Schedule::call(function (): void {
     MarketingDraft::acrossCompanies()->where('review_status', 'scheduled')->where('publish_at', '<=', now())

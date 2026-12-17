@@ -33,9 +33,23 @@
       [(canEdit)]="canEditCashFlowAccount"
       [editable]="true"
     />
+    @if (budgetDisbursements().length) {
+      <section class="portal-surface grid gap-3 px-4 py-3" aria-labelledby="budget-cash-heading">
+        <h2 id="budget-cash-heading" class="font-semibold">Recorded budget disbursements</h2>
+        <dl class="grid gap-3 sm:grid-cols-3">
+          @for (source of budgetTotals(); track source.label) {
+            <div>
+              <dt class="text-sm text-cr-ink-muted">{{ source.label }}</dt>
+              <dd class="font-semibold">{{ -source.cents / 100 | currency: 'PHP' : '₱' }}</dd>
+            </div>
+          }
+        </dl>
+      </section>
+    }
     <app-cash-report-panel
       [view]="view()"
       [report]="report()"
+      [budgetDisbursements]="budgetDisbursements()"
       [canPublish]="canPublish()"
       (published)="report.set($event)"
       (refreshRequested)="load()"

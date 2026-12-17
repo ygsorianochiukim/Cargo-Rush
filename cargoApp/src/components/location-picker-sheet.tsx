@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { MapCanvas } from '@/components/map/map-canvas';
 import { Icon } from '@/components/ui/icon';
@@ -39,6 +39,7 @@ export function LocationPickerSheet({
   value,
   onClose,
   onPicked,
+  allowClear = true,
 }: {
   open: boolean;
   /** "Pick up from", "Deliver to" — the field this is standing in for. */
@@ -47,6 +48,7 @@ export function LocationPickerSheet({
   onClose: () => void;
   /** The chosen point, or null to clear the pin off the field. */
   onPicked: (point: GeoPoint | null) => void;
+  allowClear?: boolean;
 }) {
   const [pin, setPin] = useState<GeoPoint | null>(null);
   const [term, setTerm] = useState('');
@@ -161,9 +163,13 @@ export function LocationPickerSheet({
         return;
       }
 
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      // Expo's web wrapper accepts cached positions indefinitely. A new pin
+      // should reflect where the user is when they press the button.
+      const position = Platform.OS === 'web'
+        ? await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, { maximumAge: 0, timeout: 15_000 });
+        })
+        : await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
 
       identify(position.coords.latitude, position.coords.longitude);
     } catch {
@@ -193,15 +199,15 @@ export function LocationPickerSheet({
           <PrimaryButton
             label="Use this location"
             icon="check"
-            disabled={pin === null}
+            disabled={pin === null || locating}
             onPress={() => {
-              if (pin === null) return;
+              if (pin === null || locating) return;
 
               onPicked(pin);
               onClose();
             }}
           />
-          {pin !== null ? (
+          {allowClear && pin !== null ? (
             <Pressable onPress={clear} accessibilityRole="button" style={styles.clearBtn}>
               <Text style={styles.clearBtnText}>Remove the pin</Text>
             </Pressable>

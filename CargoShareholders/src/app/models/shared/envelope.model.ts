@@ -15,6 +15,8 @@ export interface ApiError {
 }
 
 export interface ListQuery {
+  document_company?: string;
+  number?: string;
   before?: number;
   page?: number;
   type?: string;

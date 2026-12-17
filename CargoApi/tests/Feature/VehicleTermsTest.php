@@ -82,7 +82,7 @@ describe('the driver', function (): void {
 });
 
 describe('the terms', function (): void {
-    it('lets the office register a truck owner and assign them without a mobile account', function (array $contact): void {
+    it('lets the office register a truck owner and assign them before their first sign-in', function (array $contact): void {
         $details = ['name' => 'Ana Reyes', 'business_name' => 'Reyes Hauling', ...$contact];
         $role = app(AccessService::class)->createRole(['name' => 'Truckers viewer', 'permissions' => ['truckers.view']]);
         $viewer = User::factory()->create(['role' => $role->key]);
@@ -90,7 +90,7 @@ describe('the terms', function (): void {
         $this->actingAs($viewer)->postJson('/api/v1/truckers/owners', $details)->assertForbidden();
         $owner = $this->actingAs($this->admin)->postJson('/api/v1/truckers/owners', $details)
             ->assertCreated()
-            ->assertJsonPath('data.user_id', null)
+            ->assertJsonPath('data.login_username', 'areyes')
             ->assertJsonPath('data.phone', $contact['phone'] ?? '')
             ->assertJsonPath('data.status', 'active')
             ->assertJsonPath('data.can_take_work', false)

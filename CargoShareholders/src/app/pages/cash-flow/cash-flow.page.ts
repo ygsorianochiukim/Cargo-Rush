@@ -14,13 +14,14 @@ import { IdentityService } from '../../services/identity/identity.service';
 import { ApiService } from '../../services/shared/api.service';
 import { CashFlowBankAccount } from './cash-flow-bank-account';
 import { CashFlowBankAccountCard } from './cash-flow-bank-account-card';
-import { CashReport } from './cash-report';
+import { BudgetCashOutflow, CashReport, budgetFundingSources } from './cash-report';
+import { CurrencyPipe } from '@angular/common';
 import { CashReportPanel } from './cash-report-panel';
 
 @Component({
   selector: 'app-cash-flow',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CashFlowBankAccountCard, CashReportPanel, RouterLink],
+  imports: [CashFlowBankAccountCard, CashReportPanel, CurrencyPipe, RouterLink],
   templateUrl: './cash-flow.page.html',
   styleUrl: '../../shared/report-controls.css',
 })
@@ -40,6 +41,11 @@ export class CashFlowPage {
   );
   protected readonly canPublish = computed(() => this.identity.can('company.manage'));
   protected readonly report = signal<CashReport | null>(null);
+  protected readonly budgetDisbursements = signal<BudgetCashOutflow[]>([]);
+  protected readonly budgetTotals = computed(() => Object.entries(budgetFundingSources).map(([key, label]) => ({
+    label,
+    cents: this.budgetDisbursements().reduce((sum, row) => row.source === key ? sum + row.amount_cents : sum, 0),
+  })));
   protected readonly cashFlowAccount = signal<CashFlowBankAccount | null>(null);
   protected readonly canEditCashFlowAccount = signal(false);
   protected readonly loading = signal(false);
@@ -55,6 +61,7 @@ export class CashFlowPage {
     this.api
       .get<{
         report: CashReport | null;
+        budget_disbursements?: BudgetCashOutflow[];
         cash_flow_account: CashFlowBankAccount | null;
         can_edit_cash_flow_account: boolean;
       }>('shareholders/cash-report')
@@ -63,8 +70,9 @@ export class CashFlowPage {
         finalize(() => this.loading.set(false)),
       )
       .subscribe({
-        next: ({ report, cash_flow_account, can_edit_cash_flow_account }) => {
+        next: ({ report, cash_flow_account, can_edit_cash_flow_account, budget_disbursements }) => {
           this.report.set(report);
+          this.budgetDisbursements.set(budget_disbursements ?? []);
           this.cashFlowAccount.set(cash_flow_account ?? null);
           this.canEditCashFlowAccount.set(can_edit_cash_flow_account === true);
         },

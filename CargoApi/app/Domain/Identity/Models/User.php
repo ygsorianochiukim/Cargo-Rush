@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Identity\Models;
 
 use App\Domain\Customer\Models\Customer;
+use App\Domain\Dashboard\Models\ShareholderDocument;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\Role as RoleRecord;
@@ -27,6 +28,8 @@ class User extends Authenticatable
 {
     public const INTERNAL_DRIVER_EMAIL_SUFFIX = '@drivers.invalid';
 
+    public const INTERNAL_OWNER_EMAIL_SUFFIX = '@owners.invalid';
+
     private const EXTERNAL_ROLES = [Role::Customer, Role::Trucker, Role::TruckerDriver];
 
     /** @use HasFactory<UserFactory> */
@@ -43,6 +46,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'must_change_password' => 'boolean',
             'chooses_carrier' => 'boolean',
             'developer_access' => 'boolean',
             'portal_access' => 'array',
@@ -88,6 +92,13 @@ class User extends Authenticatable
         return $this->systemRole() === Role::Driver
             && $this->driver !== null
             && ! $this->driver->isHelper();
+    }
+
+    public function canManageDeliveryStoresOnMobile(): bool
+    {
+        return $this->company_id !== null
+            && ! in_array($this->systemRole(), self::EXTERNAL_ROLES, true)
+            && ($this->hasPermission('trips.manage') || ($this->hasFleetTrips() && $this->hasPermission('trips.view')));
     }
 
     public function employee(): HasOne
@@ -182,28 +193,39 @@ class User extends Authenticatable
             Permission::SHAREHOLDERS_ACCESS => $this->portalAccess()['shareholders'],
             Permission::MARKETING_ACCESS => $this->portalAccess()['marketing'],
             Permission::CASH_FLOW_ACCOUNT_LINK => $this->portalAccess()['cash_flow_account_link'],
+            Permission::SHAREHOLDER_DOCUMENT_UPLOAD => $this->portalAccess()['shareholder_document_upload'],
             default => Permission::allows($this->permissions(), $permission),
         };
     }
 
-    /** @return array{shareholders: bool, marketing: bool, cash_flow_account_link: bool} */
+    /** @return array{shareholders: bool, marketing: bool, cash_flow_account_link: bool, shareholder_document_upload: bool, shareholder_document_companies: list<string>} */
     public function portalAccess(): array
     {
         $role = $this->roleRecord;
         if (! $this->company_id || in_array($this->systemRole(), self::EXTERNAL_ROLES, true)
             || ($role && ! $role->isActive())) {
-            return ['shareholders' => false, 'marketing' => false, 'cash_flow_account_link' => false];
+            return [
+                'shareholders' => false,
+                'marketing' => false,
+                'cash_flow_account_link' => false,
+                'shareholder_document_upload' => false,
+                'shareholder_document_companies' => [],
+            ];
         }
 
         $permissions = $role?->permissionKeys() ?? [];
         $overrides = $this->portal_access ?? [];
         $owner = in_array($this->role, ['owner', 'company-owner'], true);
         $shareholders = $overrides['shareholders'] ?? ($owner || Permission::allows($permissions, Permission::SHAREHOLDERS_ACCESS));
+        $documentCompanies = array_keys(ShareholderDocument::COMPANIES);
+        $visibleCompanies = array_values(array_intersect($documentCompanies, $overrides['shareholder_document_companies'] ?? $documentCompanies));
 
         return [
             'shareholders' => $shareholders,
             'marketing' => $overrides['marketing'] ?? ($owner || in_array($this->role, ['ceo', 'chief-executive-officer', 'general-manager'], true)),
             'cash_flow_account_link' => $shareholders && ($overrides['cash_flow_account_link'] ?? false),
+            'shareholder_document_upload' => $shareholders && $visibleCompanies !== [] && ($overrides['shareholder_document_upload'] ?? false),
+            'shareholder_document_companies' => $shareholders ? $visibleCompanies : [],
         ];
     }
 

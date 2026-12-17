@@ -46,6 +46,7 @@ beforeEach(function (): void {
 });
 
 it('applies validated image prices to eligible invoices when uploaded from Billing', function (): void {
+    config(['cargo.customer_pricing_enabled' => true]);
     app(AssistantService::class)->update(['llm_provider' => 'openai', 'api_key' => 'test-image-key']);
     Http::preventStrayRequests();
     Http::fake(['https://api.openai.com/v1/chat/completions' => Http::response([
@@ -57,6 +58,9 @@ it('applies validated image prices to eligible invoices when uploaded from Billi
     $alreadyBilled = ($this->trip)('CDO', '2026-11-20');
     Invoice::query()->where('trip_id', $alreadyBilled)->update(['billed_at' => now()]);
     $unmatched = ($this->trip)('CDO', '2026-11-21');
+    $rate = $this->customer->rates()->create(['label' => 'Negotiated CDO rate', 'amount_cents' => 510_000]);
+    $customerPriced = ($this->trip)('CDO', '2026-11-20', ['customer_rate_id' => $rate->id]);
+    $rate->update(['amount_cents' => 600_000]);
     $image = fn () => UploadedFile::fake()->image('diesel.png');
     $this->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-12-01', 'image' => $image()])
         ->assertUnprocessable()->assertJsonValidationErrors('rows');
@@ -77,6 +81,8 @@ it('applies validated image prices to eligible invoices when uploaded from Billi
     expect(Trip::findOrFail($trip)->price_cents)->toBe(460_200)
         ->and(Invoice::query()->where('trip_id', $trip)->sole()->taxBaseCents())->toBe(460_200)
         ->and(Trip::findOrFail($manual)->price_cents)->toBe(500_000)
+        ->and(Trip::findOrFail($customerPriced)->price_cents)->toBe(510_000)
+        ->and(Invoice::query()->where('trip_id', $customerPriced)->sole()->taxBaseCents())->toBe(510_000)
         ->and(Trip::findOrFail($alreadyBilled)->price_cents)->toBe(400_000)
         ->and(Trip::findOrFail($unmatched)->price_cents)->toBe(400_000);
 

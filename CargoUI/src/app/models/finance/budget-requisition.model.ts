@@ -1,5 +1,6 @@
 export type BudgetRequisitionStatus = 'pending' | 'approved' | 'declined';
 export type BudgetDecision = Exclude<BudgetRequisitionStatus, 'pending'>;
+export type BudgetFundingSource = 'linked_bank' | 'shareholder_funds' | 'net_income';
 
 export interface BudgetRequisitionPayload {
   title: string;
@@ -16,6 +17,14 @@ export interface BudgetRequisition extends BudgetRequisitionPayload {
   reviewer_name: string | null;
   decided_at: string | null;
   decision_note: string | null;
+  discord_posted: boolean;
+  reapplied_from_id: string | null;
+  can_reapply: boolean;
+  disbursed_at: string | null;
+  disbursement_cancelled_at: string | null;
+  funding_source: BudgetFundingSource | null;
+  payment_reference: string | null;
+  can_disburse: boolean;
   can_approve: boolean;
   can_decline: boolean;
   can_link_employee: boolean;

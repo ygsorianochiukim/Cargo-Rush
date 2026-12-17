@@ -11,7 +11,7 @@ import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, outp
     @if (selectedLabel(); as label) {
       <span class="mt-1.5 block text-[13px] font-semibold">{{ label }}</span>
     }
-    @if (query().trim()) {
+    @if (query().trim() || showAllOnEmpty()) {
       @if (matches().length) {
         <ul [attr.aria-label]="resultsLabel()"
           class="mt-2 max-h-44 divide-y divide-cr-line overflow-y-auto rounded-control border border-cr-line">
@@ -32,6 +32,7 @@ export class SearchPicker {
   readonly resultsLabel = input.required<string>();
   readonly selectedLabel = input<string | null>(null);
   readonly disabled = input(false);
+  readonly showAllOnEmpty = input(false);
   readonly active = input(true);
   readonly picked = output<string>();
 

@@ -320,13 +320,26 @@ export const routes: Routes = [
         title: 'Quotations · Cargo Rush',
         data: { title: 'Quotations' },
         loadComponent: () =>
-          import('./pages/pricing/quotations.page').then((m) => m.QuotationsPage),
+          import('./pages/pricing/quotations-workspace').then((m) => m.QuotationsWorkspace),
       },
       {
         path: 'pricing',
         title: 'Rate Card · Cargo Rush',
         data: { title: 'Rate Card' },
         loadComponent: () => import('./pages/pricing/pricing.page').then((m) => m.PricingPage),
+      },
+      {
+        path: 'customer-pricing',
+        canActivate: [(route) => {
+          const identity = inject(IdentityService);
+          const router = inject(Router);
+          if (!identity.has('pricing.view')) return router.createUrlTree(['/dashboard']);
+          return identity.customerPricingEnabled() || route.queryParamMap.get('view') === 'default'
+            || router.createUrlTree(['/pricing']);
+        }],
+        title: 'Customer Pricing · Cargo Rush',
+        data: { title: 'Customer Pricing' },
+        loadComponent: () => import('./pages/pricing/customer-pricing.page').then((m) => m.CustomerPricingPage),
       },
 
       {

@@ -26,6 +26,7 @@ const schema = z.object({
   discord_finance_alerts_channel_id: z.string().nullable().optional(),
   discord_hr_channel_id: z.string().nullable().optional(),
   discord_budget_channel_id: z.string().nullable().optional(),
+  discord_shareholders_channel_id: z.string().nullable().optional(),
   discord_billing_channel_id: z.string().nullable().optional(),
   discord_billing_guild_id: z.string().nullable().optional(),
   finance_reports_enabled: z.boolean().optional(),
@@ -88,7 +89,7 @@ export function mayAsk(settings: BotSettings, discordId: string): boolean {
 export function channelScope(settings: BotSettings, channelId: string): "general" | "finance" | "legacy" | null {
   const { discord_assistant_channel_id: assistant, discord_finance_channel_id: finance, discord_finance_alerts_channel_id: alerts } = settings;
   if (!assistant && !finance && !alerts && !settings.discord_hr_channel_id && !settings.discord_billing_channel_id &&
-      !settings.discord_budget_channel_id) return "legacy";
+      !settings.discord_budget_channel_id && !settings.discord_shareholders_channel_id) return "legacy";
   if (channelId === assistant) return "general";
   if (channelId === finance) return "finance";
   return null;

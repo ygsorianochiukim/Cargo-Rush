@@ -67,7 +67,9 @@ export interface Trip extends Timestamped {
   toll_cents?: number | null;
   needs_zone: boolean;
   pricing_note: string | null;
-  pricing_source: 'zone' | 'manual' | 'unzoned' | 'stock_transfer' | null;
+  pricing_source: 'zone' | 'manual' | 'unzoned' | 'stock_transfer' | 'customer_rate' | null;
+  customer_rate_id?: string | null;
+  customer_rate_label?: string | null;
   manually_priced: boolean;
   pricing_zone_id: string | null;
   zone_pinned: boolean;
@@ -139,6 +141,7 @@ export type TripPaymentStatus = 'unpaid' | 'paid' | 'partial';
 
 export interface TripPayload {
   customer_id?: string | null;
+  customer_rate_id?: string | null;
   new_customer?: { name: string; contact: string; address?: string | null };
   origin: string;
   origin_lat?: number | null;

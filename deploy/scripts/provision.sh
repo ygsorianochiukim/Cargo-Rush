@@ -6,7 +6,7 @@
 #   sudo ./provision.sh staging    staging.cargorush-logistics.com  staging-app.cargorush-logistics.com
 #   sudo ./provision.sh production api.cargorush-logistics.com      app.cargorush-logistics.com
 #
-# The API and CargoUI get a vhost each. Marketing and Shareholders are optional.
+# The API and CargoUI get a vhost each. The other portals are optional.
 # A same-origin API and CargoUI can use one vhost.
 #
 # Targets Ubuntu. It installs nginx, PHP, MySQL and the two systemd units,
@@ -26,9 +26,10 @@ SPA_HOST="${3:-}"
 MARKETING_HOST="${4:-}"
 SHAREHOLDER_HOST="${5:-}"
 INTERVIEW_HOST="${6:-}"
+QUOTATIONS_HOST="${7:-}"
 
 if [ -z "$ENV_NAME" ] || [ -z "$API_HOST" ] || [ -z "$SPA_HOST" ]; then
-  echo "usage: sudo $0 <staging|production> <api-host> <spa-host> [marketing-host] [shareholder-host] [interview-host]" >&2
+  echo "usage: sudo $0 <staging|production> <api-host> <spa-host> [marketing-host] [shareholder-host] [interview-host] [quotations-host]" >&2
   exit 64
 fi
 
@@ -58,12 +59,14 @@ if [ "$ENV_NAME" = production ]; then
   MARKETING_PORT="${MARKETING_PORT:-3012}"
   SHAREHOLDER_PORT="${SHAREHOLDER_PORT:-3013}"
   INTERVIEW_PORT="${INTERVIEW_PORT:-3014}"
+  QUOTATIONS_PORT="${QUOTATIONS_PORT:-3015}"
 else
   API_PORT="${API_PORT:-3020}"
   SPA_PORT="${SPA_PORT:-3021}"
   MARKETING_PORT="${MARKETING_PORT:-3022}"
   SHAREHOLDER_PORT="${SHAREHOLDER_PORT:-3023}"
   INTERVIEW_PORT="${INTERVIEW_PORT:-3024}"
+  QUOTATIONS_PORT="${QUOTATIONS_PORT:-3025}"
 fi
 
 BIND_ADDR="${BIND_ADDR:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)}"
@@ -150,6 +153,19 @@ if [ -n "$INTERVIEW_HOST" ]; then
     exit 78
   fi
   SESSION_DOMAIN=".$shared"
+fi
+
+if [ -n "$QUOTATIONS_HOST" ]; then
+  if [[ ! "$QUOTATIONS_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]; then
+    echo "Use a valid hostname for Quotations." >&2
+    exit 64
+  fi
+  for host in "$API_HOST" "$SPA_HOST" "$MARKETING_HOST" "$SHAREHOLDER_HOST" "$INTERVIEW_HOST"; do
+    if [[ "${QUOTATIONS_HOST,,}" == "${host,,}" ]]; then
+      echo "Use a distinct hostname for Quotations." >&2
+      exit 64
+    fi
+  done
 fi
 SESSION_DOMAIN="${SESSION_DOMAIN_OVERRIDE:-$SESSION_DOMAIN}"
 
@@ -427,6 +443,9 @@ fi
 if [ -n "$INTERVIEW_HOST" ]; then
   install_vhost interview "$INTERVIEW_HOST" spa.conf.template "$INTERVIEW_PORT" CargoInterview
 fi
+if [ -n "$QUOTATIONS_HOST" ]; then
+  install_vhost quotations "$QUOTATIONS_HOST" spa.conf.template "$QUOTATIONS_PORT" CargoQuotations
+fi
 
 rm -f /etc/nginx/sites-enabled/default
 
@@ -518,6 +537,9 @@ fi
 if [ -n "$INTERVIEW_HOST" ]; then
 echo "       $INTERVIEW_HOST -> $BIND_ADDR:$INTERVIEW_PORT"
 fi
+if [ -n "$QUOTATIONS_HOST" ]; then
+echo "       $QUOTATIONS_HOST -> $BIND_ADDR:$QUOTATIONS_PORT"
+fi
 echo ""
 echo "     For the Caddy on this box, that is:"
 echo "       $API_HOST {"
@@ -543,6 +565,11 @@ echo "       $INTERVIEW_HOST {"
 echo "           reverse_proxy $BIND_ADDR:$INTERVIEW_PORT"
 echo "       }"
 fi
+if [ -n "$QUOTATIONS_HOST" ]; then
+echo "       $QUOTATIONS_HOST {"
+echo "           reverse_proxy $BIND_ADDR:$QUOTATIONS_PORT"
+echo "       }"
+fi
 echo "     Caddy issues the certificates itself; there is no certbot step."
 echo ""
 echo "  3. Check $ENV_FILE. DB_PASSWORD is set; MAIL_MAILER is still 'log',"
@@ -559,6 +586,9 @@ echo "       SHAREHOLDER_URL = https://$SHAREHOLDER_HOST"
 fi
 if [ -n "$INTERVIEW_HOST" ]; then
 echo "       INTERVIEW_URL = https://$INTERVIEW_HOST"
+fi
+if [ -n "$QUOTATIONS_HOST" ]; then
+echo "       QUOTATIONS_URL = https://$QUOTATIONS_HOST"
 fi
 echo ""
 echo "  Session cookie domain for this environment: $SESSION_DOMAIN"

@@ -50,6 +50,7 @@ jobs:
             CargoMarketing/package-lock.json
             CargoShareholders/package-lock.json
             CargoInterview/package-lock.json
+            CargoQuotations/package-lock.json
 
       # --no-dev is the point: Pest, Pint, Faker and Pail have no business on a
       # server. --optimize-autoloader builds a classmap so PHP is not stat-ing
@@ -108,6 +109,14 @@ jobs:
           npm ci
           npm run build -- --configuration "$NG_CONFIG"
 
+      - name: Build CargoQuotations
+        working-directory: CargoQuotations
+        env:
+          NG_CONFIG: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+        run: |
+          npm ci
+          npm run build -- --configuration "$NG_CONFIG"
+
       # The Discord assistant ships with its own Node runtime: the official
       # linux-x64 build, which targets an old glibc and so runs on any current
       # Ubuntu, unlike the runner's own binary. The server installs nothing.
@@ -133,7 +142,7 @@ jobs:
       - name: Assemble release payload
         run: |
           set -euo pipefail
-          mkdir -p release/CargoApi release/CargoUI release/CargoMarketing release/CargoShareholders release/CargoInterview release/bin release/discord-bot
+          mkdir -p release/CargoApi release/CargoUI release/CargoMarketing release/CargoShareholders release/CargoInterview release/CargoQuotations release/bin release/discord-bot
 
           rsync -a \
             --exclude='.git' \
@@ -157,6 +166,7 @@ jobs:
           cp -r CargoMarketing/dist/CargoMarketing/browser release/CargoMarketing/browser
           cp -r CargoShareholders/dist/CargoShareholders/browser release/CargoShareholders/browser
           cp -r CargoInterview/dist/CargoInterview/browser release/CargoInterview/browser
+          cp -r CargoQuotations/dist/CargoQuotations/browser release/CargoQuotations/browser
 
           cp -r discord-bot/dist discord-bot/node_modules discord-bot/bin discord-bot/package.json release/discord-bot/
 
@@ -253,6 +263,7 @@ jobs:
           MARKETING_URL: ${{ vars.MARKETING_URL }}
           SHAREHOLDER_URL: ${{ vars.SHAREHOLDER_URL }}
           INTERVIEW_URL: ${{ vars.INTERVIEW_URL }}
+          QUOTATIONS_URL: ${{ vars.QUOTATIONS_URL }}
           MARKETING_FACEBOOK_TEST_PAGE_TOKEN: ${{ secrets.MARKETING_FACEBOOK_TEST_PAGE_TOKEN }}
           MARKETING_DISCORD_REVIEWER_ID: ${{ vars.MARKETING_DISCORD_REVIEWER_ID }}
           ENV_OVERRIDES: ${{ secrets.ENV_OVERRIDES }}
@@ -293,6 +304,21 @@ jobs:
           }; then
             echo "::error::INTERVIEW_URL must be a distinct HTTPS origin."
             exit 1
+          fi
+
+          quotations_origin="${QUOTATIONS_URL%/}"
+          quotations_host="${quotations_origin#https://}"
+          if [ -n "$quotations_origin" ]; then
+            if [[ ! "$quotations_origin" =~ $origins_regex ]]; then
+              echo "::error::QUOTATIONS_URL must be an HTTPS origin."
+              exit 1
+            fi
+            for host in "$api_host" "$spa_host" "$marketing_host" "$shareholder_host" "$interview_host"; do
+              if [[ "${quotations_host%%:*}" == "${host%%:*}" ]]; then
+                echo "::error::QUOTATIONS_URL must use a distinct hostname."
+                exit 1
+              fi
+            done
           fi
 
           # Find the parent domain the API and enabled SPAs share.
@@ -370,6 +396,7 @@ jobs:
           DISCORD_BOT: ${{ vars.DISCORD_BOT || 'off' }}
           APP_URL: ${{ vars.APP_URL }}
           MARKETING_URL: ${{ vars.MARKETING_URL }}
+          QUOTATIONS_URL: ${{ vars.QUOTATIONS_URL }}
         run: |
           set -euo pipefail
           # `-o Port=`, not `-p`. ssh spells the port `-p`, but scp spells it
@@ -387,6 +414,8 @@ jobs:
             set -euo pipefail
             cd '$DEPLOY_PATH/releases/$RELEASE'
             tar -xzf release.tar.gz && rm release.tar.gz
+            sed -i -E 's|name=\"cargo-quotations-origin\" content(=\"\")?>|name=\"cargo-quotations-origin\" content=\"${QUOTATIONS_URL%/}\">|' CargoUI/browser/index.html
+            sed -i -E 's|name=\"cargo-app-origin\" content(=\"\")?>|name=\"cargo-app-origin\" content=\"${APP_URL%/}\">|' CargoQuotations/browser/index.html
             sed -i -E 's|name=\"cargo-marketing-origin\" content(=\"\")?>|name=\"cargo-marketing-origin\" content=\"${MARKETING_URL%/}\">|' CargoUI/browser/index.html
             sed -i -E 's|name=\"cargo-app-origin\" content(=\"\")?>|name=\"cargo-app-origin\" content=\"${APP_URL%/}\">|' CargoMarketing/browser/index.html
             sed -i -E 's|name=\"cargo-app-origin\" content(=\"\")?>|name=\"cargo-app-origin\" content=\"${APP_URL%/}\">|' CargoShareholders/browser/index.html
@@ -404,6 +433,7 @@ jobs:
           MARKETING_URL: ${{ vars.MARKETING_URL }}
           SHAREHOLDER_URL: ${{ vars.SHAREHOLDER_URL }}
           INTERVIEW_URL: ${{ vars.INTERVIEW_URL }}
+          QUOTATIONS_URL: ${{ vars.QUOTATIONS_URL }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
@@ -412,6 +442,7 @@ jobs:
           MARKETING_URL="${MARKETING_URL%/}"
           SHAREHOLDER_URL="${SHAREHOLDER_URL%/}"
           INTERVIEW_URL="${INTERVIEW_URL%/}"
+          QUOTATIONS_URL="${QUOTATIONS_URL%/}"
 
           # Laravel's health endpoint, registered by `health: '/up'` in
           # bootstrap/app.php. A 200 means PHP booted and read its config cache.
@@ -460,4 +491,10 @@ jobs:
             [[ "$interview_body" == *"<app-root"* ]] || fail "Interview did not return its Angular shell"
             [[ "$interview_body" == *"name=\"cargo-app-origin\" content=\"$APP_URL\""* ]] || fail "Interview is missing the account recovery origin"
             check_cors "$INTERVIEW_URL"
+          fi
+          if [ -n "$QUOTATIONS_URL" ]; then
+            [[ "$body" == *"name=\"cargo-quotations-origin\" content=\"$QUOTATIONS_URL\""* ]] || fail "CargoUI is missing the quotations origin"
+            quotations_body=$(curl -fsS --retry 3 --retry-delay 5 "$QUOTATIONS_URL/quotations")
+            [[ "$quotations_body" == *"<app-quotations-root"* ]] || fail "Quotations did not return its Angular shell"
+            [[ "$quotations_body" == *"name=\"cargo-app-origin\" content=\"$APP_URL\""* ]] || fail "Quotations is missing the back-office origin"
           fi

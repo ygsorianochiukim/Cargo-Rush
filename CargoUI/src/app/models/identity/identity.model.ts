@@ -15,6 +15,7 @@ export interface Me {
   role_label: string;
   avatar_url: string | null;
   permissions: string[];
+  customer_pricing_enabled?: boolean;
   can_edit_developer_access?: boolean;
   developer_access?: boolean;
   can_access_virtual_operations?: boolean;

@@ -8,6 +8,7 @@ use App\Domain\Accounting\Services\FinancialStatementService;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Dashboard\Services\CashFlowBankAccount;
 use App\Domain\Dashboard\Services\ShareholderFinanceService;
+use App\Domain\Dashboard\Services\ShareholderResolutions;
 use App\Domain\Dashboard\Services\ShareRegisterService;
 use App\Domain\Finance\Services\ReceivablesService;
 use App\Domain\Identity\Models\Permission;
@@ -182,7 +183,7 @@ class ShareholderDashboardController extends ApiController
         return [$from, $to, $previousFrom, $previousTo];
     }
 
-    public function updateRegister(Request $request, Tenant $tenant): JsonResponse
+    public function updateRegister(Request $request, Tenant $tenant, ShareholderResolutions $resolutions): JsonResponse
     {
         $companyId = $tenant->company()?->getKey();
         abort_if($companyId === null, 403);
@@ -195,7 +196,7 @@ class ShareholderDashboardController extends ApiController
             'holdings.*.shares' => ['required', 'integer', 'min:1', 'max:1000000000000'],
         ]);
 
-        return DB::transaction(function () use ($companyId, $data): JsonResponse {
+        return DB::transaction(function () use ($companyId, $data, $request, $resolutions): JsonResponse {
             $company = Company::query()->lockForUpdate()->findOrFail($companyId);
             $current = $this->shares->register($company);
             abort_unless($current['version'] === (int) $data['version'], 409, 'The share register has changed. Refresh the dashboard and try again.');
@@ -215,6 +216,9 @@ class ShareholderDashboardController extends ApiController
                 'holdings' => $holdings,
                 'updated_at' => now()->toIso8601String(),
             ]])->save();
+            if ($holdings !== $current['holdings']) {
+                $resolutions->publish($request->user(), 'register', 'Shareholder register updated');
+            }
 
             return $this->payload($this->shares->register($company));
         }, 3);

@@ -319,15 +319,16 @@
     @if (groupedInvoices().length) {
       <details class="border-t border-cr-line px-4 py-3" [open]="groupedInvoices().length === 1">
         <summary class="cursor-pointer text-sm font-semibold text-cr-blue">Billing invoice totals</summary>
-        <p class="mt-2 text-xs text-cr-ink-muted">Trip balances above exclude grouped invoice VAT.</p>
+        <p class="mt-2 text-xs text-cr-ink-muted">Trip balances above are shown before withholding. Grouped VAT and withholding appear below.</p>
         <div class="mt-2 overflow-x-auto">
-          <table class="w-full min-w-[560px] text-left text-sm">
+          <table class="w-full min-w-[640px] text-left text-sm">
             <thead>
               <tr class="border-b border-cr-line">
                 <th scope="col" class="cr-th px-2 py-2">Invoice</th>
                 <th scope="col" class="cr-th px-2 py-2 text-right">Trip subtotal</th>
                 <th scope="col" class="cr-th px-2 py-2 text-right">VAT</th>
                 <th scope="col" class="cr-th px-2 py-2 text-right">Invoice total</th>
+                <th scope="col" class="cr-th px-2 py-2 text-right">Less withholding</th>
                 <th scope="col" class="cr-th px-2 py-2 text-right">Invoice balance</th>
               </tr>
             </thead>
@@ -338,6 +339,7 @@
                   <td class="cr-num px-2 py-2 text-right">{{ fmt.pesos(invoice.subtotal, invoice.currency) }}</td>
                   <td class="cr-num px-2 py-2 text-right">{{ fmt.pesos(invoice.vat, invoice.currency) }}</td>
                   <td class="cr-num px-2 py-2 text-right">{{ fmt.pesos(invoice.total, invoice.currency) }}</td>
+                  <td class="cr-num px-2 py-2 text-right">{{ invoice.withholding ? fmt.pesos(-invoice.withholding, invoice.currency) : '—' }}</td>
                   <td class="cr-num px-2 py-2 text-right font-semibold">{{ fmt.pesos(invoice.balance, invoice.currency) }}</td>
                 </tr>
               }

@@ -12,7 +12,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { catchError, debounceTime, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
 import { Customer } from '../models/customer/customer.model';
 import { Driver } from '../models/driver/driver.model';
@@ -56,6 +56,7 @@ function straightLineMetres(lat1: number, lng1: number, lat2: number, lng2: numb
 }
 
 const NEW_CUSTOMER = '__new__';
+const DEFAULT_RATE = '__default__';
 
 const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit', 'delivered', 'cancelled'];
 @Component({
@@ -106,6 +107,20 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           </select>
         </app-field>
 
+        @if (ratesCustomerId() && (canPrice() || !manuallyPriced()) && (!customerRates()?.card || customerHasNoRates())) {
+          <section aria-label="Customer rate card" class="sm:col-span-2">
+            @if (customerHasNoRates()) {
+              <p class="cr-meta">{{ canPrice() ? 'This customer has no active rates. Enter the agreed price below.' : 'This customer has no active rates. Ask a pricing manager to add a rate or enter the agreed price.' }}</p>
+            } @else if (customerRates()?.failed) {
+              <p class="cr-meta" role="status">Could not load customer rates.
+                <button type="button" class="font-semibold text-cr-blue hover:underline" (click)="reloadCustomerRates()">Retry</button>
+              </p>
+            } @else {
+              <p class="cr-meta" role="status">Loading customer rates…</p>
+            }
+          </section>
+        }
+
         @if (addingCustomer()) {
           <div
             class="grid grid-cols-1 gap-4 rounded-control border border-cr-line px-3 py-3 sm:col-span-2 sm:grid-cols-2"
@@ -146,6 +161,24 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           (touched)="form.get('origin')?.markAsTouched()"
         />
 
+        @if (customerPricingMode() === 'location') {
+          <div class="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+            <app-field label="Rate destination" required>
+              <app-search-picker placeholder="Search covered destinations" resultsLabel="Covered destinations"
+                [items]="routeDestinations()" [selectedLabel]="selectedRateDestination()?.label ?? null"
+                [disabled]="saving()" (picked)="pickRateDestination($event)" />
+            </app-field>
+            <app-field label="Truck for this rate" required [error]="errorFor('customer_rate_id')">
+              <select formControlName="customer_rate_id" aria-label="Truck for this rate" [class]="inputClass">
+                <option value="">{{ selectedRateDestination() ? 'Choose a truck' : 'Choose a destination first' }}</option>
+                @for (option of selectedRateDestination()?.rates ?? []; track option.id) {
+                  <option [value]="option.id">{{ option.label }}</option>
+                }
+              </select>
+            </app-field>
+          </div>
+        }
+
         <app-location-field
           label="Destination"
           [required]="tripType() === 'normal'"
@@ -153,7 +186,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           [value]="destination()"
           [error]="errorFor('destination')"
           placeholder="e.g. Ozamis"
-          hint="Pinning both ends fills in the distance."
+          [hint]="customerPricingMode() === 'location' ? 'Pin the delivery address if you have it.' : 'Pinning both ends fills in the distance.'"
           (changed)="destination.set($event)"
           (touched)="form.get('destination')?.markAsTouched()"
         />
@@ -313,9 +346,9 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             [class]="inputClass + ' cr-num'" />
         </app-field>
 
-        @if (canViewPricing()) {
+        @if (canViewPricing() && customerPricingMode() !== 'location') {
           <app-field
-            label="Truck class and rate card"
+            [label]="customerPricingMode() === 'zone' ? 'Truck class' : 'Truck class and rate card'"
             [hint]="tripType() === 'stock_transfer' ? 'Stock transfer pricing uses the truck size.' : 'Rates use the selected class, vehicle size, and trip distance.'"
           >
             <select formControlName="truck_category_id" aria-label="Class of truck" [class]="inputClass">
@@ -442,13 +475,40 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             @if (t.price_cents !== null) {
               <p class="mt-2 text-[13px]">
                 <span class="text-cr-ink-muted">Current price</span>
-                <span class="cr-num ml-1 font-semibold">{{ money(t.price_cents, t.currency) }}</span>
+                <span class="cr-num ml-1 font-semibold">{{ t.customer_rate_id ? fmtPesos(t.price_cents, t.currency) : money(t.price_cents, t.currency) }}</span>
               </p>
             }
           }
 
-          <div class="mt-3 grid gap-3" [class]="canViewPricing() ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
-            @if (canViewPricing() && tripType() !== 'stock_transfer') {
+          <div class="mt-3 grid gap-3" [class]="showCompanyZone() ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
+            @if (customerRates()?.card; as card) {
+              @if (customerPricingMode() !== 'location' && (canPrice() || !manuallyPriced()) && (card.rates.length || savedCustomerRate())) {
+                <app-field
+                  [label]="customerPricingMode() === 'zone' ? 'Pricing zone' : 'Pricing rate'"
+                  [hint]="customerPricingMode() === 'zone' ? 'Use the trip distance or choose a zone for this truck.' : selectedCustomerRate()?.notes ?? undefined"
+                  [error]="errorFor('customer_rate_id')"
+                  [class]="editing() ? 'sm:col-span-3' : ''"
+                >
+                  <select formControlName="customer_rate_id" [class]="inputClass">
+                    @if (editing() && !customerPricingOnly()) {
+                      <option value="" disabled>Select a rate</option>
+                      <option [value]="DEFAULT_RATE">Company Bands</option>
+                    } @else {
+                      <option value="">{{ customerPricingMode() === 'zone' ? 'Automatic from distance' : 'Automatic' }}</option>
+                    }
+                    @if (savedCustomerRate(); as saved) {
+                      <option [value]="saved.id">{{ saved.label }} · {{ fmtPesos(saved.amount_cents, saved.currency) }} (booked rate)</option>
+                    }
+                    @for (rate of selectableCustomerRates(); track rate.id) {
+                      @if (rate.id !== savedCustomerRate()?.id) {
+                        <option [value]="rate.id">{{ rate.label }}{{ customerPricingMode() === 'zone' ? '' : ' · ' + fmtPesos(rate.amount_cents, card.currency) }}</option>
+                      }
+                    }
+                  </select>
+                </app-field>
+              }
+            }
+            @if (showCompanyZone()) {
               <app-field label="Pricing zone" hint="Choose a zone directly or let the distance pick one.">
                 <select formControlName="zone_id" [class]="inputClass">
                   <option value="">Automatic</option>
@@ -482,56 +542,109 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 placeholder="e.g. 200"
               />
             </app-field>
-            <app-field
-              label="Price (₱)"
-              [hint]="
-                !canPrice()
-                  ? 'Only someone who manages Pricing can type a price.'
-                  : customTyped()
-                    ? 'Custom price. Clear it to use the automatic price.'
-                    : 'Leave blank to use the automatic price.'
-              "
-              [error]="errorFor('custom_price')"
-            >
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                formControlName="custom_price"
-                [class]="inputClass + ' cr-num'"
-                [placeholder]="pricePlaceholder()"
-              />
-            </app-field>
-          </div>
-
-          @if (canViewPricing()) {
-          <div class="mt-2 flex flex-wrap items-center gap-2 text-[13px]" role="status" aria-label="Trip rate preview">
-            <span class="text-cr-ink-muted">
-              {{ tripType() === 'stock_transfer' ? 'Stock transfer rate' : (pricingClassName() ? pricingClassName() + ' rate' : 'Zone price') }}
-            </span>
-            @if (currentPreview(); as q) {
-              @if (q.cents !== null) {
-                <span class="cr-num font-semibold" [class.line-through]="customTyped()" [class.text-cr-ink-muted]="customTyped()">
-                  {{ money(q.cents, q.currency) }}
-                </span>
-                <span class="text-[12px] text-cr-ink-muted">
-                  @if (q.km > 0) { · {{ q.km }} km }
-                  @if (q.zone) { · {{ q.zone.name }} }
-                  @if (q.bracket) { · {{ q.bracket.label }} }
-                  @if (q.volume) { · Scaled to {{ q.volume.cbm }} CBM }
-                  @if (customTyped()) { · Custom price applies }
-                </span>
-              } @else {
-                <span class="text-[12px] text-cr-ink-muted">
-                  {{ q.reason ?? 'No zone covers this distance yet.' }}
-                </span>
-              }
-            } @else {
-              <span class="text-[12px] text-cr-ink-muted">
-                {{ previewFailed() ? 'Could not load the rate preview.' : 'Calculating rate…' }}
-              </span>
+            @if (!customerPricingOnly() && (!customerHasNoRates() || canPrice())) {
+              <app-field
+                label="Price (₱)"
+                [hint]="
+                  !canPrice()
+                    ? 'Only someone who manages Pricing can type a price.'
+                    : customerHasNoRates()
+                      ? 'Enter the price agreed with this customer.'
+                    : customTyped()
+                      ? 'Custom price. Clear it to use the automatic price.'
+                      : 'Leave blank to use the automatic price.'
+                "
+                [error]="errorFor('custom_price')"
+              >
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  formControlName="custom_price"
+                  [class]="inputClass + ' cr-num'"
+                  [placeholder]="pricePlaceholder()"
+                />
+              </app-field>
             }
           </div>
+
+          @if (canViewPricing() && !customerHasNoRates() && !keepBookedCustomerPrice() && (!customerPricingOnly() || customerRates()?.card?.rates?.length)) {
+            <div class="mt-2 flex flex-wrap items-center gap-2 text-[13px]" role="status" aria-label="Trip rate preview">
+              @if (customerPricingOnly()) {
+                @if (customerPricingMode() === 'location' && !selectedCustomerRate()) {
+                  <span class="text-xs text-cr-ink-muted">Choose the destination and truck to see the trip price.</span>
+                } @else if (currentPreview(); as quote) {
+                  @if (quote.cents !== null && quote.customer_rate_id) {
+                    <span class="cr-num font-semibold">{{ fmtPesos(quote.cents, quote.currency) }}</span>
+                    <span class="text-xs text-cr-ink-muted">{{ quote.customer_rate_label }}</span>
+                    @if (selectedCustomerRate()?.zoned && quote.km === 0) {
+                      <span class="text-xs text-cr-ink-muted">Priced at the selected rate’s minimum distance.</span>
+                    }
+                    @if (quote.diesel.price_per_litre_cents; as dieselCents) {
+                      <span class="text-xs text-cr-ink-muted">Diesel {{ fmtPesos(dieselCents, quote.currency) }}/L</span>
+                    }
+                    @if (quote.fuel_rule === 'route' && quote.card_cents !== null) {
+                      <span class="text-xs text-cr-ink-muted">{{ fmtPesos(quote.card_cents, quote.currency) }} base + {{ fmtPesos(quote.fuel_surcharge_cents, quote.currency) }} fuel</span>
+                    }
+                  } @else {
+                    <span class="text-xs text-cr-ink-muted">{{ quote.reason ?? 'No customer rate matches this trip.' }}</span>
+                  }
+                } @else {
+                  <span class="text-xs text-cr-ink-muted">{{ previewFailed() ? 'Could not load the customer price.' : 'Calculating trip price…' }}</span>
+                  @if (previewFailed()) {
+                    <button type="button" class="font-semibold text-cr-blue hover:underline" (click)="reloadCustomerRates()">Retry</button>
+                  }
+                }
+              } @else if (selectedCustomerRate(); as rate) {
+                <span class="text-cr-ink-muted">Customer rate</span>
+                @if (rate.zoned || rate.route_fuel) {
+                  @if (currentPreview(); as quote) {
+                    @if (quote.cents !== null) {
+                      <span class="cr-num font-semibold" [class.line-through]="customTyped()">{{ fmtPesos(quote.cents, quote.currency) }}</span>
+                      @if (quote.diesel.price_per_litre_cents; as dieselCents) {
+                        <span class="text-xs text-cr-ink-muted">Diesel {{ fmtPesos(dieselCents, quote.currency) }}/L</span>
+                      }
+                    } @else {
+                      <span class="text-xs text-cr-ink-muted">{{ quote.reason }}</span>
+                    }
+                  } @else {
+                    <span class="text-xs text-cr-ink-muted">{{ previewFailed() ? 'Could not load the customer rate preview.' : 'Calculating customer rate…' }}</span>
+                  }
+                } @else {
+                  <span class="cr-num font-semibold" [class.line-through]="customTyped()">{{ fmtPesos(rate.amount_cents, rate.currency) }}</span>
+                }
+                <span class="text-xs text-cr-ink-muted">{{ rate.label }}</span>
+                @if (customTyped()) { <span class="text-xs text-cr-ink-muted">Custom price applies</span> }
+              } @else if (needsCustomerRate()) {
+                <span class="text-cr-ink-muted">{{ customerRates()?.card ? 'Select a customer rate to see the trip price.' : 'Waiting for the customer rate card.' }}</span>
+              } @else {
+                <span class="text-cr-ink-muted">
+                  {{ tripType() === 'stock_transfer' ? 'Stock transfer rate' : (pricingClassName() ? pricingClassName() + ' rate' : 'Zone price') }}
+                </span>
+                @if (currentPreview(); as q) {
+                  @if (q.cents !== null) {
+                    <span class="cr-num font-semibold" [class.line-through]="customTyped()" [class.text-cr-ink-muted]="customTyped()">
+                      {{ money(q.cents, q.currency) }}
+                    </span>
+                    <span class="text-[12px] text-cr-ink-muted">
+                      @if (q.km > 0) { · {{ q.km }} km }
+                      @if (q.zone) { · {{ q.zone.name }} }
+                      @if (q.bracket) { · {{ q.bracket.label }} }
+                      @if (q.volume) { · Scaled to {{ q.volume.cbm }} CBM }
+                      @if (customTyped()) { · Custom price applies }
+                    </span>
+                  } @else {
+                    <span class="text-[12px] text-cr-ink-muted">
+                      {{ q.reason ?? 'No zone covers this distance yet.' }}
+                    </span>
+                  }
+                } @else {
+                  <span class="text-[12px] text-cr-ink-muted">
+                    {{ previewFailed() ? 'Could not load the rate preview.' : 'Calculating rate…' }}
+                  </span>
+                }
+              }
+            </div>
           }
 
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
@@ -593,7 +706,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
               <input type="number" min="0" max="1000000" step="0.01" formControlName="driver_salary"
                 [class]="inputClass + ' cr-num'" [readOnly]="saving()" [placeholder]="ratePlaceholder(crewDefaults()?.driver_salary_cents)" />
             </app-field>
-            <app-field label="Total helper salary (₱)" [hint]="crewDefaults()?.helper_salary_cents != null ? 'Split among assigned helpers. ' + rateCardHint : 'Split among assigned helpers. Leave blank to use their per-trip contract rates.'" [error]="errorFor('helper_salary')">
+            <app-field label="Total helper salary (₱)" [hint]="helperSalaryHint()" [error]="errorFor('helper_salary')">
               <input type="number" min="0" max="1000000" step="0.01" formControlName="helper_salary"
                 [class]="inputClass + ' cr-num'" [readOnly]="saving()" [placeholder]="ratePlaceholder(crewDefaults()?.helper_salary_cents)" />
             </app-field>
@@ -729,7 +842,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
         <button
           type="button"
           class="h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
-          [disabled]="saving()"
+          [disabled]="saving() || needsCustomerRate()"
           (click)="submit()"
         >
           {{ saving() ? 'Saving…' : editing() ? 'Save changes' : 'Create trip' }}
@@ -902,6 +1015,7 @@ export class TripForm {
     allowance: ['', Validators.min(0)],
     toll: ['', Validators.min(0)],
     customer_id: [''],
+    customer_rate_id: [''],
     new_customer_name: [''],
     new_customer_contact: [''],
     new_customer_address: [''],
@@ -933,6 +1047,7 @@ export class TripForm {
   });
 
   protected readonly NEW_CUSTOMER = NEW_CUSTOMER;
+  protected readonly DEFAULT_RATE = DEFAULT_RATE;
   protected readonly customers = signal<Customer[]>([]);
 
   protected readonly addingCustomer = toSignal(
@@ -946,6 +1061,130 @@ export class TripForm {
 
   protected readonly canPrice = computed(() => this.identity.can('pricing.manage'));
   protected readonly canViewPricing = computed(() => this.identity.can('pricing.view') || this.canManageTrips());
+  private readonly selectedCustomerId = toSignal(this.form.controls.customer_id.valueChanges, { initialValue: '' });
+  private readonly chosenCustomerRateId = toSignal(this.form.controls.customer_rate_id.valueChanges, { initialValue: '' });
+  private readonly customerPricingEnabled = computed(() => this.identity.customerPricingEnabled?.() === true);
+  protected readonly ratesCustomerId = computed(() => {
+    const id = this.selectedCustomerId();
+    return this.customerPricingEnabled() && this.open() && this.canViewPricing() && this.tripType() !== 'stock_transfer' && id !== NEW_CUSTOMER ? id : '';
+  });
+  private readonly customerRatesVersion = signal(0);
+  private readonly customerRatesQuery = computed(() => ({ id: this.ratesCustomerId(), version: this.customerRatesVersion() }));
+  private readonly customerRateResult = toSignal(toObservable(this.customerRatesQuery).pipe(
+    switchMap(({ id }) => id ? this.pricingApi.customerRates(id).pipe(
+      map((card) => ({ id, card, failed: false })),
+      startWith({ id, card: null, failed: false }),
+      catchError(() => of({ id, card: null, failed: true })),
+    ) : of(null)),
+  ), { initialValue: null });
+  protected readonly customerRates = computed(() => {
+    const result = this.customerRateResult();
+    return result?.id === this.ratesCustomerId() ? result : null;
+  });
+  protected readonly customerPricingOnly = computed(() => {
+    const customerId = this.ratesCustomerId();
+    return !!customerId && customerId !== this.trip()?.customer_id && this.customerRates()?.card?.rates.length !== 0;
+  });
+  protected readonly customerHasNoRates = computed(() =>
+    !this.editing() && !!this.ratesCustomerId() && this.customerRates()?.card?.rates.length === 0,
+  );
+  protected readonly customerPricingMode = computed(() => {
+    if (this.editing()) return 'standard';
+
+    const rates = this.customerRates()?.card?.rates ?? [];
+    const originalRates = rates.filter((rate) => !rate.copied_band);
+    const card = originalRates.length ? originalRates : rates;
+    if (card.length && card.every((rate) => rate.route_fuel)) return 'location';
+    if (card.length && card.every((rate) => rate.zoned)) return 'zone';
+    return 'standard';
+  });
+
+  protected readonly selectableCustomerRates = computed(() => {
+    const rates = this.customerRates()?.card?.rates ?? [];
+    if (this.customerPricingMode() !== 'zone') return rates;
+
+    const { category, size } = this.truckClass();
+    return rates.filter((rate) => rate.zoned
+      && (!category || !rate.zone?.truck_category_id || rate.zone.truck_category_id === category)
+      && (!size || !rate.zone?.truck_size_id || rate.zone.truck_size_id === size))
+      .sort((a, b) => (a.zone?.min_km ?? 0) - (b.zone?.min_km ?? 0) || a.label.localeCompare(b.label));
+  });
+
+  private readonly rateDestinationId = signal('');
+  protected readonly routeDestinations = computed(() => {
+    const destinations = new Map<string, { id: string; label: string; rates: { id: string; label: string }[] }>();
+    for (const rate of this.customerRates()?.card?.rates ?? []) {
+      if (!rate.route_fuel) continue;
+
+      // Imported route rate labels use "destination · truck".
+      const separator = rate.label.lastIndexOf(' · ');
+      const label = separator === -1 ? rate.label : rate.label.slice(0, separator).trim();
+      const id = label.toLowerCase();
+      const destination = destinations.get(id) ?? { id, label, rates: [] };
+      destination.rates.push({
+        id: rate.id,
+        label: separator === -1 ? 'Standard rate' : rate.label.slice(separator + 3).trim(),
+      });
+      destinations.set(id, destination);
+    }
+    return [...destinations.values()].sort((a, b) => a.label.localeCompare(b.label));
+  });
+  protected readonly selectedRateDestination = computed(() =>
+    this.routeDestinations().find((option) => option.id === this.rateDestinationId()),
+  );
+
+  protected pickRateDestination(id: string): void {
+    const option = this.routeDestinations().find((destination) => destination.id === id);
+    if (!option || id === this.rateDestinationId()) return;
+
+    this.destination.set({ ...BLANK_LOCATION, place: option.label });
+    this.rateDestinationId.set(id);
+    const rate = this.form.controls.customer_rate_id;
+    rate.markAsDirty();
+    rate.setValue(option.rates.length === 1 ? option.rates[0].id : '');
+  }
+
+  protected readonly savedCustomerRate = computed(() => {
+    const trip = this.trip();
+    if (!trip?.customer_rate_id || trip.price_cents === null || trip.customer_id !== this.ratesCustomerId()) return null;
+
+    return {
+      id: trip.customer_rate_id,
+      label: trip.customer_rate_label ?? 'Booked customer rate',
+      amount_cents: trip.price_cents,
+      currency: trip.currency,
+      notes: null,
+      zoned: false,
+      route_fuel: undefined,
+    };
+  });
+
+  protected readonly selectedCustomerRate = computed(() => {
+    const id = this.chosenCustomerRateId();
+    if (!id || id === DEFAULT_RATE) return null;
+
+    const saved = this.savedCustomerRate();
+    if (saved?.id === id) return saved;
+
+    const card = this.customerRates()?.card;
+    const rate = this.selectableCustomerRates().find((entry) => entry.id === id);
+    return card && rate ? { ...rate, currency: card.currency } : null;
+  });
+
+  protected readonly needsCustomerRate = computed(() => {
+    if (this.customerHasNoRates()) return !this.canPrice() || !this.customTyped();
+    if (!this.customerPricingOnly()) return false;
+    const quote = this.currentPreview();
+    return !quote?.customer_rate_id || quote.cents === null;
+  });
+  protected readonly showCompanyZone = computed(() =>
+    this.canViewPricing() && this.tripType() !== 'stock_transfer' && !this.customerHasNoRates()
+    && !this.customerPricingOnly() && !this.selectedCustomerRate(),
+  );
+
+  protected reloadCustomerRates(): void {
+    this.customerRatesVersion.update((version) => version + 1);
+  }
 
   protected readonly manuallyPriced = computed(() => !!this.trip()?.manually_priced);
 
@@ -953,7 +1192,13 @@ export class TripForm {
     initialValue: this.form.controls.custom_price.value,
   });
 
-  protected readonly customTyped = computed(() => String(this.typedPrice() ?? '').trim() !== '');
+  protected readonly customTyped = computed(() => !this.customerPricingOnly() && String(this.typedPrice() ?? '').trim() !== '');
+  protected readonly keepBookedCustomerPrice = computed(() => {
+    const trip = this.trip();
+    return !this.customerPricingEnabled() && !!trip?.customer_rate_id
+      && (trip.customer_id ?? '') === this.selectedCustomerId()
+      && this.tripType() !== 'stock_transfer' && !this.zoneId() && !this.customTyped();
+  });
 
   protected readonly currentPreview = computed(() => {
     const quote = this.preview();
@@ -984,14 +1229,29 @@ export class TripForm {
   protected readonly driverSalaryHint = computed(() => {
     if (!this.editing() && this.usingDesignatedDriver()) return 'Rate card skipped for the designated driver.';
 
-    return this.crewDefaults()?.driver_salary_cents != null ? this.rateCardHint : 'Leave blank to use the per-trip contract rate.';
+    const quote = this.editing() ? null : this.currentPreview();
+    const amount = quote?.crew_defaults?.driver_salary_cents;
+    return amount == null
+      ? 'Leave blank to use the per-trip contract rate.'
+      : `${this.fmtPesos(amount, quote?.currency)} driver rate from the card. ${this.rateCardHint}`;
+  });
+
+  protected readonly helperSalaryHint = computed(() => {
+    const quote = this.editing() ? null : this.currentPreview();
+    const amount = quote?.crew_defaults?.helper_salary_cents;
+    return amount == null
+      ? 'Split among assigned helpers. Leave blank to use their per-trip contract rates.'
+      : `${this.fmtPesos(amount, quote?.currency)} per helper from the card. ${this.rateCardHint}`;
   });
 
   protected ratePlaceholder(cents: number | null | undefined): string {
     return cents == null ? '0.00' : (cents / 100).toFixed(2);
   }
 
-  protected readonly pricePlaceholder = computed(() => this.ratePlaceholder(this.currentPreview()?.cents));
+  protected readonly pricePlaceholder = computed(() => {
+    const rate = this.selectedCustomerRate();
+    return this.ratePlaceholder(rate && !rate.zoned && !rate.route_fuel ? rate.amount_cents : this.currentPreview()?.cents);
+  });
 
   private readonly preview = signal<{ request: QuoteRequest; breakdown: QuoteBreakdown | null } | null>(null);
 
@@ -1073,7 +1333,7 @@ export class TripForm {
   });
   protected readonly sizeRateHint = computed(() => {
     const { size } = this.truckClass();
-    if (!this.vehicleId() || this.tripType() === 'stock_transfer') return null;
+    if (!this.vehicleId() || this.tripType() === 'stock_transfer' || this.customerPricingOnly() || this.selectedCustomerRate()) return null;
 
     const brackets = this.selectableZones().flatMap((zone) => zone.brackets ?? []);
     if (!brackets.length || brackets.some((bracket) => !bracket.truck_size_id || bracket.truck_size_id === size)) return null;
@@ -1093,10 +1353,16 @@ export class TripForm {
   }
 
   private readonly quoteRequest = computed<QuoteRequest | null>(() => {
-    if (!this.open() || !this.canViewPricing()) return null;
+    if (!this.open() || !this.canViewPricing() || this.customerHasNoRates() || this.keepBookedCustomerPrice()) return null;
 
     const truck = this.truckClass();
     const tripType = this.tripType();
+    const customerRate = this.selectedCustomerRate();
+    const customerPricing = this.customerPricingOnly();
+    const quotedRate = customerRate && (customerPricing || customerRate.zoned || customerRate.route_fuel) ? customerRate : null;
+    if (customerPricing && !this.customerRates()?.card?.rates.length) return null;
+    if (this.customerPricingMode() === 'location' && !this.selectedRateDestination()?.rates.some((rate) => rate.id === quotedRate?.id)) return null;
+
     const origin = this.origin();
     const destination = this.destination();
     const useRoadDistance = tripType !== 'stock_transfer' && this.previewDistance().estimate
@@ -1112,7 +1378,10 @@ export class TripForm {
       trip_type: tripType,
       truck_category_id: truck.category,
       truck_size_id: truck.size,
-      pricing_zone_id: tripType === 'stock_transfer' ? null : this.selectedPricingZoneId(),
+      pricing_zone_id: tripType === 'stock_transfer' || customerPricing || customerRate ? null : this.selectedPricingZoneId(),
+      ...(customerPricing || quotedRate || this.customerRates()?.card?.rates.length === 0
+        ? { customer_id: this.ratesCustomerId() } : {}),
+      ...(quotedRate ? { customer_rate_id: quotedRate.id } : {}),
     };
   });
 
@@ -1233,7 +1502,7 @@ export class TripForm {
     effect(() => {
       const control = this.form.controls.custom_price;
 
-      if (this.canPrice()) control.enable({ emitEvent: false });
+      if (this.canPrice() && !this.customerPricingOnly()) control.enable({ emitEvent: false });
       else control.disable({ emitEvent: false });
     });
     effect(() => this.form.get('origin')?.setValue(this.origin().place));
@@ -1244,6 +1513,14 @@ export class TripForm {
         const field = this.form.controls.zone_id;
         field.markAsDirty();
         field.setValue('');
+      }
+    });
+    effect(() => {
+      if (this.customerPricingMode() !== 'zone') return;
+
+      const id = this.chosenCustomerRateId();
+      if (id && !this.selectableCustomerRates().some((rate) => rate.id === id)) {
+        this.form.controls.customer_rate_id.setValue('');
       }
     });
 
@@ -1266,18 +1543,37 @@ export class TripForm {
         this.applyVehicleDriver();
       });
 
-    this.customersApi
-      .list({ per_page: 100 })
-      .pipe(catchError(() => of(null)))
-      .subscribe((res) => this.customers.set(res?.data ?? []));
+    allPages((query) => this.customersApi.list(query)).pipe(
+      catchError(() => of([])),
+      takeUntilDestroyed(),
+    ).subscribe((customers) => this.customers.set(customers));
 
     this.form.controls.customer_id.valueChanges
-      .pipe(takeUntilDestroyed())
+      .pipe(distinctUntilChanged(), takeUntilDestroyed())
       .subscribe((id) => {
+        if (!this.resetting && this.customerPricingEnabled()) {
+          const trip = this.trip();
+          this.rateDestinationId.set('');
+          this.form.controls.customer_rate_id.reset(trip?.customer_id === id ? trip.customer_rate_id ?? DEFAULT_RATE : '');
+          if (!trip) {
+            this.form.controls.zone_id.reset('');
+            this.form.controls.custom_price.reset('');
+          }
+        }
         for (const name of ['new_customer_name', 'new_customer_contact'] as const) {
           const control = this.form.controls[name];
           control.setValidators(id === NEW_CUSTOMER ? Validators.required : null);
           control.updateValueAndValidity({ emitEvent: false });
+        }
+      });
+
+    this.form.controls.customer_rate_id.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe((id) => {
+        const price = this.form.controls.custom_price;
+        if (!this.resetting && id && this.form.controls.customer_rate_id.dirty && this.canPrice() && price.value !== '') {
+          price.markAsDirty();
+          price.setValue('');
         }
       });
 
@@ -1397,6 +1693,7 @@ export class TripForm {
       allowance: this.pesos(t?.allowance_cents),
       toll: this.pesos(t?.toll_cents),
       customer_id: t?.customer_id ?? '',
+      customer_rate_id: t ? t.customer_rate_id ?? DEFAULT_RATE : '',
       new_customer_name: '',
       new_customer_contact: '',
       new_customer_address: '',
@@ -1417,6 +1714,7 @@ export class TripForm {
     this.applyVehicleDriver();
 
     this.helpers.set(t?.helper_ids ?? []);
+    this.rateDestinationId.set('');
     this.preview.set(null);
     this.failure.set(null);
 
@@ -1652,7 +1950,7 @@ export class TripForm {
 
   protected submit(): void {
     this.categorySubmitted.set(true);
-    if (this.form.invalid || (this.requiresCargoCategory() && !this.hasCargoCategory())) {
+    if (this.form.invalid || this.needsCustomerRate() || (this.requiresCargoCategory() && !this.hasCargoCategory())) {
       this.form.markAllAsTouched();
       return;
     }
@@ -1660,6 +1958,11 @@ export class TripForm {
     this.saving.set(true);
     const raw = this.form.getRawValue();
     const existing = this.trip();
+    const customerRate = this.selectedCustomerRate();
+    const price = this.customerPricingOnly() ? {} : this.pricePayload(raw.custom_price);
+    const zoneId = this.selectedPricingZoneId();
+    const replaceBookedCustomerRate = !this.customerPricingEnabled() && !!existing?.customer_rate_id
+      && this.form.controls.zone_id.dirty && zoneId !== null;
 
     const origin = this.origin();
     const destination = this.destination();
@@ -1709,9 +2012,12 @@ export class TripForm {
       ...(this.form.controls.fuel_price.dirty
         ? { projected_fuel_price_cents: raw.fuel_price === null ? null : Math.round(raw.fuel_price * 100) } : {}),
       ...(this.form.controls.fuel_efficiency.dirty ? { projected_km_per_litre: raw.fuel_efficiency } : {}),
-      ...this.pricePayload(raw.custom_price),
-      ...(raw.trip_type !== 'stock_transfer' && this.form.controls.zone_id.dirty
-        ? { pricing_zone_id: this.selectedPricingZoneId() } : {}),
+      ...(!customerRate || price.price_cents != null ? price : {}),
+      ...(price.price_cents == null && raw.trip_type !== 'stock_transfer'
+        && (replaceBookedCustomerRate || this.customerPricingOnly() || this.form.controls.customer_rate_id.dirty)
+        ? { customer_rate_id: this.customerPricingOnly() ? this.currentPreview()?.customer_rate_id : customerRate?.id ?? null } : {}),
+      ...(!customerRate && !this.customerPricingOnly() && raw.trip_type !== 'stock_transfer' && this.form.controls.zone_id.dirty
+        ? { pricing_zone_id: zoneId } : {}),
       ...this.salaryPayload(),
       ...(!existing || this.form.controls.allowance.dirty ? { allowance_cents: this.cents(raw.allowance) } : {}),
       toll_cents: this.cents(raw.toll),
@@ -1739,7 +2045,7 @@ export class TripForm {
       error: (error: HttpErrorResponse) => {
         this.saving.set(false);
         this.failure.set(
-          error.error?.errors?.pre_trip_odometer_km?.[0] ?? error.error?.message
+          error.error?.errors?.customer_rate_id?.[0] ?? error.error?.errors?.pre_trip_odometer_km?.[0] ?? error.error?.message
             ?? `The server refused that request (${error.status}).`,
         );
       },

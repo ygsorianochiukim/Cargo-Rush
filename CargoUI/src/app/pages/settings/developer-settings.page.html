@@ -14,7 +14,10 @@
               @case ('loans-and-advances') { <app-payroll-deduction-settings /> }
               @case ('cutoffs-and-benefits') { <app-benefits /> }
               @case ('billing-and-pricing') {
-                @if (pricing()) { <app-quote-settings /> }
+                @if (pricing()) {
+                  <app-quote-settings />
+                  <app-published-pricing-settings />
+                }
                 @if (developer()) { <app-invoice-email-settings /> }
               }
               @case ('fleet-and-operations') {

@@ -25,6 +25,9 @@ use App\Domain\Dashboard\Controllers\CashFlowBankAccountController;
 use App\Domain\Dashboard\Controllers\DashboardController;
 use App\Domain\Dashboard\Controllers\ShareholderCashReportController;
 use App\Domain\Dashboard\Controllers\ShareholderDashboardController;
+use App\Domain\Dashboard\Controllers\ShareholderDocumentController;
+use App\Domain\Dashboard\Controllers\ShareholderResolutionController;
+use App\Domain\Dashboard\Controllers\ShareholderResolutionDiscordController;
 use App\Domain\Dashboard\Controllers\SharePurchaseController;
 use App\Domain\Delivery\Controllers\DeliveryController;
 use App\Domain\DeveloperTicket\Controllers\DeveloperTicketController;
@@ -38,6 +41,8 @@ use App\Domain\Finance\Controllers\DiscordExpenseReceiptController;
 use App\Domain\Finance\Controllers\ExpenseController;
 use App\Domain\Finance\Controllers\FinanceController;
 use App\Domain\Finance\Controllers\OwnerPayablesController;
+use App\Domain\Trucker\Controllers\OwnerLoginController;
+use App\Domain\Trucker\Controllers\OwnerPortalController;
 use App\Domain\Finance\Controllers\PayablesController;
 use App\Domain\Finance\Controllers\ScheduledExpenseController;
 use App\Domain\Fuel\Controllers\FuelController;
@@ -80,7 +85,10 @@ use App\Domain\Payroll\Controllers\PayrollCutoffRequestController;
 use App\Domain\Payroll\Controllers\PayrollDeductionSettingsController;
 use App\Domain\Payroll\Controllers\PayrollDiscordAlertController;
 use App\Domain\Payroll\Controllers\StoreCreditController;
+use App\Domain\Pricing\Controllers\CustomerRateController;
 use App\Domain\Pricing\Controllers\PricingController;
+use App\Domain\Pricing\Controllers\PublishedPricingController;
+use App\Domain\Pricing\Controllers\QuotationResolutionController;
 use App\Domain\Printing\Controllers\PrintableController;
 use App\Domain\Supplier\Controllers\SupplierCategoryController;
 use App\Domain\Supplier\Controllers\SupplierController;
@@ -89,6 +97,7 @@ use App\Domain\Tenancy\Controllers\CompanyController;
 use App\Domain\Tenancy\Controllers\RegistrationController;
 use App\Domain\Trip\Controllers\DeliveryStoreController;
 use App\Domain\Trip\Controllers\DriverTripController;
+use App\Domain\Trip\Controllers\MobileDeliveryStoreController;
 use App\Domain\Trip\Controllers\TripCategoryController;
 use App\Domain\Trip\Controllers\TripController;
 use App\Domain\Trucker\Controllers\CrewController;
@@ -244,6 +253,10 @@ Route::prefix('v1')->group(function (): void {
         ->middleware('throttle:login')
         ->name('driver-login');
 
+    Route::post('owners/login', OwnerLoginController::class)
+        ->middleware('throttle:login')
+        ->name('owners.login');
+
     /**
      * Getting back in.
      *
@@ -305,8 +318,14 @@ Route::prefix('v1')->group(function (): void {
 
         // The two endpoints that make the shell data-driven (section 7.2, 7.3).
         Route::get('me', MeController::class);
-        Route::get('owners/me/statement', [OwnerPayablesController::class, 'myStatement'])->middleware('permission:partner.view');
-        Route::get('owners/me/statement.pdf', [OwnerPayablesController::class, 'myStatementPdf'])->middleware('permission:partner.view');
+        Route::prefix('owners/me')->middleware('permission:partner.view')->group(function (): void {
+            Route::get('statement', [OwnerPayablesController::class, 'myStatement']);
+            Route::get('statement.pdf', [OwnerPayablesController::class, 'myStatementPdf']);
+            Route::get('trips', [OwnerPortalController::class, 'trips']);
+            Route::get('gps', [OwnerPortalController::class, 'gps']);
+            Route::get('push-device', [OwnerPortalController::class, 'pushDevice']);
+            Route::put('push-device', [OwnerPortalController::class, 'savePushDevice'])->middleware('throttle:20,1,owner-push-device');
+        });
         Route::post('me/employee-link', [EmployeeController::class, 'linkOwnAdministratorLogin'])
             ->middleware('permission:hr.manage');
         Route::get('me/driver-pay', DriverPayController::class);
@@ -331,6 +350,23 @@ Route::prefix('v1')->group(function (): void {
 
         Route::get('shareholders/dashboard', [ShareholderDashboardController::class, 'show'])
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
+        Route::prefix('shareholders/documents')->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS)->group(function (): void {
+            Route::get('/', [ShareholderDocumentController::class, 'index']);
+            Route::get('{id}', [ShareholderDocumentController::class, 'view'])->whereUlid('id');
+            Route::post('download', [ShareholderDocumentController::class, 'downloadSelected']);
+            Route::post('/', [ShareholderDocumentController::class, 'store'])
+                ->middleware('permission:'.Permission::SHAREHOLDER_DOCUMENT_UPLOAD);
+            Route::patch('{id}', [ShareholderDocumentController::class, 'update'])->whereUlid('id')
+                ->middleware('permission:'.Permission::SHAREHOLDER_DOCUMENT_UPLOAD);
+        });
+        Route::prefix('shareholders/resolutions')->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS)
+            ->controller(ShareholderResolutionController::class)->group(function (): void {
+                Route::get('/', 'index');
+                Route::post('memos', 'submitMemo')->middleware('throttle:30,1');
+                Route::post('notices', 'publishNotice')->middleware('throttle:30,1');
+                Route::post('notices/{id}/publish', 'publishDraft')->whereUlid('id')->middleware('throttle:30,1');
+                Route::patch('notices/{id}', 'editNotice')->whereUlid('id')->middleware('throttle:30,1');
+            });
         Route::get('shareholders/quarterly-summary', [ShareholderDashboardController::class, 'showQuarterlySummary'])
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::get('shareholders/financial-activity', [ShareholderDashboardController::class, 'showActivity'])
@@ -404,6 +440,13 @@ Route::prefix('v1')->group(function (): void {
         Route::get('trip-categories/catalog', [TripCategoryController::class, 'catalog'])->middleware('permission:company.manage');
         Route::patch('trip-categories/archive', [TripCategoryController::class, 'setArchived'])->middleware('permission:company.manage');
         Route::get('delivery-stores', [DeliveryStoreController::class, 'index'])->middleware('permission:trips.view');
+        Route::prefix('mobile/delivery-stores')->middleware('can:manage-delivery-stores-on-mobile')->group(function (): void {
+            Route::get('/', [MobileDeliveryStoreController::class, 'index']);
+            Route::post('/', [MobileDeliveryStoreController::class, 'store']);
+            Route::patch('{store}/location', [MobileDeliveryStoreController::class, 'updateLocation']);
+            Route::get('{store}/photo', [MobileDeliveryStoreController::class, 'photo']);
+            Route::post('{store}/photo', [MobileDeliveryStoreController::class, 'attachPhoto']);
+        });
         Route::get('trips/{trip}', [TripController::class, 'show'])->middleware('permission:trips.view');
         // The Official Trip Ticket and the dispatch checklist, filled in for printing.
         Route::get('trips/{trip}/ticket', [TripController::class, 'ticket'])->middleware('permission:trips.view');
@@ -811,6 +854,9 @@ Route::prefix('v1')->group(function (): void {
                 Route::middleware('permission:finance.view')->group(function (): void {
                     Route::get('/', [BudgetRequisitionController::class, 'index']);
                     Route::post('/', [BudgetRequisitionController::class, 'store']);
+                    Route::post('{requisition}/reapply', [BudgetRequisitionController::class, 'reapply'])->whereUlid('requisition');
+                    Route::post('{requisition}/disburse', [BudgetRequisitionController::class, 'disburse'])->whereUlid('requisition');
+                    Route::post('{requisition}/cancel-disbursement', [BudgetRequisitionController::class, 'cancelDisbursement'])->whereUlid('requisition');
                 });
                 Route::middleware('permission:'.Permission::BUDGET_APPROVE)->group(function (): void {
                     Route::get('approvals', [BudgetRequisitionController::class, 'approvals']);
@@ -1159,10 +1205,28 @@ Route::prefix('v1')->group(function (): void {
         // Declared before the resource so `pricing/zones/quote` and
         // `pricing/zones/diesel` are never read as a zone id.
         Route::prefix('pricing')->group(function (): void {
+            Route::get('customers', [CustomerRateController::class, 'customers'])->middleware('permission:pricing.view');
+            Route::put('customers/{customer}/fuel-preference', [CustomerRateController::class, 'saveFuelPreference'])
+                ->middleware('permission:pricing.manage');
+            Route::prefix('customers/{customer}/rates')->group(function (): void {
+                Route::get('/', [CustomerRateController::class, 'index'])->middleware('permission:pricing.view,pricing.manage,trips.manage');
+                Route::middleware('permission:pricing.manage')->group(function (): void {
+                    Route::post('/', [CustomerRateController::class, 'store']);
+                    Route::post('copy-bands', [CustomerRateController::class, 'copyBands']);
+                    Route::post('{rate}/publish', [CustomerRateController::class, 'publishDraft']);
+                    Route::put('{rate}', [CustomerRateController::class, 'update']);
+                    Route::delete('{rate}', [CustomerRateController::class, 'destroy']);
+                });
+            });
             // Quoting is a read of the card, not a change to it — the desk
             // needs it to answer a customer on the phone.
             Route::post('quote', [PricingController::class, 'quote'])->middleware('permission:pricing.view,trips.manage');
             Route::post('quote-route', [PricingController::class, 'quoteRoute'])->middleware('permission:pricing.view,trips.manage');
+            Route::get('published', [PublishedPricingController::class, 'show'])->middleware('permission:pricing.view,pricing.manage,trips.manage');
+            Route::get('published/settings', [PublishedPricingController::class, 'settings'])->middleware('permission:pricing.manage');
+            Route::put('published/settings', [PublishedPricingController::class, 'saveSettings'])->middleware('permission:pricing.manage');
+            Route::get('quotation-resolutions', [QuotationResolutionController::class, 'index'])->middleware('permission:pricing.view,pricing.manage');
+            Route::post('quotation-resolutions', [QuotationResolutionController::class, 'store'])->middleware('permission:pricing.manage');
             Route::get('quote-settings', [PricingController::class, 'quoteSettings'])->middleware('permission:pricing.manage');
             Route::put('quote-settings', [PricingController::class, 'saveQuoteSettings'])->middleware('permission:pricing.manage');
             Route::get('diesel', [PricingController::class, 'diesel'])->middleware('permission:pricing.view');
@@ -1450,6 +1514,10 @@ Route::prefix('v1')->group(function (): void {
         });
 
         Route::prefix('assistant')->group(function (): void {
+            Route::prefix('shareholder-resolutions')->controller(ShareholderResolutionDiscordController::class)->group(function (): void {
+                Route::get('/', 'index');
+                Route::post('{id}/delivered', 'delivered')->whereUlid('id')->name('assistant.shareholder-resolutions.delivered');
+            });
             Route::prefix('budget-approvals')->controller(BudgetDiscordController::class)->group(function (): void {
                 Route::get('/', 'index');
                 Route::post('link', 'link')->middleware('throttle:30,1')->name('assistant.budget.link');

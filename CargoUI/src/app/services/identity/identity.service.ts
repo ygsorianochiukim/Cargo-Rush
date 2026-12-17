@@ -25,6 +25,7 @@ export class IdentityService {
   private readonly navSignal = signal<NavItem[] | null>(null);
 
   readonly me = this.meSignal.asReadonly();
+  readonly customerPricingEnabled = computed(() => this.me()?.customer_pricing_enabled === true);
 
   private inFlight: Observable<Me> | null = null;
   readonly navigation = this.navSignal.asReadonly();
