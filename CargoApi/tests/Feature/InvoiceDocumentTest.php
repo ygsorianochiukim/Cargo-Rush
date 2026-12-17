@@ -176,9 +176,22 @@ describe('the delivery invoice', function (): void {
     it('charges VAT on the grouped invoice subtotal and keeps pending trip charges at the quoted rate', function (): void {
         $first = ($this->haul)(['price_cents' => 1004]);
         $second = ($this->haul)(['price_cents' => 1004]);
-        $invoices = Invoice::query()->whereIn('trip_id', [$first, $second])->orderBy('id')->get();
-        expect($invoices->sum('amount_cents'))->toBe(2008)
+        $this->customer->update(['vat_treatment' => 'exempt']);
+        $exempt = ($this->haul)(['price_cents' => 1004]);
+        $this->customer->update(['vat_treatment' => 'vatable']);
+
+        $invoices = Invoice::query()->whereIn('trip_id', [$first, $second, $exempt])->orderBy('id')->get();
+        expect($invoices->sum('amount_cents'))->toBe(3012)
             ->and($invoices->sum('vat_cents'))->toBe(0);
+
+        $preview = app(BillingSheet::class)->data($invoices)['sections']->sole();
+        expect($preview['rows']->first()['pending'])->toBeTrue()
+            ->and($preview['subtotal_cents'])->toBe(3012)
+            ->and($preview['vat_cents'])->toBe(241)
+            ->and($preview['total_cents'])->toBe(3253)
+            ->and($preview['deduction_cents'])->toBe(60)
+            ->and($preview['due_cents'])->toBe(3193)
+            ->and($invoices->fresh()->sum('vat_cents'))->toBe(0);
 
         $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', [
             'invoice_ids' => $invoices->modelKeys(), 'action' => 'billed',
@@ -186,13 +199,14 @@ describe('the delivery invoice', function (): void {
 
         $billed = $invoices->fresh();
         expect($billed->pluck('billing_number')->unique())->toHaveCount(1)
+            ->and($billed->firstWhere('trip_id', $exempt)->vat_cents)->toBe(0)
             ->and($billed->sum('vat_cents'))->toBe(241)
-            ->and($billed->sum('amount_cents'))->toBe(2249);
+            ->and($billed->sum('amount_cents'))->toBe(3253);
 
         $sheet = app(BillingSheet::class)->data($billed)['sections']->sole();
-        expect($sheet['subtotal_cents'])->toBe(2008)
+        expect($sheet['subtotal_cents'])->toBe(3012)
             ->and($sheet['vat_cents'])->toBe(241)
-            ->and($sheet['total_cents'])->toBe(2249);
+            ->and($sheet['total_cents'])->toBe(3253);
 
         $this->artisan('cargo:invoices-requote')->assertSuccessful();
         expect($billed->fresh()->sum('vat_cents'))->toBe(241);
