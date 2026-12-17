@@ -38,6 +38,7 @@ class PaymentController extends ApiController
             $request->payload(),
             $request->allocations(),
             $request->user()?->getAuthIdentifier(),
+            $request->validated('funding_source'),
         );
 
         return $this->item(new PaymentResource($payment->load('allocations.invoice')), status: 201);

@@ -252,6 +252,7 @@ class OwnerPayablesService
         ?CarbonInterface $occurredOn = null,
         string $method = WalletService::DEFAULT_METHOD,
         bool $cleared = false,
+        ?string $fundingSource = null,
     ): WalletEntry {
         $calendar = $this->calendar();
         $period = $calendar->matching($start, $end);
@@ -290,6 +291,7 @@ class OwnerPayablesService
             occurredOn: $occurredOn,
             method: $method,
             cleared: $cleared,
+            fundingSource: $fundingSource,
         );
     }
 

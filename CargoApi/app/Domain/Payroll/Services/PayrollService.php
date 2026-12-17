@@ -8,6 +8,7 @@ use App\Domain\Accounting\DTO\JournalEntryData;
 use App\Domain\Accounting\Models\Account;
 use App\Domain\Accounting\Models\JournalEntry;
 use App\Domain\Accounting\Services\JournalService;
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
@@ -52,6 +53,7 @@ class PayrollService
         private readonly NotificationService $notifications,
         private readonly Tenant $tenant,
         private readonly HiredOutCrew $hiredOut,
+        private readonly CashFlowFunds $funds,
     ) {}
 
     /** @param array<string, mixed> $filters */
@@ -863,9 +865,9 @@ class PayrollService
         return $this->find($run->getKey());
     }
 
-    public function markPaid(PayRun $run, ?User $author = null): PayRun
+    public function markPaid(PayRun $run, ?User $author = null, ?string $fundingSource = null): PayRun
     {
-        return DB::transaction(function () use ($run, $author): PayRun {
+        return DB::transaction(function () use ($run, $author, $fundingSource): PayRun {
             $run = PayRun::query()->lockForUpdate()->findOrFail($run->getKey());
 
             abort_unless(
@@ -895,6 +897,8 @@ class PayrollService
                 'paid_at' => now(),
                 'journal_entry_id' => $entry?->getKey(),
             ])->save();
+
+            $this->funds->payFrom($run->company_id, 'payroll_payment', $run->id, $fundingSource, $run->netCents(), $author?->id);
 
             return $this->find($run->getKey());
         });
@@ -1049,18 +1053,18 @@ class PayrollService
         });
     }
 
-    public function remit(PayRun $run, string $on, ?string $reference = null, ?User $author = null): PayRun
+    public function remit(PayRun $run, string $on, ?string $reference = null, ?User $author = null, ?string $fundingSource = null): PayRun
     {
-        abort_unless($run->isPaid(), 422, "Mark {$run->reference} paid before recording what was sent to the agencies.");
-        abort_if($run->isRemitted(), 422, sprintf(
-            '%s was already recorded as remitted on %s.',
-            $run->reference,
-            $run->remitted_on?->format('M j, Y'),
-        ));
+        return DB::transaction(function () use ($run, $on, $reference, $author, $fundingSource): PayRun {
+            $run = PayRun::query()->lockForUpdate()->findOrFail($run->getKey());
+            abort_unless($run->isPaid(), 422, "Mark {$run->reference} paid before recording what was sent to the agencies.");
+            abort_if($run->isRemitted(), 422, sprintf(
+                '%s was already recorded as remitted on %s.',
+                $run->reference,
+                $run->remitted_on?->format('M j, Y'),
+            ));
 
-        $run->load('lines.components');
-
-        return DB::transaction(function () use ($run, $on, $reference, $author): PayRun {
+            $run->load('lines.components');
             $number = PayRun::nextRemittanceNo((int) substr($on, 0, 4));
             $entry = $this->postRemittance($run, $on, $number, $reference, $author);
 
@@ -1070,6 +1074,8 @@ class PayrollService
                 'remittance_reference' => $reference,
                 'remittance_entry_id' => $entry?->getKey(),
             ])->save();
+
+            $this->funds->payFrom($run->company_id, 'payroll_remittance', $run->id, $fundingSource, $run->owedToAgenciesCents(), $author?->id);
 
             return $this->find($run->getKey());
         });

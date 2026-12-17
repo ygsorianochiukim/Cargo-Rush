@@ -102,11 +102,12 @@
       </form>
       <section class="mt-4 grid gap-2 border-t border-cr-line pt-4" aria-labelledby="cash-flow-edit-heading"
         [hidden]="accessTab() !== 'general'">
-        <h3 id="cash-flow-edit-heading" class="text-sm font-semibold">Primary Cash Flow bank account and balance</h3>
+        <h3 id="cash-flow-edit-heading" class="text-sm font-semibold">Cash Flow account and balances</h3>
+        <p class="cr-meta">Allows one update to the linked account and balances.</p>
         @if (account.access.cash_flow_account_link) {
           <p class="cr-meta">Editing is enabled for one save.</p>
         } @else if (account.access.shareholders) {
-          <p class="cr-meta">Editing is locked. Enable one save of the bank account or balance.</p>
+          <p class="cr-meta">Editing is locked. Enable one save of the account or balances.</p>
         } @else {
           <p class="cr-meta">Shareholders access is required to enable editing.</p>
         }

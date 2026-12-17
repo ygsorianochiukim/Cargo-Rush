@@ -19,7 +19,10 @@ function fixture(publicChannel = false) {
   const edit = vi.fn().mockResolvedValue(undefined);
   const acknowledge = vi.fn().mockResolvedValue(undefined);
   const cargo = {
-    budgetApprovals: async () => ({ data: [pending, { ...pending, id: "decided", status: "declined", message_id: "old-card", reviewer_name: "CEO" }] }),
+    budgetApprovals: async () => ({ data: [
+      { ...pending, transfer_destination: "checking" },
+      { ...pending, id: "decided", status: "declined", message_id: "old-card", reviewer_name: "CEO" },
+    ] }),
     budgetApprovalAction: acknowledge,
   } as unknown as CargoClient;
   const client = { channels: { fetch: async () => ({
@@ -33,6 +36,9 @@ it("posts budget decisions as buttons and closes cards decided in Cargo Rush", a
   const { send, edit, acknowledge, cargo, client } = fixture();
   await deliverBudgetApprovals(client, cargo, settings);
   const posted = send.mock.calls[0]?.[0];
+  expect(posted.embeds[0].toJSON()).toMatchObject({
+    title: "Fund transfer · Fuel", fields: expect.arrayContaining([{ name: "Transfer", value: "Savings → Checking" }]),
+  });
   expect(posted.components[0].toJSON().components.map((button: { label: string }) => button.label))
     .toEqual(["Approve", "Decline", "Link Cargo Rush"]);
   expect(posted.allowedMentions).toEqual({ parse: [] });

@@ -1085,9 +1085,10 @@ export class TripForm {
     const customerId = this.ratesCustomerId();
     return !!customerId && customerId !== this.trip()?.customer_id && this.customerRates()?.card?.rates.length !== 0;
   });
-  protected readonly customerHasNoRates = computed(() =>
-    !this.editing() && !!this.ratesCustomerId() && this.customerRates()?.card?.rates.length === 0,
-  );
+  protected readonly customerHasNoRates = computed(() => {
+    const card = this.customerRates()?.card;
+    return !this.editing() && card?.rates.length === 0 && !card.uses_company_zones;
+  });
   protected readonly customerPricingMode = computed(() => {
     if (this.editing()) return 'standard';
 

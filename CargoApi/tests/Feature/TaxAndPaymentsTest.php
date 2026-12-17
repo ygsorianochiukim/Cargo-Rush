@@ -109,6 +109,9 @@ describe('withholding tax', function (): void {
             ->assertJsonPath('data.paid_cents', 1_100_000);
 
         expect(Payment::firstOrFail()->amount_cents)->toBe(1_100_000);
+        $this->assertDatabaseHas('company_cash_flow_accounts', [
+            'company_id' => $this->company->id, 'payment_source_id' => null, 'savings_balance_cents' => 1_100_000,
+        ]);
     });
 });
 
@@ -170,6 +173,9 @@ describe('payments', function (): void {
                 ->assertOk()
                 ->assertJsonPath('data.status', 'paid');
         }
+        $this->assertDatabaseHas('company_cash_flow_accounts', [
+            'company_id' => $this->company->id, 'savings_balance_cents' => 2_240_000,
+        ]);
     });
 
     it('accepts a payment with nothing allocated yet', function (): void {
@@ -232,6 +238,9 @@ describe('payments', function (): void {
             ->assertJsonPath('data.status', 'paid');
 
         $this->actingAs($this->admin)->deleteJson("/api/v1/payments/$paymentId")->assertNoContent();
+        $this->assertDatabaseHas('company_cash_flow_accounts', [
+            'company_id' => $this->company->id, 'savings_balance_cents' => 0,
+        ]);
 
         $this->actingAs($this->admin)->getJson("/api/v1/billing/$id")
             ->assertOk()

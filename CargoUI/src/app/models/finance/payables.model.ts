@@ -1,3 +1,5 @@
+import { CashFlowSource } from './cash-flow-source.model';
+
 export interface Payables {
   total_cents: number;
 
@@ -222,6 +224,7 @@ export interface OwnerStatement {
 }
 
 export interface OwnerCutoffSettlePayload {
+  funding_source?: CashFlowSource;
   start: string;
   end: string;
   method?: string;

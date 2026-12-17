@@ -8,6 +8,8 @@ use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\Payment;
 use App\Domain\Billing\Models\PaymentAllocation;
 use App\Domain\Billing\Support\BillingCutoff;
+use App\Domain\Dashboard\Services\CashFlowFunds;
+use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Tenancy\Support\RateBook;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +17,7 @@ use Illuminate\Validation\ValidationException;
 
 class PaymentService
 {
-    public function __construct(private readonly RateBook $rates) {}
+    public function __construct(private readonly RateBook $rates, private readonly CashFlowFunds $funds) {}
 
     /**
      * @param  array<string, mixed>  $attributes
@@ -23,21 +25,38 @@ class PaymentService
      *
      * @throws ValidationException
      */
-    public function record(array $attributes, array $allocations, ?int $userId = null): Payment
+    public function record(array $attributes, array $allocations, ?int $userId = null, ?string $fundingSource = null): Payment
     {
-        return DB::transaction(function () use ($attributes, $allocations, $userId): Payment {
+        return DB::transaction(function () use ($attributes, $allocations, $userId, $fundingSource): Payment {
             $payment = Payment::create([...$attributes, 'recorded_by' => $userId]);
 
             foreach ($allocations as $allocation) {
+                $invoice = Invoice::findOrFail($allocation['invoice_id']);
+                if ($fundingSource !== null && ($invoice->direction !== InvoiceDirection::Payable || strtoupper($invoice->currency) !== 'PHP')) {
+                    throw ValidationException::withMessages(['funding_source' => 'Cash Flow accounts can pay supplier bills in PHP.']);
+                }
                 $this->allocate(
                     $payment,
-                    Invoice::findOrFail($allocation['invoice_id']),
+                    $invoice,
                     (int) $allocation['amount_cents'],
                 );
             }
 
-            return $payment->refresh();
-        });
+            $payment->refresh();
+            if ($fundingSource !== null) {
+                if ($payment->direction !== InvoiceDirection::Payable || strtoupper($payment->currency) !== 'PHP') {
+                    throw ValidationException::withMessages(['funding_source' => 'Cash Flow accounts can pay supplier bills in PHP.']);
+                }
+                $this->funds->payFrom($payment->company_id, 'supplier_payment', $payment->id, $fundingSource, $payment->amount_cents, $userId);
+            }
+            if ($payment->direction === InvoiceDirection::Receivable && strtoupper($payment->currency) === 'PHP') {
+                $this->funds->post($payment->company_id, 'billing_receipt', $payment->id, [
+                    'savings_balance_cents' => $payment->amount_cents,
+                ], $userId);
+            }
+
+            return $payment;
+        }, 3);
     }
 
     /** @throws ValidationException */
@@ -55,7 +74,7 @@ class PaymentService
             }
 
             return $this->recordFor($invoice, $balance, $attributes, $userId);
-        });
+        }, 3);
     }
 
     /** @param array<string, mixed> $attributes */
@@ -170,6 +189,7 @@ class PaymentService
     public function delete(Payment $payment): void
     {
         DB::transaction(function () use ($payment): void {
+            $payment = $this->lock($payment);
             $invoices = $payment->invoices()->get();
 
             $payment->allocations()->delete();
@@ -178,7 +198,12 @@ class PaymentService
             foreach ($invoices as $invoice) {
                 $this->refreshInvoice($invoice->fresh());
             }
-        });
+
+            $this->funds->reverse($payment->company_id, 'billing_receipt', $payment->id, null);
+            if ($payment->direction === InvoiceDirection::Payable) {
+                $this->funds->reverse($payment->company_id, 'supplier_payment', $payment->id, null);
+            }
+        }, 3);
     }
 
     public function refreshInvoice(Invoice $invoice): Invoice

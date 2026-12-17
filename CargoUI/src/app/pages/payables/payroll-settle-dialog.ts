@@ -10,15 +10,17 @@ import {
 } from '@angular/core';
 
 import { PayableLine } from '../../models/finance/payables.model';
+import { CashFlowSource } from '../../models/finance/cash-flow-source.model';
 import { PayrollService } from '../../services/hr/payroll.service';
 import { fmt } from '../../shared/format';
 import { Field } from '../../shared/field';
+import { CashFlowSourceField } from '../../shared/cash-flow-source-field';
 import { Modal } from '../../shared/modal';
 
 @Component({
   selector: 'app-payroll-settle-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Field, Modal],
+  imports: [Field, Modal, CashFlowSourceField],
   template: `
     <app-modal
       [open]="true"
@@ -79,6 +81,7 @@ import { Modal } from '../../shared/modal';
         </p>
       }
 
+      <app-cash-flow-source-field class="mt-4 block" [(source)]="fundingSource" [disabled]="busy()" />
       @if (failure(); as message) {
         <p role="alert" class="mt-3 text-[12px] font-medium text-cr-red">{{ message }}</p>
       }
@@ -95,7 +98,7 @@ import { Modal } from '../../shared/modal';
         <button
           type="button"
           class="h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
-          [disabled]="busy() || (remittance() && !on())"
+          [disabled]="busy() || !fundingSource() || (remittance() && !on())"
           (click)="confirm()"
         >
           {{ busy() ? 'Saving…' : remittance() ? 'Mark as remitted' : 'Mark as paid' }}
@@ -118,6 +121,7 @@ export class PayrollSettleDialog {
   protected readonly reference = signal('');
   protected readonly busy = signal(false);
   protected readonly failure = signal<string | null>(null);
+  protected readonly fundingSource = signal<CashFlowSource | ''>('');
 
   protected readonly remittance = computed(() => this.line().id.endsWith(':statutory'));
   private readonly runId = computed(() => this.line().id.split(':')[0]);
@@ -149,6 +153,9 @@ export class PayrollSettleDialog {
   }
 
   protected confirm(): void {
+    const source = this.fundingSource();
+    if (!source || this.busy()) return;
+
     this.busy.set(true);
     this.failure.set(null);
 
@@ -156,8 +163,9 @@ export class PayrollSettleDialog {
       ? this.payroll.remit(this.runId(), {
           remitted_on: this.on(),
           reference: this.reference().trim() || null,
+          funding_source: source,
         })
-      : this.payroll.pay(this.runId());
+      : this.payroll.pay(this.runId(), source);
 
     request.subscribe({
       next: () => {

@@ -15,6 +15,7 @@ const request = z.object({
   title: z.string(),
   purpose: z.string(),
   amount_cents: z.number(),
+  transfer_destination: z.enum(["checking", "cash_on_hand"]).nullish(),
   needed_on: z.string().nullable(),
   requester_name: z.string().nullable(),
   reviewer_name: z.string().nullable(),
@@ -29,8 +30,9 @@ const decisions = /^budget-approval:([0-9a-hjkmnp-tv-z]{26}):(approved|declined)
 function card(row: z.infer<typeof request>) {
   const status = { pending: "Pending", approved: "Approved", declined: "Declined" }[row.status];
   const colors = { pending: 0xe0a32e, approved: 0x17854b, declined: 0xb42318 };
+  const destination = row.transfer_destination;
   const embed = new EmbedBuilder()
-    .setTitle("Budget request · " + escapeMarkdown(row.title).slice(0, 235))
+    .setTitle((destination ? "Fund transfer · " : "Budget request · ") + escapeMarkdown(row.title).slice(0, 235))
     .setDescription(escapeMarkdown(row.purpose).slice(0, 4096))
     .setColor(colors[row.status])
     .addFields(
@@ -40,6 +42,7 @@ function card(row: z.infer<typeof request>) {
       { name: "Requested by", value: escapeMarkdown(row.requester_name ?? "Former user").slice(0, 1024) },
     )
     .setFooter({ text: row.id });
+  if (destination) embed.addFields({ name: "Transfer", value: `Savings → ${destination === "checking" ? "Checking" : "Cash on hand"}` });
   if (row.reviewer_name) embed.addFields({ name: "Decided by", value: escapeMarkdown(row.reviewer_name).slice(0, 1024) });
 
   const components = row.status === "pending" ? [new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -118,7 +121,7 @@ export async function reviewBudgetRequest(interaction: Interaction, cargo: Cargo
       ...identity, discord_user_id: interaction.user.id, status,
     })));
   } catch (error) {
-    await interaction.editReply(error instanceof CargoApiError && [403, 409].includes(error.status)
+    await interaction.editReply(error instanceof CargoApiError && [403, 409, 422].includes(error.status)
       ? error.apiMessage ?? "You cannot decide this budget request."
       : error instanceof CargoApiError && error.status === 404
         ? "This budget card is unavailable. Check Budget Approvals in Cargo Rush."
@@ -126,7 +129,8 @@ export async function reviewBudgetRequest(interaction: Interaction, cargo: Cargo
     return;
   }
 
-  await interaction.editReply(row.status === "approved" ? "Budget request approved." : "Budget request declined.");
+  const requestType = row.transfer_destination ? "Fund transfer" : "Budget request";
+  await interaction.editReply(`${requestType} ${row.status}.`);
   await interaction.message.edit(card(row))
     .then(() => cargo.budgetApprovalAction(`${id}/resolved`, identity))
     .catch(() => undefined); // The next sync will update the card after a temporary failure.

@@ -13,6 +13,7 @@ import {
 } from '../../models/expense/expense.model';
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 import { DateRange, ExpenseOverview } from '../../models/finance/finance.model';
+import { CashFlowSource } from '../../models/finance/cash-flow-source.model';
 
 @Injectable({ providedIn: 'root' })
 export class ExpenseService {
@@ -32,6 +33,10 @@ export class ExpenseService {
 
   update(id: string, payload: Partial<ExpensePayload>): Observable<Expense> {
     return this.api.patch<Expense>(`expenses/${id}`, payload);
+  }
+
+  settle(id: string, source: CashFlowSource): Observable<Expense> {
+    return this.api.post<Expense>(`expenses/${id}/settle`, { funding_source: source });
   }
 
   remove(id: string): Observable<void> {

@@ -38,6 +38,7 @@ class CustomerRateController extends ApiController
         return $this->payload([
             'currency' => $rates->currency(),
             'uses_eisenlink_default' => $entries->isEmpty() && $customer->isEisenlink(),
+            'uses_company_zones' => $entries->isEmpty() && $customer->isCdiCdo(),
             'fuel_preference' => $customer->rateFuelPreference(),
             'fuel_preview' => $pricing->customerRateFuelPreview($customer, $entries),
             'rates' => $entries->map(fn (CustomerRate $rate): array => $this->row($rate, $canSeeCrewRates))->all(),
