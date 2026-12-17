@@ -239,6 +239,7 @@ describe('settling up', function (): void {
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
                 'reference' => 'BDO 449120',
+                'funding_source' => 'checking',
             ])
             ->assertCreated()
             ->assertJsonPath('data.amount_cents', -880_000)
@@ -250,6 +251,10 @@ describe('settling up', function (): void {
             ->and($earning->settled_at)->not->toBeNull()
             ->and($earning->settlement->reference)->toBe('BDO 449120')
             ->and($earning->paymentState())->toBe('processing');
+        $this->assertDatabaseHas('company_cash_flow_movements', [
+            'company_id' => $this->company->id, 'kind' => 'trucker_payout', 'reference' => $earning->settled_by,
+            'checking_balance_cents' => -880_000, 'savings_balance_cents' => 0, 'cash_on_hand_cents' => 0,
+        ]);
     });
 
     it('drops the balance when the payment is confirmed', function (): void {

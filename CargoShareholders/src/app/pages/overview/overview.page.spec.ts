@@ -53,6 +53,7 @@ describe('Shareholder overview', () => {
       provider: 'Company Bank',
       last_four: '0412',
       remaining_balance_cents: 120_035,
+      savings_balance_cents: 120_035,
       balance_recorded_at: '2026-06-08T02:00:00Z',
     },
     can_edit_cash_flow_account: false,

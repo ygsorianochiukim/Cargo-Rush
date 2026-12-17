@@ -20,7 +20,8 @@ it('requires a contract rate for a new trip once the selected customer has rates
     $defaultCents = $quote()->assertOk()->json('data.cents');
     expect($defaultCents)->toBeGreaterThan(0);
 
-    $this->getJson($path)->assertOk()->assertJsonCount(0, 'data.rates')->assertJsonPath('data.uses_eisenlink_default', false);
+    $this->getJson($path)->assertOk()->assertJsonCount(0, 'data.rates')
+        ->assertJsonPath('data.uses_eisenlink_default', false)->assertJsonPath('data.uses_company_zones', false);
     $this->postJson($path, ['label' => 'CDO to Butuan', 'amount_cents' => -1])
         ->assertUnprocessable()->assertJsonValidationErrors('amount_cents');
     $rate = $this->postJson($path, ['label' => 'CDO to Butuan · 28 CBM', 'amount_cents' => 480_125, 'notes' => 'Per trip'])
@@ -68,6 +69,29 @@ it('requires a contract rate for a new trip once the selected customer has rates
         ->assertJsonPath('data.uses_eisenlink_default', true);
     $this->postJson('/api/v1/trips', [...$booking, 'customer_id' => $eisenlink->id])
         ->assertCreated()->assertJsonPath('data.price_cents', $defaultCents);
+});
+
+it('uses company zones for CDI CDO until a customer rate is active', function (): void {
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    $zone = zoneCard();
+    $cdi = Customer::create(['name' => 'Convenience Distribution Inc. (CDI) - CDO', 'contact' => 'Dispatch']);
+    $path = "/api/v1/pricing/customers/{$cdi->id}/rates";
+
+    $this->getJson($path)->assertOk()->assertJsonCount(0, 'data.rates')
+        ->assertJsonPath('data.uses_company_zones', true);
+
+    $selection = ['customer_id' => $cdi->id, 'pricing_zone_id' => $zone->id, 'weight_kg' => 500];
+    $quote = $this->postJson('/api/v1/pricing/quote', [...$selection, 'distance_km' => 34])->assertOk()
+        ->assertJsonPath('data.zone.id', $zone->id)->assertJsonPath('data.customer_rate_id', null);
+    $this->postJson('/api/v1/trips', [
+        ...$selection, 'origin' => 'Warehouse', 'destination' => 'Butuan', 'cargo' => 'Dry goods',
+        'distance_total_m' => 34_000, 'scheduled_at' => now()->addHours(3)->toIso8601String(),
+    ])->assertCreated()->assertJsonPath('data.pricing_zone_id', $zone->id)
+        ->assertJsonPath('data.zone_pinned', true)->assertJsonPath('data.price_cents', $quote->json('data.cents'));
+
+    $this->postJson($path, ['label' => 'Contract rate', 'amount_cents' => 495_000])->assertCreated();
+    $this->getJson($path)->assertOk()->assertJsonCount(1, 'data.rates')
+        ->assertJsonPath('data.uses_company_zones', false);
 });
 
 it('checks rate permissions and keeps customer lookup within the company', function (): void {

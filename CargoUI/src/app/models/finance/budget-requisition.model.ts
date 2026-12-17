@@ -1,12 +1,14 @@
 export type BudgetRequisitionStatus = 'pending' | 'approved' | 'declined';
 export type BudgetDecision = Exclude<BudgetRequisitionStatus, 'pending'>;
-export type BudgetFundingSource = 'linked_bank' | 'shareholder_funds' | 'net_income';
+export type BudgetFundingSource = 'cash_on_hand' | 'savings' | 'linked_bank' | 'shareholder_funds' | 'net_income';
+export type FundTransferDestination = 'checking' | 'cash_on_hand';
 
 export interface BudgetRequisitionPayload {
   title: string;
   purpose: string;
   amount_cents: number;
   needed_on: string | null;
+  transfer_destination?: FundTransferDestination | null;
 }
 
 export interface BudgetRequisition extends BudgetRequisitionPayload {

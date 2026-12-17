@@ -8,12 +8,13 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { finalize } from 'rxjs';
+import { filter, finalize, take } from 'rxjs';
 
 import { IdentityService } from '../../services/identity/identity.service';
 import { ApiService } from '../../services/shared/api.service';
 import { CashFlowBankAccount } from './cash-flow-bank-account';
 import { CashFlowBankAccountCard } from './cash-flow-bank-account-card';
+import { CashFlowHistory } from './cash-flow-history';
 import { BudgetCashOutflow, CashReport, budgetFundingSources } from './cash-report';
 import { CurrencyPipe } from '@angular/common';
 import { CashReportPanel } from './cash-report-panel';
@@ -21,7 +22,7 @@ import { CashReportPanel } from './cash-report-panel';
 @Component({
   selector: 'app-cash-flow',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CashFlowBankAccountCard, CashReportPanel, CurrencyPipe, RouterLink],
+  imports: [CashFlowBankAccountCard, CashFlowHistory, CashReportPanel, CurrencyPipe, RouterLink],
   templateUrl: './cash-flow.page.html',
   styleUrl: '../../shared/report-controls.css',
 })
@@ -29,12 +30,14 @@ export class CashFlowPage {
   private readonly api = inject(ApiService);
   private readonly identity = inject(IdentityService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly params = toSignal(inject(ActivatedRoute).queryParamMap, { requireSync: true });
+  private readonly route = inject(ActivatedRoute);
+  private readonly params = toSignal(this.route.queryParamMap, { requireSync: true });
 
   protected readonly views = [
     { id: 'overview', label: 'Shareholder View' },
     { id: 'monthly', label: 'Monthly Cash' },
     { id: 'outlook', label: '4-Week Outlook' },
+    { id: 'history', label: 'Fund history' },
   ] as const;
   protected readonly view = computed(
     () => this.views.find(({ id }) => id === this.params().get('view'))?.id ?? 'overview',
@@ -52,7 +55,11 @@ export class CashFlowPage {
   protected readonly loadFailed = signal(false);
 
   constructor() {
-    this.load();
+    this.route.queryParamMap.pipe(
+      filter(params => params.get('view') !== 'history'),
+      take(1),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(() => this.load());
   }
 
   protected load(): void {

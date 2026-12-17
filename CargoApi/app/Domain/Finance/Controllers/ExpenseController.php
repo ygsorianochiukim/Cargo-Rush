@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Finance\Controllers;
 
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Finance\Models\Expense;
 use App\Domain\Finance\Models\ExpenseCategory;
 use App\Domain\Finance\Requests\ExpenseCategoryRequest;
@@ -17,6 +18,7 @@ use App\Domain\Shared\Http\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
 
 class ExpenseController extends ApiController
 {
@@ -46,12 +48,19 @@ class ExpenseController extends ApiController
 
     public function update(ExpenseRequest $request, Expense $expense): JsonResponse
     {
-        return $this->item(new ExpenseResource($this->expenses->updateExpense($expense, $request->toData())));
+        return $this->item(new ExpenseResource($this->expenses->updateExpense($expense, $request->toData(), $request->user()?->id)));
     }
 
-    public function destroy(Expense $expense): JsonResponse
+    public function settle(Request $request, Expense $expense): JsonResponse
     {
-        $this->expenses->delete($expense);
+        $input = $request->validate(['funding_source' => ['required', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))]]);
+
+        return $this->item(new ExpenseResource($this->expenses->settle($expense, $input['funding_source'], $request->user()->id)));
+    }
+
+    public function destroy(Request $request, Expense $expense): JsonResponse
+    {
+        $this->expenses->deleteExpense($expense, $request->user()?->id);
 
         return $this->noContent();
     }

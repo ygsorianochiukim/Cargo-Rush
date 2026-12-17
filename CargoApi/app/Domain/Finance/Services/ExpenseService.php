@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Finance\Services;
 
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Finance\DTO\ExpenseCategoryData;
 use App\Domain\Finance\DTO\ExpenseData;
 use App\Domain\Finance\Models\Expense;
@@ -16,6 +17,7 @@ use App\Domain\Shared\Services\CrudService;
 use App\Domain\Tenancy\Support\RateBook;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class ExpenseService extends CrudService
@@ -24,6 +26,7 @@ class ExpenseService extends CrudService
         private readonly ExpenseRepository $expenses,
         private readonly FinanceService $finance,
         private readonly RateBook $rates,
+        private readonly CashFlowFunds $funds,
     ) {}
 
     protected function repository(): Repository
@@ -43,12 +46,60 @@ class ExpenseService extends CrudService
         return $this->attachToLedger($expense);
     }
 
-    public function updateExpense(Expense $expense, ExpenseData $data): Expense
+    public function updateExpense(Expense $expense, ExpenseData $data, ?int $actorId = null): Expense
     {
-        /** @var Expense $updated */
-        $updated = $this->expenses->update($expense, $data);
+        return DB::transaction(function () use ($expense, $data, $actorId): Expense {
+            $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+            $previousAmount = $expense->amount_cents;
+            $expense = $this->expenses->update($expense, $data);
+            if ($expense->cash_flow_payment_id !== null) {
+                if ($expense->status !== StatusValue::Active) {
+                    $this->reverseCashFlowPayment($expense, $actorId);
+                    $expense->forceFill(['cash_flow_payment_id' => null, 'cash_flow_payment_source' => null])->save();
+                } elseif ($expense->amount_cents !== $previousAmount || strtoupper($expense->currency) !== 'PHP') {
+                    $this->reverseCashFlowPayment($expense, $actorId);
+                    $this->recordCashFlowPayment($expense, $expense->cash_flow_payment_source, $actorId);
+                }
+            }
 
-        return $this->attachToLedger($updated);
+            return $this->attachToLedger($expense);
+        }, 3);
+    }
+
+    public function settle(Expense $expense, string $source, int $actorId): Expense
+    {
+        return DB::transaction(function () use ($expense, $source, $actorId): Expense {
+            $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+            abort_unless($expense->status === StatusValue::Pending, 409, 'Only a pending expense can be settled.');
+            $expense->status = StatusValue::Active;
+            $this->recordCashFlowPayment($expense, $source, $actorId);
+
+            return $this->attachToLedger($expense);
+        }, 3);
+    }
+
+    public function deleteExpense(Expense $expense, ?int $actorId): void
+    {
+        DB::transaction(function () use ($expense, $actorId): void {
+            $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+            $this->reverseCashFlowPayment($expense, $actorId);
+            $this->delete($expense);
+        }, 3);
+    }
+
+    private function recordCashFlowPayment(Expense $expense, string $source, ?int $actorId): void
+    {
+        abort_unless(strtoupper($expense->currency) === 'PHP', 422, 'Cash Flow accounts can pay expenses in PHP.');
+        $id = (string) Str::ulid();
+        $this->funds->payFrom($expense->company_id, 'expense_payment', $id, $source, $expense->amount_cents, $actorId);
+        $expense->forceFill(['cash_flow_payment_id' => $id, 'cash_flow_payment_source' => $source])->save();
+    }
+
+    private function reverseCashFlowPayment(Expense $expense, ?int $actorId): void
+    {
+        if ($expense->cash_flow_payment_id !== null) {
+            $this->funds->reverse($expense->company_id, 'expense_payment', $expense->cash_flow_payment_id, $actorId);
+        }
     }
 
     private function attachToLedger(Expense $expense): Expense

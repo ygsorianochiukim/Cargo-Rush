@@ -109,6 +109,7 @@ class OwnerPayablesController extends ApiController
             occurredOn: isset($data['occurred_on']) ? Carbon::parse((string) $data['occurred_on']) : null,
             method: $data['method'] ?? WalletService::DEFAULT_METHOD,
             cleared: (bool) ($data['cleared'] ?? false),
+            fundingSource: $data['funding_source'] ?? null,
         );
 
         return (new WalletEntryResource($entry->load('trip')))

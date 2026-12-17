@@ -14,6 +14,7 @@ use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->seed(PermissionSeeder::class);
@@ -43,7 +44,7 @@ beforeEach(function (): void {
             ...$overrides,
         ]);
 
-    $this->payOut = fn (string $invoice, int $amount) => $this->actingAs($this->admin)
+    $this->payOut = fn (string $invoice, int $amount, array $options = []) => $this->actingAs($this->admin)
         ->postJson('/api/v1/payments', [
             'customer_id' => $this->supplier->id,
             'direction' => 'payable',
@@ -52,7 +53,51 @@ beforeEach(function (): void {
             'method' => 'bank_transfer',
             'reference' => 'TT-90218',
             'allocations' => [['invoice_id' => $invoice, 'amount_cents' => $amount]],
+            ...$options,
         ]);
+});
+
+it('deducts a supplier payment from only the selected balance and reverses it on deletion', function (string $source, string $column): void {
+    $bill = ($this->bill)()->assertCreated()->json('data');
+    $initial = ['checking_balance_cents' => 800_000, 'cash_on_hand_cents' => 700_000, 'savings_balance_cents' => 900_000];
+    $account = ['company_id' => $this->company->id];
+    DB::table('company_cash_flow_accounts')->insert([...$account, ...$initial]);
+
+    ($this->payOut)($bill['id'], 300_000, ['funding_source' => 'invalid'])->assertUnprocessable();
+    $payment = ($this->payOut)($bill['id'], 300_000, ['funding_source' => $source])->assertCreated()->json('data.id');
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$account, ...$initial, $column => $initial[$column] - 300_000]);
+    $this->assertDatabaseHas('company_cash_flow_movements', [
+        ...$account, 'kind' => 'supplier_payment', 'reference' => $payment, $column => -300_000,
+    ]);
+    $this->deleteJson("/api/v1/payments/{$payment}")->assertNoContent();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$account, ...$initial]);
+})->with([
+    'checking' => ['checking', 'checking_balance_cents'],
+    'cash on hand' => ['cash_on_hand', 'cash_on_hand_cents'],
+    'savings' => ['savings', 'savings_balance_cents'],
+]);
+
+it('settles a pending expense once and returns the payment to the same balance when the expense is cancelled', function (): void {
+    $category = ExpenseCategory::create(['name' => 'Truck fees', 'key' => 'truck-fees']);
+    $expense = Expense::create([
+        'category_id' => $category->id, 'date' => now()->toDateString(),
+        'currency' => 'PHP', 'amount_cents' => 25_000, 'status' => 'pending',
+    ]);
+    $account = ['company_id' => $this->company->id];
+    DB::table('company_cash_flow_accounts')->insert([
+        ...$account, 'checking_balance_cents' => 80_000, 'cash_on_hand_cents' => 60_000, 'savings_balance_cents' => 90_000,
+    ]);
+    $url = "/api/v1/expenses/{$expense->id}";
+    $this->actingAs($this->admin)->postJson("{$url}/settle", [])->assertJsonValidationErrors('funding_source');
+    $this->postJson("{$url}/settle", ['funding_source' => 'cash_on_hand'])->assertOk()->assertJsonPath('data.status', 'active');
+    $this->postJson("{$url}/settle", ['funding_source' => 'checking'])->assertConflict();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [
+        ...$account, 'checking_balance_cents' => 80_000, 'cash_on_hand_cents' => 35_000, 'savings_balance_cents' => 90_000,
+    ]);
+    $this->patchJson($url, ['status' => 'cancelled'])->assertOk();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [
+        ...$account, 'checking_balance_cents' => 80_000, 'cash_on_hand_cents' => 60_000, 'savings_balance_cents' => 90_000,
+    ]);
 });
 
 it('shows truck expenses and the unpaid balance of supplier bills in their cutoff', function (): void {

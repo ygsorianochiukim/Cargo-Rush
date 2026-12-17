@@ -13,6 +13,8 @@ import {
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 
 import { Wallet } from '../models/trucker/trucker.model';
+import { CashFlowSource } from '../models/finance/cash-flow-source.model';
+import { CashFlowSourceField } from './cash-flow-source-field';
 import { TruckerService } from '../services/trucker/trucker.service';
 import { Field } from './field';
 import { fmt } from './format';
@@ -22,7 +24,7 @@ import { EmptyState, ErrorState, SkeletonRows } from './states';
 @Component({
   selector: 'app-wallet-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Field, Icon, SkeletonRows, EmptyState, ErrorState, ReactiveFormsModule],
+  imports: [Field, Icon, SkeletonRows, EmptyState, ErrorState, ReactiveFormsModule, CashFlowSourceField],
   templateUrl: './wallet-panel.html',
 })
 export class WalletPanel {
@@ -30,6 +32,7 @@ export class WalletPanel {
   private readonly fb = inject(FormBuilder);
 
   readonly truckerId = input.required<string>();
+  readonly useCashFlow = input(false);
 
   readonly changed = output<void>();
 
@@ -45,6 +48,8 @@ export class WalletPanel {
   protected readonly formError = signal<string | null>(null);
 
   protected readonly settleKind = signal<'payout' | 'remittance' | 'adjustment'>('payout');
+  protected readonly fundingSource = signal<CashFlowSource | ''>('');
+  protected readonly needsFunding = computed(() => this.useCashFlow() && this.settleKind() === 'payout');
 
   protected readonly settleForm = this.fb.group({
     amount: [null as number | null],
@@ -62,6 +67,7 @@ export class WalletPanel {
 
       untracked(() => {
         this.formError.set(null);
+        this.fundingSource.set('');
         this.settleForm.reset({
           amount: null,
           method: 'bank_transfer',
@@ -186,6 +192,8 @@ export class WalletPanel {
     const id = this.truckerId();
     const raw = this.settleForm.getRawValue();
     const kind = this.settleKind();
+    const source = this.fundingSource();
+    if (this.busy() || (this.needsFunding() && !source)) return;
 
     if (kind === 'adjustment') {
       if (!raw.note?.trim()) {
@@ -222,10 +230,12 @@ export class WalletPanel {
             }),
         reference: raw.reference?.trim() || null,
         note: raw.note?.trim() || null,
+        ...(this.needsFunding() && source ? { funding_source: source } : {}),
       })
       .subscribe({
         next: () => {
           this.busy.set(false);
+          this.fundingSource.set('');
           this.settleForm.reset({
             amount: null,
             method: raw.method ?? 'bank_transfer',

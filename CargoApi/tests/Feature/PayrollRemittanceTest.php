@@ -41,10 +41,10 @@ beforeEach(function (): void {
         'pay_date' => '2026-09-15',
     ])->assertCreated()->json('data');
 
-    $this->approveAndPay = function (): array {
+    $this->approveAndPay = function (array $payload = []): array {
         $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$this->run['id']}/approve")->assertOk();
 
-        return $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$this->run['id']}/pay")->assertOk()->json('data');
+        return $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$this->run['id']}/pay", $payload)->assertOk()->json('data');
     };
 
     $this->remit = fn (array $payload = []) => $this->actingAs($this->admin)
@@ -62,7 +62,7 @@ beforeEach(function (): void {
 afterEach(fn () => Carbon::setTestNow());
 
 it('takes the run off Payables once the remittance is recorded', function (): void {
-    $paid = ($this->approveAndPay)();
+    $paid = ($this->approveAndPay)(['funding_source' => 'cash_on_hand']);
 
     expect($paid['owed_to_agencies_cents'])->toBeGreaterThan(0)
         ->and($paid['remittance_due_on'])->toBe('2026-10-31')
@@ -73,11 +73,19 @@ it('takes the run off Payables once the remittance is recorded', function (): vo
         ->and($before[0]['id'])->toBe($this->run['id'].':statutory')
         ->and($before[0]['amount_cents'])->toBe($paid['owed_to_agencies_cents']);
 
-    ($this->remit)()->assertOk()
+    ($this->remit)(['funding_source' => 'savings'])->assertOk()
         ->assertJsonPath('data.remitted_on', '2026-09-18')
         ->assertJsonPath('data.remittance_reference', 'SSS-PRN 12345');
 
     expect(($this->statutoryLine)())->toBe([]);
+    $this->assertDatabaseHas('company_cash_flow_movements', [
+        'kind' => 'payroll_payment', 'reference' => $paid['id'],
+        'cash_on_hand_cents' => -$paid['net_cents'], 'savings_balance_cents' => 0, 'checking_balance_cents' => 0,
+    ]);
+    $this->assertDatabaseHas('company_cash_flow_movements', [
+        'kind' => 'payroll_remittance', 'reference' => $paid['id'],
+        'savings_balance_cents' => -$paid['owed_to_agencies_cents'], 'cash_on_hand_cents' => 0, 'checking_balance_cents' => 0,
+    ]);
 });
 
 it('posts the remittance as the reverse of what paying the run owed', function (): void {

@@ -1,0 +1,29 @@
+import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
+import { expect, it, vi } from 'vitest';
+
+import { ExpenseService } from '../../services/expense/expense.service';
+import { ExpenseSettleDialog } from './expense-settle-dialog';
+
+it('requires a balance before settling an expense and sends the selected source', () => {
+  const settle = vi.fn(() => of({}));
+  TestBed.configureTestingModule({ providers: [
+    { provide: ExpenseService, useValue: { settle } },
+  ] });
+  const fixture = TestBed.createComponent(ExpenseSettleDialog);
+  fixture.componentRef.setInput('expense', { id: 'expense-1', payee: 'Truck parts', amount_cents: 25_000 });
+  fixture.detectChanges();
+
+  const page = fixture.nativeElement as HTMLElement;
+  const button = Array.from(page.querySelectorAll('button')).find((element) => element.textContent?.trim() === 'Settle expense')!;
+  expect(button.disabled).toBe(true);
+  const balance = page.querySelector('select')!;
+  expect(Array.from(balance.options, (option) => option.value)).toEqual(['', 'checking', 'cash_on_hand', 'savings']);
+  balance.value = 'savings';
+  balance.dispatchEvent(new Event('change'));
+  fixture.detectChanges();
+  expect(button.disabled).toBe(false);
+  button.click();
+
+  expect(settle).toHaveBeenCalledExactlyOnceWith('expense-1', 'savings');
+});

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Billing\Requests;
 
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Http\Requests\ApiFormRequest;
 use Illuminate\Validation\Rule;
@@ -22,6 +23,7 @@ class PaymentRequest extends ApiFormRequest
             'method' => ['sometimes', 'string', 'max:40'],
             'reference' => ['nullable', 'string', 'max:80'],
             'notes' => ['nullable', 'string', 'max:255'],
+            'funding_source' => ['sometimes', 'required', 'prohibited_unless:direction,payable', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))],
 
             'allocations' => ['sometimes', 'array'],
             'allocations.*.invoice_id' => ['required', 'string', 'exists:invoices,id'],
@@ -66,6 +68,6 @@ class PaymentRequest extends ApiFormRequest
     /** @return array<string, mixed> */
     public function payload(): array
     {
-        return collect($this->validated())->except('allocations')->all();
+        return collect($this->validated())->except(['allocations', 'funding_source'])->all();
     }
 }

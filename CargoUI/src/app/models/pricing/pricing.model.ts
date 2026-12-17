@@ -42,6 +42,7 @@ export interface CustomerRateCard {
   rates: CustomerRate[];
   draft_rates?: CustomerRate[];
   uses_eisenlink_default?: boolean;
+  uses_company_zones?: boolean;
   fuel_preference?: CustomerFuelPreference;
   fuel_preview?: CustomerRateFuelPreview | null;
 }

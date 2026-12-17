@@ -122,7 +122,44 @@ describe('Cash Flow menu', () => {
     expect(page.querySelector('app-cash-report-panel')!.textContent).toContain('₱525.50');
   });
 
-  it('saves a recorded balance, locks the account, and opens editing after a fresh grant', async () => {
+  it('opens Fund history with movement amounts and can filter it by activity', async () => {
+    const { harness, http, page, button } = await setup(false);
+    const history = `${environment.apiUrl}/api/v1/shareholders/cash-flow/history`;
+    await harness.navigateByUrl(url + '?view=history');
+    const transfer = {
+      id: 1,
+      kind: 'transfer',
+      approver_name: 'Maria Reyes',
+      recorded_at: '2026-06-08T02:00:00Z',
+      savings_change_cents: -20_000,
+      checking_change_cents: 20_000,
+      cash_on_hand_change_cents: 0,
+      company_fund_after_cents: 126_200,
+      settled_amount_cents: null,
+    };
+    http.expectOne(history + '?page=1').flush({ data: { entries: [transfer], page: 1, last_page: 1, total: 1 } });
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    const row = page.querySelector('app-cash-flow-history tbody tr')?.textContent;
+    expect(row).toContain('Savings to Checking');
+    expect(row).toContain('Approved by Maria Reyes');
+    expect(row).toContain('-₱200.00');
+    expect(row).toContain('+₱200.00');
+    expect(row).toContain('₱1,262.00');
+
+    const type = page.querySelector<HTMLSelectElement>('select[name="type"]')!;
+    type.value = 'budget';
+    type.dispatchEvent(new Event('change', { bubbles: true }));
+    button('Apply filters')!.click();
+    http.expectOne(({ url, params }) => url === history && params.get('type') === 'budget').flush({
+      data: { entries: [], page: 1, last_page: 1, total: 0 },
+    });
+    harness.detectChanges();
+    expect(page.textContent).toContain('No fund activity matches these filters.');
+    http.expectNone(endpoint);
+  });
+
+  it('records the cash and bank balances, locks them, and restores them after a fresh grant', async () => {
     const { harness, http, page, button } = await setup(false, url, true);
     const bank = {
       id: 'bank',
@@ -142,21 +179,37 @@ describe('Cash Flow menu', () => {
     select.value = bank.id;
     select.dispatchEvent(new Event('change', { bubbles: true }));
     harness.detectChanges();
-    expect(button('Save primary account')?.disabled).toBe(true);
-    const balance = page.querySelector<HTMLInputElement>('input[name="remaining_balance"]')!;
-    balance.value = '1200.35';
-    balance.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(button('Save primary account')?.disabled).toBe(false);
+    const fields = {
+      cash_on_hand_cents: '50.25',
+      checking_balance_cents: '-15',
+      savings_balance_cents: '1200.35',
+    };
+    for (const [name, value] of Object.entries(fields)) {
+      const input = page.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     harness.detectChanges();
     expect(button('Save primary account')?.disabled).toBe(false);
     select.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     const request = http.expectOne({ url: accountEndpoint, method: 'PUT' });
+    const balances = {
+      remaining_balance_cents: 120_035,
+      cash_on_hand_cents: 5_025,
+      checking_balance_cents: -1_500,
+      savings_balance_cents: 120_035,
+    };
     expect(request.request.body).toEqual({
       payment_source_id: bank.id,
-      remaining_balance_cents: 120_035,
+      fund_version: 0,
+      ...balances,
     });
     const linkedBank = {
       ...bank,
-      remaining_balance_cents: 120_035,
+      ...balances,
+      fund_version: 1,
+      company_fund_cents: 123_560,
       balance_recorded_at: '2026-06-08T02:00:00Z',
     };
     request.flush({ data: linkedBank });
@@ -165,20 +218,28 @@ describe('Cash Flow menu', () => {
       '•••• 0412',
     );
     expect(page.textContent).toContain('₱1,200.35');
+    const balanceText = page.querySelector('app-cash-flow-bank-account-card')?.textContent;
+    for (const text of ['Company fund', '₱1,235.60', 'Cash on hand', 'Checking', 'Savings', '₱50.25', '-₱15.00']) {
+      expect(balanceText).toContain(text);
+    }
     expect(page.textContent).toContain('saved and locked');
-    expect(button('Edit account or balance')).toBeUndefined();
+    expect(button('Edit account or balances')).toBeUndefined();
+    expect(button('Transfer funds')).toBeUndefined();
+    expect(page.textContent).toContain('Request fund transfers in Treasury → Budget Requests.');
 
     button('Refresh')!.click();
     http
       .expectOne({ url: endpoint, method: 'GET' })
       .flush({ data: { report, cash_flow_account: linkedBank, can_edit_cash_flow_account: true } });
     harness.detectChanges();
-    button('Edit account or balance')!.click();
+    button('Edit account or balances')!.click();
     http.expectOne({ url: `${accountEndpoint}/options`, method: 'GET' }).flush({ data: [bank] });
     harness.detectChanges();
     await harness.fixture.whenStable();
-    expect(page.querySelector<HTMLInputElement>('input[name="remaining_balance"]')?.value).toBe(
-      '1200.35',
-    );
+    for (const [name, value] of Object.entries(fields)) {
+      expect(page.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value).toBe(value);
+    }
+
+    expect(button('Transfer funds')).toBeUndefined();
   });
 });

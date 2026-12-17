@@ -1,4 +1,5 @@
 import { DriverEmployer } from '../driver/driver.model';
+import { CashFlowSource } from '../finance/cash-flow-source.model';
 import { StatusValue } from '../shared/status.model';
 
 export interface TruckOwner {
@@ -142,6 +143,7 @@ export interface Wallet {
 }
 
 export interface WalletEntryPayload {
+  funding_source?: CashFlowSource;
   kind: 'payout' | 'remittance' | 'adjustment';
 
   entry_ids?: string[];

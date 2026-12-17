@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
 import { ApiService } from '../shared/api.service';
+import { CashFlowSource } from '../../models/finance/cash-flow-source.model';
 import {
   CrewCutoffDeduction,
   CutoffRequestStatus,
@@ -115,8 +116,8 @@ export class PayrollService {
     return this.api.post<PayRun>(`payroll/${id}/approve`, {});
   }
 
-  pay(id: string): Observable<PayRun> {
-    return this.api.post<PayRun>(`payroll/${id}/pay`, {});
+  pay(id: string, source?: CashFlowSource): Observable<PayRun> {
+    return this.api.post<PayRun>(`payroll/${id}/pay`, source ? { funding_source: source } : {});
   }
 
   pdf(id: string, lineId?: string): Observable<Blob> {
@@ -136,7 +137,7 @@ export class PayrollService {
 
   remit(
     id: string,
-    payload: { remitted_on: string; reference?: string | null },
+    payload: { remitted_on: string; reference?: string | null; funding_source?: CashFlowSource },
   ): Observable<PayRun> {
     return this.api.post<PayRun>(`payroll/${id}/remit`, payload);
   }

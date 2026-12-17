@@ -1,6 +1,11 @@
 @if (canAccess()) {
   @if (view === 'requests') {
-    <div class="mb-4 flex justify-end">
+    <div class="mb-4 flex flex-wrap justify-end gap-2">
+      @if (canRequestTransfer()) {
+        <button type="button"
+          class="h-10 rounded-control border border-cr-line bg-cr-surface px-4 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+          (click)="openRequest(null, true)">Request fund transfer</button>
+      }
       <button type="button"
         class="flex h-10 items-center gap-1.5 rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover"
         (click)="openRequest()">
@@ -67,6 +72,9 @@
               <tr class="align-top">
                 <th scope="row" class="px-4 py-3 text-left font-normal">
                   <p class="break-words font-semibold">{{ request.title }}</p>
+                  @if (request.transfer_destination; as destination) {
+                    <p class="mt-1 text-xs font-semibold text-cr-blue">Fund transfer · Savings → {{ transferDestinations[destination] }}</p>
+                  }
                   <p class="mt-1 whitespace-pre-wrap break-words">{{ request.purpose }}</p>
                   <p class="mt-1 text-xs text-cr-ink-muted">
                     {{ request.requester_name ?? 'Former user' }} · {{ request.created_at | date:'mediumDate' }}
@@ -89,7 +97,9 @@
                   @if (request.discord_posted && request.status === 'pending') {
                     <p class="mt-1 text-xs text-cr-ink-muted">Sent to Discord for approval</p>
                   }
-                  @if (request.disbursed_at) {
+                  @if (request.transfer_destination && request.status === 'approved') {
+                    <p class="mt-2 text-xs font-semibold text-cr-success">Transfer completed</p>
+                  } @else if (request.disbursed_at) {
                     <p class="mt-2 text-xs font-semibold text-cr-success">Disbursed {{ request.disbursed_at | date:'mediumDate' }}</p>
                     @if (request.funding_source; as source) {
                       <p class="mt-1 break-words text-xs">{{ fundingSources[source] }} · {{ request.payment_reference }}</p>
@@ -147,7 +157,7 @@
   </app-card>
 }
 
-<app-modal [(open)]="formOpen" [title]="reapplication() ? 'Revise budget request' : 'Request budget'" icon="wallet" [locked]="busy()">
+<app-modal [(open)]="formOpen" [title]="requestTitle()" icon="wallet" [locked]="busy()">
   @if (formOpen()) {
     <form [formGroup]="form" class="grid gap-4 sm:grid-cols-2" (ngSubmit)="submitRequest()">
       <app-field label="Request title" class="sm:col-span-2" required>
@@ -161,6 +171,22 @@
       <app-field label="Needed by">
         <input type="date" formControlName="neededOn" class="h-10 w-full rounded-control border border-cr-line px-3 text-sm" />
       </app-field>
+      @if (transferRequest()) {
+        <div class="grid gap-3 rounded-control border border-cr-line p-3 sm:col-span-2">
+          @if (reapplication()?.transfer_destination; as destination) {
+            <p class="text-sm font-semibold">Savings → {{ transferDestinations[destination] }}</p>
+          } @else {
+            <app-field label="Transfer from Savings to" required>
+              <select formControlName="transferDestination" required class="h-10 w-full rounded-control border border-cr-line px-3 text-sm">
+                <option value="" disabled>Select a destination</option>
+                <option value="checking">Checking</option>
+                <option value="cash_on_hand">Cash on hand</option>
+              </select>
+            </app-field>
+          }
+          <p class="text-sm text-cr-ink-muted">The funds move when the request is approved.</p>
+        </div>
+      }
       <app-field label="Purpose" class="sm:col-span-2" required>
         <textarea formControlName="purpose" required rows="4" maxlength="2000"
           class="w-full rounded-control border border-cr-line px-3 py-2 text-sm"></textarea>
@@ -184,16 +210,26 @@
     <form [formGroup]="paymentForm" class="grid gap-4" (ngSubmit)="submitPayment()">
       <p class="text-sm font-semibold">{{ action.request.title }} · {{ fmt.pesos(action.request.amount_cents) }}</p>
       @if (action.cancel) {
-        <p class="text-sm text-cr-ink-muted">This closes the approved request without moving cash.</p>
+        <p class="text-sm text-cr-ink-muted">
+          {{ action.request.funding_source === 'cash_on_hand' || action.request.funding_source === 'savings'
+            ? 'Cancelling returns the approved amount to Savings.'
+            : 'This closes the approved request.' }}
+        </p>
       } @else {
-        <app-field label="Funding source" required>
-          <select formControlName="funding" class="h-10 w-full rounded-control border border-cr-line px-3 text-sm">
-            <option value="">Select funding source</option>
-            @for (option of fundingOptions; track option[0]) {
-              <option [value]="option[0]">{{ option[1] }}</option>
-            }
-          </select>
-        </app-field>
+        @if (action.request.funding_source === 'cash_on_hand') {
+          <p class="text-sm text-cr-ink-muted">Recording the payout deducts the approved amount from Cash on hand.</p>
+        } @else if (action.request.funding_source === 'savings') {
+          <p class="text-sm text-cr-ink-muted">Savings was charged when this request was approved.</p>
+        } @else {
+          <app-field label="Funding source" required>
+            <select formControlName="funding" class="h-10 w-full rounded-control border border-cr-line px-3 text-sm">
+              <option value="">Select funding source</option>
+              @for (option of fundingOptions; track option[0]) {
+                <option [value]="option[0]">{{ option[1] }}</option>
+              }
+            </select>
+          </app-field>
+        }
         <app-field label="Cheque number or payment reference" required>
           <input formControlName="reference" maxlength="120" class="h-10 w-full rounded-control border border-cr-line px-3 text-sm" />
         </app-field>
@@ -212,13 +248,17 @@
 }
 
 @if (decision(); as choice) {
+  @let destination = choice.request.transfer_destination;
   <app-modal [open]="true" (openChange)="decision.set(null)"
-    [title]="choice.status === 'approved' ? 'Approve budget request' : 'Decline budget request'"
+    [title]="(choice.status === 'approved' ? 'Approve ' : 'Decline ') + (destination ? 'fund transfer' : 'budget request')"
     icon="wallet" [danger]="choice.status === 'declined'" [locked]="busy()">
-    <form class="grid gap-4" (ngSubmit)="submitDecision()">
+    <form [formGroup]="decisionForm" class="grid gap-4" (ngSubmit)="submitDecision()">
       <p class="text-sm font-semibold">{{ choice.request.title }} · {{ fmt.pesos(choice.request.amount_cents) }}</p>
+      @if (choice.status === 'approved') {
+        <p class="text-sm text-cr-ink-muted">Approval moves this amount from Savings to {{ destination ? transferDestinations[destination] : 'Cash on hand' }}.</p>
+      }
       <app-field label="Decision note (optional)">
-        <textarea [formControl]="decisionNote" maxlength="1000" rows="3"
+        <textarea formControlName="note" maxlength="1000" rows="3"
           class="w-full rounded-control border border-cr-line px-3 py-2 text-sm"></textarea>
       </app-field>
       @if (formError(); as message) {
@@ -229,7 +269,7 @@
           (click)="decision.set(null)">Cancel</button>
         <button type="submit" class="rounded-control px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50"
           [class.bg-cr-blue]="choice.status === 'approved'" [class.bg-cr-red]="choice.status === 'declined'"
-          [disabled]="busy() || decisionNote.invalid">
+          [disabled]="busy() || decisionForm.invalid">
           {{ busy() ? 'Saving…' : choice.status === 'approved' ? 'Approve request' : 'Decline request' }}
         </button>
       </div>

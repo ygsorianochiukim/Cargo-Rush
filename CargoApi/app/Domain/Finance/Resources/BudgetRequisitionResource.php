@@ -24,6 +24,7 @@ class BudgetRequisitionResource extends ApiResource
             'title' => $this->title,
             'purpose' => $this->purpose,
             'amount_cents' => $this->amount_cents,
+            'transfer_destination' => $this->transfer_destination,
             'needed_on' => $this->needed_on?->toDateString(),
             'status' => $this->status,
             'requested_by' => $this->requested_by,
@@ -34,7 +35,8 @@ class BudgetRequisitionResource extends ApiResource
             'discord_posted' => $this->discord_message_id !== null,
             'reapplied_from_id' => $this->reapplied_from_id,
             'can_reapply' => $this->status === BudgetRequisition::DECLINED && $actor !== null
-                && $this->requested_by === $actor->id && ! $this->resubmission_exists,
+                && $this->requested_by === $actor->id && ! $this->resubmission_exists
+                && ($this->transfer_destination === null || BudgetRequisition::canManageFunds($actor)),
             'disbursed_at' => $this->iso($this->disbursed_at),
             'disbursement_cancelled_at' => $this->iso($this->disbursement_cancelled_at),
             'funding_source' => $this->funding_source,
