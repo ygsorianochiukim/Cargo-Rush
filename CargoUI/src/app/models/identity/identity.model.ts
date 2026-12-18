@@ -41,6 +41,7 @@ export interface Company {
   id: string;
   name: string;
   code: string;
+  tin: string | null;
   logo_url: string | null;
   contact_name: string | null;
   contact_email: string | null;

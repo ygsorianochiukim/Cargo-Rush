@@ -19,6 +19,7 @@ class CompanyResource extends ApiResource
             'id' => $this->id,
             'name' => $this->name,
             'code' => $this->code,
+            'tin' => $this->tin,
 
             'logo_url' => app(LogoStore::class)->url($this->logo_path),
 
