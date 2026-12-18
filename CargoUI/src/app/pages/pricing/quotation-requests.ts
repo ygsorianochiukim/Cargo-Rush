@@ -10,11 +10,14 @@ import { Card } from '../../shared/card';
 import { saveDownload } from '../../shared/save-file';
 import { ErrorState, SkeletonRows } from '../../shared/states';
 
-interface SavedPricing {
+interface PriceBreakdown {
   lines: { label: string; cents: number }[];
-  subtotal_cents: number;
   vat_cents: number;
   total_cents: number;
+}
+
+interface SavedPricing extends PriceBreakdown {
+  subtotal_cents: number;
   valid_until: string | null;
   terms: string | null;
 }
@@ -29,7 +32,9 @@ interface QuoteRequest {
   fields: Record<string, string | null>;
   legacy_notes: string | null;
   estimate_cents: number | null;
-  online_price: { net_cents: number; vat_cents: number } | null;
+  initial_pricing?: PriceBreakdown | null;
+  has_original_pdf?: boolean;
+  online_price?: { net_cents: number; vat_cents: number } | null;
   pricing: SavedPricing | null;
   revision: number;
   sent_revision: number | null;
@@ -87,14 +92,14 @@ export class QuotationRequests {
   protected readonly buttonClass = 'rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-45';
 
   protected show(row: QuoteRequest): void {
-    const pricing = row.pricing;
+    const pricing = row.pricing ?? row.initial_pricing;
     this.selected.set(row.id);
-    this.lines.set(pricing ? pricing.lines.map(({ label, cents }) => ({ label, amount: cents / 100 })) : [
-      { label: row.online_price ? 'Freight and fuel' : 'Freight', amount: row.online_price ? row.online_price.net_cents / 100 : null },
+    this.lines.set(pricing ? this.toDraftLines(pricing) : [
+      { label: 'Freight', amount: (row.online_price?.net_cents ?? row.estimate_cents ?? 0) / 100 || null },
     ]);
     this.vat.set((pricing?.vat_cents ?? row.online_price?.vat_cents ?? 0) / 100);
-    this.validUntil.set(pricing?.valid_until ?? '');
-    this.terms.set(pricing?.terms ?? '');
+    this.validUntil.set(row.pricing?.valid_until ?? '');
+    this.terms.set(row.pricing?.terms ?? '');
     this.dirty.set(false);
     this.error.set('');
     this.notice.set('');
@@ -117,6 +122,7 @@ export class QuotationRequests {
   protected status(row: QuoteRequest): string {
     if (row.sent_revision === row.revision) return 'Emailed';
     if (row.pricing) return row.sent_at ? 'Revised draft' : 'Draft';
+    if (row.estimate_cents !== null) return 'Initial estimate';
     return 'Awaiting pricing';
   }
 
@@ -127,6 +133,12 @@ export class QuotationRequests {
 
   protected addLine(): void {
     this.lines.update((lines) => [...lines, { label: '', amount: null }]);
+    this.dirty.set(true);
+  }
+
+  protected useInitialEstimate(pricing: PriceBreakdown): void {
+    this.lines.set(this.toDraftLines(pricing));
+    this.vat.set(pricing.vat_cents / 100);
     this.dirty.set(true);
   }
 
@@ -191,6 +203,10 @@ export class QuotationRequests {
     this.busy.set(true);
     this.error.set('');
     this.notice.set('');
+  }
+
+  private toDraftLines(pricing: PriceBreakdown): PriceLine[] {
+    return pricing.lines.map(({ label, cents }) => ({ label, amount: cents / 100 }));
   }
 
   private cents(amount: number | null): number {

@@ -21,7 +21,8 @@ it('stores a website request once and sends the saved price revision as a custom
     $inbox = '/api/v1/pricing/quotation-requests';
     $inbound = [
         'quote_reference' => 'QUOTE-example', 'website_form' => 'quote', 'contact_name' => 'Ana Del Rosario',
-        'email' => 'ana@example.test', 'phone' => '+639171234567', 'notes' => 'Cargo: Dry goods',
+        'email' => 'ana@example.test', 'phone' => '+639171234567',
+        'notes' => "Initial estimated amount: PHP 9000.00\n\nFreight: PHP 7500.00\n\nFuel adjustment: PHP 500.00\n\nVAT: PHP 1000.00\n\nCargo: Dry goods",
         'quote_details' => ['fields' => [
             'Company' => 'Trade Foods', 'Cargo' => 'Dry goods', 'Pickup' => 'Cagayan de Oro',
             'Ordered drop-offs' => "Drop-off 1: Manolo Fortich\nDrop-off 2: Malaybalay",
@@ -39,7 +40,11 @@ it('stores a website request once and sends the saved price revision as a custom
     $admin = $this->asCompany($this->company, fn () => User::factory()->create(['role' => Role::Administrator]));
     $this->actingAs($admin);
     $this->getJson($inbox)->assertOk()->assertJsonCount(1, 'data.rows')
-        ->assertJsonPath('data.rows.0.fields.Ordered drop-offs', $inbound['quote_details']['fields']['Ordered drop-offs']);
+        ->assertJsonPath('data.rows.0.fields.Ordered drop-offs', $inbound['quote_details']['fields']['Ordered drop-offs'])
+        ->assertJsonPath('data.rows.0.initial_pricing.lines.0.cents', 750_000)
+        ->assertJsonPath('data.rows.0.initial_pricing.lines.1.cents', 50_000)
+        ->assertJsonPath('data.rows.0.initial_pricing.vat_cents', 100_000)
+        ->assertJsonPath('data.rows.0.initial_pricing.total_cents', 900_000);
     $this->getJson($inbox.'?search=missing')->assertOk()->assertJsonCount(0, 'data.rows');
     $this->getJson("{$inbox}/{$id}/document.pdf")->assertConflict();
     $pricing = [
@@ -71,4 +76,19 @@ it('stores a website request once and sends the saved price revision as a custom
     $otherAdmin = $this->asCompany($other, fn () => User::factory()->create(['role' => Role::Administrator]));
     $this->actingAs($otherAdmin)->getJson($inbox)->assertOk()->assertJsonCount(0, 'data.rows');
     $this->getJson("{$inbox}/{$id}/document.pdf")->assertNotFound();
+});
+
+it('prefills a historical VAT-inclusive website estimate without charging VAT twice', function (): void {
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    MarketingLead::create([
+        'channel' => 'website', 'event_key' => hash('sha256', 'QUOTE-legacy'),
+        'reference' => 'QUOTE-legacy', 'website_form' => 'quote',
+        'notes' => "Initial estimated amount: PHP 1120.00\n\nFreight: PHP 1120.00\n\nVAT: PHP 120.00\n\nCargo: Dry goods",
+    ]);
+
+    $this->getJson('/api/v1/pricing/quotation-requests')->assertOk()
+        ->assertJsonPath('data.rows.0.initial_pricing.lines.0.cents', 100_000)
+        ->assertJsonPath('data.rows.0.initial_pricing.vat_cents', 12_000)
+        ->assertJsonPath('data.rows.0.estimate_cents', 112_000)
+        ->assertJsonPath('data.rows.0.pricing', null);
 });
