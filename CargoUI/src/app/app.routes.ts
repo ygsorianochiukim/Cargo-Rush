@@ -313,6 +313,17 @@ export const routes: Routes = [
           import('./pages/maintenance/maintenance.page').then((m) => m.MaintenancePage),
       },
       {
+        path: 'quotations/requests',
+        canActivate: [() => {
+          const identity = inject(IdentityService);
+          return identity.has('pricing.view') || identity.has('pricing.manage') || inject(Router).createUrlTree(['/quotations']);
+        }],
+        title: 'Request Quotation · Cargo Rush',
+        data: { title: 'Request Quotation', requestQuotations: true },
+        loadComponent: () =>
+          import('./pages/pricing/quotations-workspace').then((m) => m.QuotationsWorkspace),
+      },
+      {
         path: 'quotations',
         canActivate: [(route) => route.queryParamMap.get('tab') !== 'settings'
           || !inject(IdentityService).has('pricing.manage')

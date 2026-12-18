@@ -1,0 +1,150 @@
+<div class="grid items-start gap-4 xl:grid-cols-[minmax(16rem,1fr)_minmax(0,1.7fr)]">
+  <app-card heading="Website quotation requests" icon="clipboard">
+    <form class="mb-3 flex gap-2" (ngSubmit)="search(searchInput.value)">
+      <input #searchInput [class]="fieldClass" type="search" maxlength="120" placeholder="Name, email or reference" aria-label="Search quotation requests" />
+      <button type="submit" [class]="buttonClass" [disabled]="busy()">Search</button>
+    </form>
+    @if (requests() === false) {
+      <app-error-state message="Could not load website quotation requests." (retry)="refresh()" />
+    } @else if (requests(); as result) {
+      @if (rows().length) {
+        <ul class="space-y-2">
+          @for (row of rows(); track row.id) {
+            <li>
+              <button type="button" (click)="show(row)" [disabled]="busy()" [attr.aria-pressed]="selected() === row.id"
+                class="w-full rounded-control border border-cr-line p-3 text-left hover:bg-cr-tint aria-pressed:border-cr-blue aria-pressed:bg-cr-tint">
+                <span class="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+                  <strong>{{ row.name || row.email || 'Website request' }}</strong>
+                  <span class="text-cr-blue">{{ status(row) }}</span>
+                </span>
+                <span class="block break-words text-xs text-cr-ink-muted">{{ row.reference }}</span>
+                <span class="block text-xs text-cr-ink-muted">{{ row.created_at | date:'medium':'+0800' }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="text-sm text-cr-ink-muted">No matching quotation requests.</p>
+      }
+      @if (result.last_page > 1) {
+        <div class="mt-3 flex items-center justify-between gap-2 text-sm">
+          <button type="button" [class]="buttonClass" [disabled]="busy() || result.page <= 1" (click)="goTo(result.page - 1)">Previous</button>
+          <span>Page {{ result.page }} of {{ result.last_page }}</span>
+          <button type="button" [class]="buttonClass" [disabled]="busy() || result.page >= result.last_page" (click)="goTo(result.page + 1)">Next</button>
+        </div>
+      }
+    } @else {
+      <app-skeleton-rows [count]="3" />
+    }
+  </app-card>
+
+  @if (active(); as row) {
+    <div class="space-y-4">
+      <app-card heading="Request details" icon="clipboard">
+        <p class="break-words text-sm font-semibold">{{ row.reference }}</p>
+        <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <span>{{ row.name }}</span>
+          <span class="break-all">{{ row.email }}</span>
+          <span>{{ row.phone }}</span>
+        </div>
+        @if (row.estimate_cents !== null) {
+          <p class="mt-2 text-sm">Website estimate <strong>{{ row.estimate_cents / 100 | currency:'PHP':'code' }}</strong></p>
+        }
+        <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+          @for (field of fields(); track field[0]) {
+            <div [class]="field[0] === 'Ordered drop-offs' || field[0] === 'Notes' || field[0] === 'AI photo review (unverified)' ? 'sm:col-span-2' : ''">
+              <dt class="font-semibold">{{ field[0] }}</dt>
+              <dd class="whitespace-pre-wrap break-words text-cr-ink-muted">{{ field[1] }}</dd>
+            </div>
+          }
+        </dl>
+        @if (row.legacy_notes) {
+          <details class="mt-3 text-sm">
+            <summary class="cursor-pointer font-semibold">Original submission</summary>
+            <p class="mt-2 whitespace-pre-wrap break-words">{{ row.legacy_notes }}</p>
+          </details>
+        }
+      </app-card>
+
+      <app-card heading="Customer quotation" icon="tag">
+        @if (canManage()) {
+          <form (ngSubmit)="save(row)">
+            <fieldset [disabled]="busy()" class="space-y-3">
+              @for (line of lines(); track $index; let number = $index) {
+                <div class="flex flex-wrap items-end gap-2">
+                  <label class="min-w-36 flex-1 text-sm font-semibold">Charge
+                    <input [class]="fieldClass" [ngModel]="line.label" (ngModelChange)="changeLine(number, { label: $event })"
+                      [name]="'charge-' + number" maxlength="100" required />
+                  </label>
+                  <label class="w-32 text-sm font-semibold">Amount (PHP)
+                    <input [class]="fieldClass" type="number" step="0.01" min="-99999999.99" max="99999999.99"
+                      [ngModel]="line.amount" (ngModelChange)="changeLine(number, { amount: $event })" [name]="'amount-' + number" required />
+                  </label>
+                  @if (lines().length > 1) {
+                    <button type="button" [class]="buttonClass" (click)="removeLine(number)" [attr.aria-label]="'Remove charge ' + (number + 1)">Remove</button>
+                  }
+                </div>
+              }
+              <button type="button" [class]="buttonClass" [disabled]="lines().length >= 16" (click)="addLine()">Add charge</button>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="text-sm font-semibold">VAT amount (PHP)
+                  <input [class]="fieldClass" type="number" name="vat" min="0" max="99999999.99" step="0.01" [ngModel]="vat()"
+                    (ngModelChange)="vat.set($event); dirty.set(true)" />
+                </label>
+                <label class="text-sm font-semibold">Valid until
+                  <input [class]="fieldClass" type="date" name="validUntil" [ngModel]="validUntil()"
+                    (ngModelChange)="validUntil.set($event); dirty.set(true)" />
+                </label>
+              </div>
+              <label class="block text-sm font-semibold">Customer terms
+                <textarea [class]="fieldClass" name="terms" rows="3" maxlength="3000" [ngModel]="terms()"
+                  (ngModelChange)="terms.set($event); dirty.set(true)"></textarea>
+              </label>
+              <dl class="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+                <div><dt class="inline">Subtotal </dt><dd class="inline font-semibold">{{ subtotal() / 100 | currency:'PHP':'code' }}</dd></div>
+                <div><dt class="inline">Total </dt><dd class="inline font-semibold">{{ total() / 100 | currency:'PHP':'code' }}</dd></div>
+              </dl>
+              <button type="submit" [class]="buttonClass" [disabled]="!!row.pricing && !dirty()">Save pricing</button>
+            </fieldset>
+          </form>
+        } @else if (row.pricing; as pricing) {
+          <dl class="space-y-1 text-sm">
+            @for (line of pricing.lines; track $index) {
+              <div class="flex justify-between gap-2"><dt>{{ line.label }}</dt><dd>{{ line.cents / 100 | currency:'PHP':'code' }}</dd></div>
+            }
+            <div class="flex justify-between gap-2"><dt>VAT</dt><dd>{{ pricing.vat_cents / 100 | currency:'PHP':'code' }}</dd></div>
+            <div class="flex justify-between gap-2 font-semibold"><dt>Total</dt><dd>{{ pricing.total_cents / 100 | currency:'PHP':'code' }}</dd></div>
+          </dl>
+        } @else if (!row.sent_at) {
+          <p class="text-sm text-cr-ink-muted">Staff pricing is pending.</p>
+        }
+
+        @if (row.sent_at) {
+          <p class="mt-3 text-sm text-cr-ink-muted">Last emailed {{ row.sent_at | date:'medium':'+0800' }} to {{ row.email }}.</p>
+          @if (row.sent_total_cents !== null) {
+            <p class="text-sm text-cr-ink-muted">Last emailed total {{ row.sent_total_cents / 100 | currency:'PHP':'code' }}</p>
+          }
+        }
+        @if (row.pricing || (row.sent_revision === 0 && row.online_price)) {
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" [class]="buttonClass" [disabled]="busy() || dirty()" (click)="download(row)">Download PDF</button>
+            @if (canManage() && row.pricing && row.email && row.sent_revision !== row.revision) {
+              <button type="button" [class]="buttonClass" [disabled]="busy() || dirty()" (click)="send(row)">Email PDF to customer</button>
+            }
+          </div>
+        }
+        @if (dirty()) {
+          <p class="mt-3 text-sm text-cr-ink-muted">Save the pricing changes to update the PDF.</p>
+        }
+        @if (error()) {
+          <p class="mt-3 text-sm text-red-700" role="alert">{{ error() }}</p>
+        }
+        @if (notice()) {
+          <p class="mt-3 text-sm text-cr-blue" role="status">{{ notice() }}</p>
+        }
+      </app-card>
+    </div>
+  } @else if (rows().length) {
+    <p class="rounded-control border border-cr-line bg-cr-surface p-4 text-sm text-cr-ink-muted">Select a request to view the shipment and prepare a quotation.</p>
+  }
+</div>

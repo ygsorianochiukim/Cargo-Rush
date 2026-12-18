@@ -73,6 +73,7 @@ use App\Domain\Marketing\Controllers\MarketingPlanController;
 use App\Domain\Marketing\Controllers\MarketingProspectController;
 use App\Domain\Marketing\Controllers\MarketingReelController;
 use App\Domain\Marketing\Controllers\WebsiteQuotationController;
+use App\Domain\Marketing\Controllers\WebsiteQuoteRequestController;
 use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
 use App\Domain\Payroll\Controllers\CrewPayReportController;
@@ -1231,6 +1232,10 @@ Route::prefix('v1')->group(function (): void {
             Route::put('published/settings', [PublishedPricingController::class, 'saveSettings'])->middleware('permission:pricing.manage');
             Route::get('quotation-resolutions', [QuotationResolutionController::class, 'index'])->middleware('permission:pricing.view,pricing.manage');
             Route::post('quotation-resolutions', [QuotationResolutionController::class, 'store'])->middleware('permission:pricing.manage');
+            Route::get('quotation-requests', [WebsiteQuoteRequestController::class, 'index'])->middleware('permission:pricing.view,pricing.manage');
+            Route::get('quotation-requests/{id}/document.pdf', [WebsiteQuoteRequestController::class, 'pdf'])->whereUlid('id')->middleware('permission:pricing.view,pricing.manage');
+            Route::put('quotation-requests/{id}', [WebsiteQuoteRequestController::class, 'update'])->whereUlid('id')->middleware('permission:pricing.manage');
+            Route::post('quotation-requests/{id}/send', [WebsiteQuoteRequestController::class, 'send'])->whereUlid('id')->middleware('permission:pricing.manage');
             Route::get('quote-settings', [PricingController::class, 'quoteSettings'])->middleware('permission:pricing.manage');
             Route::put('quote-settings', [PricingController::class, 'saveQuoteSettings'])->middleware('permission:pricing.manage');
             Route::get('diesel', [PricingController::class, 'diesel'])->middleware('permission:pricing.view');
