@@ -6,7 +6,7 @@ namespace App\Domain\Hr\Resources;
 
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Hr\Services\PhotoStore;
-use App\Domain\Identity\Models\Position;
+use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
 
@@ -16,6 +16,8 @@ class EmployeeResource extends ApiResource
     public function toArray(Request $request): array
     {
         $contract = $this->contractOn();
+        $office = $this->contractOn(scope: PayrollScope::Office);
+        $crew = $this->contractOn(scope: PayrollScope::Crew);
 
         return [
             'id' => $this->id,
@@ -26,9 +28,7 @@ class EmployeeResource extends ApiResource
             'full_name' => $this->fullName(),
             'position' => $this->position,
             'position_id' => $this->position_id,
-            'additional_positions' => empty($this->additional_position_ids)
-                ? []
-                : Position::query()->whereIn('id', $this->additional_position_ids)->orderBy('name')->get(['id', 'name']),
+            'additional_positions' => $this->additionalJobs()->sortBy('name')->map->only(['id', 'name'])->values(),
             'department' => $this->department,
             'employment_type' => $this->employment_type->value,
             'employment_type_label' => $this->employment_type->label(),
@@ -50,6 +50,13 @@ class EmployeeResource extends ApiResource
             'contract_id' => $contract?->getKey(),
             'contract_effective_from' => $contract?->effective_from?->toDateString(),
             'has_contract' => $contract !== null,
+            'office_pay' => $office === null ? null : [
+                'amount_cents' => $office->amount_cents, 'effective_from' => $office->effective_from?->toDateString(),
+            ],
+            'crew_pay' => $crew === null ? null : [
+                'amount_cents' => $crew->amount_cents, 'effective_from' => $crew->effective_from?->toDateString(),
+                'pay_basis' => $crew->pay_basis->value, 'pay_basis_label' => $crew->pay_basis->label(),
+            ],
 
             'sss_enrolled' => (bool) $this->sss_enrolled,
             'withholding_tax_enabled' => (bool) $this->withholding_tax_enabled,

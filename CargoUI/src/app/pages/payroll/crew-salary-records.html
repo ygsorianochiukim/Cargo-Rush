@@ -1,5 +1,14 @@
-<app-filter-bar class="mb-4 block" [options]="filters()" [selected]="role()"
-  label="Filter crew by role" (select)="role.set($event)" />
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <app-filter-bar [options]="filters()" [selected]="role()"
+    label="Filter crew by role" (select)="role.set($event)" />
+  @if (hasZeroBasicPay()) {
+    <label class="inline-flex items-center gap-2 text-[13px] font-medium text-cr-ink">
+      <input #zeroBasicPay type="checkbox" class="size-4 accent-cr-blue"
+        [checked]="showZeroBasicPay()" (change)="showZeroBasicPay.set(zeroBasicPay.checked)" />
+      Show ₱0 basic pay
+    </label>
+  }
+</div>
 
 <app-card [padded]="false">
   <ng-content select="[cutoff-navigation]" />
@@ -8,7 +17,7 @@
   } @else if (visibleCrew(); as crew) {
     @if (crew.length === 0) {
       <div class="p-4"><app-empty-state icon="route"
-        [title]="role() === 'Driver' ? 'No drivers for this cutoff' : role() === 'Helper' ? 'No helpers for this cutoff' : 'No company drivers or helpers'" /></div>
+        [title]="records().rows?.length ? 'No crew members match these filters' : 'No company drivers or helpers for this cutoff'" /></div>
     } @else {
       <app-table-view #recordsTable class="[&_app-table-search]:max-w-md"
         [rows]="crew" [fields]="['name', 'employee_no', 'role_label', 'pay_basis_label', 'run.reference']"

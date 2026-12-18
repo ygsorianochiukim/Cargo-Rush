@@ -16,6 +16,7 @@ import { PayrollDeductionSettings } from './payroll-deduction-settings';
 import { PrintablesPage } from './printables.page';
 import { PublishedPricingSettingsCard } from './published-pricing-settings';
 import { QuoteSettings } from './quote-settings';
+import { RouteQuotationSettings } from './route-quotation-settings';
 import { SettingsCategoryLink, SettingsCategoryNav } from './settings-category-nav';
 import { ZoningPage } from './zoning.page';
 
@@ -40,7 +41,7 @@ const categories: SettingsCategory[] = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AccessPage, AssistantPage, BenefitsPage, Card, CategoriesPage, DiscordBotSettings, InvoiceEmailSettings,
     OfficeAgentSettings, PayrollDeductionSettings, PortalAccessPage, PrintablesPage, PublishedPricingSettingsCard,
-    QuoteSettings, RouterLink, SettingsCategoryNav, ZoningPage],
+    QuoteSettings, RouteQuotationSettings, RouterLink, SettingsCategoryNav, ZoningPage],
   templateUrl: './developer-settings.page.html',
 })
 export class DeveloperSettingsPage {

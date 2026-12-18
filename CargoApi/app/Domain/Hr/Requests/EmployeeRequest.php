@@ -39,10 +39,11 @@ class EmployeeRequest extends ApiFormRequest
 
     protected function prepareForValidation(): void
     {
-        $ids = $this->input('additional_position_ids');
-
-        if (is_string($ids)) {
-            $this->merge(['additional_position_ids' => json_decode($ids, true) ?? $ids]);
+        foreach (['additional_position_ids', 'office_pay', 'crew_pay'] as $field) {
+            $value = $this->input($field);
+            if (is_string($value)) {
+                $this->merge([$field => json_decode($value, true) ?? $value]);
+            }
         }
     }
 
@@ -92,6 +93,13 @@ class EmployeeRequest extends ApiFormRequest
             'pay_basis' => ['sometimes', Rule::enum(PayBasis::class)],
             'amount_cents' => ['sometimes', 'integer', 'min:0'],
             'effective_from' => ['sometimes', 'date'],
+            'office_pay' => ['sometimes', 'array:amount_cents,effective_from'],
+            'office_pay.amount_cents' => ['required_with:office_pay', 'integer', 'min:0'],
+            'office_pay.effective_from' => ['sometimes', 'date'],
+            'crew_pay' => ['sometimes', 'array:amount_cents,pay_basis,effective_from'],
+            'crew_pay.amount_cents' => ['required_with:crew_pay', 'integer', 'min:0'],
+            'crew_pay.pay_basis' => ['sometimes', Rule::enum(PayBasis::class)],
+            'crew_pay.effective_from' => ['sometimes', 'date'],
 
             'sss_enrolled' => ['sometimes', 'boolean'],
             'withholding_tax_enabled' => ['sometimes', 'boolean'],
@@ -176,21 +184,16 @@ class EmployeeRequest extends ApiFormRequest
 
     private function licenceRequired(): bool
     {
-        return $this->isDriverPosition() && $this->employee()?->driver_id === null;
+        return $this->isDriverPosition() && blank($this->employee()?->driver?->licence_no);
     }
 
     private function isDriverPosition(): bool
     {
-        $position = $this->jobPosition();
+        $primary = $this->input('position_id', $this->employee()?->position_id);
+        $additional = $this->input('additional_position_ids', $this->employee()?->additional_position_ids ?? []);
+        $ids = array_values(array_filter([$primary, ...(array) $additional], 'is_string'));
 
-        return $position?->drives === true && $position->key !== CrewRole::Helper->value;
-    }
-
-    private function jobPosition(): ?Position
-    {
-        $positionId = $this->input('position_id') ?: $this->employee()?->position_id;
-
-        return $positionId === null ? null : Position::query()->find($positionId);
+        return $ids !== [] && Position::query()->whereKey($ids)->get()->contains(fn (Position $job) => $job->crewRole() === CrewRole::Driver);
     }
 
     private function employee(): ?Employee

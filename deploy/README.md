@@ -233,7 +233,9 @@ the CargoUI Marketing route.
 
 CargoQuotations is packaged in the staging and production releases. The
 published rates and calculator run in the browser, and saved estimates stay
-in that browser. The portal needs no CargoApi origin or shared login.
+in that browser. Visitors can calculate quotes without signing in. To edit
+route rates in the portal, use a Quotations hostname under the Cargo Rush
+session cookie domain and sign in with a pricing manager account.
 
 1. Point the chosen hostname at the existing edge proxy. The requested hostname
    would be `qoutations.cargorush-logistics.com` on the Cargo Rush domain.
@@ -243,8 +245,12 @@ in that browser. The portal needs no CargoApi origin or shared login.
 3. Add the Caddy route printed by provisioning. The default Quotations upstream
    port is `3015` in production or `3025` in staging.
 4. Set `QUOTATIONS_URL` to the HTTPS origin in the matching GitHub Environment.
-   Deploy verifies the portal's `/quotations` route and enables the link from
-   CargoUI's Quotations page.
+   Deploy passes `API_URL` to the portal, allows the portal origin in CargoApi
+   CORS and enables the link from CargoUI.
+5. Allow the portal hostname on the existing Google Maps browser key for map
+   pins, place search and driving routes. The portal defaults to the company
+   with code `cargorush-trucking-services`. Set `QUOTATIONS_COMPANY_CODE` to
+   select a different company in that environment.
 
 ## Enable the shareholder subdomain
 

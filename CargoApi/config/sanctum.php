@@ -5,20 +5,19 @@ use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
 use Laravel\Sanctum\Sanctum;
 
-$interviewOrigin = parse_url((string) env('INTERVIEW_URL', ''));
-$interviewHost = isset($interviewOrigin['host']) && in_array($interviewOrigin['scheme'] ?? '', ['http', 'https'], true)
-    ? $interviewOrigin['host'].(isset($interviewOrigin['port']) ? ':'.$interviewOrigin['port'] : '')
-    : null;
 $statefulDomains = explode(',', env('SANCTUM_STATEFUL_DOMAINS', sprintf(
     '%s%s',
     'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
     Sanctum::currentApplicationUrlWithPort(),
 )));
-if ($interviewHost !== null) {
-    $statefulDomains[] = $interviewHost;
+foreach (['INTERVIEW_URL', 'QUOTATIONS_URL'] as $portalUrl) {
+    $origin = parse_url((string) env($portalUrl, ''));
+    if (isset($origin['host']) && in_array($origin['scheme'] ?? '', ['http', 'https'], true)) {
+        $statefulDomains[] = $origin['host'].(isset($origin['port']) ? ':'.$origin['port'] : '');
+    }
 }
 if (env('APP_ENV') === 'local') {
-    array_push($statefulDomains, 'localhost:4175', '127.0.0.1:4175', 'localhost:4202');
+    array_push($statefulDomains, 'localhost:4175', '127.0.0.1:4175', 'localhost:4202', 'localhost:4204', '127.0.0.1:4204');
 }
 
 return [

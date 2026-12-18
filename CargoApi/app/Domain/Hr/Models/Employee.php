@@ -8,11 +8,14 @@ use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Models\StoreCredit;
+use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\EmploymentType;
 use App\Domain\Shared\Enums\PayBasis;
+use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,6 +27,10 @@ use Illuminate\Support\Carbon;
 class Employee extends Model
 {
     use BelongsToCompany, HasUlids, SoftDeletes;
+
+    private array $loadedJobIds = [];
+
+    private ?Collection $loadedJobs = null;
 
     protected $fillable = [
         'employee_no', 'first_name', 'last_name', 'middle_name',
@@ -74,28 +81,40 @@ class Employee extends Model
     {
         return $this->hasMany(Contract::class)
             ->orderByDesc('effective_from')
-            ->orderByDesc('created_at');
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
     }
 
-    public function contractOn(Carbon|string|null $date = null): ?Contract
+    public function contractOn(Carbon|string|null $date = null, ?PayrollScope $scope = null): ?Contract
     {
+        $scope ??= $this->primaryPayrollScope();
+        $legacyScope = $this->driver_id === null ? PayrollScope::Office : PayrollScope::Crew;
         $relation = $this->relationLoaded('contracts') ? $this->contracts : null;
 
         if ($relation !== null) {
-            $on = $date === null ? Carbon::now() : Carbon::parse($date);
+            $on = Carbon::parse($date)->endOfDay();
 
             return $relation->first(
                 static fn (Contract $contract): bool => $contract->effective_from !== null
-                    && $contract->effective_from->lessThanOrEqualTo($on->endOfDay()),
+                    && $contract->effective_from->lessThanOrEqualTo($on)
+                    && ($contract->payroll_scope ?? $legacyScope) === $scope,
             );
         }
 
-        return $this->contracts()->inForceOn($date)->first();
+        return $this->contractsForPayroll($scope)->inForceOn($date)->first();
     }
 
-    public function payBasisOn(Carbon|string|null $date = null): PayBasis
+    public function contractsForPayroll(PayrollScope $scope): HasMany
     {
-        return $this->contractOn($date)?->pay_basis ?? PayBasis::Monthly;
+        $legacyScope = $this->driver_id === null ? PayrollScope::Office : PayrollScope::Crew;
+
+        return $this->contracts()->where(fn ($contracts) => $contracts->where('payroll_scope', $scope->value)
+            ->when($legacyScope === $scope, fn ($legacy) => $legacy->orWhereNull('payroll_scope')));
+    }
+
+    public function payBasisOn(Carbon|string|null $date = null, ?PayrollScope $scope = null): PayBasis
+    {
+        return $this->contractOn($date, $scope)?->pay_basis ?? PayBasis::Monthly;
     }
 
     public function amountCentsOn(Carbon|string|null $date = null): int
@@ -116,6 +135,50 @@ class Employee extends Model
     public function jobPosition(): BelongsTo
     {
         return $this->belongsTo(Position::class, 'position_id');
+    }
+
+    /** @return Collection<int, Position> */
+    public function additionalJobs(): Collection
+    {
+        $ids = $this->additional_position_ids ?? [];
+        if ($this->loadedJobs === null || $this->loadedJobIds !== $ids) {
+            $this->loadedJobIds = $ids;
+            $this->loadedJobs = $ids === [] ? new Collection : Position::query()->whereKey($ids)->get();
+        }
+
+        return $this->loadedJobs;
+    }
+
+    public function primaryPayrollScope(): PayrollScope
+    {
+        if ($this->jobPosition?->crewRole() !== null || CrewRole::tryFrom(strtolower(trim((string) $this->position))) !== null) {
+            return PayrollScope::Crew;
+        }
+
+        return $this->driver_id === null || $this->additionalJobs()->contains(fn (Position $job) => $job->crewRole() !== null)
+            ? PayrollScope::Office : PayrollScope::Crew;
+    }
+
+    public function payrollPosition(PayrollScope $scope): ?Position
+    {
+        if ($this->primaryPayrollScope() === $scope) {
+            return $this->jobPosition;
+        }
+
+        return $this->additionalJobs()->first(fn (Position $job) => ($job->crewRole() !== null) === ($scope === PayrollScope::Crew));
+    }
+
+    public function isOfficePayrollStaff(): bool
+    {
+        return $this->primaryPayrollScope() === PayrollScope::Office || $this->payrollPosition(PayrollScope::Office) !== null;
+    }
+
+    public function assignedCrewRole(): ?CrewRole
+    {
+        $roles = $this->additionalJobs()->toBase()->map(fn (Position $job) => $job->crewRole());
+        $roles->push($this->jobPosition?->crewRole());
+
+        return $roles->contains(CrewRole::Driver) ? CrewRole::Driver : $roles->first(fn ($role) => $role !== null);
     }
 
     public function user(): BelongsTo

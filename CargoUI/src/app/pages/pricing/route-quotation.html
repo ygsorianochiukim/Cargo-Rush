@@ -1,0 +1,104 @@
+@if (options(); as settings) {
+  <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <app-card heading="Route quote" icon="map-pin">
+      <form (submit)="calculate($event)">
+        <fieldset [disabled]="busy()" class="min-w-0 space-y-4">
+          <app-location-field label="Starting point" [value]="origin()" required usePinName
+            (changed)="updateOrigin($event)" />
+          @if (origin() !== settings.origin) {
+            <button type="button" (click)="updateOrigin(settings.origin)"
+              class="text-sm font-semibold text-cr-blue hover:underline">Use {{ settings.origin.place }}</button>
+          }
+
+          <div class="space-y-3 border-t border-cr-line pt-4">
+            @for (stop of dropOffs(); track stop.id; let i = $index; let last = $last) {
+              <div class="rounded-control border border-cr-line p-3">
+                <app-location-field [label]="'Drop-off ' + (i + 1)" [value]="stop.location" required usePinName
+                  (changed)="updateStop(stop.id, $event)" />
+                @if (dropOffs().length > 1) {
+                  <div class="mt-2 flex flex-wrap items-center gap-3 text-xs font-semibold">
+                    <button type="button" [disabled]="i === 0" [attr.aria-label]="'Move drop-off ' + (i + 1) + ' up'"
+                      (click)="moveStop(i, -1)" class="text-cr-blue hover:underline disabled:opacity-40">Move up</button>
+                    <button type="button" [disabled]="last" [attr.aria-label]="'Move drop-off ' + (i + 1) + ' down'"
+                      (click)="moveStop(i, 1)" class="text-cr-blue hover:underline disabled:opacity-40">Move down</button>
+                    <button type="button" [attr.aria-label]="'Remove drop-off ' + (i + 1)"
+                      (click)="removeStop(stop.id)" class="ml-auto text-cr-red hover:underline">Remove</button>
+                  </div>
+                }
+              </div>
+            }
+            <button type="button" (click)="addStop()" [disabled]="dropOffs().length >= settings.max_drop_offs"
+              class="inline-flex items-center gap-1.5 rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue disabled:opacity-50">
+              <app-icon name="plus" [size]="15" /> Add drop-off
+            </button>
+          </div>
+
+          <app-field label="Truck size" required>
+            <select aria-label="Truck size" [value]="truckSizeId()" (change)="truckSizeId.set($any($event.target).value)"
+              class="h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm focus:border-cr-blue focus:outline-none">
+              <option value="">Select a truck size</option>
+              @for (size of pricedSizes(); track size.id) {
+                <option [value]="size.id" [selected]="size.id === truckSizeId()">
+                  {{ size.name }}{{ size.cbm ? ' · ' + size.cbm + ' CBM' : '' }} ·
+                  {{ (size.quotation_per_km_cents ?? 0) / 100 | currency:'PHP':'symbol':'1.2-2' }}/km
+                </option>
+              }
+            </select>
+          </app-field>
+          @if (!pricedSizes().length) {
+            <p class="text-sm text-cr-ink-muted">
+              Set a per-kilometre rate for at least one active truck size to calculate a route quote.
+              @if (canManage()) {
+                <a routerLink="/settings" [queryParams]="{ category: 'billing-and-pricing' }"
+                  class="font-semibold text-cr-blue hover:underline">Set rates</a>
+              }
+            </p>
+          }
+          @if (routeError()) { <p class="text-sm text-cr-red" role="alert">{{ routeError() }}</p> }
+          <button type="submit" [disabled]="rate() === null || busy()"
+            class="rounded-control bg-cr-blue px-4 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50">
+            {{ busy() ? 'Measuring road distance…' : 'Calculate quote' }}
+          </button>
+        </fieldset>
+      </form>
+    </app-card>
+
+    <app-card heading="Distance and pricing" icon="tag">
+      @if (route(); as measured) {
+        <dl class="grid grid-cols-2 gap-4" aria-live="polite">
+          <div>
+            <dt class="text-sm text-cr-ink-muted">One-way road distance</dt>
+            <dd class="cr-num mt-1 text-xl font-semibold">{{ measured.metres / 1000 | number:'1.0-3' }} km</dd>
+          </div>
+          @if (rate(); as cents) {
+            <div>
+              <dt class="text-sm text-cr-ink-muted">Truck size rate</dt>
+              <dd class="cr-num mt-1 text-xl font-semibold">{{ cents / 100 | currency:'PHP':'symbol':'1.2-2' }}/km</dd>
+            </div>
+            <div class="col-span-2 rounded-control bg-cr-tint px-4 py-3">
+              <dt class="text-sm text-cr-ink-muted">Route quote total</dt>
+              <dd class="cr-num mt-1 text-2xl font-semibold text-cr-blue">
+                {{ (amountCents() ?? 0) / 100 | currency:'PHP':'symbol':'1.2-2' }}
+              </dd>
+              <dd class="mt-1 text-sm text-cr-ink-muted">
+                {{ measured.metres / 1000 | number:'1.0-3' }} km × {{ cents / 100 | currency:'PHP':'symbol':'1.2-2' }}/km
+              </dd>
+            </div>
+          }
+        </dl>
+        <p class="my-3 text-sm text-cr-ink-muted">
+          {{ measured.source === 'truck' ? 'Truck road route from OpenRouteService' : 'Driving route from Google Maps' }}
+        </p>
+        @if (pins(); as routePins) {
+          <app-quote-route-map [pins]="routePins" [path]="measured.path" [dropOffs]="stopPins()" />
+        }
+      } @else {
+        <p class="text-sm text-cr-ink-muted">The route follows your pins in order and ends at the last drop-off.</p>
+      }
+    </app-card>
+  </div>
+} @else if (loadError()) {
+  <app-error-state message="Could not load the route quote settings." (retry)="load()" />
+} @else {
+  <app-skeleton-rows [count]="3" />
+}

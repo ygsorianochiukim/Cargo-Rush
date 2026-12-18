@@ -137,6 +137,10 @@ return [
         'cache_days' => (int) env('ROUTING_CACHE_DAYS', 90),
     ],
 
+    'quotations' => [
+        'company_code' => env('QUOTATIONS_COMPANY_CODE', 'cargorush-trucking-services'),
+    ],
+
     'diesel' => [
         'baseline_cents' => (int) env('DIESEL_BASELINE_CENTS', 6_500),
         /**

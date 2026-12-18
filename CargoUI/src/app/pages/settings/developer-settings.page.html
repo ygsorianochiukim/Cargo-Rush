@@ -16,7 +16,8 @@
               @case ('billing-and-pricing') {
                 @if (pricing()) {
                   <app-quote-settings />
-                  <app-published-pricing-settings />
+                  <app-route-quotation-settings (ratesSaved)="defaultPricing.refresh()" />
+                  <app-published-pricing-settings #defaultPricing />
                 }
                 @if (developer()) { <app-invoice-email-settings /> }
               }

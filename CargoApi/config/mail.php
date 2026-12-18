@@ -49,6 +49,20 @@ return [
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
+        'website_quotations' => [
+            'transport' => 'smtp',
+            'host' => env('QUOTATION_SMTP_HOST'),
+            'port' => env('QUOTATION_SMTP_PORT', 587),
+            'username' => env('QUOTATION_SMTP_USERNAME'),
+            'password' => env('QUOTATION_SMTP_PASSWORD'),
+            'require_tls' => true,
+            'timeout' => 15,
+            'from' => [
+                'address' => env('QUOTATION_SMTP_FROM', env('QUOTATION_SMTP_USERNAME')),
+                'name' => 'Cargorush Logistics',
+            ],
+        ],
+
         'ses' => [
             'transport' => 'ses',
         ],

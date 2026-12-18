@@ -12,6 +12,7 @@ use App\Domain\Payroll\Services\HiredOutCrew;
 use App\Domain\Payroll\Services\PayrollService;
 use App\Domain\Payroll\Services\StoreCreditService;
 use App\Domain\Payroll\Support\PayrollDeductionSettings;
+use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\Request;
@@ -97,6 +98,7 @@ class PayRunResource extends ApiResource
                 'name' => $line->name,
                 'position' => $line->position,
                 'crew' => (bool) $line->crew,
+                'crew_role' => $this->crewRoleOf($line)?->value,
 
                 'pay_basis' => $line->pay_basis?->value,
                 'pay_basis_label' => $line->pay_basis?->label(),
@@ -204,6 +206,18 @@ class PayRunResource extends ApiResource
     private function driverIdOf(PayRunLine $line): ?string
     {
         return $line->relationLoaded('employee') ? $line->employee?->driver_id : null;
+    }
+
+    private function crewRoleOf(PayRunLine $line): ?CrewRole
+    {
+        if (! $this->isCrewRun()) {
+            return null;
+        }
+
+        $employee = $line->relationLoaded('employee') ? $line->employee : null;
+
+        return CrewRole::tryFrom(strtolower(trim((string) $line->position)))
+            ?? ($employee?->relationLoaded('driver') ? $employee->driver?->role : null);
     }
 
     /**

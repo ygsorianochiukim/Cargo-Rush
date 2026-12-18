@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Accounting\Models\JournalEntry;
+use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Services\PayrollService;
@@ -54,21 +55,28 @@ beforeEach(function (): void {
 });
 
 describe('who is on a run', function (): void {
-    it('pays the salaried and leaves the per-trip staff off', function (): void {
+    it('includes active non-crew employees hired by the cutoff even without effective pay', function (): void {
         ($this->hire)();
+        ($this->hire)(['first_name' => 'Ana', 'position' => 'Mechanic', 'amount_cents' => 0]);
+        ($this->hire)(['first_name' => 'Faye', 'position' => 'Dispatcher', 'effective_from' => '2026-09-16']);
+        ($this->hire)(['first_name' => 'Future', 'hired_on' => '2026-09-16', 'effective_from' => '2026-09-01']);
+        ($this->hire)(['first_name' => 'Inactive', 'status' => 'inactive']);
         ($this->hire)([
             'first_name' => 'Marco',
             'last_name' => 'Villanueva',
-            'position' => 'Driver',
-            'licence_no' => 'N01-23-456789',
-            'licence_expires_on' => '2029-08-31',
-            'amount_cents' => 0,
+            'position' => ' driver ',
         ]);
+        ($this->hire)(['first_name' => 'Unlinked', 'position' => 'Helper']);
+        ($this->hire)(['first_name' => 'Linked', 'position_id' => Position::where('key', 'helper')->value('id')]);
 
         $run = ($this->open)()->assertCreated()->json('data');
 
-        expect($run['staff_count'])->toBe(1)
-            ->and($run['lines'][0]['name'])->toBe('Elena Bautista')
+        $lines = collect($run['lines'])->keyBy('name');
+        expect($lines->keys()->all())->toEqualCanonicalizing(['Ana Bautista', 'Elena Bautista', 'Faye Bautista'])
+            ->and($lines['Ana Bautista']['net_cents'])->toBe(0)
+            ->and($lines['Ana Bautista']['zero_explanation'])->toContain('No basic pay')
+            ->and($lines['Elena Bautista']['basic_cents'])->toBe(1_500_000)
+            ->and($lines['Faye Bautista']['net_cents'])->toBe(0)
             ->and($run['period_label'])->toBe('1–15 Sep 2026');
     });
 
@@ -78,6 +86,53 @@ describe('who is on a run', function (): void {
         $this->actingAs($this->admin)
             ->postJson("/api/v1/payroll/{$run['id']}/approve")
             ->assertStatus(422);
+    });
+
+    it('starts a first office salary on the hire date and fills the draft without replacing hand entries', function (): void {
+        $this->travelTo(Carbon::parse('2026-10-03'));
+        $employee = ($this->hire)(['first_name' => 'Ana', 'position' => 'Mechanic', 'hired_on' => '2026-09-01', 'amount_cents' => 0]);
+        $coworker = ($this->hire)();
+        $locked = ($this->open)()->assertCreated()->json('data');
+        $this->postJson("/api/v1/payroll/{$locked['id']}/approve")->assertOk();
+
+        $draft = ($this->open)(['period_start' => '2026-09-16', 'period_end' => '2026-09-30'])->assertCreated()->json('data');
+        $before = collect($draft['lines'])->keyBy('employee_id');
+        $url = "/api/v1/payroll/{$draft['id']}";
+        $lineUrl = $url.'/lines/'.$before[$employee['id']]['id'];
+        $this->patchJson($lineUrl, ['allowance_cents' => 5000])->assertOk();
+        $withDeduction = $this->postJson($lineUrl.'/deductions', ['name' => 'Uniform', 'amount_cents' => 1000])
+            ->assertCreated()->json('data.lines');
+        $handDeduction = collect($withDeduction)->firstWhere('employee_id', $employee['id'])['components'][0]['id'];
+
+        $profile = "/api/v1/employees/{$employee['id']}";
+        $this->patchJson($profile, ['amount_cents' => 1_800_000])->assertOk()
+            ->assertJsonPath('data.contract_effective_from', '2026-09-01');
+
+        $after = collect($this->getJson($url)->assertOk()->json('data.lines'))->keyBy('employee_id');
+        expect($after[$employee['id']]['id'])->toBe($before[$employee['id']]['id'])
+            ->and($after[$employee['id']]['basic_cents'])->toBe(900_000)
+            ->and($after[$employee['id']]['allowance_cents'])->toBe(5000)
+            ->and($after[$employee['id']]['components'][0]['id'])->toBe($handDeduction)
+            ->and($after[$employee['id']]['component_deductions_cents'])->toBe(1000)
+            ->and($after[$coworker['id']])->toBe($before[$coworker['id']]);
+        $lockedLines = collect($this->getJson("/api/v1/payroll/{$locked['id']}")->assertOk()->json('data.lines'))->keyBy('employee_id');
+        expect($lockedLines[$employee['id']]['basic_cents'])->toBe(0);
+
+        $this->patchJson($profile, ['amount_cents' => 2_000_000])->assertOk()
+            ->assertJsonPath('data.contract_effective_from', '2026-10-03');
+        $lines = collect($this->getJson($url)->assertOk()->json('data.lines'))->keyBy('employee_id');
+        expect($lines[$employee['id']]['basic_cents'])->toBe(900_000);
+    });
+
+    it('adds a newly hired office employee to an open cutoff when their salary applies', function (): void {
+        $draft = ($this->open)()->assertCreated()->json('data');
+        $included = ($this->hire)(['first_name' => 'Ana', 'hired_on' => '2026-09-01', 'amount_cents' => 1_800_000]);
+        ($this->hire)(['first_name' => 'Later', 'hired_on' => '2026-09-01', 'effective_from' => '2026-09-16']);
+
+        $this->getJson("/api/v1/payroll/{$draft['id']}")->assertOk()
+            ->assertJsonCount(1, 'data.lines')
+            ->assertJsonPath('data.lines.0.employee_id', $included['id'])
+            ->assertJsonPath('data.lines.0.basic_cents', 900_000);
     });
 });
 

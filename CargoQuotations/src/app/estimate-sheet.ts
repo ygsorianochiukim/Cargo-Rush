@@ -21,6 +21,12 @@ import { Estimate, money, quotationFacts, SavedQuote } from '../../../shared/quo
     @for (fact of facts(quote); track fact.label) {
       <p class="quote-fact"><strong>{{ fact.label }}</strong> {{ fact.value }}</p>
     }
+    @if (quote.routeStops; as stops) {
+      <h3 class="resolution-heading">Drop-off order</h3>
+      <ol class="estimate-notes">
+        @for (stop of stops; track $index) { <li>{{ stop }}</li> }
+      </ol>
+    }
     <dl class="charges">
       @for (item of quote.lines; track $index) {
         <div>
@@ -31,8 +37,10 @@ import { Estimate, money, quotationFacts, SavedQuote } from '../../../shared/quo
           <dd>{{ currency.format(item.amount) }}</dd>
         </div>
       }
-      <div class="subtotal"><dt>Subtotal</dt><dd>{{ currency.format(quote.subtotal) }}</dd></div>
-      <div><dt>VAT (12%) @if (quote.vatSource) { <small class="charge-origin">{{ quote.vatSource }}</small> }</dt><dd>{{ currency.format(quote.vat) }}</dd></div>
+      @if (!quote.routeStops) {
+        <div class="subtotal"><dt>Subtotal</dt><dd>{{ currency.format(quote.subtotal) }}</dd></div>
+        <div><dt>VAT (12%) @if (quote.vatSource) { <small class="charge-origin">{{ quote.vatSource }}</small> }</dt><dd>{{ currency.format(quote.vat) }}</dd></div>
+      }
       <div class="total"><dt>Estimated total</dt><dd>{{ currency.format(quote.total) }}</dd></div>
     </dl>
     <p class="muted">{{ quote.rateSource }}</p>

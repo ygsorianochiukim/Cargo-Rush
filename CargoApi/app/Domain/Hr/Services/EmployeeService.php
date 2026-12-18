@@ -14,11 +14,16 @@ use App\Domain\Identity\Models\Position;
 use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\EmploymentType;
 use App\Domain\Shared\Enums\PayBasis;
+use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Repositories\Repository;
 use App\Domain\Shared\Services\CrudService;
+use App\Domain\Tenancy\Models\Company;
+use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class EmployeeService extends CrudService
 {
@@ -36,21 +41,21 @@ class EmployeeService extends CrudService
     public function register(EmployeeData $data, ?UploadedFile $photo, ?LicenceData $licence = null): Employee
     {
         $attributes = $data->persistable();
-
-        if (empty($attributes['employee_no'])) {
-            $attributes['employee_no'] = $this->employees->nextEmployeeNo();
-        }
-
         $attributes['photo_path'] = $this->photos->store($photo, 'employees');
-        $attributes = $this->withPositionLabel($this->withoutRepeatedPosition($attributes));
 
-        $employee = Employee::create($attributes)->refresh();
+        return DB::transaction(function () use ($attributes, $data, $licence): Employee {
+            Company::query()->whereKey(app(Tenant::class)->id())->lockForUpdate()->firstOrFail();
+            if (empty($attributes['employee_no'])) {
+                $attributes['employee_no'] = $this->employees->nextEmployeeNo();
+            }
 
-        $this->openingContract($employee, $data);
+            $attributes = $this->withPositionLabel($this->withoutRepeatedPosition($attributes));
+            $employee = Employee::create($attributes)->refresh();
+            $this->linkDriverRecord($employee, $licence);
+            $this->savePayrollContracts($employee->refresh(), $data);
 
-        $this->linkDriverRecord($employee, $licence);
-
-        return $employee->refresh();
+            return $employee->refresh();
+        }, 3);
     }
 
     /**
@@ -86,24 +91,45 @@ class EmployeeService extends CrudService
         return $attributes;
     }
 
-    private function openingContract(Employee $employee, EmployeeData $data, Carbon|string|null $from = null): ?Contract
+    private function savePayrollContracts(Employee $employee, EmployeeData $data, ?Carbon $editedOn = null, bool $positionChanged = false): void
     {
-        $on = $from ?? $employee->hired_on;
+        $primary = $employee->primaryPayrollScope();
+        $terms = $data->contractTerms($primary) ?? $data->contractTerms();
+        if ($terms !== null || $editedOn === null || $positionChanged) {
+            $this->openingContract($employee, $primary, $terms, $editedOn);
+        }
+
+        $secondary = $primary === PayrollScope::Office ? PayrollScope::Crew : PayrollScope::Office;
+        $terms = $data->contractTerms($secondary);
+        if ($employee->payrollPosition($secondary) === null) {
+            if ($terms !== null) {
+                throw ValidationException::withMessages([
+                    $secondary->value.'_pay' => 'Add a position on this payroll before entering its pay.',
+                ]);
+            }
+
+            return;
+        }
+
+        if ($terms !== null || ! $employee->contractsForPayroll($secondary)->exists()) {
+            $this->openingContract($employee, $secondary, $terms, $editedOn);
+        }
+    }
+
+    /** @param array{pay_basis: ?PayBasis, amount_cents: ?int, effective_from: ?string}|null $terms */
+    private function openingContract(Employee $employee, PayrollScope $scope, ?array $terms, ?Carbon $from): ?Contract
+    {
         $type = $employee->employment_type ?? EmploymentType::Regular;
 
-        $position = $employee->position_id === null
-            ? null
-            : Position::find($employee->position_id);
-
-        $terms = $data->contractTerms();
+        $position = $employee->payrollPosition($scope);
 
         if ($terms === null) {
             return $position === null
                 ? null
-                : $this->contracts->openFromPosition($employee, $position, $on);
+                : $this->contracts->openFromPosition($employee, $position, $from ?? $employee->hired_on, scope: $scope);
         }
 
-        $current = $employee->contractOn();
+        $current = $employee->contractOn(scope: $scope);
 
         $basis = $terms['pay_basis']
             ?? $current?->pay_basis
@@ -114,17 +140,20 @@ class EmployeeService extends CrudService
             ?? $current?->amount_cents
             ?? $position?->amountFor($type);
 
-        if ((int) $amount <= 0) {
+        if ($amount === null || ($amount === 0 && $current === null && ! $basis->countsWork())) {
             return null;
         }
+
+        $defaultDate = $from === null ? $employee->hired_on : ($scope === $employee->primaryPayrollScope() ? null : $from);
 
         return $this->contracts->open(
             $employee,
             $basis,
             (int) $amount,
-            $terms['effective_from'] ?? $on,
+            $terms['effective_from'] ?? $defaultDate,
             'Agreed with the office.',
             $type,
+            scope: $scope,
         );
     }
 
@@ -140,24 +169,28 @@ class EmployeeService extends CrudService
             $attributes['photo_path'] = $this->photos->replace($employee->photo_path, $photo, 'employees');
         }
 
-        $positionChanged = array_key_exists('position_id', $attributes)
-            && $attributes['position_id'] !== $employee->position_id;
+        return DB::transaction(function () use ($employee, $attributes, $data, $licence): Employee {
+            Company::query()->whereKey($employee->company_id)->lockForUpdate()->firstOrFail();
+            $employee->refresh();
+            $previousScope = $employee->primaryPayrollScope();
+            $positionChanged = array_key_exists('position_id', $attributes)
+                && $attributes['position_id'] !== $employee->position_id;
 
-        $attributes = $this->withPositionLabel($this->withoutRepeatedPosition($attributes, $employee));
+            $attributes = $this->withPositionLabel($this->withoutRepeatedPosition($attributes, $employee));
+            $employee->update($attributes);
 
-        $employee->update($attributes);
+            if ($employee->user !== null && ($data->first_name !== null || $data->last_name !== null)) {
+                $employee->user->forceFill(['name' => $employee->fullName()])->save();
+            }
 
-        if ($data->contractTerms() !== null || $positionChanged) {
-            $this->openingContract($employee->refresh(), $data, Carbon::now());
-        }
+            $this->linkDriverRecord($employee->refresh(), $licence);
+            $employee->refresh();
+            $primary = $employee->primaryPayrollScope();
+            $startPositionPay = $positionChanged && ($primary === $previousScope || ! $employee->contractsForPayroll($primary)->exists());
+            $this->savePayrollContracts($employee, $data, Carbon::now(), $startPositionPay);
 
-        if ($employee->user !== null && ($data->first_name !== null || $data->last_name !== null)) {
-            $employee->user->forceFill(['name' => $employee->fresh()->fullName()])->save();
-        }
-
-        $this->linkDriverRecord($employee->refresh(), $licence);
-
-        return $employee->refresh();
+            return $employee->refresh();
+        }, 3);
     }
 
     public function enrolCrew(Driver $driver): Employee
@@ -237,17 +270,20 @@ class EmployeeService extends CrudService
 
     private function linkDriverRecord(Employee $employee, ?LicenceData $licence): void
     {
+        $role = $employee->assignedCrewRole();
         if ($employee->driver !== null) {
             $employee->driver->forceFill(['name' => $employee->fullName()])->save();
         }
 
-        if ($licence === null || ! $licence->hasLicence()) {
-            $this->linkHelperRecord($employee);
+        if ($role === CrewRole::Helper) {
+            if ($employee->driver_id === null) {
+                $this->linkHelperRecord($employee);
+            }
 
             return;
         }
 
-        if ($employee->jobPosition?->drives !== true) {
+        if ($role !== CrewRole::Driver || $licence === null || ! $licence->hasLicence()) {
             return;
         }
 
@@ -257,7 +293,7 @@ class EmployeeService extends CrudService
         ], static fn (?string $value): bool => $value !== null && $value !== '');
 
         if ($employee->driver !== null) {
-            $employee->driver->update($details);
+            $employee->driver->update([...$details, 'role' => CrewRole::Driver->value]);
 
             return;
         }
@@ -266,7 +302,7 @@ class EmployeeService extends CrudService
 
         $driver = $existing ?? Driver::create([
             ...$details,
-            'role' => $this->crewRoleFor($employee)->value,
+            'role' => CrewRole::Driver->value,
             'name' => $employee->fullName(),
             'contact' => $employee->contact,
             'status' => StatusValue::Available->value,
@@ -286,10 +322,6 @@ class EmployeeService extends CrudService
 
     private function linkHelperRecord(Employee $employee): void
     {
-        if ($employee->driver_id !== null || $this->crewRoleFor($employee) !== CrewRole::Helper) {
-            return;
-        }
-
         $driver = Driver::create([
             'role' => CrewRole::Helper->value,
             'name' => $employee->fullName(),
@@ -298,13 +330,6 @@ class EmployeeService extends CrudService
         ]);
 
         $employee->update(['driver_id' => $driver->id]);
-    }
-
-    private function crewRoleFor(Employee $employee): CrewRole
-    {
-        return $employee->jobPosition?->key === CrewRole::Helper->value
-            ? CrewRole::Helper
-            : CrewRole::Driver;
     }
 
     /** @return array<string, mixed> */

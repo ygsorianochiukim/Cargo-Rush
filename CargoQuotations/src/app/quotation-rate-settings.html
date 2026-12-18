@@ -1,0 +1,66 @@
+@switch (state()) {
+  @case ('ready') {
+    @if (settings(); as current) {
+      <p class="muted">These rates apply to new route quotes for {{ current.origin.place }}.</p>
+      @if (current.truck_sizes.length) {
+        <form [formGroup]="rates" (ngSubmit)="save()">
+          <fieldset [disabled]="saving() || signing()">
+            <div class="fields settings-fields">
+              @for (size of current.truck_sizes; track size.id) {
+                <label>{{ size.name }}{{ size.cbm ? ' · ' + size.cbm + ' CBM' : '' }} (₱/km)
+                  <input type="number" [formControlName]="size.id" [attr.name]="size.id"
+                    min="0.01" max="999999.99" step="0.01" placeholder="No rate" />
+                </label>
+              }
+            </div>
+            <p class="muted">Leave a rate blank to hide that truck size from route quotes.</p>
+            <div class="form-actions">
+              <button type="submit" class="button primary" [disabled]="rates.pristine || saving()">
+                {{ saving() ? 'Saving…' : 'Save rates' }}
+              </button>
+              <button type="button" class="button subtle" (click)="signOut()">Sign out of Cargo Rush</button>
+            </div>
+          </fieldset>
+        </form>
+      } @else {
+        <p class="muted">Add an active truck size in Cargo Rush Fleet &amp; operations.</p>
+        <button type="button" class="button subtle" [disabled]="signing()" (click)="signOut()">Sign out of Cargo Rush</button>
+      }
+    }
+  }
+  @case ('sign-in') {
+    <p class="muted">Sign in with a Cargo Rush account that can manage pricing.</p>
+    <form [formGroup]="credentials" (ngSubmit)="signIn()">
+      <fieldset [disabled]="signing()">
+        <div class="fields settings-fields">
+          <label>Email
+            <input type="email" formControlName="email" maxlength="160" autocomplete="username" required />
+          </label>
+          <label>Password
+            <input type="password" formControlName="password" autocomplete="current-password" required />
+          </label>
+        </div>
+        <div class="form-actions">
+          <button class="button primary" type="submit" [disabled]="credentials.invalid || signing()">
+            {{ signing() ? 'Signing in…' : 'Sign in' }}
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  }
+  @case ('forbidden') {
+    <p role="status" class="muted">Your account needs pricing management access for the company that runs this portal.</p>
+    <div class="form-actions">
+      <button type="button" class="button secondary" [disabled]="signing()" (click)="signOut()">Sign out of Cargo Rush</button>
+    </div>
+  }
+  @case ('error') {
+    <p class="error" role="alert">Could not load route quotation settings.</p>
+    <button type="button" class="button secondary" (click)="load()">Retry</button>
+  }
+  @default {
+    <p class="muted" role="status">Loading route quotation settings…</p>
+  }
+}
+@if (saved()) { <p role="status" class="settings-saved">Route quotation rates saved.</p> }
+@if (error()) { <p role="alert" class="error">{{ error() }}</p> }

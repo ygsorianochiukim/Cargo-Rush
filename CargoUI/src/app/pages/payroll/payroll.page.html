@@ -807,7 +807,7 @@
               class="mt-4 grid grid-cols-2 gap-4 border-t border-cr-ink/10 pt-4 sm:grid-cols-4"
             >
               <div>
-                <p class="cr-meta">{{ isCrew() ? 'Crew on run' : 'People paid' }}</p>
+                <p class="cr-meta">{{ isCrew() ? 'Crew on run' : 'People on run' }}</p>
                 <p class="cr-num mt-1 text-[22px] leading-none font-semibold">
                   {{ current.staff_count }}
                 </p>
@@ -875,21 +875,43 @@
                   Full register
                 </button>
               </div>
+              @if (current.scope === 'crew' && current.lines.length) {
+                <app-filter-bar [options]="crewRunRoleFilters()" [selected]="crewRunRole()"
+                  label="Filter crew pay run by role" (select)="crewRunRole.set($event)" />
+              }
+              @if (hasZeroBasicPay()) {
+                <label class="inline-flex items-center gap-2 text-[13px] font-medium text-cr-ink">
+                  <input
+                    #zeroBasicPay
+                    type="checkbox"
+                    class="size-4 accent-cr-blue"
+                    [checked]="showZeroBasicPay()"
+                    (change)="showZeroBasicPay.set(zeroBasicPay.checked)"
+                  />
+                  Show ₱0 basic pay
+                </label>
+              }
               @if (!isCrew()) {
               <p class="text-[12px] text-cr-ink-muted">
                 {{
                   view() === 'simple'
                     ? 'One card per person, with the arithmetic spelled out — for checking figures and answering questions.'
-                    : 'Everybody and every column, with totals along the foot — the sheet for the payroll file.'
+                    : 'Totals cover the full run.'
                 }}
               </p>
               }
             </div>
 
+            @if (current.lines.length && !displayedLines().length) {
+              <p class="mt-4 px-4 py-3 text-sm text-cr-ink-muted" role="status">
+                {{ current.scope === 'crew' ? 'No crew members match these filters.' : 'Everyone on this run has ₱0 basic pay.' }}
+              </p>
+            }
+
             @if (view() === 'simple') {
               <app-table-view
                 #staff
-                [rows]="current.lines"
+                [rows]="displayedLines()"
                 [fields]="['name', 'employee_no', 'position', 'basic_cents', 'gross_cents', 'net_cents']"
                 label="Search payroll employees"
               >
@@ -905,6 +927,9 @@
                               <span class="cr-num"> · {{ line.employee_no }}</span>
                             }
                           </p>
+                          @if (!line.crew && line.zero_explanation && !isOpen(line.id)) {
+                            <p class="mt-1 text-[12px] text-cr-ink-muted">No basic pay for this cutoff</p>
+                          }
                           @if (line.store_outstanding_cents; as balance) {
                             <p class="cr-no-print mt-1 text-[12px] text-cr-ink-muted">
                               Mart Utang outstanding <span class="cr-num font-semibold text-cr-ink">{{ fmt.pesos(balance) }}</span>
@@ -1250,7 +1275,7 @@
               <section class="mt-4 overflow-x-auto">
                 <app-table-view
                   #records2
-                  [rows]="current.lines"
+                  [rows]="displayedLines()"
                   [fields]="[
                     'name',
                     'employee_no',
@@ -1469,7 +1494,8 @@
                             </button>
                           </td>
                         </tr>
-                      } @empty {
+                      }
+                      @if (!current.lines.length) {
                         <tr>
                           <td class="py-8 text-center text-cr-ink-muted" colspan="14">
                             Nobody is on this run. {{ nobodyCopy() }}
@@ -1479,7 +1505,7 @@
                     </tbody>
                     <tfoot>
                       <tr class="border-t-2 border-cr-ink/20">
-                        <td class="py-2 font-bold">Totals</td>
+                        <td class="py-2 font-bold">Run totals</td>
                         <td class="cr-num py-2 text-right" colspan="4"></td>
                         <td class="cr-num py-2 text-right font-bold">
                           {{ fmt.pesos(current.gross_cents) }}

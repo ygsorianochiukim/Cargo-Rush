@@ -18,9 +18,19 @@ class MarketingLead extends Model
     protected $attributes = ['status' => 'new'];
 
     protected $fillable = ['channel', 'event_key', 'marketing_draft_id', 'reference',
-        'status', 'contact_name', 'email', 'phone', 'notes', 'website_form'];
+        'status', 'contact_name', 'email', 'phone', 'notes', 'website_form', 'quote_details'];
 
     protected $visible = ['id', 'channel', 'reference', 'created_at', 'website_form'];
+
+    protected function casts(): array
+    {
+        return [
+            'quote_details' => 'array',
+            'quote_pricing' => 'array',
+            'quote_revision' => 'integer',
+            'quote_delivery' => 'array',
+        ];
+    }
 
     public function draft(): BelongsTo
     {

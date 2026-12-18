@@ -11,6 +11,7 @@ use App\Domain\Hr\Resources\ContractResource;
 use App\Domain\Hr\Services\ContractService;
 use App\Domain\Shared\Enums\EmploymentType;
 use App\Domain\Shared\Enums\PayBasis;
+use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -37,7 +38,8 @@ class ContractController extends ApiController
     public function store(ContractRequest $request, Employee $employee): JsonResponse
     {
         $data = $request->validated();
-        $current = $employee->contractOn();
+        $scope = $request->enum('payroll_scope', PayrollScope::class) ?? $employee->primaryPayrollScope();
+        $current = $employee->contractOn(scope: $scope);
 
         $contract = $this->contracts->open(
             $employee,
@@ -51,6 +53,7 @@ class ContractController extends ApiController
                 ? EmploymentType::from($data['tier'])
                 : $current?->tier,
             $request->user(),
+            $scope,
         );
 
         return $this->item(new ContractResource($contract->load('author:id,name')), status: 201);

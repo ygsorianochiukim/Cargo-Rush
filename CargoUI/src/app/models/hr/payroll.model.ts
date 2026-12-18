@@ -128,7 +128,7 @@ export interface CrewCutoffSalary {
   recorded_cents: number | null;
   trip_pay_cents: number | null;
   scheduled_debt_due_cents?: number;
-  run: { reference: string; status: PayRunStatus; net_cents: number } | null;
+  run: { reference: string; status: PayRunStatus; basic_cents?: number; net_cents: number } | null;
   mart?: {
     cutoff_balance_cents: number;
     later_balance_cents: number;
@@ -162,6 +162,7 @@ export interface PayRunLine {
   position: string | null;
 
   crew: boolean;
+  crew_role?: 'driver' | 'helper' | null;
 
   pay_basis: 'monthly' | 'daily' | 'per_trip';
   pay_basis_label: string;
