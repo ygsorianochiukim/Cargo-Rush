@@ -25,13 +25,13 @@ export const fmt = {
 
   money(cents: number, currency = 'PHP'): string {
     const symbol = currency === 'PHP' ? '₱' : '';
-    return `${symbol}${(cents / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+    return `${symbol}${(cents / 100).toLocaleString('en-PH', { maximumFractionDigits: 0 })}`;
   },
 
   pesos(cents: number, currency = 'PHP'): string {
     const symbol = currency === 'PHP' ? '₱' : '';
 
-    return `${symbol}${(cents / 100).toLocaleString(undefined, {
+    return `${symbol}${(cents / 100).toLocaleString('en-PH', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;

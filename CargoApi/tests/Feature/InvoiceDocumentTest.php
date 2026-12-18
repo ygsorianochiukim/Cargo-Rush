@@ -94,6 +94,8 @@ describe('the delivery invoice', function (): void {
     });
 
     it('downloads a billing sheet with the destination and store description for each trip type', function (string $type, string $description): void {
+        $this->company->update(['code' => 'cargorush-trucking-services']);
+
         $store = DeliveryStore::create(['name' => 'North Store', 'address' => 'North Road', 'store_number' => '0042']);
         $secondStore = DeliveryStore::create(['name' => 'South Store', 'address' => 'South Road', 'store_number' => '0099']);
         $selected = ($this->haul)(['trip_type' => $type, 'destination' => 'Iloilo']);
@@ -141,7 +143,7 @@ describe('the delivery invoice', function (): void {
             ->and($invoice->withholding_cents)->toBe(0);
         expect(view('pdf.billing-sheet', $sheet)->render())
             ->toContain('<td>'.$destination.'</td>', '<td class="store-type">'.$description.'</td>')
-            ->toContain('CargoRush Trucking Services', '<h1>BILLING INVOICE - RDC CDO</h1>', '<strong>TIN</strong> 008-123-456-000')
+            ->toContain('CargoRush Trucking Services', '<h1>Billing Invoice - RDC CDO</h1>', '<strong>TIN</strong> 008-123-456-000')
             ->toContain('<strong>Customer name</strong> Negros Fresh Mart', '<strong>TIN</strong> 004-987-654-000')
             ->toContain('<strong>Date</strong> '.Carbon::parse($section['rows']->sole()['billed_date'])->format('F j, Y'))
             ->toContain('<strong>Invoice number</strong> '.$invoice->billing_number, '<strong>Covered dates</strong>')

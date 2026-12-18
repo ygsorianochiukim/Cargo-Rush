@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
+import { MoneyInput } from '../../shared/money-input';
 import {
   PAY_TIERS,
   PayBasis,
@@ -25,7 +26,7 @@ import { TableView } from '../../shared/table-view';
 @Component({
   selector: 'app-access',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Card, Field, Icon, Modal, ErrorState, SkeletonRows, StatusPill, ReactiveFormsModule],
+  imports: [MoneyInput, TableView, Card, Field, Icon, Modal, ErrorState, SkeletonRows, StatusPill, ReactiveFormsModule],
   templateUrl: './access.page.html',
 })
 export class AccessPage {

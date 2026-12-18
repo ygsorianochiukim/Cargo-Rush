@@ -8,6 +8,7 @@ import { PAY_SCHEDULES } from '../../models/expense/expense.model';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
+import { MoneyInput } from '../../shared/money-input';
 
 type Values = Record<string, string | null>;
 type Options = Record<string, string>;
@@ -37,7 +38,7 @@ interface EditorField {
 
 @Component({
   selector: 'app-receipt-edit-page',
-  imports: [Card, Field],
+  imports: [Card, Field, MoneyInput],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './receipt-edit.page.html',
 })

@@ -19,12 +19,16 @@
                   <option [value]="choice[0]" [selected]="current === choice[0]">{{ choice[1] }}</option>
                 }
               </select>
+            } @else if (field.key === 'amount') {
+              <input type="text" moneyInput
+                class="h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm"
+                [moneyValue]="values()[field.key] ?? ''" [disabled]="saving()"
+                (moneyEdit)="set(field.key, $event)" />
             } @else {
               <input
                 class="h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm"
                 [type]="field.type ?? 'text'"
                 [attr.maxlength]="field.max ?? null"
-                [attr.inputmode]="field.key === 'amount' ? 'decimal' : null"
                 [value]="values()[field.key] ?? ''"
                 [disabled]="saving()"
                 (input)="set(field.key, $any($event.target).value)"

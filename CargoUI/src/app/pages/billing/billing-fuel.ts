@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { catchError, of, startWith, switchMap } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { allPages } from '../../services/shared/all-pages';
 import { ApiService } from '../../services/shared/api.service';
 import { cutoffDate } from '../../shared/billing-cutoff';
@@ -43,7 +44,7 @@ interface FuelChange {
 @Component({
   selector: 'app-billing-fuel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, TableView],
+  imports: [MoneyInput, Card, TableView],
   template: `
     <app-card heading="Fuel pricing changes" icon="calendar">
       @if (cutoff(); as date) {
@@ -88,11 +89,11 @@ interface FuelChange {
                         @for (market of markets; track market.key) {
                           <td class="px-2 py-1.5">
                             @if (review.status === 'pending' && canManage()) {
-                              <input type="number" min="0.01" step="0.01" max="1000"
-                                [value]="row[market.key] / 100"
+                              <input type="text" moneyInput #price="moneyInput" min="0.01" step="0.01" max="1000"
+                                [moneyValue]="row[market.key] / 100"
                                 [attr.aria-label]="market.label + ' diesel price for ' + row.date"
                                 class="w-24 rounded-control border border-cr-line px-2 py-1.5"
-                                (change)="updatePrice(index, market.key, $any($event.target).valueAsNumber)" />
+                                (moneyCommit)="updatePrice(index, market.key, price.valueAsNumber)" />
                             } @else {
                               {{ fmt.pesos(row[market.key]) }}
                             }

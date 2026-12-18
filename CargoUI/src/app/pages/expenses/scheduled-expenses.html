@@ -105,7 +105,7 @@
       <input [class]="inputClass" formControlName="payee" type="text" maxlength="120" />
     </app-field>
     <app-field label="Expected amount (₱)">
-      <input [class]="inputClass" formControlName="amount" type="number" min="0.01" step="0.01" />
+      <input [class]="inputClass" formControlName="amount" type="text" moneyInput min="0.01" step="0.01" />
     </app-field>
     <app-field [label]="editing() ? 'Next due date' : 'First due date'">
       <input [class]="inputClass" formControlName="next_due_on" type="date" />

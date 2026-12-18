@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\Role;
+use App\Domain\Trip\Models\Trip;
 use Database\Seeders\NavigationSeeder;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     zoneCard();
@@ -49,4 +51,44 @@ it('refuses a negative allowance', function (): void {
     ($this->book)(['driver_allowance_cents' => -1])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('driver_allowance_cents');
+});
+
+it('deducts all trip allowances from cash on hand and adjusts them exactly once', function (): void {
+    $account = ['company_id' => $this->company->id, 'checking_balance_cents' => 500_000, 'savings_balance_cents' => 800_000];
+    DB::table('company_cash_flow_accounts')->insert([...$account, 'cash_on_hand_cents' => 300_000]);
+    $id = ($this->book)(['status' => 'scheduled', 'driver_allowance_cents' => 50_000, 'helper_allowance_cents' => 30_000])
+        ->assertCreated()->json('data.id');
+    $url = "/api/v1/trips/{$id}";
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$account, 'cash_on_hand_cents' => 220_000]);
+
+    $this->patchJson($url, ['allowance_cents' => 90_000])->assertOk();
+    $this->patchJson($url, ['allowance_cents' => 90_000])->assertOk();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$account, 'cash_on_hand_cents' => 210_000]);
+    $this->patchJson($url, ['status' => 'cancelled'])->assertOk();
+    $this->patchJson($url, ['status' => 'cancelled'])->assertOk();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$account, 'cash_on_hand_cents' => 300_000]);
+    $this->patchJson($url, ['status' => 'scheduled'])->assertOk();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$account, 'cash_on_hand_cents' => 210_000]);
+    $this->deleteJson($url)->assertNoContent();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$account, 'cash_on_hand_cents' => 300_000]);
+
+    $movements = DB::table('company_cash_flow_movements')->where('company_id', $this->company->id)
+        ->where('kind', 'trip_allowance')->where('reference', 'like', $id.'-%')->orderBy('id');
+    expect($movements->pluck('cash_on_hand_cents')->map(static fn ($value): int => (int) $value)->all())
+        ->toBe([-80_000, -10_000, 90_000, -90_000, 90_000]);
+});
+
+it('waits for pending requests to be booked and skips backfilling older trips on ordinary edits', function (): void {
+    $pending = ($this->book)(['status' => 'pending', 'allowance_cents' => 25_000])
+        ->assertCreated()->json('data.id');
+    $this->assertDatabaseMissing('company_cash_flow_movements', ['kind' => 'trip_allowance']);
+    $this->patchJson("/api/v1/trips/{$pending}", ['status' => 'scheduled'])->assertOk();
+    $this->assertDatabaseHas('company_cash_flow_movements', [
+        'kind' => 'trip_allowance', 'reference' => $pending.'-1', 'cash_on_hand_cents' => -25_000,
+    ]);
+
+    $older = Trip::query()->findOrFail($pending)->replicate(['reference', 'reference_seq']);
+    $older->saveOrFail();
+    $this->patchJson("/api/v1/trips/{$older->id}", ['weight_kg' => 600])->assertOk();
+    $this->assertDatabaseMissing('company_cash_flow_movements', ['kind' => 'trip_allowance', 'reference' => $older->id.'-1']);
 });

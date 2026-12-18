@@ -14,6 +14,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { FinancialChart } from '../../shared/financial-chart';
@@ -43,7 +44,7 @@ const weekLabel = new Intl.DateTimeFormat('en-PH', {
 @Component({
   selector: 'app-cash-report-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, FinancialChart, CurrencyPipe, DatePipe, FormsModule],
+  imports: [MoneyInput, Card, FinancialChart, CurrencyPipe, DatePipe, FormsModule],
   templateUrl: './cash-report-panel.html',
   styleUrls: ['../../shared/report-controls.css', './cash-report-panel.css'],
 })

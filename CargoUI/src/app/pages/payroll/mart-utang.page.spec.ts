@@ -90,7 +90,7 @@ it('adds an existing balance using only the amount and refreshes the ledger tota
   const form = ledger.querySelector('form')!;
   const fields = form.querySelectorAll<HTMLInputElement>('input, select, textarea');
   expect(fields).toHaveLength(1);
-  expect(fields[0].type).toBe('number');
+  expect(fields[0].inputMode).toBe('decimal');
   const save = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
   expect(save.disabled).toBe(true);
   fields[0].value = '125.45';

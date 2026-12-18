@@ -991,13 +991,13 @@
                                   </div>
                                   @if (current.can_edit && part.field !== null) {
                                     <input
-                                      type="number"
+                                      type="text" moneyInput
                                       step="0.01"
                                       [attr.min]="part.signed ? null : 0"
                                       [class]="cellClass"
-                                      [value]="pesos(part.cents)"
-                                      (change)="
-                                        edit(current, line, part.field, $any($event.target).value)
+                                      [moneyValue]="pesos(part.cents)"
+                                      (moneyCommit)="
+                                        edit(current, line, part.field, $event)
                                       "
                                     />
                                   } @else {
@@ -1047,13 +1047,13 @@
                                   </div>
                                   @if (current.can_edit && part.field !== null) {
                                     <input
-                                      type="number"
+                                      type="text" moneyInput
                                       step="0.01"
                                       min="0"
                                       [class]="cellClass"
-                                      [value]="pesos(part.cents)"
-                                      (change)="
-                                        edit(current, line, part.field, $any($event.target).value)
+                                      [moneyValue]="pesos(part.cents)"
+                                      (moneyCommit)="
+                                        edit(current, line, part.field, $event)
                                       "
                                     />
                                   } @else {
@@ -1111,13 +1111,13 @@
                                   <label class="w-24 flex-none">
                                     <span class="sr-only">Amount in pesos</span>
                                     <input
-                                      type="number"
+                                      type="text" moneyInput
                                       step="0.01"
                                       min="0"
                                       placeholder="0.00"
                                       [class]="cellClass"
-                                      [value]="draftFor(line.id).amount"
-                                      (input)="setDraft(line.id, 'amount', $any($event.target).value)"
+                                      [moneyValue]="draftFor(line.id).amount"
+                                      (moneyEdit)="setDraft(line.id, 'amount', $event)"
                                     />
                                   </label>
                                   <button
@@ -1298,36 +1298,36 @@
                           @if (current.can_edit) {
                             <td class="py-2 text-right">
                               <input
-                                type="number"
+                                type="text" moneyInput
                                 step="0.01"
                                 min="0"
                                 [class]="cellClass"
-                                [value]="pesos(line.allowance_cents)"
-                                (change)="
-                                  edit(current, line, 'allowance_cents', $any($event.target).value)
+                                [moneyValue]="pesos(line.allowance_cents)"
+                                (moneyCommit)="
+                                  edit(current, line, 'allowance_cents', $event)
                                 "
                               />
                             </td>
                             <td class="py-2 text-right">
                               <input
-                                type="number"
+                                type="text" moneyInput
                                 step="0.01"
                                 min="0"
                                 [class]="cellClass"
-                                [value]="pesos(line.overtime_cents)"
-                                (change)="
-                                  edit(current, line, 'overtime_cents', $any($event.target).value)
+                                [moneyValue]="pesos(line.overtime_cents)"
+                                (moneyCommit)="
+                                  edit(current, line, 'overtime_cents', $event)
                                 "
                               />
                             </td>
                             <td class="py-2 text-right">
                               <input
-                                type="number"
+                                type="text" moneyInput
                                 step="0.01"
                                 [class]="cellClass"
-                                [value]="pesos(line.adjustments_cents)"
-                                (change)="
-                                  edit(current, line, 'adjustments_cents', $any($event.target).value)
+                                [moneyValue]="pesos(line.adjustments_cents)"
+                                (moneyCommit)="
+                                  edit(current, line, 'adjustments_cents', $event)
                                 "
                               />
                             </td>
@@ -1350,35 +1350,35 @@
                           @if (current.can_edit) {
                             <td class="py-2 text-right">
                               <input
-                                type="number"
+                                type="text" moneyInput
                                 step="0.01"
                                 min="0"
                                 [class]="cellClass"
-                                [value]="pesos(line.sss_cents)"
-                                (change)="edit(current, line, 'sss_cents', $any($event.target).value)"
+                                [moneyValue]="pesos(line.sss_cents)"
+                                (moneyCommit)="edit(current, line, 'sss_cents', $event)"
                               />
                             </td>
                             <td class="py-2 text-right">
                               <input
-                                type="number"
+                                type="text" moneyInput
                                 step="0.01"
                                 min="0"
                                 [class]="cellClass"
-                                [value]="pesos(line.philhealth_cents)"
-                                (change)="
-                                  edit(current, line, 'philhealth_cents', $any($event.target).value)
+                                [moneyValue]="pesos(line.philhealth_cents)"
+                                (moneyCommit)="
+                                  edit(current, line, 'philhealth_cents', $event)
                                 "
                               />
                             </td>
                             <td class="py-2 text-right">
                               <input
-                                type="number"
+                                type="text" moneyInput
                                 step="0.01"
                                 min="0"
                                 [class]="cellClass"
-                                [value]="pesos(line.pagibig_cents)"
-                                (change)="
-                                  edit(current, line, 'pagibig_cents', $any($event.target).value)
+                                [moneyValue]="pesos(line.pagibig_cents)"
+                                (moneyCommit)="
+                                  edit(current, line, 'pagibig_cents', $event)
                                 "
                               />
                             </td>
@@ -1389,10 +1389,10 @@
                                   [checked]="line.withholding_tax_enabled" [disabled]="busy()"
                                   (change)="toggleWithholding(current, line, $event)" />
                                 @if (line.withholding_tax_enabled) {
-                                  <input type="number" step="0.01" min="0" [class]="cellClass"
+                                  <input type="text" moneyInput step="0.01" min="0" [class]="cellClass"
                                     [attr.aria-label]="'Withholding tax amount for ' + line.name"
-                                    [value]="pesos(line.withholding_tax_cents)"
-                                    (change)="edit(current, line, 'withholding_tax_cents', $any($event.target).value)" />
+                                    [moneyValue]="pesos(line.withholding_tax_cents)"
+                                    (moneyCommit)="edit(current, line, 'withholding_tax_cents', $event)" />
                                 } @else {
                                   <span class="text-xs text-cr-ink-muted">Off</span>
                                 }
@@ -1400,17 +1400,17 @@
                             </td>
                             <td class="py-2 text-right">
                               <input
-                                type="number"
+                                type="text" moneyInput
                                 step="0.01"
                                 min="0"
                                 [class]="cellClass"
-                                [value]="pesos(line.other_deductions_cents)"
-                                (change)="
+                                [moneyValue]="pesos(line.other_deductions_cents)"
+                                (moneyCommit)="
                                   edit(
                                     current,
                                     line,
                                     'other_deductions_cents',
-                                    $any($event.target).value
+                                    $event
                                   )
                                 "
                               />

@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
@@ -20,7 +21,7 @@ interface Product {
 
 @Component({
   selector: 'app-emart',
-  imports: [Card, Field, FormsModule],
+  imports: [MoneyInput, Card, Field, FormsModule],
   templateUrl: './emart.page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

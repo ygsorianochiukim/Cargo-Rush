@@ -33,7 +33,7 @@
       <form [formGroup]="dieselForm" (ngSubmit)="recordDiesel()" class="mt-4 flex items-end gap-2">
         <app-field label="Price today (₱/L)" class="flex-1">
           <input
-            type="number"
+            type="text" moneyInput
             step="0.01"
             min="0.01"
             formControlName="price"
@@ -270,7 +270,7 @@
           hint="The base rate applies at this diesel price. Each whole ₱1/L above or below it adjusts the rate. Blank uses the default baseline."
         >
           <input
-            type="number"
+            type="text" moneyInput
             step="0.01"
             min="0"
             formControlName="diesel_baseline_cents"
@@ -350,7 +350,7 @@
                       </td>
                       <td class="px-2 py-2">
                         <input
-                          type="number"
+                          type="text" moneyInput
                           step="0.01"
                           min="0"
                           formControlName="base"
@@ -359,7 +359,7 @@
                       </td>
                       <td class="px-2 py-2">
                         <input
-                          type="number"
+                          type="text" moneyInput
                           step="0.01"
                           min="0"
                           formControlName="diesel_step"
@@ -367,15 +367,15 @@
                         />
                       </td>
                       <td class="px-2 py-2">
-                        <input type="number" min="0" max="1000000" step="0.01" aria-label="Driver rate in pesos"
+                        <input type="text" moneyInput min="0" max="1000000" step="0.01" aria-label="Driver rate in pesos"
                           formControlName="driver_salary" [class]="inputClass + ' cr-num text-right'" />
                       </td>
                       <td class="px-2 py-2">
-                        <input type="number" min="0" max="1000000" step="0.01" aria-label="Total helper rate in pesos"
+                        <input type="text" moneyInput min="0" max="1000000" step="0.01" aria-label="Total helper rate in pesos"
                           formControlName="helper_salary" [class]="inputClass + ' cr-num text-right'" />
                       </td>
                       <td class="px-2 py-2">
-                        <input type="number" min="0" max="2000000" step="0.01" aria-label="Allowance in pesos"
+                        <input type="text" moneyInput min="0" max="2000000" step="0.01" aria-label="Allowance in pesos"
                           formControlName="allowance" [class]="inputClass + ' cr-num text-right'" />
                       </td>
                       <td class="px-2 py-2 text-right">

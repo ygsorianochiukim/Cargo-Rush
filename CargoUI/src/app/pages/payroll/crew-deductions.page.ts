@@ -4,6 +4,7 @@ import { FormsModule, NgForm } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { CrewCutoffDeduction, PayPeriodOption } from '../../models/hr/payroll.model';
 import { CrewPayReportService } from '../../services/hr/crew-pay-report.service';
 import { CashAdvanceEmployee, PayrollService } from '../../services/hr/payroll.service';
@@ -16,7 +17,7 @@ import { ErrorState, SkeletonRows } from '../../shared/states';
 @Component({
   selector: 'app-crew-deductions',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, ErrorState, FormsModule, SkeletonRows],
+  imports: [MoneyInput, Card, ErrorState, FormsModule, SkeletonRows],
   templateUrl: './crew-deductions.page.html',
   styles: `
     @supports (appearance: base-select) {

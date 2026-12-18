@@ -6,6 +6,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { catchError, exhaustMap, finalize, of, startWith, switchMap, timer } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { BudgetDecision, BudgetFundingSource, BudgetRequisition, FundTransferDestination } from '../../models/finance/budget-requisition.model';
 import { ApiError } from '../../models/shared/envelope.model';
 import { FinanceService } from '../../services/finance/finance.service';
@@ -21,7 +22,7 @@ import { TablePager } from '../../shared/table-pager';
 @Component({
   selector: 'app-budget-requisitions',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, EmptyState, ErrorState, Field, Icon, Modal, ReactiveFormsModule, SkeletonRows, TablePager],
+  imports: [MoneyInput, Card, DatePipe, EmptyState, ErrorState, Field, Icon, Modal, ReactiveFormsModule, SkeletonRows, TablePager],
   templateUrl: './budget-requisitions.page.html',
 })
 export class BudgetRequisitionsPage {

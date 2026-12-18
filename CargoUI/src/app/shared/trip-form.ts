@@ -14,6 +14,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
+import { MoneyInput } from './money-input';
 import { Customer } from '../models/customer/customer.model';
 import { Driver } from '../models/driver/driver.model';
 import { CustomerService } from '../services/customer/customer.service';
@@ -62,7 +63,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
 @Component({
   selector: 'app-trip-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, Field, HelperPicker, SearchPicker, Icon, LocationField, ReactiveFormsModule, TripCostsPanel, TripHistory, TripAnalyzerPanel],
+  imports: [MoneyInput, Modal, Field, HelperPicker, SearchPicker, Icon, LocationField, ReactiveFormsModule, TripCostsPanel, TripHistory, TripAnalyzerPanel],
   template: `
     <app-modal
       [(open)]="open"
@@ -557,7 +558,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 [error]="errorFor('custom_price')"
               >
                 <input
-                  type="number"
+                  type="text" moneyInput
                   min="0"
                   step="0.01"
                   formControlName="custom_price"
@@ -648,9 +649,9 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           }
 
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
-            <app-field label="Allowance (₱)" [hint]="crewDefaults()?.allowance_cents != null ? rateCardHint : 'Optional'">
+            <app-field label="Allowance (₱)" [hint]="crewDefaults()?.allowance_cents != null ? rateCardHint + ' Paid from Cash on hand.' : 'Paid from Cash on hand.'">
               <input
-                type="number"
+                type="text" moneyInput
                 min="0"
                 step="0.01"
                 formControlName="allowance"
@@ -660,7 +661,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             </app-field>
             <app-field label="Toll (₱)" hint="Optional">
               <input
-                type="number"
+                type="text" moneyInput
                 min="0"
                 step="0.01"
                 formControlName="toll"
@@ -676,7 +677,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             <h3 class="text-[13px] font-semibold">Fuel projection</h3>
             <div class="mt-2 grid gap-3 sm:grid-cols-2">
               <app-field label="Diesel price (₱/L)" [error]="errorFor('fuel_price')">
-                <input type="number" min="0.01" max="1000" step="0.01" formControlName="fuel_price"
+                <input type="text" moneyInput min="0.01" max="1000" step="0.01" formControlName="fuel_price"
                   [class]="inputClass + ' cr-num'" placeholder="e.g. 89" />
               </app-field>
               <app-field label="Expected fuel economy (km/L)" [error]="errorFor('fuel_efficiency')">
@@ -703,11 +704,11 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           <p class="text-[13px] font-semibold">Crew salaries</p>
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
             <app-field label="Driver salary (₱)" [hint]="driverSalaryHint()" [error]="errorFor('driver_salary')">
-              <input type="number" min="0" max="1000000" step="0.01" formControlName="driver_salary"
+              <input type="text" moneyInput min="0" max="1000000" step="0.01" formControlName="driver_salary"
                 [class]="inputClass + ' cr-num'" [readOnly]="saving()" [placeholder]="ratePlaceholder(crewDefaults()?.driver_salary_cents)" />
             </app-field>
             <app-field label="Total helper salary (₱)" [hint]="helperSalaryHint()" [error]="errorFor('helper_salary')">
-              <input type="number" min="0" max="1000000" step="0.01" formControlName="helper_salary"
+              <input type="text" moneyInput min="0" max="1000000" step="0.01" formControlName="helper_salary"
                 [class]="inputClass + ' cr-num'" [readOnly]="saving()" [placeholder]="ratePlaceholder(crewDefaults()?.helper_salary_cents)" />
             </app-field>
           </div>
@@ -766,7 +767,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 @if (paymentStatus() === 'partial') {
                   <app-field label="Amount paid (₱)" required [error]="errorFor('paid_amount')">
                     <input
-                      type="number"
+                      type="text" moneyInput
                       min="0.01"
                       step="0.01"
                       formControlName="paid_amount"
@@ -1246,7 +1247,7 @@ export class TripForm {
   });
 
   protected ratePlaceholder(cents: number | null | undefined): string {
-    return cents == null ? '0.00' : (cents / 100).toFixed(2);
+    return ((cents ?? 0) / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
   protected readonly pricePlaceholder = computed(() => {

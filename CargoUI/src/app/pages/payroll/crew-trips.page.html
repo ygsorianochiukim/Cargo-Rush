@@ -324,7 +324,7 @@
         </label>
         <label class="grid gap-1 text-sm">
           Amount (₱)
-          <input type="number" name="amount" min="0.01" max="1000000" step="0.01" required [class]="inputClass"
+          <input type="text" moneyInput name="amount" min="0.01" max="1000000" step="0.01" required [class]="inputClass"
             [ngModel]="deductionAmount()" (ngModelChange)="deductionAmount.set($event)" />
         </label>
         <label class="grid gap-1 text-sm">
