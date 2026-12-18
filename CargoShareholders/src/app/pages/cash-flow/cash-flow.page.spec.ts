@@ -183,7 +183,7 @@ describe('Cash Flow menu', () => {
     const fields = {
       cash_on_hand_cents: '50.25',
       checking_balance_cents: '-15',
-      savings_balance_cents: '1200.35',
+      savings_balance_cents: '1,200.35',
     };
     for (const [name, value] of Object.entries(fields)) {
       const input = page.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;

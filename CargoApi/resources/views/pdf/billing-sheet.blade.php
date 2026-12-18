@@ -38,7 +38,7 @@
 </head>
 <body>
 @php
-    $isCargoRush = in_array($issuer?->code, ['cargo-rush', 'cargorush'], true);
+    $isCargoRush = in_array($issuer?->code, ['cargo-rush', 'cargorush', 'cargorush-trucking-services'], true);
     $formatDate = static fn (string $date): string => \Illuminate\Support\Carbon::parse($date)->format('F j, Y');
 @endphp
 @foreach ($sections as $section)
@@ -58,7 +58,7 @@
             <p class="issuer-name">{{ $isCargoRush ? 'CargoRush Trucking Services' : $issuer?->name }}</p>
             <p>{{ $issuer?->address ?: '-' }}</p>
             <p><strong>TIN</strong> {{ $issuer?->tin ?: '-' }}</p>
-            <h1>{{ $isCargoRush ? 'BILLING INVOICE - RDC CDO' : 'Billing Invoice' }}</h1>
+            <h1>{{ $isCargoRush ? 'Billing Invoice - RDC CDO' : 'Billing Invoice' }}</h1>
             @if ($first['pending'])
                 <p>Pending billing · For review</p>
             @endif

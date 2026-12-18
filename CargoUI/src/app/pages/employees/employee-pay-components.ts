@@ -10,6 +10,7 @@ import {
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
+import { MoneyInput } from '../../shared/money-input';
 import { Employee } from '../../models/hr/hr.model';
 import { EmployeePayComponent, PayComponent } from '../../models/hr/payroll.model';
 import { PayComponentService } from '../../services/hr/payroll.service';
@@ -21,7 +22,7 @@ import { Modal } from '../../shared/modal';
 @Component({
   selector: 'app-employee-pay-components',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Field, Icon, Modal, ReactiveFormsModule],
+  imports: [MoneyInput, Field, Icon, Modal, ReactiveFormsModule],
   template: `
     <app-modal
       [(open)]="open"
@@ -143,7 +144,7 @@ import { Modal } from '../../shared/modal';
           hint="Leave blank to use the component’s own figure — which is what a firm-wide change then reaches."
         >
           <input
-            type="number"
+            type="text" moneyInput
             min="0"
             step="0.01"
             placeholder="Use the component’s amount"

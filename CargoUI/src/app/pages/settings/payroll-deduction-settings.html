@@ -10,7 +10,7 @@
               [ngModel]="value.loan_max_cutoffs" (ngModelChange)="set('loan_max_cutoffs', $event)" />
           </label>
           <label class="grid gap-1 text-sm font-semibold">Maximum loan principal (₱)
-            <input [class]="input" type="number" min="0.01" max="1000000" step="0.01" required name="loanLimit"
+            <input [class]="input" type="text" moneyInput min="0.01" max="1000000" step="0.01" required name="loanLimit"
               [ngModel]="value.loan_max_amount_cents / 100" (ngModelChange)="set('loan_max_amount_cents', cents($event))" />
           </label>
         </div>
@@ -37,7 +37,7 @@
     <app-card heading="Cash advances" icon="wallet">
       <fieldset [disabled]="saving()" class="grid gap-3">
         <label class="grid gap-1 text-sm font-semibold">Maximum amount per advance (₱)
-          <input [class]="input" type="number" min="0.01" max="1000000" step="0.01" required name="advanceLimit"
+          <input [class]="input" type="text" moneyInput min="0.01" max="1000000" step="0.01" required name="advanceLimit"
             [ngModel]="value.cash_advance_max_amount_cents / 100" (ngModelChange)="set('cash_advance_max_amount_cents', cents($event))" />
         </label>
         <label class="flex items-start gap-2 text-sm">

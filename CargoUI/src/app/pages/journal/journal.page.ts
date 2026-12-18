@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
+import { MoneyInput } from '../../shared/money-input';
 import {
   Account,
   JournalCategoryOption,
@@ -20,7 +21,7 @@ import { ErrorState } from '../../shared/states';
 @Component({
   selector: 'app-journal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DataTable, Field, Icon, Modal, ErrorState, ReactiveFormsModule],
+  imports: [MoneyInput, Card, DataTable, Field, Icon, Modal, ErrorState, ReactiveFormsModule],
   templateUrl: './journal.page.html',
 })
 export class JournalPage {

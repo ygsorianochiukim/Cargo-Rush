@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Subscription } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { PaymentSourceService } from '../../services/accounting/payment-source.service';
 import { DeliveryService } from '../../services/delivery/delivery.service';
 import { IdentityService } from '../../services/identity/identity.service';
@@ -22,7 +23,7 @@ import { allPages } from '../../services/shared/all-pages';
 @Component({
   selector: 'app-delivery-logs',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DataTable, Field, FilterBar, Modal, ReactiveFormsModule],
+  imports: [MoneyInput, Card, DataTable, Field, FilterBar, Modal, ReactiveFormsModule],
   template: `
     <app-filter-bar
       [options]="filters()"
@@ -113,7 +114,7 @@ import { allPages } from '../../services/shared/all-pages';
                   <input type="number" min="0" max="5000" step="0.01" formControlName="litres" [class]="inputClass + ' cr-num'" />
                 </app-field>
                 <app-field [label]="'Fuel amount (' + (log.currency ?? 'PHP') + ')'" [error]="errorFor('cost')">
-                  <input type="number" min="0" max="1000000" step="0.01" formControlName="cost" [class]="inputClass + ' cr-num'" />
+                  <input type="text" moneyInput min="0" max="1000000" step="0.01" formControlName="cost" [class]="inputClass + ' cr-num'" />
                 </app-field>
               </div>
               <label class="flex w-fit items-center gap-2 text-sm font-semibold">

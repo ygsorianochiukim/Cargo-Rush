@@ -13,6 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
+import { MoneyInput } from '../../shared/money-input';
 import { BillingService, InvoiceReprintFormat, invoiceReprintFormat } from '../../services/billing/billing.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { BillingCutoff, Invoice } from '../../models/billing/billing.model';
@@ -41,7 +42,7 @@ import { allPages } from '../../services/shared/all-pages';
 @Component({
   selector: 'app-billing',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BillingFuel, Card, DataTable, FilterBar, FormsModule, Icon, ErrorState, InvoiceEmailHistory, Modal],
+  imports: [MoneyInput, BillingFuel, Card, DataTable, FilterBar, FormsModule, Icon, ErrorState, InvoiceEmailHistory, Modal],
   templateUrl: './billing.page.html',
 })
 export class BillingPage {

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
+import { MoneyInput } from '../../shared/money-input';
 import { PayrollDeductionSettings as Settings } from '../../models/hr/payroll.model';
 import { PayrollService } from '../../services/hr/payroll.service';
 import { Card } from '../../shared/card';
@@ -12,7 +13,7 @@ interface RateRow { term: number | null; percent: number | null }
 @Component({
   selector: 'app-payroll-deduction-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, ErrorState, FormsModule],
+  imports: [MoneyInput, Card, ErrorState, FormsModule],
   templateUrl: './payroll-deduction-settings.html',
 })
 export class PayrollDeductionSettings {

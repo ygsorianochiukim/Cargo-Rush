@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
+import { MoneyInput } from '../../shared/money-input';
 import { PricingService } from '../../services/pricing/pricing.service';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
@@ -11,7 +12,7 @@ import { Field } from '../../shared/field';
 @Component({
   selector: 'app-quote-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, Field, ReactiveFormsModule, RouterLink],
+  imports: [MoneyInput, Card, Field, ReactiveFormsModule, RouterLink],
   templateUrl: './quote-settings.html',
 })
 export class QuoteSettings {

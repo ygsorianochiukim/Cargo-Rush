@@ -84,7 +84,7 @@
           <div class="mt-2.5">
             <app-field label="AMOUNT (₱)" hint="Negative takes it off what they are owed.">
               <input
-                type="number"
+                type="text" moneyInput
                 step="0.01"
                 [formControl]="$any(settleForm.controls.amount)"
                 [class]="inputClass"

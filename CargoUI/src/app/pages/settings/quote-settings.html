@@ -5,7 +5,7 @@
     <form [formGroup]="settingsForm" (ngSubmit)="saveSettings()" class="flex flex-wrap items-start gap-2">
       <app-field [label]="'Fee per additional drop (' + currency() + ')'"
         hint="The trip rate includes the first drop." class="min-w-48 flex-1">
-        <input type="number" min="0" max="1000000" step="0.01" formControlName="dropRate"
+        <input type="text" moneyInput min="0" max="1000000" step="0.01" formControlName="dropRate"
           [readOnly]="settingsSaving()" [class]="inputClass + ' cr-num'"
           (input)="settingsSaved.set(false)" />
       </app-field>

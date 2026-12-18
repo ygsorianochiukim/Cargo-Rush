@@ -5,6 +5,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import {
   PayComponent,
   PayPeriodOption,
@@ -47,7 +48,7 @@ import { CrewSalaryRecords } from './crew-salary-records';
 @Component({
   selector: 'app-payroll',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Card, DataTable, Field, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, NgTemplateOutlet, RouterLink],
+  imports: [MoneyInput, TableView, Card, DataTable, Field, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, NgTemplateOutlet, RouterLink],
   templateUrl: './payroll.page.html',
 })
 export class PayrollPage {

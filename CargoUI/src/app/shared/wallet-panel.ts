@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 
+import { MoneyInput } from './money-input';
 import { Wallet } from '../models/trucker/trucker.model';
 import { CashFlowSource } from '../models/finance/cash-flow-source.model';
 import { CashFlowSourceField } from './cash-flow-source-field';
@@ -24,7 +25,7 @@ import { EmptyState, ErrorState, SkeletonRows } from './states';
 @Component({
   selector: 'app-wallet-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Field, Icon, SkeletonRows, EmptyState, ErrorState, ReactiveFormsModule, CashFlowSourceField],
+  imports: [MoneyInput, Field, Icon, SkeletonRows, EmptyState, ErrorState, ReactiveFormsModule, CashFlowSourceField],
   templateUrl: './wallet-panel.html',
 })
 export class WalletPanel {

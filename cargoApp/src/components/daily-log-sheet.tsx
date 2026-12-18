@@ -47,7 +47,10 @@ const EMPTY: Amounts = {
 };
 
 const peso = (cents: number) =>
-  `₱${(cents / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+  `₱${(cents / 100).toLocaleString('en-PH', { maximumFractionDigits: 0 })}`;
+
+const grouped = (value: string) =>
+  value.replace(/^\d+/, (whole) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ','));
 
 const toCents = (v: string) => Math.round((Number(v) || 0) * 100);
 
@@ -80,6 +83,7 @@ export function DailyLogSheet({
   helperNames?: string[];
 }) {
   const [amounts, setAmounts] = useState<Amounts>(EMPTY);
+  const [editingAmount, setEditingAmount] = useState<keyof Amounts | null>(null);
   const [route, setRoute] = useState(defaultRoute ?? '');
   const [remarks, setRemarks] = useState('');
   const [saving, setSaving] = useState(false);
@@ -183,8 +187,10 @@ export function DailyLogSheet({
       <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
         <Text style={styles.label}>TRIP INCOME (₱)</Text>
         <TextInput
-          value={amounts.trip_income}
+          value={editingAmount === 'trip_income' ? amounts.trip_income : grouped(amounts.trip_income)}
           onChangeText={(v) => set('trip_income', v)}
+          onFocus={() => setEditingAmount('trip_income')}
+          onBlur={() => setEditingAmount((field) => field === 'trip_income' ? null : field)}
           keyboardType="decimal-pad"
           placeholder="0"
           placeholderTextColor={Brand.inkMuted}
@@ -204,8 +210,10 @@ export function DailyLogSheet({
                 </Text>
               ) : null}
               <TextInput
-                value={amounts[f.key]}
+                value={editingAmount === f.key ? amounts[f.key] : grouped(amounts[f.key])}
                 onChangeText={(v) => set(f.key, v)}
+                onFocus={() => setEditingAmount(f.key)}
+                onBlur={() => setEditingAmount((field) => field === f.key ? null : field)}
                 keyboardType="decimal-pad"
                 placeholder="0"
                 placeholderTextColor={Brand.inkMuted}

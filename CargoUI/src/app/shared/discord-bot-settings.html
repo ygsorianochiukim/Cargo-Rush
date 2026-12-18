@@ -102,14 +102,14 @@
           [error]="fieldError('discord_payment_alert_pesos')"
         >
           <input
-            type="number"
+            type="text" moneyInput #paymentAlert="moneyInput"
             min="1"
             max="1000000000"
             step="1"
             class="h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm"
-            [value]="form.discord_payment_alert_pesos ?? ''"
+            [moneyValue]="form.discord_payment_alert_pesos ?? ''"
             [disabled]="saving()"
-            (input)="setPaymentAlert($any($event.target).valueAsNumber)"
+            (moneyEdit)="setPaymentAlert(paymentAlert.valueAsNumber)"
           />
         </app-field>
       </div>

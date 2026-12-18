@@ -10,6 +10,7 @@ import {
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Observable, Subject } from 'rxjs';
 
+import { MoneyInput } from './money-input';
 import { Invoice } from '../models/billing/billing.model';
 import { CashFlowSource } from '../models/finance/cash-flow-source.model';
 import { BillingService } from '../services/billing/billing.service';
@@ -64,7 +65,7 @@ export class PaymentDialog {
 @Component({
   selector: 'app-payment-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Field, Modal, ReactiveFormsModule, CashFlowSourceField],
+  imports: [MoneyInput, Field, Modal, ReactiveFormsModule, CashFlowSourceField],
   template: `
     <app-modal
       [open]="dialog.open()"
@@ -101,7 +102,7 @@ export class PaymentDialog {
             [error]="errorFor('amount')"
           >
             <input
-              type="number"
+              type="text" moneyInput
               step="0.01"
               min="0"
               formControlName="amount"

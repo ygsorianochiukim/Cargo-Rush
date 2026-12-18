@@ -5,6 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { EMPTY, Subject, catchError, exhaustMap, filter, finalize, merge, takeUntil, timer } from 'rxjs';
 
+import { MoneyInput } from './money-input';
 import {
   AssistantChannelField,
   DiscordBotConfiguration,
@@ -42,7 +43,7 @@ const CONFIGURATION_KEYS = [
 @Component({
   selector: 'app-discord-bot-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, Field, RouterLink],
+  imports: [MoneyInput, Card, DatePipe, Field, RouterLink],
   templateUrl: './discord-bot-settings.html',
 })
 export class DiscordBotSettings {

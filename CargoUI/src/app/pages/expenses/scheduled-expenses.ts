@@ -11,6 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
+import { MoneyInput } from '../../shared/money-input';
 import {
   ExpenseCategory,
   ScheduledExpense,
@@ -25,7 +26,7 @@ import { Modal } from '../../shared/modal';
 
 @Component({
   selector: 'app-scheduled-expenses',
-  imports: [Card, Field, Modal, ReactiveFormsModule],
+  imports: [MoneyInput, Card, Field, Modal, ReactiveFormsModule],
   templateUrl: './scheduled-expenses.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

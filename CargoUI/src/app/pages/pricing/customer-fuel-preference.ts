@@ -3,6 +3,7 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { CustomerFuelPreference, CustomerFuelPreferenceResult } from '../../models/pricing/pricing.model';
 import { PricingService } from '../../services/pricing/pricing.service';
 import { Field } from '../../shared/field';
@@ -11,7 +12,7 @@ import { fmt } from '../../shared/format';
 @Component({
   selector: 'app-customer-fuel-preference',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Field, ReactiveFormsModule],
+  imports: [MoneyInput, Field, ReactiveFormsModule],
   template: `
     <section aria-label="Fuel preference" class="mb-4 rounded-control border border-cr-line bg-cr-surface p-3 sm:p-4">
       <h3 class="mb-1 text-sm font-semibold">Fuel preference</h3>
@@ -28,7 +29,7 @@ import { fmt } from '../../shared/format';
           </app-field>
           @if (mode() === 'fixed') {
             <app-field [label]="'Fixed diesel price (' + currency() + '/L)'" [error]="priceError()" class="w-full sm:max-w-48" required>
-              <input formControlName="price" [class]="inputClass + ' cr-num'" type="number" min="0.01" max="1000" step="0.01" />
+              <input formControlName="price" [class]="inputClass + ' cr-num'" type="text" moneyInput min="0.01" max="1000" step="0.01" />
             </app-field>
           }
           <button type="submit" [disabled]="saving() || !form.dirty"

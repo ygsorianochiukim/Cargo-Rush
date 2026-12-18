@@ -28,7 +28,7 @@
       [error]="errorFor('trip_income')"
     >
       <input
-        type="number"
+        type="text" moneyInput
         min="0"
         step="0.01"
         formControlName="trip_income"
@@ -41,7 +41,7 @@
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <app-field label="Fuel" [error]="errorFor('fuel')">
           <input
-            type="number"
+            type="text" moneyInput
             min="0"
             step="0.01"
             formControlName="fuel"
@@ -50,7 +50,7 @@
         </app-field>
         <app-field label="Maintenance" [error]="errorFor('maintenance')">
           <input
-            type="number"
+            type="text" moneyInput
             min="0"
             step="0.01"
             formControlName="maintenance"
@@ -59,7 +59,7 @@
         </app-field>
         <app-field label="Driver salary" [error]="errorFor('driver_salary')">
           <input
-            type="number"
+            type="text" moneyInput
             min="0"
             step="0.01"
             formControlName="driver_salary"
@@ -68,7 +68,7 @@
         </app-field>
         <app-field label="Allowance" [error]="errorFor('allowance')">
           <input
-            type="number"
+            type="text" moneyInput
             min="0"
             step="0.01"
             formControlName="allowance"
@@ -120,7 +120,7 @@
               }
             </select>
             <input
-              type="number"
+              type="text" moneyInput
               min="0"
               step="0.01"
               formControlName="salary"

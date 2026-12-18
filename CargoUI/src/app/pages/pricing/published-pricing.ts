@@ -3,6 +3,7 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
+import { MoneyInput } from '../../shared/money-input';
 import {
   blankQuote, calculateEstimate, canQuoteDelivery, canQuotePickup, canQuoteReturnDocs,
   Estimate, money, needsFuel, quoteDetails, resolutionRequirements,
@@ -18,7 +19,7 @@ import { PublishedQuoteSheet } from './published-quote-sheet';
 @Component({
   selector: 'app-published-pricing',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DataTable, Field, PublishedQuoteSheet, ReactiveFormsModule],
+  imports: [MoneyInput, Card, DataTable, Field, PublishedQuoteSheet, ReactiveFormsModule],
   templateUrl: './published-pricing.html',
 })
 export class PublishedPricing {

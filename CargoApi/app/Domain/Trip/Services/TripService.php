@@ -55,6 +55,7 @@ class TripService
         private readonly PaymentService $payments,
         private readonly TripCostPostingService $costs,
         private readonly OdometerReader $odometers,
+        private readonly TripAllowanceCashFlow $allowances,
     ) {}
 
     /** @param array<string, mixed> $filters */
@@ -90,6 +91,9 @@ class TripService
             ]);
 
             $this->recordOfficeDeparture($trip);
+            if ($trip->totalAllowanceCents() > 0) {
+                $this->allowances->sync($trip, startRecording: true);
+            }
 
             return $trip->refresh();
         });
@@ -98,9 +102,7 @@ class TripService
     public function update(Trip $trip, TripData $data): Trip
     {
         return DB::transaction(function () use ($trip, $data): Trip {
-            if ($data->status === StatusValue::InTransit) {
-                $trip = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
-            }
+            $trip = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
 
             if ($trip->isBilled() && $data->wasGiven('status') && $data->status !== $trip->status) {
                 $this->unbill($trip);
@@ -137,6 +139,14 @@ class TripService
             }
 
             $this->costs->syncTrip($updated->refresh());
+
+            $previousAllowance = (int) $before->totalAllowanceCents();
+            $currentAllowance = (int) $updated->totalAllowanceCents();
+            if (($previousAllowance > 0 || $currentAllowance > 0)
+                && ($previousAllowance !== $currentAllowance || $before->status !== $updated->status)) {
+                $this->allowances->sync($updated, startRecording: $previousAllowance !== $currentAllowance
+                    || in_array($before->status, [StatusValue::Pending, StatusValue::Cancelled], true));
+            }
 
             return $updated->refresh();
         });
@@ -228,13 +238,11 @@ class TripService
 
     public function confirm(Trip $trip, TripData $data): Trip
     {
-        abort_unless(
-            $trip->status === StatusValue::Pending,
-            422,
-            "Only a request waiting to be confirmed can be confirmed. This run is {$trip->status->value}.",
-        );
-
         $confirmed = DB::transaction(function () use ($trip, $data): Trip {
+            $trip = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
+            abort_unless($trip->status === StatusValue::Pending, 422,
+                "Only a request waiting to be confirmed can be confirmed. This run is {$trip->status->value}.");
+
             $previousVehicleId = $trip->vehicle_id;
             $updated = $this->trips->update($trip, $data);
             $this->fillDriverFromVehicle($updated, $data);
@@ -245,6 +253,9 @@ class TripService
             $this->fillPrice($updated, $data);
 
             PricingService::mustBePriced($updated);
+            if ($updated->totalAllowanceCents() > 0) {
+                $this->allowances->sync($updated, startRecording: true);
+            }
 
             return $updated->refresh();
         });
@@ -498,12 +509,16 @@ class TripService
     public function delete(Trip $trip): void
     {
         DB::transaction(function () use ($trip): void {
+            $trip = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
             if ($trip->isBilled()) {
                 $this->unbill($trip, 'it cannot be deleted. Remove the payment first to delete it.');
             }
 
             $this->trips->delete($trip);
             $this->costs->syncTrip($trip);
+            if ($trip->totalAllowanceCents() > 0) {
+                $this->allowances->sync($trip, startRecording: false);
+            }
         });
     }
 
@@ -673,10 +688,14 @@ class TripService
 
     public function dispatch(Trip $trip, string $location): DispatchRecord
     {
-        PricingService::mustBePriced($trip);
-
         return DB::transaction(function () use ($trip, $location): DispatchRecord {
+            $trip = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
+            PricingService::mustBePriced($trip);
+            $wasUnbooked = in_array($trip->status, [StatusValue::Pending, StatusValue::Cancelled], true);
             $trip->update(['status' => StatusValue::InTransit->value]);
+            if ($wasUnbooked && $trip->totalAllowanceCents() > 0) {
+                $this->allowances->sync($trip, startRecording: true);
+            }
 
             return DispatchRecord::updateOrCreate(
                 ['trip_id' => $trip->id],
@@ -712,18 +731,17 @@ class TripService
 
     public function complete(Trip $trip, ProofData $proof, ?CarbonInterface $at = null): Trip
     {
-        abort_if(
-            $trip->status === StatusValue::Delivered,
-            422,
-            "{$trip->reference} has already been delivered.",
-        );
-
-        PricingService::mustBePriced($trip);
-
         return DB::transaction(function () use ($trip, $proof, $at): Trip {
+            $trip = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
+            abort_if($trip->status === StatusValue::Delivered, 422, "{$trip->reference} has already been delivered.");
+            PricingService::mustBePriced($trip);
             $now = $at ?? now();
 
+            $wasUnbooked = in_array($trip->status, [StatusValue::Pending, StatusValue::Cancelled], true);
             $trip->update(['status' => StatusValue::Delivered->value]);
+            if ($wasUnbooked && $trip->totalAllowanceCents() > 0) {
+                $this->allowances->sync($trip, startRecording: true);
+            }
 
             $log = DeliveryLog::firstOrNew(['trip_id' => $trip->id]);
 

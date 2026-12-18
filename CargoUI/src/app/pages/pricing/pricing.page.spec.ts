@@ -179,7 +179,7 @@ describe('the rate card editor', () => {
   it('shows the rates of the first band', () => {
     const { rateInputs } = mount();
 
-    expect(rateInputs()).toEqual(['Current fleet', '4165', '14', '820.5', '1400', '0']);
+    expect(rateInputs()).toEqual(['Current fleet', '4,165', '14', '820.5', '1,400', '0']);
   });
 
   it('fills the rates in again when another band is opened', () => {
@@ -187,7 +187,7 @@ describe('the rate card editor', () => {
 
     open('G');
 
-    expect(rateInputs()).toEqual(['Current fleet', '17766', '98', '', '', '']);
+    expect(rateInputs()).toEqual(['Current fleet', '17,766', '98', '', '', '']);
   });
 
   it('prints the diesel grid the way the subsidy table does', () => {
