@@ -35,7 +35,7 @@ class RoadDistance
                 return $cached;
             }
 
-            $result = $this->ask($key, $fromLat, $fromLng, $toLat, $toLng, shape: true);
+            $result = $this->ask($key, [[$fromLng, $fromLat], [$toLng, $toLat]], shape: true);
             if ($result !== null) {
                 $route = ['metres' => $result['metres'], 'source' => 'road', 'path' => $result['path']];
                 $expires = now()->addDays((int) config('cargo.routing.cache_days', 90));
@@ -52,6 +52,35 @@ class RoadDistance
         }
 
         return [...$this->estimate($fromLat, $fromLng, $toLat, $toLng), 'path' => []];
+    }
+
+    /**
+     * @param  list<array{lat: float, lng: float}>  $stops
+     * @return array{metres: int, path: list<array{lat: float, lng: float}>}|null
+     */
+    public function orderedRoadRoute(array $stops): ?array
+    {
+        $key = (string) config('cargo.routing.ors_key', '');
+        if ($key === '') {
+            return null;
+        }
+
+        $coordinates = array_map(static fn (array $stop): array => [$stop['lng'], $stop['lat']], $stops);
+        $cacheKey = 'ordered-road-route:'.config('cargo.routing.profile').':'.hash('sha256', json_encode($coordinates, JSON_THROW_ON_ERROR));
+
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $route = $this->ask($key, $coordinates, shape: true);
+        if ($route === null || $route['metres'] <= 0) {
+            return null;
+        }
+
+        Cache::put($cacheKey, $route, now()->addDays((int) config('cargo.routing.cache_days', 90)));
+
+        return $route;
     }
 
     /** @return array{metres: int, source: 'estimate'} */
@@ -81,7 +110,7 @@ class RoadDistance
             return $cached;
         }
 
-        $metres = $this->ask($key, $fromLat, $fromLng, $toLat, $toLng)['metres'] ?? null;
+        $metres = $this->ask($key, [[$fromLng, $fromLat], [$toLng, $toLat]])['metres'] ?? null;
 
         if ($metres !== null) {
             Cache::put($cacheKey, $metres, now()->addDays((int) config('cargo.routing.cache_days', 90)));
@@ -98,8 +127,11 @@ class RoadDistance
         ));
     }
 
-    /** @return array{metres: int, path: list<array{lat: float, lng: float}>}|null */
-    private function ask(string $key, float $fromLat, float $fromLng, float $toLat, float $toLng, bool $shape = false): ?array
+    /**
+     * @param  list<array{float, float}>  $coordinates  Longitude and latitude pairs in route order.
+     * @return array{metres: int, path: list<array{lat: float, lng: float}>}|null
+     */
+    private function ask(string $key, array $coordinates, bool $shape = false): ?array
     {
         $url = rtrim((string) config('cargo.routing.ors_url'), '/')
             .'/v2/directions/'.config('cargo.routing.profile', 'driving-hgv').($shape ? '/geojson' : '');
@@ -109,7 +141,7 @@ class RoadDistance
                 ->acceptJson()
                 ->timeout((int) config('cargo.routing.timeout', 6))
                 ->post($url, [
-                    'coordinates' => [[$fromLng, $fromLat], [$toLng, $toLat]],
+                    'coordinates' => $coordinates,
                     ...($shape ? ['instructions' => false] : []),
                 ]);
         } catch (\Throwable $e) {

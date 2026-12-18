@@ -1,7 +1,7 @@
 <div class="page-heading no-print">
   <div>
     <h1>New quotation</h1>
-    <p>Estimate domestic freight using the Road2Go published 2026 rates.</p>
+    <p>Estimate freight using published rates or a mapped trucking route.</p>
   </div>
   <a routerLink="/saved" class="button secondary">Saved quotations</a>
 </div>
@@ -9,7 +9,6 @@
 <div class="builder-grid">
   <section class="card panel no-print" aria-labelledby="shipment-title">
     <h2 id="shipment-title">Shipment details</h2>
-    <form [formGroup]="form" (ngSubmit)="calculate()" novalidate>
       <fieldset class="mode-field">
         <legend>Freight mode</legend>
         <div class="mode-options">
@@ -20,6 +19,27 @@
         </div>
       </fieldset>
 
+    @if (mode() === 'truck') {
+      <fieldset class="mode-field">
+        <legend>Trucking pricing</legend>
+        <div class="mode-options route-method-options">
+          <button type="button" [class.selected]="routeTrucking()" [attr.aria-pressed]="routeTrucking()"
+            (click)="!routeTrucking() && changeTruckMethod('route')">Road distance</button>
+          <button type="button" [class.selected]="!routeTrucking()" [attr.aria-pressed]="!routeTrucking()"
+            (click)="routeTrucking() && changeTruckMethod('published')">Published route</button>
+        </div>
+      </fieldset>
+    }
+    @if (routeTrucking()) {
+      <app-route-truck-quote [details]="routeDetails()" [customer]="form.controls.customer.value"
+        (calculated)="acceptRouteQuote($event)">
+        <label class="route-truck-size">Prepared for <small class="inline-hint">Optional</small>
+          <input type="text" [formControl]="form.controls.customer" maxlength="120" placeholder="Customer or company">
+        </label>
+        <ng-container [ngTemplateOutlet]="shipmentDetails" />
+      </app-route-truck-quote>
+    } @else {
+    <form [formGroup]="form" (ngSubmit)="calculate()" novalidate>
       <div class="fields">
         <label>Service
           <select [value]="service().id" (change)="changeService($any($event.target).value)">
@@ -62,24 +82,7 @@
         </label>
       </div>
 
-      <details class="form-details">
-        <summary>Quotation and shipment information</summary>
-        <div class="fields">
-          <label class="full">Cargo description
-            <input type="text" formControlName="cargo" maxlength="240" placeholder="e.g. 12 cartons of dry goods">
-          </label>
-          <label>Pickup address <input type="text" formControlName="pickupAddress" maxlength="240"></label>
-          <label>Delivery address <input type="text" formControlName="deliveryAddress" maxlength="240"></label>
-          <label>Contact name and phone or email <input type="text" formControlName="contact" maxlength="160"></label>
-          <label>Quotation valid until <input type="date" formControlName="validUntil"></label>
-          <label class="full">Resolution statement
-            <textarea formControlName="resolution" maxlength="2000" rows="3" placeholder="Record the decision, conditions or next action."></textarea>
-          </label>
-          @if (office) {
-            <a class="full" [href]="office + '/quotations?pricing=published'">Record a numbered resolution in CargoUI</a>
-          }
-        </div>
-      </details>
+      <ng-container [ngTemplateOutlet]="shipmentDetails" />
 
       <details class="form-details">
         <summary>Fuel adjustment and additional charges</summary>
@@ -131,6 +134,7 @@
         <a class="button subtle" routerLink="/rate-cards" [queryParams]="{ service: service().id }">View rate card</a>
       </div>
     </form>
+    }
   </section>
 
   <section class="card panel estimate-panel" aria-labelledby="estimate-title" aria-live="polite">
@@ -145,13 +149,42 @@
     } @else {
       <div class="empty no-print">
         <img src="brand/icons/billing.svg" alt="" width="26" height="26">
-        <p>Select a service and route, then calculate to see your estimated charges.</p>
+        @if (routeTrucking()) {
+          <p>Pin the drop-offs and choose a truck size to calculate the route charge.</p>
+        } @else {
+          <p>Select a service and route, then calculate to see your estimated charges.</p>
+        }
       </div>
     }
   </section>
 </div>
 
-<details class="card panel rate-terms no-print">
-  <summary>Published rate terms</summary>
-  <ul>@for (term of terms(); track term) { <li>{{ term }}</li> }</ul>
-</details>
+@if (!routeTrucking()) {
+  <details class="card panel rate-terms no-print">
+    <summary>Published rate terms</summary>
+    <ul>@for (term of terms(); track term) { <li>{{ term }}</li> }</ul>
+  </details>
+}
+
+<ng-template #shipmentDetails>
+  <details class="form-details" [formGroup]="form">
+    <summary>Quotation and shipment information</summary>
+    <div class="fields">
+      <label class="full">Cargo description
+        <input type="text" formControlName="cargo" maxlength="240" placeholder="e.g. 12 cartons of dry goods">
+      </label>
+      @if (!routeTrucking()) {
+        <label>Pickup address <input type="text" formControlName="pickupAddress" maxlength="240"></label>
+        <label>Delivery address <input type="text" formControlName="deliveryAddress" maxlength="240"></label>
+      }
+      <label>Contact name and phone or email <input type="text" formControlName="contact" maxlength="160"></label>
+      <label>Quotation valid until <input type="date" formControlName="validUntil"></label>
+      <label class="full">Resolution statement
+        <textarea formControlName="resolution" maxlength="2000" rows="3" placeholder="Record the decision, conditions or next action."></textarea>
+      </label>
+      @if (office && !routeTrucking()) {
+        <a class="full" [href]="office + '/quotations?pricing=published'">Record a numbered resolution in CargoUI</a>
+      }
+    </div>
+  </details>
+</ng-template>

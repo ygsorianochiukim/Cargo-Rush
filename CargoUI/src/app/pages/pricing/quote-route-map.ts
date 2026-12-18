@@ -34,6 +34,7 @@ import { GoogleMapLibraries, GoogleMapsService } from '../../services/geo/google
 export class QuoteRouteMap implements AfterViewInit, OnChanges, OnDestroy {
   readonly pins = input.required<QuoteRoutePins>();
   readonly path = input.required<Coordinates[]>();
+  readonly dropOffs = input<Coordinates[]>([]);
 
   private readonly googleMaps = inject(GoogleMapsService);
   private readonly destroy = inject(DestroyRef);
@@ -85,15 +86,20 @@ export class QuoteRouteMap implements AfterViewInit, OnChanges, OnDestroy {
 
     const { origin, destination } = this.pins();
     const path = this.path();
+    const dropOffs = this.dropOffs();
+    const stops = dropOffs.length ? dropOffs : [destination];
     this.markers = [
-      new libraries.AdvancedMarkerElement({ map, position: origin, title: 'Pickup' }),
-      new libraries.AdvancedMarkerElement({ map, position: destination, title: 'Delivery' }),
+      new libraries.AdvancedMarkerElement({ map, position: origin, title: dropOffs.length ? 'Starting point' : 'Pickup' }),
+      ...stops.map((position, index) => new libraries.AdvancedMarkerElement({
+        map, position, title: dropOffs.length ? `Drop-off ${index + 1}` : 'Delivery',
+      })),
     ];
     if (path.length >= 2) {
       this.line = new libraries.Polyline({ map, path, strokeColor: '#15599c', strokeWeight: 5, clickable: false });
     }
 
-    const bounds = new libraries.LatLngBounds().extend(origin).extend(destination);
+    const bounds = new libraries.LatLngBounds().extend(origin);
+    for (const stop of stops) bounds.extend(stop);
     for (const point of path) bounds.extend(point);
     map.fitBounds(bounds, 36);
   }

@@ -1,0 +1,147 @@
+import { CurrencyPipe, DecimalPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+
+import { routeFareCents } from '../../../../../shared/quotations/road-route';
+import { GeoPoint, TripLocation } from '../../models/geo/geo.model';
+import { QuoteRoutePins } from '../../models/pricing/pricing.model';
+import {
+  MeasuredRoute, RouteQuotationOptions, RouteQuotationService,
+} from '../../services/pricing/route-quotation.service';
+import { Card } from '../../shared/card';
+import { Field } from '../../shared/field';
+import { Icon } from '../../shared/icon';
+import { LocationField } from '../../shared/location-field';
+import { ErrorState, SkeletonRows } from '../../shared/states';
+import { QuoteRouteMap } from './quote-route-map';
+
+const blankLocation = (): TripLocation => ({ place: '', lat: null, lng: null });
+
+interface DropOff {
+  id: number;
+  location: TripLocation;
+}
+
+@Component({
+  selector: 'app-route-quotation',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Card, CurrencyPipe, DecimalPipe, ErrorState, Field, Icon, LocationField, QuoteRouteMap, RouterLink, SkeletonRows],
+  templateUrl: './route-quotation.html',
+})
+export class RouteQuotation {
+  readonly canManage = input(false);
+
+  private readonly api = inject(RouteQuotationService);
+  private readonly destroy = inject(DestroyRef);
+  private nextId = 1;
+  protected readonly options = signal<RouteQuotationOptions | null>(null);
+  protected readonly loadError = signal(false);
+  protected readonly origin = signal<TripLocation>(blankLocation());
+  protected readonly dropOffs = signal<DropOff[]>([{ id: 0, location: blankLocation() }]);
+  protected readonly truckSizeId = signal('');
+  protected readonly route = signal<MeasuredRoute | null>(null);
+  protected readonly routeError = signal('');
+  protected readonly busy = signal(false);
+
+  protected readonly pricedSizes = computed(() =>
+    this.options()?.truck_sizes.filter((size) => size.quotation_per_km_cents !== null) ?? []);
+  protected readonly rate = computed(() =>
+    this.pricedSizes().find((size) => size.id === this.truckSizeId())?.quotation_per_km_cents ?? null);
+  protected readonly amountCents = computed(() => {
+    const route = this.route();
+    const rate = this.rate();
+    return route && rate !== null ? routeFareCents(route.metres, rate) : null;
+  });
+  protected readonly points = computed(() => {
+    const locations = [this.origin(), ...this.dropOffs().map((dropOff) => dropOff.location)];
+    return locations.every((location): location is GeoPoint => location.lat !== null && location.lng !== null)
+      ? locations : null;
+  });
+  protected readonly stopPins = computed(() => this.points()?.slice(1) ?? []);
+  protected readonly pins = computed<QuoteRoutePins | null>(() => {
+    const points = this.points();
+    return points ? { origin: points[0], destination: points[points.length - 1] } : null;
+  });
+
+  constructor() {
+    this.load();
+  }
+
+  protected load(): void {
+    this.loadError.set(false);
+    this.api.options().pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: (options) => {
+        this.options.set(options);
+        this.origin.set(options.origin);
+        if (this.pricedSizes().length === 1) this.truckSizeId.set(this.pricedSizes()[0].id);
+      },
+      error: () => this.loadError.set(true),
+    });
+  }
+
+  protected updateOrigin(location: TripLocation): void {
+    this.origin.set(location);
+    this.clearRoute();
+  }
+
+  protected updateStop(id: number, location: TripLocation): void {
+    this.dropOffs.update((stops) => stops.map((stop) => stop.id === id ? { id, location } : stop));
+    this.clearRoute();
+  }
+
+  protected addStop(): void {
+    if (this.dropOffs().length >= (this.options()?.max_drop_offs ?? 0)) return;
+    this.dropOffs.update((stops) => [...stops, { id: this.nextId++, location: blankLocation() }]);
+    this.clearRoute();
+  }
+
+  protected removeStop(id: number): void {
+    if (this.dropOffs().length <= 1) return;
+    this.dropOffs.update((stops) => stops.filter((stop) => stop.id !== id));
+    this.clearRoute();
+  }
+
+  protected moveStop(index: number, direction: -1 | 1): void {
+    const stops = [...this.dropOffs()];
+    const other = index + direction;
+    if (other < 0 || other >= stops.length) return;
+    [stops[index], stops[other]] = [stops[other], stops[index]];
+    this.dropOffs.set(stops);
+    this.clearRoute();
+  }
+
+  protected async calculate(event: Event): Promise<void> {
+    event.preventDefault();
+    const points = this.points();
+    const options = this.options();
+    if (!options || this.busy() || this.rate() === null) return;
+    this.clearRoute();
+    if (!points) {
+      this.routeError.set('Choose a map pin for the starting point and each drop-off.');
+      return;
+    }
+    if (points.some((point, index) => index > 0
+      && point.lat === points[index - 1].lat && point.lng === points[index - 1].lng)) {
+      this.routeError.set('Move consecutive stops to different map points.');
+      return;
+    }
+
+    this.busy.set(true);
+    try {
+      const route = await this.api.measure(points.map(({ lat, lng }) => ({ lat, lng })), options.truck_routing_available);
+      if (!this.destroy.destroyed && this.points() === points) this.route.set(route);
+    } catch {
+      if (!this.destroy.destroyed && this.points() === points) {
+        this.routeError.set('Could not measure a road route through these pins. Check the pins and try again.');
+      }
+    } finally {
+      if (!this.destroy.destroyed) this.busy.set(false);
+    }
+  }
+
+  private clearRoute(): void {
+    this.route.set(null);
+    this.routeError.set('');
+  }
+}

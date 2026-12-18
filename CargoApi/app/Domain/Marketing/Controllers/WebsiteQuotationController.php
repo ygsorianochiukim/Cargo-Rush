@@ -6,7 +6,9 @@ namespace App\Domain\Marketing\Controllers;
 
 use App\Domain\Billing\Services\PricingService;
 use App\Domain\Billing\Services\TaxService;
+use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Marketing\Services\MarketingLeadTracking;
+use App\Domain\Marketing\Services\WebsiteQuoteDocument;
 use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Pricing\Services\ZoneResolver;
 use App\Domain\Shared\Enums\StatusValue;
@@ -14,7 +16,6 @@ use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trip\Services\RoadDistance;
 use App\Domain\Vehicle\Models\Vehicle;
-use Barryvdh\DomPDF\Facade\Pdf;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -284,21 +285,32 @@ class WebsiteQuotationController extends ApiController
                 abort_if(RateLimiter::tooManyAttempts($recipientLimit, 3), 429);
                 RateLimiter::hit($recipientLimit, 3600);
 
-                $issued = now('Asia/Manila')->format('d M Y');
-                $pdf = Pdf::loadView('marketing.website-quotation', [
-                    'reference' => $ref,
-                    'issued' => $issued,
-                    'shipment' => $input,
-                    'option' => $option,
-                    'distance' => number_format($quote['metres'] / 1000, 1),
-                ])->setPaper('a4')->output();
+                $pdf = app(WebsiteQuoteDocument::class)->instantPdf($ref, now()->toIso8601String(), $input, $option, $quote['metres']);
 
                 Cache::put($key.':selected', $data['option'], now()->addMinutes(15));
-                $tracking->quote($ref, $input['utm_content'] ?? null, [
+                $lead = $tracking->quote($ref, $input['utm_content'] ?? null, [
                     'website_form' => 'quote',
                     'contact_name' => $input['name'],
                     'email' => $input['email'],
                     'phone' => $input['phone'],
+                    'quote_details' => [
+                        'estimate_cents' => $option['total_cents'],
+                        'fields' => array_filter([
+                            'Company' => $input['company'] ?? null,
+                            'Service' => $input['service'],
+                            'Vehicle class' => $option['label'],
+                            'Pickup' => $input['pickup'] ?? null,
+                            'Pickup pin' => implode(', ', [$input['origin']['lat'], $input['origin']['lng']]),
+                            'Delivery' => $input['dropoff'] ?? null,
+                            'Delivery pin' => implode(', ', [$input['destination']['lat'], $input['destination']['lng']]),
+                            'Road distance' => number_format($quote['metres'] / 1000, 1).' km',
+                            'Cargo' => $input['cargo'],
+                            'Weight (kg)' => (string) $input['weight_kg'],
+                            'Volume (CBM)' => (string) $input['volume_cbm'],
+                            'Preferred pickup date' => $input['date'] ?? null,
+                        ]),
+                        'instant' => ['shipment' => $input, 'option' => $option, 'distance_m' => $quote['metres']],
+                    ],
                     'notes' => implode("\n", [
                         'Website quotation: '.$option['label'],
                         'Total: '.$option['currency'].' '.number_format($option['total_cents'] / 100, 2),
@@ -316,6 +328,9 @@ class WebsiteQuotationController extends ApiController
                         ->attachData($pdf, "{$ref}.pdf", ['mime' => 'application/pdf']),
                 );
                 abort_if($message === null, 503);
+                MarketingLead::query()->whereKey($lead->id)->whereNull('quote_delivery')->update([
+                    'quote_delivery' => json_encode(['revision' => 0, 'at' => now()->toIso8601String()], JSON_THROW_ON_ERROR),
+                ]);
                 Cache::put($key.':sent', $data['option'], now()->addDay());
                 Cache::forget($key);
 
@@ -342,11 +357,7 @@ class WebsiteQuotationController extends ApiController
 
     private function quotationMailer(): string
     {
-        $mailer = config('services.marketing.website_quotation_mailer');
-        $transport = is_string($mailer) ? config("mail.mailers.{$mailer}.transport") : null;
-        abort_unless(in_array($transport, ['smtp', 'ses', 'postmark', 'resend'], true), 503);
-
-        return $mailer;
+        return app(WebsiteQuoteDocument::class)->mailer();
     }
 
     private function routeRules(): array

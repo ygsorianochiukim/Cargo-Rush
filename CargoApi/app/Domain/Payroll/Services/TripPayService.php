@@ -8,6 +8,7 @@ use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\PayRunLineTrip;
+use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Trip\Models\Trip;
 use Illuminate\Database\Eloquent\Collection;
@@ -164,7 +165,7 @@ class TripPayService
                 }
 
                 if (HiredOutCrew::covers($hired[$driverId] ?? [], $day)) {
-                    $basis = $bases[$employeeId] ??= $employees->get($employeeId)->payBasisOn($periodEnd);
+                    $basis = $bases[$employeeId] ??= $employees->get($employeeId)->payBasisOn($periodEnd, PayrollScope::Crew);
                     if (! HiredOutCrew::hasRecordedTripPay($basis, $share['salary_cents'])) {
                         continue;
                     }

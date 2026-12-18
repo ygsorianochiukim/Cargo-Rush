@@ -35,6 +35,7 @@ use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\Tone;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection as SupportCollection;
@@ -87,7 +88,9 @@ class PayrollService
             ->with([
                 'lines.components',
                 'lines.martLoanTransition',
-                'lines.employee:id,employee_no,first_name,last_name,driver_id',
+                'lines.employee' => fn ($employees) => $employees->withTrashed()
+                    ->select('id', 'employee_no', 'first_name', 'last_name', 'driver_id')
+                    ->with(['driver' => fn ($drivers) => $drivers->withTrashed()->select('id', 'role')]),
                 'lines.tripLinks.trip:id,reference,origin,destination,scheduled_at,driver_id,vehicle_id',
                 'lines.tripLinks.trip.vehicle:id,plate',
                 'lines.tripLinks.trip.deliveryLog:id,trip_id,delivered_at',
@@ -148,7 +151,8 @@ class PayrollService
             $schedule = $this->schedule();
 
             $payable = $this->payable($run->period_end, $scope);
-            $sheet = $this->tripPay->forEmployees($payable, $run->period_start, $run->period_end);
+            $sheet = $scope === PayrollScope::Crew
+                ? $this->tripPay->forEmployees($payable, $run->period_start, $run->period_end) : [];
             $spans = $scope === PayrollScope::Crew
                 ? $this->hiredOut->spansFor($payable->pluck('driver_id')->all(), $run->period_start, $run->period_end)
                 : [];
@@ -165,6 +169,7 @@ class PayrollService
                     $sheet[$employee->getKey()] ?? null,
                     $run->period_end,
                     $hiredWhole,
+                    $scope,
                 );
 
                 $earnings[$employee->getKey()] = $earned;
@@ -174,7 +179,9 @@ class PayrollService
 
             $components = $this->components->resolveFor(
                 $payable->filter(fn (Employee $employee): bool => ! $hiredWholeCutoff[$employee->getKey()]
-                    && ($earnings[$employee->getKey()]['basis']->countsWork() || $monthlyBasics[$employee->getKey()] > 0)),
+                    && $employee->primaryPayrollScope() === $scope
+                    && ($monthlyBasics[$employee->getKey()] > 0
+                        || ($scope === PayrollScope::Crew && $earnings[$employee->getKey()]['basis']->countsWork()))),
                 $monthlyBasics,
                 $run->period_start,
                 $run->period_end,
@@ -230,6 +237,61 @@ class PayrollService
         });
     }
 
+    /** Fill missing basic pay while the salary save holds the company payroll lock. */
+    public function fillMissingSalary(Employee $employee, Carbon $effectiveFrom, PayrollScope $scope): void
+    {
+        $employeeId = $employee->getKey();
+        $drafts = PayRun::query()->ofScope($scope)
+            ->where('status', PayRun::DRAFT)
+            ->whereDate('period_end', '>=', max($effectiveFrom->toDateString(), $employee->hired_on->toDateString()))
+            ->orderBy('period_end')
+            ->lockForUpdate()
+            ->get();
+        if ($drafts->isEmpty()) {
+            return;
+        }
+
+        $calendar = $this->calendar();
+        $schedule = $this->schedule();
+        $martConversion = PayrollDeductionSettings::for($this->tenant->company())['mart_loan_term'] !== null;
+
+        foreach ($drafts as $run) {
+            $line = $run->lines()->with('components')->where('employee_id', $employeeId)->first();
+            if ($line !== null && $line->basic_cents !== 0) {
+                continue;
+            }
+
+            $cutoff = $calendar->classify($run->period_start, $run->period_end);
+            $sheet = $scope === PayrollScope::Crew
+                ? $this->tripPay->forEmployee($employee, $run->period_start, $run->period_end) : null;
+            $spans = $scope === PayrollScope::Crew
+                ? $this->hiredOut->spansFor([$employee->driver_id], $run->period_start, $run->period_end) : [];
+            $hiredWhole = HiredOutCrew::coversWhole($spans[$employee->driver_id] ?? [], $run->period_start, $run->period_end);
+            $earned = $this->earningsFor($employee, $cutoff, $sheet, $run->period_end, $hiredWhole, $scope);
+            if ($earned['basic_cents'] <= 0 || ($scope === PayrollScope::Office && $earned['basis'] !== PayBasis::Monthly)) {
+                continue;
+            }
+
+            $components = $this->components->resolveFor(
+                ! $hiredWhole && $employee->primaryPayrollScope() === $scope ? [$employee] : [],
+                [$employeeId => $earned['monthly_equivalent_cents']],
+                $run->period_start,
+                $run->period_end,
+                $cutoff,
+            );
+            $balance = $this->storeCredit->available(
+                [$employeeId], $run->period_end->toDateString(), $run->getKey(), reservations: ! $martConversion,
+            );
+            $debt = $this->debtRecovery->due($run, [$employeeId]);
+            $line?->tripLinks()->delete();
+
+            $this->writeLine(
+                $run, $employee, $cutoff, $schedule, $earned, $components[$employeeId] ?? [],
+                $balance[$employeeId] ?? 0, $debt->get($employeeId, collect()), $martConversion, $line,
+            );
+        }
+    }
+
     /** @param array<string, mixed> $data */
     public function recordCashAdvance(Employee $employee, PayPeriod $period, array $data): CrewCutoffDeduction
     {
@@ -239,7 +301,7 @@ class PayrollService
                 throw ValidationException::withMessages(['amount_cents' => 'The advance exceeds the configured cash advance limit.']);
             }
 
-            $scope = $employee->driver_id === null ? PayrollScope::Office : PayrollScope::Crew;
+            $scope = $employee->primaryPayrollScope();
             $apply = $scope === PayrollScope::Office || $settings['apply_crew_cash_advances'] || $settings['mart_loan_term'] !== null;
             $end = $period->end->toDateString();
             $run = $apply ? PayRun::query()->ofScope($scope)
@@ -341,15 +403,20 @@ class PayrollService
 
         return Employee::query()
             ->where('status', StatusValue::Active->value)
-            ->when($scope === PayrollScope::Office, fn ($query) => $query->whereNull('driver_id'))
+            ->when($scope === PayrollScope::Office, fn ($query) => $query
+                ->whereDate('hired_on', '<=', $cutoffDate->toDateString()))
             ->when($scope === PayrollScope::Crew, fn ($query) => $query
                 ->whereNotNull('driver_id')
                 ->whereHas('driver', fn ($driver) => $driver->where('employment', CrewEmployment::Company->value)))
-            ->with(['contracts' => fn ($contracts) => $contracts->inForceOn($on)])
+            ->with(['jobPosition', 'contracts' => fn ($contracts) => $contracts->inForceOn($on)])
             ->orderBy('last_name')
             ->get()
             ->filter(function (Employee $employee) use ($on, $scope, $cutoffDate): bool {
-                $contract = $employee->contractOn($on);
+                if ($scope === PayrollScope::Office) {
+                    return $employee->isOfficePayrollStaff();
+                }
+
+                $contract = $employee->contractOn($on, $scope);
 
                 if ($scope === PayrollScope::Crew) {
                     return $contract !== null || ! $employee->hired_on?->gt($cutoffDate);
@@ -381,15 +448,21 @@ class PayrollService
         int $storeBalanceCents,
         SupportCollection $dueDebt,
         bool $martConversion,
+        ?PayRunLine $existing = null,
     ): PayRunLine {
         $monthly = $earned['monthly_equivalent_cents'];
+        $manualComponents = $existing?->components->where('added_by_hand', true) ?? new EloquentCollection;
 
         $componentEarnings = 0;
         $componentDeductions = 0;
         $taxableEarnings = 0;
         $monthlyTaxableEarnings = 0;
 
-        foreach ($components as $component) {
+        foreach ([...$components, ...$manualComponents->map(fn (PayRunLineComponent $component) => [
+            'kind' => $component->kind->value,
+            'amount_cents' => $component->amount_cents,
+            'taxable' => $component->taxable,
+        ])->all()] as $component) {
             if ($component['kind'] === PayComponentKind::Earning->value) {
                 $componentEarnings += $component['amount_cents'];
 
@@ -406,7 +479,8 @@ class PayrollService
 
         $basic = $earned['basic_cents'];
 
-        $enrolled = $this->benefitsEnabled()
+        $primaryPayroll = $run->scope() === $employee->primaryPayrollScope();
+        $enrolled = $primaryPayroll && $this->benefitsEnabled()
             ? $employee->statutoryEnrolment()
             : ['sss' => false, 'philhealth' => false, 'pagibig' => false];
 
@@ -419,7 +493,8 @@ class PayrollService
             $enrolled,
             $monthlyTaxableEarnings,
         );
-        $withholding = $employee->withholding_tax_enabled ? $statutory['withholding_tax'] : 0;
+        $withholdingEnabled = $primaryPayroll && $employee->withholding_tax_enabled;
+        $withholding = $withholdingEnabled ? $statutory['withholding_tax'] : 0;
 
         $employer = $this->deductions->employerFor(
             $monthly,
@@ -429,28 +504,40 @@ class PayrollService
             $enrolled,
         );
 
-        $line = new PayRunLine([
+        // A zero-basic-pay draft line can already contain manually entered figures.
+        $manualContributions = array_filter($existing?->only([
+            'sss_cents', 'philhealth_cents', 'pagibig_cents', 'withholding_tax_cents',
+            'employer_sss_cents', 'employer_ec_cents', 'employer_philhealth_cents', 'employer_pagibig_cents',
+        ]) ?? []);
+        if (! $employee->withholding_tax_enabled) {
+            unset($manualContributions['withholding_tax_cents']);
+        }
+
+        $line = $existing ?? new PayRunLine([
+            'allowance_cents' => 0,
+            'overtime_cents' => 0,
+            'adjustments_cents' => 0,
+            'other_deductions_cents' => 0,
+        ]);
+        $line->fill([
             'pay_run_id' => $run->getKey(),
             'employee_id' => $employee->getKey(),
             'employee_no' => $employee->employee_no,
             'name' => trim($employee->first_name.' '.$employee->last_name),
-            'position' => $employee->position,
+            'position' => $employee->payrollPosition($run->scope())?->name ?? $employee->position,
             'pay_basis' => $earned['basis']->value,
-            'crew' => $employee->driver_id !== null,
+            'crew' => $run->isCrewRun(),
             'basic_cents' => $basic,
             'days_worked' => $earned['days_worked'],
             'sheet_days' => $earned['sheet_days'],
             'trips' => $earned['trips'],
-            'allowance_cents' => 0,
-            'overtime_cents' => 0,
-            'adjustments_cents' => 0,
             'component_earnings_cents' => $componentEarnings,
             'component_deductions_cents' => $componentDeductions,
             'sss_cents' => $statutory['sss'],
             'philhealth_cents' => $statutory['philhealth'],
             'pagibig_cents' => $statutory['pagibig'],
             'withholding_tax_cents' => $withholding,
-            'withholding_tax_enabled' => (bool) $employee->withholding_tax_enabled,
+            'withholding_tax_enabled' => $withholdingEnabled,
             'calculated_withholding_tax_cents' => $statutory['withholding_tax'],
             'employer_sss_cents' => $employer['sss'],
             'employer_ec_cents' => $employer['ec'],
@@ -460,7 +547,7 @@ class PayrollService
             'philhealth_enrolled' => $enrolled['philhealth'],
             'pagibig_enrolled' => $enrolled['pagibig'],
             'store_deduction_cents' => 0,
-            'other_deductions_cents' => 0,
+            ...$manualContributions,
         ]);
 
         $this->totalsOn($line)->save();
@@ -477,7 +564,10 @@ class PayrollService
             ],
             $components,
         );
-        $line->setRelation('components', $line->components()->createMany($rows));
+        if ($existing !== null) {
+            $line->components()->where('added_by_hand', false)->delete();
+        }
+        $line->setRelation('components', $manualComponents->merge($line->components()->createMany($rows)));
 
         $this->debtRecovery->apply($line, $dueDebt);
         $this->previewStoreDeduction($line, $storeBalanceCents, $martConversion);
@@ -500,9 +590,9 @@ class PayrollService
      * @param  array{first: bool, only: bool, index: int, count: int}  $cutoff
      * @return array{basis: PayBasis, basic_cents: int, monthly_equivalent_cents: int, days_worked: int, sheet_days: int, trips: int, trip_shares: array<string, array{seat: string, salary_cents: ?int, costed_cents: int}>}
      */
-    private function earningsFor(Employee $employee, array $cutoff, ?array $sheet = null, Carbon|string|null $on = null, bool $hiredWhole = false): array
+    private function earningsFor(Employee $employee, array $cutoff, ?array $sheet = null, Carbon|string|null $on = null, bool $hiredWhole = false, ?PayrollScope $scope = null): array
     {
-        $contract = $employee->contractOn($on);
+        $contract = $employee->contractOn($on, $scope);
         $basis = $contract?->pay_basis ?? PayBasis::Monthly;
         $rate = (int) ($contract?->amount_cents ?? 0);
         if ($hiredWhole && $basis !== PayBasis::PerTrip) {
@@ -766,7 +856,7 @@ class PayrollService
 
     private function storeDeductionFor(PayRunLine $line, int $balance, bool $martConversion): int
     {
-        if ($martConversion) {
+        if ($martConversion && $line->canConvertMartBalance()) {
             return $line->pendingMartTransferCents($balance) > 0 ? 0 : $balance;
         }
 
@@ -813,7 +903,7 @@ class PayrollService
             422,
             $run->isCrewRun()
                 ? 'This run has nobody on it. Check the company driver and helper roster for this cutoff, then build it again.'
-                : 'This run has nobody on it. Build it again — only active office staff with a basic salary on record are paid here.',
+                : 'This run has nobody on it. Check the active office roster for this cutoff, then build it again.',
         );
 
         $this->mustNotOverlap($run->period_start, $run->period_end, $run->scope(), $run);
@@ -1225,7 +1315,7 @@ class PayrollService
 
     private function applyMartConversions(PayRun $run, array $settings, PayrollCalendar $calendar, ?User $author): void
     {
-        $lines = $run->lines->whereNotNull('employee_id');
+        $lines = $run->lines->whereNotNull('employee_id')->filter(fn (PayRunLine $line) => $line->canConvertMartBalance());
         $end = $run->period_end;
         $balances = $this->storeCredit->balancesForApproval($lines->pluck('employee_id')->all(), $end->toDateString());
 

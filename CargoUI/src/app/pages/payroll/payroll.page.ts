@@ -24,6 +24,7 @@ import { Card } from '../../shared/card';
 import { Confirm } from '../../shared/confirm';
 import { Column, DataTable } from '../../shared/data-table';
 import { Field } from '../../shared/field';
+import { FilterBar } from '../../shared/filter-bar';
 import { fmt } from '../../shared/format';
 import { FileDelivery, deliverFile } from '../../shared/save-file';
 import { Icon } from '../../shared/icon';
@@ -48,7 +49,7 @@ import { CrewSalaryRecords } from './crew-salary-records';
 @Component({
   selector: 'app-payroll',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, TableView, Card, DataTable, Field, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, NgTemplateOutlet, RouterLink],
+  imports: [MoneyInput, TableView, Card, DataTable, Field, FilterBar, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, NgTemplateOutlet, RouterLink],
   templateUrl: './payroll.page.html',
 })
 export class PayrollPage {
@@ -85,7 +86,7 @@ export class PayrollPage {
   protected readonly nobodyCopy = computed(() =>
     this.isCrew()
       ? 'Check the active company drivers and helpers for this cutoff, then rebuild the run.'
-      : 'Only active office staff with a monthly salary on record are paid here. Drivers and helpers go on the Crew Payroll.',
+      : 'Check which employees had an office or other non-crew position by the end of this cutoff.',
   );
 
   protected readonly inputClass =
@@ -105,6 +106,8 @@ export class PayrollPage {
   protected readonly pdfError = signal<string | null>(null);
 
   protected readonly view = signal<View>('simple');
+  protected readonly showZeroBasicPay = signal(true);
+  protected readonly crewRunRole = signal('all');
 
   protected readonly opened = signal<ReadonlySet<string>>(new Set<string>());
 
@@ -168,6 +171,36 @@ export class PayrollPage {
     if (!this.isCrew() || run === null || !this.filterRunsByCutoff()) return run;
     return this.visibleCrewRuns()?.some((candidate) => candidate.id === run.id) ? run : null;
   });
+
+  private readonly linesWithSelectedPay = computed(() => {
+    const lines = this.visibleRun()?.lines ?? [];
+    return this.showZeroBasicPay() ? lines : lines.filter((line) => line.basic_cents !== 0);
+  });
+
+  protected readonly crewRunRoleFilters = computed(() => {
+    const lines = this.linesWithSelectedPay();
+    return [
+      { value: 'all', label: 'All crew', count: lines.length },
+      { value: 'driver', label: 'Drivers', count: lines.filter((line) => this.crewRoleOf(line) === 'driver').length },
+      { value: 'helper', label: 'Helpers', count: lines.filter((line) => this.crewRoleOf(line) === 'helper').length },
+    ];
+  });
+
+  protected readonly displayedLines = computed(() => {
+    const lines = this.linesWithSelectedPay();
+    const role = this.crewRunRole();
+    return this.visibleRun()?.scope === 'crew' && role !== 'all'
+      ? lines.filter((line) => this.crewRoleOf(line) === role)
+      : lines;
+  });
+
+  protected readonly hasZeroBasicPay = computed(() =>
+    this.visibleRun()?.lines.some((line) => line.basic_cents === 0) ?? false,
+  );
+
+  private crewRoleOf(line: PayRunLine): string | undefined {
+    return line.crew_role ?? line.position?.trim().toLowerCase();
+  }
 
   protected readonly martUtangTotal = computed(() =>
     this.visibleRun()?.lines.reduce((total, line) => total + (line.store_deduction_cents ?? 0), 0) ?? 0,

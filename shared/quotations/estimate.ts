@@ -52,6 +52,7 @@ export interface Estimate {
   notes: string[];
   details?: QuoteDetails;
   vatSource?: string;
+  routeStops?: string[];
 }
 
 export interface SavedQuote {

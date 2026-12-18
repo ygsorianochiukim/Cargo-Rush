@@ -9,6 +9,7 @@ import { PayrollService } from '../../services/hr/payroll.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { PricingService } from '../../services/pricing/pricing.service';
 import { PublishedPricingService, QuoteSource } from '../../services/pricing/published-pricing.service';
+import { RouteQuotationOptions, RouteQuotationRate, RouteQuotationService } from '../../services/pricing/route-quotation.service';
 import { ApiService } from '../../services/shared/api.service';
 import { DeveloperSettingsPage } from './developer-settings.page';
 
@@ -55,6 +56,17 @@ it('opens one available category and preserves payroll edits when browsing other
 it('saves the quote fee directly from Settings for a pricing manager', async () => {
   const save = vi.fn((settings: { additional_drop_cents: number }) => of(settings));
   const saveDefault = vi.fn((source: QuoteSource) => of({ available: true, default_source: source }));
+  const options: RouteQuotationOptions = {
+    origin: { place: 'CargoRush', lat: 8.5, lng: 124.59 }, max_drop_offs: 11, truck_routing_available: false,
+    truck_sizes: [
+      { id: 'small', name: 'Small Truck', cbm: 17, quotation_per_km_cents: 3000 },
+      { id: 'large', name: '10 Wheeler', cbm: 54, quotation_per_km_cents: null },
+    ],
+  };
+  const saveRates = vi.fn((rates: RouteQuotationRate[]) => of({
+    ...options,
+    truck_sizes: options.truck_sizes.map((size) => ({ ...size, ...rates.find((rate) => rate.id === size.id) })),
+  }));
   const legacy = routes.find((route) => route.children)?.children?.find((route) => route.path === 'quotations');
   TestBed.configureTestingModule({ providers: [
     provideRouter([legacy!, { path: 'settings', component: DeveloperSettingsPage }]),
@@ -67,6 +79,7 @@ it('saves the quote fee directly from Settings for a pricing manager', async () 
     { provide: PublishedPricingService, useValue: {
       settings: () => of({ available: true, default_source: 'published' }), save: saveDefault,
     } },
+    { provide: RouteQuotationService, useValue: { options: () => of(options), saveRates } },
   ] });
   const harness = await RouterTestingHarness.create('/quotations?tab=settings');
   const page = harness.routeNativeElement!;
@@ -87,6 +100,14 @@ it('saves the quote fee directly from Settings for a pricing manager', async () 
   source.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await harness.fixture.whenStable();
   expect(saveDefault).toHaveBeenCalledExactlyOnceWith('distance');
+
+  const large = page.querySelector<HTMLInputElement>('input[name="large"]')!;
+  large.value = '65.25';
+  large.dispatchEvent(new Event('input'));
+  large.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await harness.fixture.whenStable();
+  expect(saveRates).toHaveBeenCalledExactlyOnceWith([{ id: 'large', quotation_per_km_cents: 6525 }]);
+  expect(page.textContent).toContain('Route quotation rates saved.');
 });
 
 it('grants one Cash Flow edit and does not renew it when saving other portal access', async () => {

@@ -19,7 +19,7 @@ class EmployeeRepository extends Repository
     public function query(): Builder
     {
         return Employee::query()
-            ->with(['driver:id,name,status', 'user:id,name,email,role', 'jobPosition:id,name,drives', 'contracts'])
+            ->with(['driver:id,name,status', 'user:id,name,email,role', 'jobPosition:id,key,name,drives', 'contracts'])
             ->orderBy('last_name')
             ->orderBy('first_name');
     }

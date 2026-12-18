@@ -122,7 +122,7 @@ class PayRunLine extends Model
 
         $basis = $this->pay_basis ?? PayBasis::Monthly;
 
-        if (! $basis->countsWork()) {
+        if (! $this->crew || ! $basis->countsWork()) {
             return 'No basic pay is set for this cutoff. Check this person’s contract and rebuild if a rate applies.';
         }
 
@@ -173,9 +173,18 @@ class PayRunLine extends Model
 
     public function pendingMartTransferCents(int $balance): int
     {
+        if (! $this->canConvertMartBalance()) {
+            return 0;
+        }
+
         $debt = $this->scheduledDebtCents();
 
         return $balance > max(0, $this->debtDeductionLimitCents($debt) - $debt) ? $balance : 0;
+    }
+
+    public function canConvertMartBalance(): bool
+    {
+        return $this->crew || $this->computedGrossCents() > 0;
     }
 
     public function isConsistent(): bool
