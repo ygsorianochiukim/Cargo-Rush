@@ -107,6 +107,7 @@ class EmployeeService extends CrudService
                     $secondary->value.'_pay' => 'Add a position on this payroll before entering its pay.',
                 ]);
             }
+
             return;
         }
 
@@ -278,6 +279,7 @@ class EmployeeService extends CrudService
             if ($employee->driver_id === null) {
                 $this->linkHelperRecord($employee);
             }
+
             return;
         }
 
