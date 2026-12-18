@@ -16,7 +16,6 @@ use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trip\Services\RoadDistance;
 use App\Domain\Vehicle\Models\Vehicle;
-use Barryvdh\DomPDF\Facade\Pdf;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -286,14 +285,7 @@ class WebsiteQuotationController extends ApiController
                 abort_if(RateLimiter::tooManyAttempts($recipientLimit, 3), 429);
                 RateLimiter::hit($recipientLimit, 3600);
 
-                $issued = now('Asia/Manila')->format('d M Y');
-                $pdf = Pdf::loadView('marketing.website-quotation', [
-                    'reference' => $ref,
-                    'issued' => $issued,
-                    'shipment' => $input,
-                    'option' => $option,
-                    'distance' => number_format($quote['metres'] / 1000, 1),
-                ])->setPaper('a4')->output();
+                $pdf = app(WebsiteQuoteDocument::class)->instantPdf($ref, now()->toIso8601String(), $input, $option, $quote['metres']);
 
                 Cache::put($key.':selected', $data['option'], now()->addMinutes(15));
                 $lead = $tracking->quote($ref, $input['utm_content'] ?? null, [
