@@ -86,7 +86,7 @@
               @for (field of balanceFields; track field.key) {
                 <label class="grid min-w-0 gap-1 text-sm font-semibold">
                   {{ field.label }} (PHP)
-                  <input class="report-input w-full font-normal" [name]="field.key" [attr.name]="field.key" type="number"
+                  <input class="report-input w-full font-normal" [name]="field.key" [attr.name]="field.key" type="text" moneyInput
                     [min]="field.minimum" max="100000000000" step="0.01"
                     [ngModel]="additionalBalances()[field.key]" (ngModelChange)="setAdditionalBalance(field.key, $event)"
                     [disabled]="saving()" />

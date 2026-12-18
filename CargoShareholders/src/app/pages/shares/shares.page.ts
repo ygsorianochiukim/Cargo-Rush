@@ -9,6 +9,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { finalize, Observable } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { IdentityService } from '../../services/identity/identity.service';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
@@ -19,7 +20,7 @@ const endpoint = 'shareholders/shares';
 @Component({
   selector: 'app-shares',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, CurrencyPipe, DatePipe, DecimalPipe, FormsModule, RouterLink],
+  imports: [MoneyInput, Card, CurrencyPipe, DatePipe, DecimalPipe, FormsModule, RouterLink],
   templateUrl: './shares.page.html',
   styleUrl: '../../shared/report-controls.css',
 })

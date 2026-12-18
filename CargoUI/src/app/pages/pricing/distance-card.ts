@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 
+import { MoneyInput } from '../../shared/money-input';
 import { BracketPayload, PricingBracket, TruckCategory } from '../../models/pricing/pricing.model';
 import { RateCardService } from '../../services/pricing/pricing.service';
 import { Card } from '../../shared/card';
@@ -11,7 +12,7 @@ import { TableView } from '../../shared/table-view';
 @Component({
   selector: 'app-distance-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Card, Icon],
+  imports: [MoneyInput, TableView, Card, Icon],
   template: `
     @if (rows(); as lines) {
       @if (lines.length > 0) {
@@ -96,31 +97,31 @@ import { TableView } from '../../shared/table-view';
                       </td>
                       <td class="py-1.5 pr-3">
                         <input
-                          type="number"
+                          type="text" moneyInput
                           min="0"
                           step="0.01"
-                          [value]="line.base"
-                          (input)="edit($index, 'base', $any($event.target).value)"
+                          [moneyValue]="line.base"
+                          (moneyEdit)="edit($index, 'base', $event)"
                           [class]="cellClass + ' w-28 text-right'"
                         />
                       </td>
                       <td class="py-1.5 pr-3">
                         <input
-                          type="number"
+                          type="text" moneyInput
                           min="0"
                           step="0.01"
-                          [value]="line.perKm"
-                          (input)="edit($index, 'perKm', $any($event.target).value)"
+                          [moneyValue]="line.perKm"
+                          (moneyEdit)="edit($index, 'perKm', $event)"
                           [class]="cellClass + ' w-24 text-right'"
                         />
                       </td>
                       <td class="py-1.5 pr-3">
                         <input
-                          type="number"
+                          type="text" moneyInput
                           min="0"
                           step="0.01"
-                          [value]="line.perKg"
-                          (input)="edit($index, 'perKg', $any($event.target).value)"
+                          [moneyValue]="line.perKg"
+                          (moneyEdit)="edit($index, 'perKg', $event)"
                           [class]="cellClass + ' w-24 text-right'"
                         />
                       </td>

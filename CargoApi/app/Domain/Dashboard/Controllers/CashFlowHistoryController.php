@@ -8,6 +8,7 @@ use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Finance\Models\BudgetRequisition;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
+use App\Domain\Trip\Services\TripAllowanceCashFlow;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Http\JsonResponse;
@@ -21,7 +22,7 @@ class CashFlowHistoryController extends ApiController
         'billing' => ['billing_receipt', 'billing_receipt_reversal'],
         'budget' => ['budget_approval', 'budget_approval_reversal', 'budget_disbursement', 'budget_paid'],
         'payables' => ['owner_payout', 'trucker_payout', 'supplier_payment', 'supplier_payment_reversal',
-            'expense_payment', 'expense_payment_reversal', 'payroll_payment', 'payroll_remittance'],
+            'expense_payment', 'expense_payment_reversal', 'payroll_payment', 'payroll_remittance', TripAllowanceCashFlow::KIND],
         'transfer' => ['transfer'],
         'manual' => ['balance_edit'],
     ];

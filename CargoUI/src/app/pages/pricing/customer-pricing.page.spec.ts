@@ -49,7 +49,7 @@ it('shows the original rate card for CDI CDO and the route card for FastExpress'
   await pick('CDI');
   const original = page.querySelector('app-pricing')!;
   expect(original.textContent).toContain('Original CDI band');
-  expect(original.querySelector<HTMLInputElement>('input[formcontrolname="base"]')?.value).toBe('4165');
+  expect(original.querySelector<HTMLInputElement>('input[formcontrolname="base"]')?.value).toBe('4,165');
   expect(original.querySelector('a[href="/customer-pricing"]')).toBeNull();
   expect(customerRates).not.toHaveBeenCalled();
 
@@ -284,7 +284,7 @@ it.each([
   mode.value = 'fixed';
   mode.dispatchEvent(new Event('change'));
   await fixture.whenStable();
-  const price = preference.querySelector<HTMLInputElement>('input[type="number"]')!;
+  const price = preference.querySelector<HTMLInputElement>('input[formcontrolname="price"]')!;
   price.value = '105';
   price.dispatchEvent(new Event('input', { bubbles: true }));
   preference.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));

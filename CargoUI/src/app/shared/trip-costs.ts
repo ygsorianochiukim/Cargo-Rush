@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angu
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
+import { MoneyInput } from './money-input';
 import { TripCosts } from '../models/trip/trip.model';
 import { PaymentSourceService } from '../services/accounting/payment-source.service';
 import { ExpenseService } from '../services/expense/expense.service';
@@ -19,7 +20,7 @@ function today(): string {
 @Component({
   selector: 'app-trip-costs',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule],
+  imports: [MoneyInput, ReactiveFormsModule],
   template: `
     <div class="rounded-control border border-cr-line px-3 py-3">
       <button
@@ -94,7 +95,7 @@ function today(): string {
                 }
               </select>
               <input
-                type="number"
+                type="text" moneyInput
                 min="0"
                 step="0.01"
                 formControlName="amount"

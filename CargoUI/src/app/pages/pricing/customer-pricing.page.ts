@@ -5,6 +5,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, finalize, map, Observable, of, startWith, switchMap } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { CustomerFuelPreferenceResult, CustomerRate } from '../../models/pricing/pricing.model';
 import { IdentityService } from '../../services/identity/identity.service';
 import { PricingService } from '../../services/pricing/pricing.service';
@@ -39,6 +40,7 @@ const rateGroupOrder = new Intl.Collator(undefined, { numeric: true });
   selector: 'app-customer-pricing',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    MoneyInput,
     Card, CustomerFuelPreferencePanel, DefaultPricing, ErrorState, Field, PricingPage, QuotationsWorkspace,
     ReactiveFormsModule, RouterLink, SearchPicker, SkeletonRows,
   ],

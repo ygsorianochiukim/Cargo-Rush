@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 
+import { MoneyInput } from './money-input';
 import { Customer } from '../models/customer/customer.model';
 import { Driver } from '../models/driver/driver.model';
 import { LedgerEntryPayload, LedgerHelperLine, Truck } from '../models/finance/finance.model';
@@ -27,7 +28,7 @@ type HelperLine = FormGroup<{ driver_id: FormControl<string>; salary: FormContro
 @Component({
   selector: 'app-ledger-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, Field, Icon, ReactiveFormsModule],
+  imports: [MoneyInput, Modal, Field, Icon, ReactiveFormsModule],
   templateUrl: './ledger-form.html',
 })
 export class LedgerForm {

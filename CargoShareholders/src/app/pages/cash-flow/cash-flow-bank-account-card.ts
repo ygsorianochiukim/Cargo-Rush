@@ -15,6 +15,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
 import { CashFlowBankAccount, CashFlowBankOption } from './cash-flow-bank-account';
@@ -29,7 +30,7 @@ type BalanceField = (typeof ADDITIONAL_BALANCES)[number]['key'];
 @Component({
   selector: 'app-cash-flow-bank-account-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, CurrencyPipe, DatePipe, FormsModule, RouterLink],
+  imports: [MoneyInput, Card, CurrencyPipe, DatePipe, FormsModule, RouterLink],
   templateUrl: './cash-flow-bank-account-card.html',
   styleUrl: '../../shared/report-controls.css',
 })

@@ -244,14 +244,14 @@
                   @for (tier of tiers; track tier) {
                     <td class="py-2 pr-3">
                       <input
-                        type="number"
+                        type="text" moneyInput
                         min="0"
                         step="1"
-                        [value]="amountFor(position, tier) / 100"
+                        [moneyValue]="amountFor(position, tier) / 100"
                         [disabled]="busy()"
                         [attr.aria-label]="position.name + ' — ' + tier + ' rate in pesos'"
                         class="cr-num h-9 w-full rounded-control border border-cr-line bg-cr-surface px-2 text-right text-[13px] focus:border-cr-blue focus:outline-none disabled:opacity-60"
-                        (change)="setAmount(position, tier, $any($event.target).value)"
+                        (moneyCommit)="setAmount(position, tier, $event)"
                       />
                     </td>
                   }
@@ -361,7 +361,7 @@
     <div class="grid grid-cols-3 gap-2">
       <app-field label="Trainee (₱)">
         <input
-          type="number"
+          type="text" moneyInput
           min="0"
           step="0.01"
           formControlName="trainee"
@@ -370,7 +370,7 @@
       </app-field>
       <app-field label="Probationary (₱)">
         <input
-          type="number"
+          type="text" moneyInput
           min="0"
           step="0.01"
           formControlName="probationary"
@@ -379,7 +379,7 @@
       </app-field>
       <app-field label="Regular (₱)">
         <input
-          type="number"
+          type="text" moneyInput
           min="0"
           step="0.01"
           formControlName="regular"

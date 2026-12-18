@@ -86,19 +86,19 @@
                   </app-field>
                   <app-field [label]="(editing.usesBaseAmount ? 'Base amount (' : 'Amount (') + activeCard.currency + ')'" required
                     [error]="form.controls.amount.touched && form.controls.amount.invalid ? 'Enter an amount from 0 to 1,000,000 with up to two decimal places.' : null">
-                    <input [class]="inputClass" type="number" min="0" max="1000000" step="0.01" formControlName="amount" [readOnly]="saving()" />
+                    <input [class]="inputClass" type="text" moneyInput min="0" max="1000000" step="0.01" formControlName="amount" [readOnly]="saving()" />
                   </app-field>
                 </div>
                 @if (editing.editCrew) {
                   <div class="grid gap-3 sm:grid-cols-3">
                     <app-field label="Driver per trip (₱)">
-                      <input [class]="inputClass" type="number" min="0" max="1000000" step="0.01" formControlName="driver" [readOnly]="saving()" />
+                      <input [class]="inputClass" type="text" moneyInput min="0" max="1000000" step="0.01" formControlName="driver" [readOnly]="saving()" />
                     </app-field>
                     <app-field label="Per helper (₱)">
-                      <input [class]="inputClass" type="number" min="0" max="1000000" step="0.01" formControlName="helper" [readOnly]="saving()" />
+                      <input [class]="inputClass" type="text" moneyInput min="0" max="1000000" step="0.01" formControlName="helper" [readOnly]="saving()" />
                     </app-field>
                     <app-field label="Trip allowance (₱)">
-                      <input [class]="inputClass" type="number" min="0" max="2000000" step="0.01" formControlName="allowance" [readOnly]="saving()" />
+                      <input [class]="inputClass" type="text" moneyInput min="0" max="2000000" step="0.01" formControlName="allowance" [readOnly]="saving()" />
                     </app-field>
                   </div>
                 }

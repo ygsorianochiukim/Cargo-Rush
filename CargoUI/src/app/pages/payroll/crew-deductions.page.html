@@ -71,7 +71,7 @@
             </label>
             <label class="grid gap-1 text-sm font-semibold">
               {{ isCashAdvance ? 'Amount (₱)' : 'Loan principal (₱)' }}
-              <input [class]="control" type="number" name="amount" min="0.01" [max]="(maxAmountCents() ?? 0) / 100"
+              <input [class]="control" type="text" moneyInput name="amount" min="0.01" [max]="(maxAmountCents() ?? 0) / 100"
                 step="0.01" required [(ngModel)]="amount" />
             </label>
             @if (!isCashAdvance) {

@@ -4,6 +4,7 @@ import { FormArray, FormBuilder, FormGroup, ReactiveFormsModule, Validators } fr
 import { RouterLink } from '@angular/router';
 import { finalize, switchMap } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import {
   BracketPayload,
   DieselState,
@@ -30,6 +31,7 @@ import { TableView } from '../../shared/table-view';
   selector: 'app-pricing',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    MoneyInput,
     TableView,
     Card,
     CbmCard,

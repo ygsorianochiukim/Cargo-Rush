@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
+import { MoneyInput } from '../../shared/money-input';
 import { IdentityService } from '../../services/identity/identity.service';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Subscription } from 'rxjs';
@@ -28,7 +29,7 @@ import { TableView } from '../../shared/table-view';
 @Component({
   selector: 'app-employee-store-credits',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Field, Icon, Modal, ReactiveFormsModule],
+  imports: [MoneyInput, TableView, Field, Icon, Modal, ReactiveFormsModule],
   template: `
     <app-modal
       [(open)]="open"
@@ -86,8 +87,7 @@ import { TableView } from '../../shared/table-view';
             <h3 class="mb-2 text-sm font-semibold">Add existing balance</h3>
             <app-field label="Amount (₱)" required class="block max-w-xs">
               <input
-                type="number"
-                inputmode="decimal"
+                type="text" moneyInput
                 min="0.01"
                 step="0.01"
                 required
@@ -128,7 +128,7 @@ import { TableView } from '../../shared/table-view';
             </app-field>
             <app-field label="Amount (₱)" class="sm:col-span-1">
               <input
-                type="number"
+                type="text" moneyInput
                 step="0.01"
                 min="0.01"
                 formControlName="amount"

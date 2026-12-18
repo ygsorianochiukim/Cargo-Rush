@@ -31,7 +31,7 @@ it('validates and saves a fixed diesel price for the customer in centavos', asyn
   expect(save).not.toHaveBeenCalled();
   expect(page.textContent).toContain('Enter a price from 0.01');
 
-  const price = page.querySelector<HTMLInputElement>('input[type="number"]')!;
+  const price = page.querySelector<HTMLInputElement>('input[formcontrolname="price"]')!;
   price.value = '63.25';
   price.dispatchEvent(new Event('input', { bubbles: true }));
   submit();

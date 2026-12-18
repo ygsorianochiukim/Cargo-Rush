@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { catchError, forkJoin, map, of, startWith, switchMap } from 'rxjs';
 
+import { MoneyInput } from '../../shared/money-input';
 import { CrewCutoffDeduction, CrewCutoffSalary, CrewCutoffTrip, CrewDeductionKind, CrewTripMember, PayPeriodOption, PayRun } from '../../models/hr/payroll.model';
 import { CrewPayReportService } from '../../services/hr/crew-pay-report.service';
 import { IdentityService } from '../../services/identity/identity.service';
@@ -133,7 +134,7 @@ function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], de
 @Component({
   selector: 'app-crew-trips',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, EmptyState, ErrorState, FormsModule, Icon, Modal, RouterLink, SkeletonRows, TableView],
+  imports: [MoneyInput, Card, EmptyState, ErrorState, FormsModule, Icon, Modal, RouterLink, SkeletonRows, TableView],
   templateUrl: './crew-trips.page.html',
   styles: `
     @media print {

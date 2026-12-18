@@ -28,7 +28,7 @@
             Minimum cash reserve
             <input
               class="report-input"
-              type="number"
+              type="text" moneyInput
               name="reserve"
               min="0"
               step="0.01"
@@ -40,7 +40,7 @@
             Week 1 payment delayed to Week 3
             <input
               class="report-input"
-              type="number"
+              type="text" moneyInput
               name="delay"
               min="0"
               step="0.01"
@@ -80,7 +80,7 @@
                   {{ field[1] }}
                   <input
                     class="report-input"
-                    type="number"
+                    type="text" moneyInput
                     [name]="'month-' + i + '-' + field[0]"
                     [min]="field[0] === 'opening' || field[0] === 'book_cash' ? null : 0"
                     step="0.01"
@@ -101,7 +101,7 @@
                   {{ field[1] }}
                   <input
                     class="report-input"
-                    type="number"
+                    type="text" moneyInput
                     [name]="'week-' + i + '-' + field[0]"
                     min="0"
                     step="0.01"

@@ -41,7 +41,7 @@
                 <input [class]="inputClass" formControlName="consignees" type="number" min="1" step="1" required />
               </app-field>
               <app-field label="Declared value (₱)" hint="For cargo valuation">
-                <input [class]="inputClass" formControlName="declaredValue" type="number" min="0" step="0.01" />
+                <input [class]="inputClass" formControlName="declaredValue" type="text" moneyInput min="0" step="0.01" />
               </app-field>
             }
             <app-field label="Prepared for (optional)">
@@ -78,7 +78,7 @@
                 @if (service().mode === 'land' || (service().mode === 'sea' && service().id.startsWith('lcl-'))) {
                   <div class="flex flex-wrap items-end gap-2 sm:col-span-2">
                     <app-field label="Current diesel price (₱/L)" class="min-w-32 flex-1">
-                      <input #diesel [class]="inputClass" type="number" min="50" max="215" step="0.01" />
+                      <input #diesel="moneyInput" [class]="inputClass" type="text" moneyInput min="50" max="215" step="0.01" />
                     </app-field>
                     <button type="button" class="h-10 rounded-control border border-cr-line px-3 text-sm font-semibold hover:bg-cr-tint"
                       (click)="applyTier(diesel.valueAsNumber)">Apply Annex A tier</button>
@@ -106,7 +106,7 @@
                 <app-field label="Extra drops in nearby outer city"><input [class]="inputClass" formControlName="outerDrops" type="number" min="0" step="1" /></app-field>
               }
               <app-field label="Labor (headcount)"><input [class]="inputClass" formControlName="labor" type="number" min="0" step="1" /></app-field>
-              <app-field label="Approved extra charge (₱)"><input [class]="inputClass" formControlName="approvedExtra" type="number" min="0" step="0.01" /></app-field>
+              <app-field label="Approved extra charge (₱)"><input [class]="inputClass" formControlName="approvedExtra" type="text" moneyInput min="0" step="0.01" /></app-field>
               <app-field label="Description of approved charge" class="sm:col-span-2">
                 <input [class]="inputClass" formControlName="approvedExtraLabel" maxlength="100" />
               </app-field>

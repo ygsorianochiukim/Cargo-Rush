@@ -16,6 +16,7 @@ import {
   Validators,
 } from '@angular/forms';
 
+import { MoneyInput } from './money-input';
 import { Field } from './field';
 import { Modal } from './modal';
 import { FieldSpec, RecordSpec } from './record-form-spec';
@@ -24,7 +25,7 @@ import { RecordDialog } from './record-dialog';
 @Component({
   selector: 'app-record-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, Field, ReactiveFormsModule],
+  imports: [MoneyInput, Modal, Field, ReactiveFormsModule],
   templateUrl: './record-form.html',
 })
 export class RecordForm {
