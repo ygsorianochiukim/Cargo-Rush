@@ -125,6 +125,8 @@ export function routeEstimate(
     }],
     subtotal: total, total, vat: 0, notes: [], rateSource: 'Cargo Rush route quotation rates',
     routeStops: points.slice(1).map((point) => point.place),
+    routePins: points.map(({ lat, lng }) => ({ lat, lng })),
+    routeMetres: Math.round(route.metres),
     details: { ...details, pickupAddress: start, deliveryAddress: end },
   };
 }

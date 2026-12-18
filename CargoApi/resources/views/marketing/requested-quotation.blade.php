@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>Trucking Quotation {{ $reference }}</title>
+    <title>{{ $title }} {{ $reference }}</title>
     <style>
         @page { margin: 30pt 40pt; }
         body { color: #172a3c; font: 9.5pt DejaVu Sans, sans-serif; line-height: 1.4; }
@@ -19,12 +19,14 @@
         .company-contact, .meta, .recipient-contact { color: #476079; font-size: 8.5pt; }
         .meta p { margin: 1pt 0; }
         .meta strong { color: #294860; }
+        .estimate-status { color: #15589c; font-weight: bold; }
         .recipient { background: #eff6fc; border-left: 2pt solid #15589c; margin-top: 10pt; padding: 6pt 9pt; }
         .recipient h2 { font-size: 9pt; margin: 0 0 2pt; }
         .charges th, .charges td { padding: 5pt 8pt; text-align: left; vertical-align: top; border-bottom: 0.7pt solid #d8e3ec; }
         .charges thead th { background: #103f70; color: #fff; font-size: 8.5pt; }
         .charges .amount { text-align: right; width: 26%; white-space: nowrap; }
         .charges .line.alt { background: #f4f8fc; }
+        .charge-detail { display: block; color: #476079; font-size: 8pt; }
         .charges .subtotal td { border-top: 1pt solid #b8cfe2; font-weight: bold; }
         .charges .total td { background: #dceeff; color: #103f70; font-size: 11pt; font-weight: bold; border-bottom: 1pt solid #15589c; }
         .charges .total { page-break-inside: avoid; }
@@ -68,7 +70,10 @@
                 @endif
             </td>
             <td class="meta">
-                <h1>Trucking Quotation</h1>
+                <h1>{{ $title }}</h1>
+                @if ($isEstimate)
+                    <p class="estimate-status">Estimate</p>
+                @endif
                 <p><strong>Reference</strong> {{ $reference }}</p>
                 <p><strong>Prepared</strong> {{ $prepared }} (PH time)</p>
                 @if ($revision)
@@ -81,26 +86,38 @@
         </tr>
     </table>
 
-    <div class="recipient">
-        <h2>Prepared for</h2>
-        <p><strong>{{ $customerName }}</strong>{{ $customerCompany ? ' | '.$customerCompany : '' }}</p>
-        @if ($customerEmail || $customerPhone)
-            <p class="recipient-contact">{{ implode(' | ', array_filter([$customerEmail, $customerPhone])) }}</p>
-        @endif
-    </div>
+    @if ($customerName || $customerCompany || $customerEmail || $customerPhone || ! empty($customerContact))
+        <div class="recipient">
+            <h2>Prepared for</h2>
+            <p><strong>{{ $customerName }}</strong>{{ $customerCompany ? ' | '.$customerCompany : '' }}</p>
+            @if ($customerEmail || $customerPhone || ! empty($customerContact))
+                <p class="recipient-contact">{{ implode(' | ', array_filter([$customerEmail, $customerPhone, $customerContact ?? null])) }}</p>
+            @endif
+        </div>
+    @endif
 
     <h2>Charges</h2>
     <table class="charges">
         <thead><tr><th scope="col">Description</th><th scope="col" class="amount">Amount ({{ $currency }}{{ $vatInclusive ? ', VAT incl.' : '' }})</th></tr></thead>
         <tbody>
             @foreach ($pricing['lines'] as $line)
-                <tr class="line{{ $loop->even ? ' alt' : '' }}"><td>{{ $line['label'] }}</td><td class="amount">{{ $money($line['cents']) }}</td></tr>
+                <tr class="line{{ $loop->even ? ' alt' : '' }}">
+                    <td>
+                        {{ $line['label'] }}
+                        @if (! empty($line['basis'])) <span class="charge-detail">{{ $line['basis'] }}</span> @endif
+                        @if (! empty($line['source'])) <span class="charge-detail">{{ $line['source'] }}</span> @endif
+                    </td>
+                    <td class="amount">{{ $money($line['cents']) }}</td>
+                </tr>
             @endforeach
             <tr class="subtotal"><td>{{ $vatInclusive ? 'Before VAT' : 'Subtotal' }}</td><td class="amount">{{ $money($pricing['subtotal_cents']) }}</td></tr>
-            <tr><td>{{ $vatInclusive ? 'Included VAT' : 'VAT' }}</td><td class="amount">{{ $money($pricing['vat_cents']) }}</td></tr>
-            <tr class="total"><td>Total quotation</td><td class="amount">{{ $currency }} {{ $money($pricing['total_cents']) }}</td></tr>
+            <tr><td>{{ $vatInclusive ? 'Included VAT' : 'VAT' }} @if (! empty($vatSource)) <span class="charge-detail">{{ $vatSource }}</span> @endif</td><td class="amount">{{ $money($pricing['vat_cents']) }}</td></tr>
+            <tr class="total"><td>{{ $isEstimate ? 'Estimated total' : 'Total quotation' }}</td><td class="amount">{{ $currency }} {{ $money($pricing['total_cents']) }}</td></tr>
         </tbody>
     </table>
+    @if (! empty($rateSource))
+        <p class="charge-detail">{{ $rateSource }}</p>
+    @endif
 
     @if ($shipment)
         <h2>Shipment details</h2>
@@ -187,6 +204,11 @@
     @if ($pricing['terms'])
         <h2>Quotation terms</h2>
         <p class="multiline">{{ $pricing['terms'] }}</p>
+    @endif
+
+    @if (! empty($resolution))
+        <h2>Resolution draft</h2>
+        <p class="multiline">{{ $resolution }}</p>
     @endif
 
     <footer>

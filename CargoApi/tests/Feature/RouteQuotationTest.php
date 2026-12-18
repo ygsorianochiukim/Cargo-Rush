@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Identity\Models\User;
+use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
@@ -11,6 +12,31 @@ use Database\Seeders\CargorushRouteQuotationRateSeeder;
 use Database\Seeders\TruckSizeSeeder;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+
+it('downloads a branded portal estimate without creating a customer quotation record', function (): void {
+    $portal = $this->makeCompany('Cargorush Trucking Services', 'pdf-quotation-carrier');
+    $portal->update(['vat_registered' => true, 'vat_rate_bp' => 1200]);
+    config(['cargo.quotations.company_code' => $portal->code]);
+    $path = '/api/v1/quotations/document.pdf';
+    $leadCount = MarketingLead::acrossCompanies()->count();
+    $estimate = [
+        'mode' => 'truck', 'saved_id' => 'e936ec28-8362-4921-9910-f77b103f1e8f',
+        'saved_at' => '2026-12-18T08:00:00.000Z', 'service' => 'Route trucking',
+        'route' => 'Garage to Warehouse', 'shipment' => 'Standard truck', 'customer' => 'Example Customer',
+        'pickup' => 'Garage', 'dropoffs' => ['East dock', 'Warehouse'], 'route_metres' => 15250,
+        'route_pins' => [['lat' => 8.50, 'lng' => 124.59], ['lat' => 8.45, 'lng' => 124.63], ['lat' => 8.23, 'lng' => 124.24]],
+        'lines' => [['label' => 'Road distance charge', 'cents' => 112000, 'basis' => 'Per-kilometre price']],
+        'vat_cents' => 0, 'notes' => [],
+    ];
+
+    $response = $this->postJson($path, $estimate)->assertOk()->assertHeader('Content-Type', 'application/pdf')
+        ->assertDownload('EST-E936EC28-8362-4921-9910-F77B103F1E8F.pdf');
+    expect($response->getContent())->toStartWith('%PDF');
+    expect(MarketingLead::acrossCompanies()->count())->toBe($leadCount);
+
+    $this->postJson($path, [...$estimate, 'route_pins' => [['lat' => 100, 'lng' => 0]]])
+        ->assertUnprocessable()->assertJsonValidationErrors('route_pins.0.lat');
+});
 
 it('seeds the CargoRush route defaults without overwriting saved rates or touching other companies', function (): void {
     $company = Company::query()->where('code', 'cargorush-trucking-services')->first()

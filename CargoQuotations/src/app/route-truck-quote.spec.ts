@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, input, output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -36,6 +38,7 @@ it('opens mapped trucking inside New quotation and saves the ordered route and p
   const updated = { ...options, truck_sizes: [{ ...options.truck_sizes[0], quotation_per_km_cents: 6000 }] };
   const save = vi.fn(() => of(updated));
   TestBed.configureTestingModule({ providers: [
+    provideHttpClient(), provideHttpClientTesting(),
     provideRouter([
       { path: 'quotations', component: Builder },
       { path: 'saved', component: SavedQuotes },
@@ -69,6 +72,7 @@ it('opens mapped trucking inside New quotation and saves the ordered route and p
   expect(page.textContent).toContain('15.25 km × ₱50.00/km');
   expect(page.textContent).toContain('₱762.50');
   expect(page.textContent).toContain('OpenRouteService truck routing');
+  expect(button('Download PDF')).toBeTruthy();
   button('Save quotation').click();
   await harness.fixture.whenStable();
   const store = TestBed.inject(QuoteStore);
@@ -96,6 +100,17 @@ it('opens mapped trucking inside New quotation and saves the ordered route and p
   const savedPage = await harness.navigateByUrl('/saved', SavedQuotes);
   expect(savedPage).toBeTruthy();
   expect(harness.routeNativeElement!.querySelector('.print-sheet')?.textContent).toContain('East dock');
+  const download = harness.routeNativeElement!.querySelector<HTMLButtonElement>('app-quotation-pdf-button button')!;
+  download.click();
+  const request = TestBed.inject(HttpTestingController).expectOne((req) => req.url.endsWith('/api/v1/quotations/document.pdf'));
+  expect(request.request.body).toMatchObject({
+    saved_id: saved.id, dropoffs: ['East dock', 'West warehouse'], route_metres: 15250,
+    route_pins: [origin, first, last].map(({ lat, lng }) => ({ lat, lng })),
+    lines: [{ label: 'Road distance charge', cents: 76250 }],
+  });
+  request.flush(new Blob(), { status: 503, statusText: 'Service unavailable' });
+  await harness.fixture.whenStable();
+  expect(harness.routeNativeElement!.textContent).toContain('Could not download the quotation PDF');
   await harness.navigateByUrl('/quotations?service=l300');
   expect(harness.routeNativeElement!.textContent).toContain('Choose a published route');
   expect(harness.routeNativeElement!.querySelector('app-route-truck-quote')).toBeNull();

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Domain\Marketing\Services;
 
+use App\Domain\Billing\Services\TaxService;
 use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Tenancy\Services\LogoStore;
+use App\Domain\Tenancy\Support\RateBook;
 use App\Domain\Tenancy\Support\Tenant;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Mail\Message;
@@ -15,7 +17,7 @@ use Illuminate\Support\Facades\Mail;
 
 class WebsiteQuoteDocument
 {
-    public function __construct(private Tenant $tenant, private LogoStore $logos) {}
+    public function __construct(private Tenant $tenant, private LogoStore $logos, private RateBook $rates) {}
 
     public const REQUEST_FIELDS = [
         'Company', 'Service', 'Vehicle class', 'Pickup', 'Pickup pin', 'Delivery', 'Delivery pin',
@@ -112,6 +114,64 @@ class WebsiteQuoteDocument
         ]);
     }
 
+    public function estimatePdf(string $reference, array $estimate): string
+    {
+        $dropoffs = $estimate['dropoffs'] ?? [];
+        $pins = $estimate['route_pins'] ?? [];
+        $pin = static fn (int $index): ?string => isset($pins[$index])
+            ? sprintf('%.6f, %.6f', $pins[$index]['lat'], $pins[$index]['lng']) : null;
+        $stops = array_map(fn (string $address, int $index): array => [
+            'number' => $index + 1, 'address' => $address, 'pin' => $this->mapUrl($pin($index + 1) ?? ''),
+            'leg' => null, 'running' => null,
+        ], $dropoffs, array_keys($dropoffs));
+
+        $charges = array_sum(array_column($estimate['lines'], 'cents'));
+        $vatInclusive = $estimate['mode'] === 'truck' && $dropoffs !== [];
+        $rate = $vatInclusive && $this->rates->chargesVat() ? $this->rates->vatRateBp() : 0;
+        $subtotal = TaxService::roundDiv($charges * 10_000, 10_000 + $rate);
+        $vat = $vatInclusive ? $charges - $subtotal : (int) $estimate['vat_cents'];
+
+        return $this->render([
+            'reference' => $reference,
+            'title' => $estimate['mode'] === 'truck' ? 'Trucking Quotation' : 'Freight Quotation',
+            'isEstimate' => true,
+            'revision' => null,
+            'customerName' => $estimate['customer'] ?? null,
+            'customerCompany' => null,
+            'customerEmail' => null,
+            'customerPhone' => null,
+            'customerContact' => $estimate['contact'] ?? null,
+            'preparedAt' => $estimate['saved_at'] ?? now()->toIso8601String(),
+            'currency' => 'PHP',
+            'rateSource' => $estimate['rate_source'] ?? null,
+            'vatSource' => $estimate['vat_source'] ?? null,
+            'resolution' => $estimate['resolution'] ?? null,
+            'pricing' => [
+                'lines' => $estimate['lines'],
+                'vat_inclusive' => $vatInclusive,
+                'subtotal_cents' => $subtotal,
+                'vat_cents' => $vat,
+                'total_cents' => $subtotal + $vat,
+                'valid_until' => $estimate['valid_until'] ?? null,
+                'terms' => 'Subject to route availability, rate confirmation and any applicable accessorial charges.',
+            ],
+            'fields' => [
+                'Service' => $estimate['service'],
+                'Route' => $dropoffs === [] ? $estimate['route'] : null,
+                'Shipment' => $estimate['shipment'],
+                'Cargo' => $estimate['cargo'] ?? null,
+                'Pickup' => $estimate['pickup'] ?? null,
+                'Pickup pin' => $pin(0),
+                'Delivery' => $dropoffs === [] ? ($estimate['delivery'] ?? null) : null,
+                'Total route by road' => isset($estimate['route_metres'])
+                    ? rtrim(rtrim(number_format($estimate['route_metres'] / 1000, 3), '0'), '.').' km' : null,
+                'Lead time' => $estimate['lead_time'] ?? null,
+                'Notes' => implode("\n", $estimate['notes']),
+            ],
+            'dropoffs' => $stops,
+        ]);
+    }
+
     private function render(array $data): string
     {
         $company = $this->tenant->company();
@@ -124,6 +184,8 @@ class WebsiteQuoteDocument
         }
 
         return Pdf::loadView('marketing.requested-quotation', [
+            'title' => 'Trucking Quotation',
+            'isEstimate' => false,
             ...$data,
             'companyName' => $company?->name ?? MarketingBrand::NAME,
             'companyAddress' => $company?->address ?: ($contact['address'] ?? null),
@@ -133,13 +195,13 @@ class WebsiteQuoteDocument
             'logo' => $logo,
             'prepared' => Carbon::parse($data['preparedAt'])->timezone('Asia/Manila')->format('d M Y'),
             'routingCredit' => $data['fields']['Road distance source'] ?? null,
-            'shipment' => $this->shipment($data['fields']),
+            'shipment' => $this->shipment($data['fields'], $data['dropoffs'] ?? []),
         ])->setPaper('a4')->output();
     }
 
-    private function shipment(array $fields): array
+    private function shipment(array $fields, array $stops): array
     {
-        $labels = ['Cargo', 'Weight (kg)', 'Volume (CBM)', 'Service', 'Vehicle class', 'Pricing zone', 'Preferred pickup date', 'Estimated weight'];
+        $labels = ['Cargo', 'Weight (kg)', 'Volume (CBM)', 'Service', 'Vehicle class', 'Pricing zone', 'Preferred pickup date', 'Estimated weight', 'Route', 'Shipment', 'Lead time'];
         $facts = array_filter(array_replace(array_fill_keys($labels, null), Arr::only($fields, $labels)), filled(...));
 
         $locations = [];
@@ -151,7 +213,6 @@ class WebsiteQuoteDocument
             }
         }
 
-        $stops = [];
         $stopNotes = [];
         foreach (preg_split('/\R/u', (string) ($fields['Ordered drop-offs'] ?? '')) ?: [] as $line) {
             $line = trim($line);

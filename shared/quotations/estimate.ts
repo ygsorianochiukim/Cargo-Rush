@@ -1,4 +1,5 @@
 import { Direction, fuelTier, Lane, Mode, routeLabel, Service, SOURCES } from './rates';
+import type { RoutePoint } from './road-route';
 
 export interface QuoteDetails {
   cargo: string;
@@ -53,6 +54,8 @@ export interface Estimate {
   details?: QuoteDetails;
   vatSource?: string;
   routeStops?: string[];
+  routePins?: RoutePoint[];
+  routeMetres?: number;
 }
 
 export interface SavedQuote {

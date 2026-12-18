@@ -143,7 +143,8 @@
       <div class="print-sheet"><app-estimate-sheet [estimate]="quote" [saved]="saved()" /></div>
       <div class="form-actions no-print">
         <button type="button" class="button primary" [disabled]="!!saved()" (click)="save()">{{ saved() ? 'Saved' : 'Save quotation' }}</button>
-        <button type="button" class="button secondary" (click)="print()">Print / PDF</button>
+        <app-quotation-pdf-button [estimate]="quote" [saved]="saved()" />
+        <button type="button" class="button secondary" (click)="print()">Print</button>
       </div>
       @if (saveError()) { <p class="error no-print" role="alert">{{ saveError() }}</p> }
     } @else {

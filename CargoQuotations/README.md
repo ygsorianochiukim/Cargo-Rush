@@ -3,7 +3,10 @@
 Standalone Angular portal for estimates based on the four Road2Go 2026
 published rate sheets. It includes air, sea LCL and RoRo, land, and dedicated
 trucking rate cards, a charge breakdown, and a print layout for PDF export.
-Saved estimates stay in the current browser.
+Saved estimates stay in the current browser. **Download PDF** exports a branded
+quotation estimate from the calculator or Saved quotations. The download uses
+the portal's CargoApi origin and includes the route, itemized charges and rate
+sources when available.
 
 **New quotation → Trucking → Road distance** starts from the saved Cargorush
 Trucking Services map pin. Add drop-offs to price the one-way road route in

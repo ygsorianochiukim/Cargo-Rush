@@ -9,13 +9,14 @@ import {
   Estimate, needsFuel, quoteDetails, SavedQuote,
 } from '../../../shared/quotations/estimate';
 import { EstimateSheet } from './estimate-sheet';
+import { QuotationPdfButton } from './quotation-pdf-button';
 import { QuoteStore } from './quote-store';
 import { RouteTruckQuote } from './route-truck-quote';
 import { fuelTier, Mode, MODES, SERVICES, TERMS } from '../../../shared/quotations/rates';
 
 @Component({
   selector: 'app-quote-builder',
-  imports: [EstimateSheet, NgTemplateOutlet, ReactiveFormsModule, RouteTruckQuote, RouterLink],
+  imports: [EstimateSheet, NgTemplateOutlet, QuotationPdfButton, ReactiveFormsModule, RouteTruckQuote, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './builder.html',
 })

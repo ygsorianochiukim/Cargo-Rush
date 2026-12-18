@@ -142,6 +142,8 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('throttle:60,1,public-route-options');
         Route::post('road-route', [RouteQuotationController::class, 'portalRoute'])
             ->middleware('throttle:20,1,public-road-route');
+        Route::post('document.pdf', [RouteQuotationController::class, 'portalPdf'])
+            ->middleware('throttle:12,1,public-quotation-pdf');
     });
 
     Route::prefix('interview')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)

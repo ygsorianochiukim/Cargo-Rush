@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Pricing\Controllers;
 
+use App\Domain\Marketing\Services\WebsiteQuoteDocument;
 use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Models\Company;
@@ -11,7 +12,9 @@ use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trip\Services\RoadDistance;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class RouteQuotationController extends ApiController
@@ -104,6 +107,52 @@ class RouteQuotationController extends ApiController
         $this->portalCompany();
 
         return $this->measure($request, $distance);
+    }
+
+    public function portalPdf(Request $request, Tenant $tenant, WebsiteQuoteDocument $document): Response
+    {
+        $estimate = $request->validate([
+            'mode' => ['required', 'in:air,sea,land,truck'],
+            'saved_id' => ['nullable', 'uuid'],
+            'saved_at' => ['nullable', 'date_format:Y-m-d\TH:i:s.v\Z'],
+            'customer' => ['nullable', 'string', 'max:240'],
+            'contact' => ['nullable', 'string', 'max:240'],
+            'service' => ['required', 'string', 'max:180'],
+            'route' => ['required', 'string', 'max:1200'],
+            'shipment' => ['required', 'string', 'max:240'],
+            'cargo' => ['nullable', 'string', 'max:500'],
+            'pickup' => ['nullable', 'string', 'max:600'],
+            'delivery' => ['nullable', 'string', 'max:600'],
+            'valid_until' => ['nullable', 'date_format:Y-m-d'],
+            'lead_time' => ['nullable', 'string', 'max:180'],
+            'resolution' => ['nullable', 'string', 'max:3000'],
+            'rate_source' => ['nullable', 'string', 'max:250'],
+            'vat_source' => ['nullable', 'string', 'max:250'],
+            'lines' => ['required', 'array', 'list', 'min:1', 'max:25'],
+            'lines.*' => ['required', 'array:label,cents,basis,source'],
+            'lines.*.label' => ['required', 'string', 'max:160'],
+            'lines.*.cents' => ['required', 'integer', 'min:0', 'max:10000000000000'],
+            'lines.*.basis' => ['nullable', 'string', 'max:500'],
+            'lines.*.source' => ['nullable', 'string', 'max:500'],
+            'vat_cents' => ['required', 'integer', 'min:0', 'max:10000000000000'],
+            'notes' => ['present', 'array', 'list', 'max:20'],
+            'notes.*' => ['string', 'max:750'],
+            'dropoffs' => ['nullable', 'array', 'list', 'min:1', 'max:'.self::MAX_DROP_OFFS],
+            'dropoffs.*' => ['required', 'string', 'max:600'],
+            'route_metres' => ['nullable', 'integer', 'min:0', 'max:40000000'],
+            'route_pins' => ['nullable', 'array', 'list', 'max:'.(self::MAX_DROP_OFFS + 1)],
+            'route_pins.*' => ['required', 'array:lat,lng'],
+            'route_pins.*.lat' => ['required', 'numeric', 'between:-90,90'],
+            'route_pins.*.lng' => ['required', 'numeric', 'between:-180,180'],
+        ]);
+        $reference = 'EST-'.strtoupper($estimate['saved_id'] ?? (string) Str::uuid());
+        $pdf = $tenant->use($this->portalCompany(), fn () => $document->estimatePdf($reference, $estimate));
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$reference.'.pdf"',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     private function portalCompany(): Company
