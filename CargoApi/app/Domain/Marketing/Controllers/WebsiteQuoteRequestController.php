@@ -6,6 +6,7 @@ namespace App\Domain\Marketing\Controllers;
 
 use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Marketing\Services\WebsiteQuoteDocument;
+use App\Domain\Marketing\Services\WebsiteQuoteEstimate;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,7 +18,7 @@ use Illuminate\Validation\ValidationException;
 
 class WebsiteQuoteRequestController extends ApiController
 {
-    public function __construct(private WebsiteQuoteDocument $document) {}
+    public function __construct(private WebsiteQuoteDocument $document, private WebsiteQuoteEstimate $estimate) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -120,6 +121,8 @@ class WebsiteQuoteRequestController extends ApiController
 
     private function row(MarketingLead $lead): array
     {
+        $initialPricing = $this->estimate->forRequest($lead);
+
         return [
             'id' => $lead->id,
             'reference' => $lead->reference,
@@ -129,11 +132,9 @@ class WebsiteQuoteRequestController extends ApiController
             'phone' => $lead->phone,
             'fields' => (object) $this->document->fields($lead),
             'legacy_notes' => $lead->quote_details === null ? $lead->notes : null,
-            'estimate_cents' => $lead->quote_details['estimate_cents'] ?? null,
-            'online_price' => isset($lead->quote_details['instant']['option']) ? [
-                'net_cents' => $lead->quote_details['instant']['option']['net_cents'],
-                'vat_cents' => $lead->quote_details['instant']['option']['vat_cents'],
-            ] : null,
+            'estimate_cents' => $initialPricing['total_cents'] ?? null,
+            'initial_pricing' => $initialPricing,
+            'has_original_pdf' => isset($lead->quote_details['instant']['option']) && $lead->quote_delivery !== null,
             'pricing' => $lead->quote_pricing,
             'revision' => $lead->quote_revision,
             'sent_revision' => $lead->quote_delivery['revision'] ?? null,
