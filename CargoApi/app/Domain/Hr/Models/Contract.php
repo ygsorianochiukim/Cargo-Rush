@@ -7,6 +7,7 @@ namespace App\Domain\Hr\Models;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\EmploymentType;
 use App\Domain\Shared\Enums\PayBasis;
+use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -20,13 +21,14 @@ class Contract extends Model
     use BelongsToCompany, HasUlids, SoftDeletes;
 
     protected $fillable = [
-        'employee_id', 'pay_basis', 'tier', 'amount_cents', 'effective_from',
+        'employee_id', 'payroll_scope', 'pay_basis', 'tier', 'amount_cents', 'effective_from',
         'reason', 'created_by',
     ];
 
     protected function casts(): array
     {
         return [
+            'payroll_scope' => PayrollScope::class,
             'pay_basis' => PayBasis::class,
             'tier' => EmploymentType::class,
             'amount_cents' => 'integer',
@@ -50,7 +52,8 @@ class Contract extends Model
 
         return $query->whereDate('effective_from', '<=', $date->toDateString())
             ->orderByDesc('effective_from')
-            ->orderByDesc('created_at');
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
     }
 
     public function summary(): string

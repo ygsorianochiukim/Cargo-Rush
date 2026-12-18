@@ -16,6 +16,7 @@ class ContractResource extends ApiResource
         return [
             'id' => $this->id,
             'employee_id' => $this->employee_id,
+            'payroll_scope' => $this->payroll_scope?->value,
 
             'pay_basis' => $this->pay_basis?->value,
             'pay_basis_label' => $this->pay_basis?->label(),

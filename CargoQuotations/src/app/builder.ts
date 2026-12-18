@@ -1,4 +1,5 @@
 import { CATALOG } from './rate-catalog';
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
@@ -8,12 +9,14 @@ import {
   Estimate, needsFuel, quoteDetails, SavedQuote,
 } from '../../../shared/quotations/estimate';
 import { EstimateSheet } from './estimate-sheet';
+import { QuotationPdfButton } from './quotation-pdf-button';
 import { QuoteStore } from './quote-store';
+import { RouteTruckQuote } from './route-truck-quote';
 import { fuelTier, Mode, MODES, SERVICES, TERMS } from '../../../shared/quotations/rates';
 
 @Component({
   selector: 'app-quote-builder',
-  imports: [EstimateSheet, ReactiveFormsModule, RouterLink],
+  imports: [EstimateSheet, NgTemplateOutlet, QuotationPdfButton, ReactiveFormsModule, RouteTruckQuote, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './builder.html',
 })
@@ -26,6 +29,9 @@ export class Builder {
   private readonly values = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
   protected readonly modes = MODES;
   protected readonly mode = signal<Mode>('air');
+  protected readonly truckMethod = signal<'route' | 'published'>('route');
+  protected readonly routeTrucking = computed(() => this.mode() === 'truck' && this.truckMethod() === 'route');
+  protected readonly routeDetails = computed(() => quoteDetails({ ...blankQuote, ...this.values() }));
   protected readonly services = computed(() => SERVICES.filter((service) => service.mode === this.mode()));
   protected readonly service = computed(() => this.services().find(({ id }) => id === this.values().serviceId) ?? this.services()[0]);
   protected readonly lanes = computed(() => CATALOG[this.service().id]);
@@ -52,8 +58,12 @@ export class Builder {
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       const service = SERVICES.find(({ id }) => id === params.get('service'));
-      if (!service) return;
+      if (!service) {
+        if (params.get('mode') === 'truck' && this.mode() !== 'truck') this.changeMode('truck');
+        return;
+      }
       this.changeMode(service.mode);
+      if (service.mode === 'truck') this.changeTruckMethod('published');
       const lane = CATALOG[service.id].find(({ id }) => id === params.get('lane'));
       this.form.patchValue({ serviceId: service.id, laneId: lane?.id ?? '' });
     });
@@ -61,12 +71,25 @@ export class Builder {
 
   protected changeMode(mode: Mode): void {
     this.mode.set(mode);
+    if (mode === 'truck') this.truckMethod.set('route');
     this.diesel.set(null);
     this.form.reset({
       ...blankQuote, customer: this.form.controls.customer.value,
       ...quoteDetails(this.form.getRawValue()),
       serviceId: this.services()[0].id, laneId: '',
     });
+  }
+
+  protected changeTruckMethod(method: 'route' | 'published'): void {
+    this.truckMethod.set(method);
+    this.acceptRouteQuote(null);
+    this.error.set('');
+  }
+
+  protected acceptRouteQuote(estimate: Estimate | null): void {
+    this.estimate.set(estimate);
+    this.saved.set(null);
+    this.saveError.set('');
   }
 
   protected changeService(id: string): void {

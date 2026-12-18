@@ -25,6 +25,7 @@ class TruckSize extends Model
     {
         return [
             'cbm' => 'integer',
+            'quotation_per_km_cents' => 'integer',
             'status' => StatusValue::class,
         ];
     }

@@ -373,6 +373,23 @@ it('uses saved declining-balance rates and applies new crew advances when enable
     expect($entry->lines()->where('memo', 'Employee loan interest')->sole()->credit_cents)->toBe(4000);
 });
 
+it('keeps a Mart balance outstanding when an office employee has no pay for the cutoff', function (): void {
+    $employee = ($this->hire)(['amount_cents' => 0]);
+    $this->company->forceFill(['payroll_deduction_settings' => ['mart_loan_term' => 2]])->saveOrFail();
+    $ledger = '/api/v1/payroll/store-credits/employees/'.$employee['id'];
+    $this->postJson($ledger, ['kind' => 'charge', 'amount_cents' => 2000, 'charged_on' => '2026-09-10'])
+        ->assertCreated();
+
+    $run = ($this->open)()->assertCreated()
+        ->assertJsonPath('data.lines.0.net_cents', 0)
+        ->assertJsonPath('data.lines.0.mart_pending_transfer_cents', 0)
+        ->json('data');
+    ($this->approve)($run['id'])->assertOk()
+        ->assertJsonPath('data.lines.0.mart_transferred_cents', 0);
+    $this->getJson($ledger)->assertOk()->assertJsonPath('meta.balance_cents', 2000);
+    expect(MartLoanTransition::query()->count())->toBe(0);
+});
+
 it('transfers the whole office Mart balance above the combined cap and records later repayment', function (): void {
     $employee = ($this->hire)();
     $this->admin->forceFill(['developer_access' => true])->saveOrFail();

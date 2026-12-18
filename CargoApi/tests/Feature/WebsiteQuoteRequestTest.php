@@ -92,3 +92,30 @@ it('prefills a historical VAT-inclusive website estimate without charging VAT tw
         ->assertJsonPath('data.rows.0.estimate_cents', 112_000)
         ->assertJsonPath('data.rows.0.pricing', null);
 });
+
+it('recalculates the VAT portion of edited VAT-inclusive charges', function (): void {
+    $this->company->update(['vat_registered' => true, 'vat_rate_bp' => 1200, 'prices_include_vat' => false]);
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    $lead = MarketingLead::create([
+        'channel' => 'website', 'event_key' => hash('sha256', 'QUOTE-vat-inclusive'),
+        'reference' => 'QUOTE-vat-inclusive', 'website_form' => 'quote',
+    ]);
+    $path = '/api/v1/pricing/quotation-requests/'.$lead->id;
+    $lines = [['label' => 'Freight', 'cents' => 112_000]];
+
+    $this->putJson($path, ['revision' => 0, 'vat_inclusive' => true, 'lines' => $lines])
+        ->assertOk()->assertJsonPath('data.vat_rate_bp', 1200)
+        ->assertJsonPath('data.pricing.vat_inclusive', true)
+        ->assertJsonPath('data.pricing.subtotal_cents', 100_000)
+        ->assertJsonPath('data.pricing.vat_cents', 12_000)
+        ->assertJsonPath('data.pricing.total_cents', 112_000);
+
+    $this->putJson($path, [
+        'revision' => 1, 'vat_inclusive' => true,
+        'lines' => [...$lines, ['label' => 'Toll', 'cents' => 22_400]],
+        'vat_cents' => 1,
+    ])->assertOk()
+        ->assertJsonPath('data.pricing.subtotal_cents', 120_000)
+        ->assertJsonPath('data.pricing.vat_cents', 14_400)
+        ->assertJsonPath('data.pricing.total_cents', 134_400);
+});

@@ -7,6 +7,7 @@ namespace App\Domain\Hr\DTO;
 use App\Domain\Shared\DTO\Data;
 use App\Domain\Shared\Enums\EmploymentType;
 use App\Domain\Shared\Enums\PayBasis;
+use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Shared\Enums\StatusValue;
 
 final class EmployeeData extends Data
@@ -39,6 +40,8 @@ final class EmployeeData extends Data
         public readonly ?string $notes = null,
         public readonly ?bool $withholding_tax_enabled = null,
         public readonly ?array $additional_position_ids = null,
+        public readonly ?array $office_pay = null,
+        public readonly ?array $crew_pay = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -50,6 +53,8 @@ final class EmployeeData extends Data
             middle_name: $attributes['middle_name'] ?? null,
             position: $attributes['position'] ?? null,
             additional_position_ids: $attributes['additional_position_ids'] ?? null,
+            office_pay: $attributes['office_pay'] ?? null,
+            crew_pay: $attributes['crew_pay'] ?? null,
             position_id: $attributes['position_id'] ?? null,
             department: $attributes['department'] ?? null,
             employment_type: isset($attributes['employment_type'])
@@ -89,8 +94,18 @@ final class EmployeeData extends Data
     }
 
     /** @return array{pay_basis: ?PayBasis, amount_cents: ?int, effective_from: ?string}|null */
-    public function contractTerms(): ?array
+    public function contractTerms(?PayrollScope $scope = null): ?array
     {
+        if ($scope !== null) {
+            $pay = $scope === PayrollScope::Office ? $this->office_pay : $this->crew_pay;
+
+            return $pay === null ? null : [
+                'pay_basis' => $scope === PayrollScope::Office ? PayBasis::Monthly : PayBasis::tryFrom($pay['pay_basis'] ?? ''),
+                'amount_cents' => isset($pay['amount_cents']) ? (int) $pay['amount_cents'] : null,
+                'effective_from' => $pay['effective_from'] ?? null,
+            ];
+        }
+
         if ($this->pay_basis === null && $this->amount_cents === null) {
             return null;
         }

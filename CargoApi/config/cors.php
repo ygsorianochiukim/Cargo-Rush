@@ -31,6 +31,8 @@ return [
         env('MARKETING_URL'),
         env('SHAREHOLDER_URL'),
         ...(env('APP_ENV') === 'local' ? ['http://localhost:4202'] : []),
+        env('QUOTATIONS_URL'),
+        ...(env('APP_ENV') === 'local' ? ['http://localhost:4204', 'http://127.0.0.1:4204'] : []),
         env('INTERVIEW_URL', 'http://localhost:4175'),
         ...(env('APP_ENV') === 'local' ? ['http://localhost:4175', 'http://127.0.0.1:4175'] : []),
 

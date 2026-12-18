@@ -28,11 +28,21 @@ export function employeeSpec(): RecordSpec<Employee> {
 
   const selectedJob = (values: Record<string, unknown>) =>
     jobs().find((job) => job.id === values['position_id']);
-  const jobDrives = (values: Record<string, unknown>): boolean =>
-    selectedJob(values)?.drives === true;
+  const additionalJobs = (values: Record<string, unknown>) =>
+    jobs().filter((job) => (values['additional_position_ids'] as string[] ?? []).includes(job.id));
+  const isCrewJob = (job: Position) => job.drives || job.key === 'driver' || job.key === 'helper';
+  const hasBothPayrolls = (values: Record<string, unknown>): boolean => {
+    const primary = selectedJob(values);
+    const additional = additionalJobs(values);
+    if (primary === undefined && !values['position']) return false;
+    const crewPrimary = primary === undefined
+      ? /^(driver|helper)$/i.test(String(values['position']).trim()) : isCrewJob(primary);
+    return additional.some((job) => isCrewJob(job) !== crewPrimary);
+  };
   const isDriver = (values: Record<string, unknown>): boolean => {
     const job = selectedJob(values);
-    return job?.drives === true && job.key !== 'helper';
+    return [job, ...additionalJobs(values)].some((position) =>
+      position !== undefined && isCrewJob(position) && position.key !== 'helper');
   };
 
   return {
@@ -133,11 +143,47 @@ export function employeeSpec(): RecordSpec<Employee> {
         label: 'Negotiated pay (₱)',
         kind: 'money',
         blank: '',
-        hint: 'Blank keeps their current pay. A figure here starts a new contract today.',
-        showWhen: (_values, editing) => editing,
+        hint: (_values, editing) => editing
+          ? 'Leave blank to keep the current pay.'
+          : 'Enter the starting pay here or leave blank to use the position’s starting rate.',
+        showWhen: (values) => !hasBothPayrolls(values),
       },
-
-
+      {
+        key: 'effective_from',
+        label: 'Pay effective from',
+        kind: 'date',
+        hint: (_values, editing) => editing
+          ? 'Leave blank to use the hire date for a first office salary, or today for a later change.'
+          : 'Leave blank to use the hire date.',
+        showWhen: (values) => !hasBothPayrolls(values) && Number(values['amount']) > 0,
+      },
+      {
+        key: 'office_amount', label: 'Office monthly salary (₱)', kind: 'money', blank: '',
+        hint: 'Used on Office Payroll. Leave blank to keep the saved salary.',
+        showWhen: hasBothPayrolls,
+      },
+      {
+        key: 'office_start', label: 'Office salary effective from', kind: 'date',
+        showWhen: (values) => hasBothPayrolls(values) && Number(values['office_amount']) > 0,
+      },
+      {
+        key: 'crew_amount', label: 'Crew pay (₱)', kind: 'money', blank: '',
+        hint: 'Used on Crew Payroll. Leave blank to keep the saved rate.',
+        showWhen: hasBothPayrolls,
+      },
+      {
+        key: 'crew_basis', label: 'Crew pay basis', kind: 'select',
+        options: () => [
+          { value: 'per_trip', label: 'Per trip' },
+          { value: 'daily', label: 'Daily rate' },
+          { value: 'monthly', label: 'Monthly salary' },
+        ],
+        showWhen: hasBothPayrolls,
+      },
+      {
+        key: 'crew_start', label: 'Crew pay effective from', kind: 'date',
+        showWhen: (values) => hasBothPayrolls(values) && values['crew_amount'] !== '',
+      },
       {
         key: 'licence_no',
         label: 'Licence number',
@@ -145,7 +191,7 @@ export function employeeSpec(): RecordSpec<Employee> {
         required: true,
         placeholder: 'N01-23-456789',
         hint: 'Exactly as printed. Matches an existing driver record if there is one.',
-        showWhen: jobDrives,
+        showWhen: isDriver,
       },
       {
         key: 'licence_expiry',
@@ -153,7 +199,7 @@ export function employeeSpec(): RecordSpec<Employee> {
         kind: 'date',
         required: true,
         hint: 'The system warns you 90 days out.',
-        showWhen: jobDrives,
+        showWhen: isDriver,
       },
 
       {
@@ -196,6 +242,7 @@ export function employeeSpec(): RecordSpec<Employee> {
       emergency_contact: record.emergency_contact ?? '',
       emergency_phone: record.emergency_phone ?? '',
       amount: '',
+      crew_basis: record.crew_pay?.pay_basis ?? '',
       licence_no: record.licence_no ?? '',
       licence_expiry: record.licence_expiry ?? '',
       status: record.status,
@@ -215,12 +262,28 @@ export function employeeSpec(): RecordSpec<Employee> {
 
       const additional = (values['additional_position_ids'] as string[] ?? [])
         .filter((id) => id !== values['position_id']);
+      const dual = hasBothPayrolls(values);
+      const amountCents = dual ? undefined : money('amount');
+      const officeAmount = money('office_amount');
+      const crewAmount = money('crew_amount');
 
       return {
         ...values,
         additional_position_ids: JSON.stringify(additional),
-        amount_cents: money('amount'),
+        amount_cents: amountCents,
+        effective_from: amountCents ? values['effective_from'] : undefined,
+        office_pay: dual && officeAmount !== undefined ? JSON.stringify({
+          amount_cents: officeAmount, effective_from: values['office_start'] || undefined,
+        }) : undefined,
+        crew_pay: dual && crewAmount !== undefined ? JSON.stringify({
+          amount_cents: crewAmount, pay_basis: values['crew_basis'] || undefined, effective_from: values['crew_start'] || undefined,
+        }) : undefined,
         amount: undefined,
+        office_amount: undefined,
+        office_start: undefined,
+        crew_amount: undefined,
+        crew_basis: undefined,
+        crew_start: undefined,
       };
     },
 

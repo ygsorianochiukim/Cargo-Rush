@@ -48,6 +48,7 @@ p + p { margin-top: 8px; }
 nav { display: grid; gap: 3px; }
 nav a { position: relative; display: flex; align-items: center; gap: 10px; min-height: 39px; padding: 0 11px; border-radius: var(--radius-control); font-size: 13px; font-weight: 600; color: var(--ink); text-decoration: none; }
 nav a img { width: 17px; height: 17px; opacity: .67; }
+.settings-icon { width: 17px; text-align: center; font-size: 17px; line-height: 1; }
 nav a:hover, nav a.active { color: var(--blue); background: var(--tint); }
 nav a.active::before { position: absolute; left: 0; width: 3px; height: 19px; border-radius: 0 3px 3px 0; background: var(--blue); content: ''; }
 .sidebar-footer { margin-top: auto; border-top: 1px solid var(--line); padding: 12px 3px 0; }
@@ -81,6 +82,33 @@ legend, label { font-size: 13px; font-weight: 600; }
 .mode-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 5px 0 15px; }
 .mode-options button { min-height: 39px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; }
 .mode-options button:hover, .mode-options button.selected { border-color: var(--blue); background: var(--tint); color: var(--blue); }
+.route-method-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.route-stops, .route-search-results { list-style: none; margin: 10px 0; padding: 0; }
+.route-stops { display: grid; gap: 7px; }
+.route-stop { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.route-stop-active { border-color: var(--blue); background: var(--tint); }
+.route-stop small { display: block; overflow-wrap: anywhere; }
+.route-stop-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.route-stop-actions .button { min-height: 28px; padding: 2px 6px; font-size: 12px; }
+.route-map, .route-truck-size { display: block; margin: 14px 0 0; }
+.truck-rate-heading, .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.truck-rate-heading { margin-top: 10px; }
+.truck-rate-heading .button { min-height: 30px; padding: 4px 8px; font-size: 13px; }
+.quotation-settings-page { max-width: 760px; }
+.quotation-settings-dialog { width: min(680px, calc(100% - 24px)); max-height: calc(100dvh - 24px); margin: auto; color: var(--ink); }
+.quotation-settings-dialog::backdrop { background: #15223880; }
+.settings-heading, .settings-fields { margin-bottom: 12px; }
+.settings-fields { margin-top: 15px; }
+.settings-saved { margin-top: 10px; color: #126b4b; }
+.route-map p { margin: 6px 0; }
+.route-search { display: flex; align-items: end; gap: 7px; }
+.route-search input { min-width: 0; }
+.route-search-results { border: 1px solid var(--line); border-radius: var(--radius-control); }
+.route-search-results .button { display: block; width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.route-canvas-wrap { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.route-canvas { height: clamp(240px, 35vh, 380px); }
+.route-map-status { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; background: var(--tint); }
+.quote-fact, .estimate-panel h2 { overflow-wrap: anywhere; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 12px; }
 .full { grid-column: 1 / -1; }
 label { display: block; min-width: 0; }

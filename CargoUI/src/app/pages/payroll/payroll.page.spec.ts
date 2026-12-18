@@ -5,7 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { of, throwError } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
-import { CrewCutoffSalary, PayPeriodOption, PayRun } from '../../models/hr/payroll.model';
+import { CrewCutoffSalary, PayPeriodOption, PayRun, PayRunLine } from '../../models/hr/payroll.model';
 import { CrewPayReportService } from '../../services/hr/crew-pay-report.service';
 import { PayComponentService, PayrollService } from '../../services/hr/payroll.service';
 import { CompanyService } from '../../services/identity/company.service';
@@ -81,6 +81,73 @@ it('shows every office payroll cutoff in the selected month and opens draft setu
   expect(view.querySelector<HTMLInputElement>('[type="month"]')?.value).toBe('2026-11');
 });
 
+it('shows and hides employees with zero basic pay in both office payroll views', async () => {
+  const officeLine = (name: string, basicCents: number, netCents: number): PayRunLine => ({
+    id: name, employee_id: name, employee_no: null, name, position: 'Accountant', crew: false,
+    pay_basis: 'monthly', pay_basis_label: 'Monthly salary', days_worked: 0, sheet_days: 0, trips: 0,
+    trip_details: [], hired_out: [], basic_cents: basicCents, gross_cents: basicCents, net_cents: netCents,
+    allowance_cents: 0, overtime_cents: 0, adjustments_cents: 0, adjustment_note: null,
+    component_earnings_cents: 0, component_deductions_cents: 0, components: [],
+    sss_cents: 0, philhealth_cents: 0, pagibig_cents: 0, withholding_tax_cents: 0,
+    sss_enrolled: true, philhealth_enrolled: true, pagibig_enrolled: true,
+    employer_sss_cents: 0, employer_ec_cents: 0, employer_philhealth_cents: 0, employer_pagibig_cents: 0,
+    employer_contributions_cents: 0, other_deductions_cents: basicCents - netCents, store_deduction_cents: 0,
+    deductions_cents: basicCents - netCents, deduction_note: null, zero_explanation: null,
+  });
+  const run: PayRun = {
+    id: 'office-run', reference: 'PR-2026-0012', scope: 'office', scope_label: 'Office payroll',
+    period_start: '2026-12-06', period_end: '2026-12-15', period_label: 'Dec 6–15', pay_date: '2026-12-20',
+    status: 'draft', approved_at: null, approved_by_name: null, paid_at: null,
+    owed_to_agencies_cents: 0, remittance_due_on: '2026-12-31', remitted_on: null, remittance_no: null,
+    remittance_reference: null, journal_entry_id: null, journal_reference: null,
+    is_first_cutoff: false, deduct_on: 'split', deduct_on_label: '', deduct_on_detail: '', carries_contributions: true,
+    staff_count: 2, gross_cents: 105_000, deductions_cents: 100_000, net_cents: 5000, currency: 'PHP',
+    statutory: { sss: 0, philhealth: 0, pagibig: 0, withholding_tax: 0, other: 100_000 },
+    employer_contributions: { sss: 0, ec: 0, philhealth: 0, pagibig: 0, total: 0 },
+    can_edit: true, can_approve: true, can_pay: false, notes: null,
+    lines: [
+      { ...officeLine('Ana Santos', 0, 0), allowance_cents: 5000, gross_cents: 5000, net_cents: 5000 },
+      officeLine('Elena Bautista', 100_000, 0),
+    ],
+  };
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([{ path: 'payroll', component: PayrollPage, data: { scope: 'office' } }]),
+      { provide: PayrollService, useValue: {
+        periods: () => of({ meta: { month: '2026-12' }, data: [] }),
+        list: () => of({ data: [run] }), find: () => of(run),
+      } },
+      { provide: PayComponentService, useValue: { list: () => of({ data: [] }) } },
+      { provide: CompanyService, useValue: {} },
+      { provide: IdentityService, useValue: { has: () => false } },
+      { provide: Confirm, useValue: {} },
+    ],
+  });
+
+  const harness = await RouterTestingHarness.create('/payroll?run=office-run');
+  const page = harness.routeNativeElement!;
+  const toggle = page.querySelector<HTMLInputElement>('label:has(input[type="checkbox"]) input')!;
+  const names = () => [...page.querySelectorAll('.cr-person > div > div:first-child > p:first-child, tbody tr td:first-child > span.font-semibold')]
+    .map((item) => item.textContent?.trim());
+  expect(toggle.closest('label')?.textContent).toContain('Show ₱0 basic pay');
+  expect(toggle.checked).toBe(true);
+  expect(names()).toEqual(['Ana Santos', 'Elena Bautista']);
+
+  toggle.click();
+  harness.detectChanges();
+  expect(names()).toEqual(['Elena Bautista']);
+
+  [...page.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+    .find((tab) => tab.textContent?.trim() === 'Full register')!.click();
+  harness.detectChanges();
+  expect(names()).toEqual(['Elena Bautista']);
+  expect(page.querySelector('tfoot')?.textContent).toContain('₱1,050.00');
+
+  toggle.click();
+  harness.detectChanges();
+  expect(names()).toEqual(['Ana Santos', 'Elena Bautista']);
+});
+
 it('filters the salary table by crew role and browses across payroll months', async () => {
   const cutoff = (index: number, start: string, end: string): PayPeriodOption => ({
     index, start, end, half: 'first', label: start + ' to ' + end,
@@ -94,7 +161,7 @@ it('filters the salary table by crew role and browses across payroll months', as
   }));
   const member = (role_label: string, name: string): CrewCutoffSalary => ({
     employee_id: role_label.toLowerCase(), driver_id: role_label.toLowerCase(), name, role_label, employee_no: null, pay_basis_label: 'Per trip',
-    trips: [], recorded_cents: null, trip_pay_cents: null, run: null,
+    trips: [], recorded_cents: null, trip_pay_cents: role_label === 'Driver' ? 0 : 50_000, run: null,
   });
   const salaries = vi.fn(() => of([member('Driver', 'Marco'), member('Helper', 'Pedro')]));
   const runs: PayRun[] = [];
@@ -120,6 +187,15 @@ it('filters the salary table by crew role and browses across payroll months', as
   await harness.navigateByUrl('/payroll/crew', PayrollPage);
   const view = harness.routeNativeElement!;
   const historyFor = (name: string) => view.querySelector(`[aria-label="Pay history for ${name}"]`);
+  expect(historyFor('Marco')).not.toBeNull();
+  const zeroCheckbox = (element: HTMLElement) => [...element.querySelectorAll('label')]
+    .find((label) => label.textContent?.trim() === 'Show ₱0 basic pay')!.querySelector('input')!;
+  zeroCheckbox(view).click();
+  harness.detectChanges();
+  expect(historyFor('Marco')).toBeNull();
+  expect(historyFor('Pedro')).not.toBeNull();
+  zeroCheckbox(view).click();
+  harness.detectChanges();
   expect(historyFor('Marco')).not.toBeNull();
 
   const helpers = Array.from(view.querySelectorAll<HTMLButtonElement>('[aria-label="Filter crew by role"] button'))
@@ -158,7 +234,7 @@ it('filters the salary table by crew role and browses across payroll months', as
   })));
   runs[0].lines = [{
     id: 'no-pay', employee_id: 'driver', employee_no: 'EMP-0007', name: 'Crew Driver', position: 'Driver',
-    crew: true, pay_basis: 'per_trip', pay_basis_label: 'Per trip', days_worked: 0, sheet_days: 0,
+    crew: true, crew_role: 'driver', pay_basis: 'per_trip', pay_basis_label: 'Per trip', days_worked: 0, sheet_days: 0,
     trips: 0, trip_details: [], hired_out: [], basic_cents: 0, allowance_cents: 0, overtime_cents: 0,
     adjustments_cents: 0, adjustment_note: null, component_earnings_cents: 0, component_deductions_cents: 0,
     gross_cents: 0, deductions_cents: 0, net_cents: 0, store_deduction_cents: 0,
@@ -168,6 +244,11 @@ it('filters the salary table by crew role and browses across payroll months', as
     employer_ec_cents: 0, employer_philhealth_cents: 0, employer_pagibig_cents: 0, employer_contributions_cents: 0,
     deduction_note: null, zero_explanation: null,
   }];
+  runs[0].lines.push({
+    ...runs[0].lines[0], id: 'with-pay', employee_id: 'helper', employee_no: 'EMP-0008',
+    name: 'Crew Helper', position: 'Delivery Assistant', crew_role: 'helper',
+    basic_cents: 50_000, gross_cents: 50_000, net_cents: 50_000,
+  });
   await harness.navigateByUrl('/crew-pay-report', CrewHistoryRoute);
   await harness.navigateByUrl('/payroll/crew?view=runs&month=2026-11&cutoff=2026-11-16', PayrollPage);
   const prepared = harness.routeNativeElement!;
@@ -204,6 +285,33 @@ it('filters the salary table by crew role and browses across payroll months', as
   expect(prepared.querySelector('app-data-table')).toBeNull();
   expect(prepared.textContent).toContain('Crew pay for');
   expect(prepared.querySelectorAll('.cr-remittances')).toHaveLength(0);
+  const selectRole = (label: string) => {
+    [...prepared.querySelectorAll<HTMLButtonElement>('[aria-label="Filter crew pay run by role"] button')]
+      .find((button) => button.textContent?.trim().startsWith(label))!.click();
+    harness.detectChanges();
+  };
+  const tabView = (label: string) => {
+    [...prepared.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((button) => button.textContent?.trim() === label)!.click();
+    harness.detectChanges();
+  };
+  zeroCheckbox(prepared).click();
+  harness.detectChanges();
+  expect(prepared.textContent).not.toContain('Crew Driver');
+  expect(prepared.textContent).toContain('Crew Helper');
+  selectRole('Drivers');
+  expect(prepared.textContent).toContain('No crew members match these filters.');
+  zeroCheckbox(prepared).click();
+  harness.detectChanges();
+  expect(prepared.textContent).toContain('Crew Driver');
+  expect(prepared.textContent).not.toContain('Crew Helper');
+  selectRole('Helpers');
+  tabView('Full register');
+  expect(prepared.querySelector('tbody')?.textContent).toContain('Crew Helper');
+  expect(prepared.querySelector('tbody')?.textContent).not.toContain('Crew Driver');
+  tabView('By crew member');
+  selectRole('All crew');
+
   const person = prepared.querySelector('.cr-person')!;
   expect(person.textContent).toContain('Mart Utang outstanding ₱3,222.00');
   expect(person.textContent).toContain('No pay available for deduction');

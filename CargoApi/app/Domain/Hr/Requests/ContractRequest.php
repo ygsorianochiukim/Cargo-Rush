@@ -6,6 +6,7 @@ namespace App\Domain\Hr\Requests;
 
 use App\Domain\Shared\Enums\EmploymentType;
 use App\Domain\Shared\Enums\PayBasis;
+use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Shared\Http\Requests\ApiFormRequest;
 use Illuminate\Validation\Rule;
 
@@ -17,6 +18,7 @@ class ContractRequest extends ApiFormRequest
             'amount_cents' => ['required', 'integer', 'min:0'],
 
             'pay_basis' => ['sometimes', Rule::enum(PayBasis::class)],
+            'payroll_scope' => ['sometimes', Rule::enum(PayrollScope::class)],
 
             'tier' => ['sometimes', Rule::in(array_column(EmploymentType::tiers(), 'value'))],
 

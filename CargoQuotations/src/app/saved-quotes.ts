@@ -3,11 +3,12 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { RouterLink } from '@angular/router';
 import { money } from '../../../shared/quotations/estimate';
 import { EstimateSheet } from './estimate-sheet';
+import { QuotationPdfButton } from './quotation-pdf-button';
 import { QuoteStore } from './quote-store';
 
 @Component({
   selector: 'app-saved-quotes',
-  imports: [DatePipe, EstimateSheet, RouterLink],
+  imports: [DatePipe, EstimateSheet, QuotationPdfButton, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page-heading no-print">
@@ -38,7 +39,8 @@ import { QuoteStore } from './quote-store';
         <section class="card panel estimate-panel" aria-label="Selected quotation">
           <div class="print-sheet"><app-estimate-sheet [estimate]="quote.estimate" [saved]="quote" /></div>
           <div class="form-actions no-print">
-            <button type="button" class="button primary" (click)="print()">Print / PDF</button>
+            <app-quotation-pdf-button [estimate]="quote.estimate" [saved]="quote" />
+            <button type="button" class="button secondary" (click)="print()">Print</button>
             <button type="button" class="button secondary" (click)="remove(quote.id)">Remove</button>
           </div>
           @if (error()) { <p role="alert" class="error no-print">{{ error() }}</p> }

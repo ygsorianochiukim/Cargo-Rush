@@ -16,7 +16,11 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
         <nav aria-label="Quotations">
           @for (item of links; track item.path) {
             <a [routerLink]="item.path" routerLinkActive="active" ariaCurrentWhenActive="page">
-              <img [src]="'brand/icons/' + item.icon + '.svg'" alt="">
+              @if (item.icon) {
+                <img [src]="'brand/icons/' + item.icon + '.svg'" alt="">
+              } @else {
+                <span class="settings-icon" aria-hidden="true">⚙</span>
+              }
               {{ item.label }}
             </a>
           }
@@ -47,6 +51,7 @@ export class App {
     { path: '/quotations', label: 'New quotation', icon: 'plus' },
     { path: '/rate-cards', label: 'Rate cards', icon: 'billing' },
     { path: '/saved', label: 'Saved quotations', icon: 'clipboard' },
+    { path: '/settings', label: 'Settings' },
   ];
 
   protected toggleNavigation(): void {

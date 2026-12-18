@@ -11,21 +11,24 @@ import { PublishedPricing } from './published-pricing';
 import { QuotationRequests } from './quotation-requests';
 import { QuotationResolutions } from './quotation-resolutions';
 import { QuotationsPage } from './quotations.page';
+import { RouteQuotation } from './route-quotation';
 
 @Component({
   selector: 'app-quotations-workspace',
-  imports: [ErrorState, PublishedPricing, QuotationRequests, QuotationResolutions, QuotationsPage, RouterLink, SkeletonRows],
+  imports: [ErrorState, PublishedPricing, QuotationRequests, QuotationResolutions, QuotationsPage, RouteQuotation, RouterLink, SkeletonRows],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let result = pricing();
     @if (!ratesOnly()) {
       <nav aria-label="Quotation methods" class="cr-no-print mb-3 flex flex-wrap items-center gap-2">
+        <a routerLink="/quotations" [queryParams]="{ pricing: 'per-km' }"
+          [attr.aria-current]="routeQuote() ? 'page' : null" [class]="tabClass">Route quote</a>
         @if (result && result.catalog) {
           <a routerLink="/quotations" [queryParams]="{ pricing: 'published' }"
             [attr.aria-current]="published() ? 'page' : null" [class]="tabClass">Published freight</a>
-          <a routerLink="/quotations" [queryParams]="{ pricing: 'distance' }"
-            [attr.aria-current]="!requestView && !published() && !resolutionView() ? 'page' : null" [class]="tabClass">Distance-based trip</a>
         }
+        <a routerLink="/quotations" [queryParams]="{ pricing: 'distance' }"
+          [attr.aria-current]="legacyView() ? 'page' : null" [class]="tabClass">Distance-band trip</a>
         @if (canViewPricing() || canManage()) {
           <a routerLink="/quotations/requests" [attr.aria-current]="requestView ? 'page' : null"
             [class]="tabClass">Request Quotation</a>
@@ -51,19 +54,21 @@ import { QuotationsPage } from './quotations.page';
         </div>
       }
     }
-    @if (!requestView && !resolutionView() && result === null && method() !== 'distance') {
+    @if (!requestView && !resolutionView() && !routeQuote() && !legacyView() && result === null) {
       <app-skeleton-rows [count]="3" />
     }
-    @if (!requestView && !resolutionView() && result === false) {
+    @if (!requestView && !resolutionView() && !routeQuote() && method() !== 'distance' && result === false) {
       <app-error-state message="Could not load published freight pricing." (retry)="reload()" />
     }
     @if (requestView) {
       <app-quotation-requests [canManage]="canManage()" />
     } @else if (resolutionView()) {
       <app-quotation-resolutions />
+    } @else if (routeQuote()) {
+      <app-route-quotation [canManage]="canManage()" />
     } @else if (result && result.catalog && (ratesOnly() || published())) {
       <app-published-pricing [catalog]="result.catalog" [ratesOnly]="ratesOnly()" />
-    } @else if (!ratesOnly() && (result !== null || method() === 'distance')) {
+    } @else if (legacyView()) {
       <app-quotations />
     }
   `,
@@ -90,9 +95,17 @@ export class QuotationsWorkspace {
   protected readonly published = computed(() => {
     const result = this.pricing();
     const method = this.method();
-    return !this.requestView && !this.resolutionView() && !!result && !!result.catalog
+    return !this.requestView && !this.resolutionView() && !this.routeQuote() && !!result && !!result.catalog
       && (method === 'published' || (method !== 'distance' && result.default_source === 'published'));
   });
+  protected readonly routeQuote = computed(() => {
+    const result = this.pricing();
+    const method = this.method();
+    return !this.requestView && !this.ratesOnly() && (method === 'per-km' || (!method && !!result && result.default_source === 'per-km'));
+  });
+  protected readonly legacyView = computed(() =>
+    !this.requestView && !this.ratesOnly() && !this.routeQuote() && !this.published() && !this.resolutionView()
+    && (this.method() === 'distance' || this.pricing() !== null));
   protected readonly tabClass = 'rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue aria-[current=page]:border-cr-blue aria-[current=page]:bg-cr-tint';
 
   protected reload(): void {

@@ -4,21 +4,28 @@ declare(strict_types=1);
 
 namespace App\Domain\Marketing\Controllers;
 
+use App\Domain\Billing\Services\TaxService;
 use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Marketing\Services\WebsiteQuoteDocument;
 use App\Domain\Marketing\Services\WebsiteQuoteEstimate;
 use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Tenancy\Support\RateBook;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class WebsiteQuoteRequestController extends ApiController
 {
-    public function __construct(private WebsiteQuoteDocument $document, private WebsiteQuoteEstimate $estimate) {}
+    public function __construct(
+        private WebsiteQuoteDocument $document,
+        private WebsiteQuoteEstimate $estimate,
+        private RateBook $rates,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -46,24 +53,30 @@ class WebsiteQuoteRequestController extends ApiController
             'lines.*' => ['required', 'array:label,cents'],
             'lines.*.label' => ['required', 'string', 'max:100'],
             'lines.*.cents' => ['required', 'integer', 'between:-9999999999,9999999999'],
-            'vat_cents' => ['required', 'integer', 'between:0,9999999999'],
+            'vat_inclusive' => ['sometimes', 'boolean'],
+            'vat_cents' => [Rule::requiredIf(! $request->boolean('vat_inclusive')), 'integer', 'between:0,9999999999'],
             'valid_until' => ['nullable', 'date_format:Y-m-d'],
             'terms' => ['nullable', 'string', 'max:3000'],
         ]);
-        $subtotal = array_sum(array_column($data['lines'], 'cents'));
-        if ($subtotal <= 0) {
-            throw ValidationException::withMessages(['lines' => 'The subtotal must be greater than zero.']);
+        $charges = array_sum(array_column($data['lines'], 'cents'));
+        if ($charges <= 0) {
+            throw ValidationException::withMessages(['lines' => 'The charge total must be greater than zero.']);
         }
 
-        return DB::transaction(function () use ($id, $data, $subtotal): JsonResponse {
+        $vatInclusive = (bool) ($data['vat_inclusive'] ?? false);
+        $subtotal = $vatInclusive ? TaxService::roundDiv($charges * 10_000, 10_000 + $this->vatRateBp()) : $charges;
+        $vat = $vatInclusive ? $charges - $subtotal : (int) $data['vat_cents'];
+
+        return DB::transaction(function () use ($id, $data, $vatInclusive, $subtotal, $vat): JsonResponse {
             $lead = $this->requests()->lockForUpdate()->findOrFail($id);
             abort_unless($lead->quote_revision === (int) $data['revision'], 409, 'This quotation changed. Reload it before saving.');
             $lead->forceFill([
                 'quote_pricing' => [
                     'lines' => $data['lines'],
+                    'vat_inclusive' => $vatInclusive,
                     'subtotal_cents' => $subtotal,
-                    'vat_cents' => (int) $data['vat_cents'],
-                    'total_cents' => $subtotal + (int) $data['vat_cents'],
+                    'vat_cents' => $vat,
+                    'total_cents' => $subtotal + $vat,
                     'valid_until' => $data['valid_until'] ?? null,
                     'terms' => $data['terms'] ?? null,
                     'prepared_at' => now()->toIso8601String(),
@@ -133,6 +146,7 @@ class WebsiteQuoteRequestController extends ApiController
             'fields' => (object) $this->document->fields($lead),
             'legacy_notes' => $lead->quote_details === null ? $lead->notes : null,
             'estimate_cents' => $initialPricing['total_cents'] ?? null,
+            'vat_rate_bp' => $this->vatRateBp(),
             'initial_pricing' => $initialPricing,
             'has_original_pdf' => isset($lead->quote_details['instant']['option']) && $lead->quote_delivery !== null,
             'pricing' => $lead->quote_pricing,
@@ -142,6 +156,11 @@ class WebsiteQuoteRequestController extends ApiController
             'sent_total_cents' => $lead->quote_delivery['pricing']['total_cents']
                 ?? ($lead->quote_delivery !== null ? ($lead->quote_details['instant']['option']['total_cents'] ?? null) : null),
         ];
+    }
+
+    private function vatRateBp(): int
+    {
+        return $this->rates->chargesVat() ? $this->rates->vatRateBp() : 0;
     }
 
     private function privatePayload(array $data): JsonResponse

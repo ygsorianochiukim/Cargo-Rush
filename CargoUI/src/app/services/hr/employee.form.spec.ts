@@ -22,6 +22,7 @@ function mount(record?: Employee) {
           positions: () => of({ data: [
             { id: 'office', key: 'office-staff', name: 'Office staff', drives: false },
             { id: 'driver', key: 'driver', name: 'Driver', drives: true },
+            { id: 'helper', key: 'helper', name: 'Helper', drives: true },
             { id: 'dispatch', key: 'dispatch', name: 'Dispatcher', drives: false },
           ] }),
         },
@@ -109,4 +110,61 @@ it('loads existing additional positions and clears them when they are unchecked 
   expect(id).toBe('employee');
   expect(payload.get('position_id')).toBe('dispatch');
   expect(payload.get('additional_position_ids')).toBe('[]');
+});
+
+it('accepts a starting salary when creating an employee', () => {
+  const { save, fill, submit } = mount();
+  fill('first_name', 'Elena');
+  fill('last_name', 'Reyes');
+  fill('hired_on', '2026-12-01');
+  fill('position_id', 'office');
+  fill('contact', '09123456789');
+  fill('amount', '18000');
+  submit();
+
+  expect(save).toHaveBeenCalledTimes(1);
+  const [payload] = save.mock.calls[0];
+  expect(payload.get('amount_cents')).toBe('1800000');
+  expect(payload.has('effective_from')).toBe(false);
+});
+
+it('sends office and helper pay separately for an employee with both positions', () => {
+  const { save, fill, submit, togglePosition } = mount();
+  fill('first_name', 'Alex');
+  fill('last_name', 'Reyes');
+  fill('hired_on', '2026-12-01');
+  fill('position_id', 'office');
+  fill('contact', '09123456789');
+  togglePosition('helper');
+  fill('office_amount', '18000');
+  fill('crew_amount', '500');
+  fill('crew_basis', 'per_trip');
+  submit();
+
+  expect(save).toHaveBeenCalledTimes(1);
+  const [payload] = save.mock.calls[0];
+  expect(JSON.parse(String(payload.get('office_pay')))).toEqual({ amount_cents: 1_800_000 });
+  expect(JSON.parse(String(payload.get('crew_pay')))).toEqual({ amount_cents: 50_000, pay_basis: 'per_trip' });
+  expect(payload.has('amount_cents')).toBe(false);
+});
+
+it('saves the effective date of negotiated pay on an employee profile', () => {
+  const { save, fill, submit } = mount({
+    id: 'employee',
+    first_name: 'Elena',
+    last_name: 'Reyes',
+    hired_on: '2026-12-01',
+    contact: '09123456789',
+    position_id: 'office',
+  } as Employee);
+
+  fill('amount', '18000.50');
+  fill('effective_from', '2026-12-01');
+  submit();
+
+  expect(save).toHaveBeenCalledTimes(1);
+  const [payload, id] = save.mock.calls[0];
+  expect(id).toBe('employee');
+  expect(payload.get('amount_cents')).toBe('1800050');
+  expect(payload.get('effective_from')).toBe('2026-12-01');
 });

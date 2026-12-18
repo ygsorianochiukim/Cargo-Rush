@@ -61,7 +61,7 @@ class CrewPayReportService
             ->keyBy('driver_id');
 
         return $people->map(function (Employee $employee) use ($sheet, $holding, $closed): array {
-            $contract = $employee->contractOn($closed->end);
+            $contract = $employee->contractOn($closed->end, PayrollScope::Crew);
             $basis = $contract?->pay_basis ?? PayBasis::Monthly;
             $held = $holding->get($employee->driver_id);
             $worked = $sheet[$employee->getKey()] ?? ['trips' => 0, 'days' => 0];
@@ -185,7 +185,7 @@ class CrewPayReportService
         return $people->map(function (Employee $employee) use ($period, $byCrew, $paid, $history, $byId, $spans, $run, $lines, $driversOnly, $outstanding, $cutoffBalances, $martConversion, $scheduledDebt): ?array {
             $driverId = $employee->driver_id;
             $linked = $paid[$employee->getKey()] ?? [];
-            $contract = $employee->contractOn($period->end);
+            $contract = $employee->contractOn($period->end, PayrollScope::Crew);
             $basis = $contract?->pay_basis ?? PayBasis::Monthly;
             $rate = (int) ($contract?->amount_cents ?? 0);
             $linkedTrips = $history->get($employee->getKey(), collect());
@@ -222,7 +222,8 @@ class CrewPayReportService
                     'transferred_cents' => $line?->martLoanTransition?->principal_cents ?? 0,
                 ],
                 'run' => $line === null ? null : [
-                    'reference' => $run->reference, 'status' => $run->status, 'net_cents' => $line->net_cents,
+                    'reference' => $run->reference, 'status' => $run->status,
+                    'basic_cents' => $line->basic_cents, 'net_cents' => $line->net_cents,
                 ],
             ];
         })->filter()->values()->all();
@@ -256,7 +257,7 @@ class CrewPayReportService
         $cutoffs = [];
 
         foreach ($periods as $period) {
-            $contract = $employee->contractOn($period->end);
+            $contract = $employee->contractOn($period->end, PayrollScope::Crew);
             $basis = $contract?->pay_basis ?? PayBasis::Monthly;
             $rate = (int) ($contract?->amount_cents ?? 0);
 
@@ -319,7 +320,7 @@ class CrewPayReportService
             ];
         }
 
-        $contract = $employee->contractOn($to);
+        $contract = $employee->contractOn($to, PayrollScope::Crew);
 
         return [
             'employee' => [

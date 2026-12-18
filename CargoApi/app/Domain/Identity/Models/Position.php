@@ -6,6 +6,7 @@ namespace App\Domain\Identity\Models;
 
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Payroll\Support\PayrollCalendar;
+use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\EmploymentType;
 use App\Domain\Shared\Enums\PayBasis;
 use App\Domain\Shared\Enums\StatusValue;
@@ -127,6 +128,11 @@ class Position extends Model
     private function pesos(int $cents): string
     {
         return '₱'.number_format($cents / 100, $cents % 100 === 0 ? 0 : 2);
+    }
+
+    public function crewRole(): ?CrewRole
+    {
+        return CrewRole::tryFrom((string) $this->key) ?? ($this->drives ? CrewRole::Driver : null);
     }
 
     public function employees(): HasMany

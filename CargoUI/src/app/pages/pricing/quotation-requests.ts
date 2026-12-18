@@ -12,6 +12,7 @@ import { ErrorState, SkeletonRows } from '../../shared/states';
 
 interface PriceBreakdown {
   lines: { label: string; cents: number }[];
+  vat_inclusive?: boolean;
   vat_cents: number;
   total_cents: number;
 }
@@ -32,6 +33,7 @@ interface QuoteRequest {
   fields: Record<string, string | null>;
   legacy_notes: string | null;
   estimate_cents: number | null;
+  vat_rate_bp: number;
   initial_pricing?: PriceBreakdown | null;
   has_original_pdf?: boolean;
   online_price?: { net_cents: number; vat_cents: number } | null;
@@ -79,15 +81,22 @@ export class QuotationRequests {
   protected readonly active = computed(() => this.rows().find(({ id }) => id === this.selected()) ?? null);
   protected readonly fields = computed(() => Object.entries(this.active()?.fields ?? {}).filter(([, value]) => value));
   protected readonly lines = signal<PriceLine[]>([]);
-  protected readonly vat = signal<number | null>(0);
   protected readonly validUntil = signal('');
   protected readonly terms = signal('');
   protected readonly dirty = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
-  protected readonly subtotal = computed(() => this.lines().reduce((total, line) => total + this.cents(line.amount), 0));
-  protected readonly total = computed(() => this.subtotal() + this.cents(this.vat()));
+  protected readonly total = computed(() => this.lines().reduce((total, line) => total + this.cents(line.amount), 0));
+  protected readonly vat = computed(() => {
+    const row = this.active();
+    if (!this.dirty() && row?.pricing) return row.pricing.vat_cents;
+
+    const gross = Math.max(0, this.total());
+    const rate = row?.vat_rate_bp ?? 0;
+    return gross - Math.round(gross * 10_000 / (10_000 + rate));
+  });
+  protected readonly subtotal = computed(() => this.total() - this.vat());
   protected readonly fieldClass = 'w-full rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm';
   protected readonly buttonClass = 'rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-45';
 
@@ -95,9 +104,8 @@ export class QuotationRequests {
     const pricing = row.pricing ?? row.initial_pricing;
     this.selected.set(row.id);
     this.lines.set(pricing ? this.toDraftLines(pricing) : [
-      { label: 'Freight', amount: (row.online_price?.net_cents ?? row.estimate_cents ?? 0) / 100 || null },
+      { label: 'Freight', amount: (row.estimate_cents ?? 0) / 100 || null },
     ]);
-    this.vat.set((pricing?.vat_cents ?? row.online_price?.vat_cents ?? 0) / 100);
     this.validUntil.set(row.pricing?.valid_until ?? '');
     this.terms.set(row.pricing?.terms ?? '');
     this.dirty.set(false);
@@ -138,7 +146,6 @@ export class QuotationRequests {
 
   protected useInitialEstimate(pricing: PriceBreakdown): void {
     this.lines.set(this.toDraftLines(pricing));
-    this.vat.set(pricing.vat_cents / 100);
     this.dirty.set(true);
   }
 
@@ -150,15 +157,15 @@ export class QuotationRequests {
   protected save(row: QuoteRequest): void {
     const lines = this.lines();
     if (this.busy()) return;
-    if (lines.some(({ label, amount }) => !label.trim() || amount === null || !Number.isFinite(amount)) || this.subtotal() <= 0) {
-      this.error.set('Enter a description and amount for each charge. The subtotal must be greater than zero.');
+    if (lines.some(({ label, amount }) => !label.trim() || amount === null || !Number.isFinite(amount)) || this.total() <= 0) {
+      this.error.set('Enter a description and amount for each charge. The charge total must be greater than zero.');
       return;
     }
     this.begin();
     this.api.put<QuoteRequest>(`${this.path}/${row.id}`, {
       revision: row.revision,
       lines: lines.map(({ label, amount }) => ({ label: label.trim(), cents: this.cents(amount) })),
-      vat_cents: this.cents(this.vat()),
+      vat_inclusive: true,
       valid_until: this.validUntil() || null,
       terms: this.terms().trim() || null,
     }).pipe(finalize(() => this.busy.set(false))).subscribe({
@@ -206,7 +213,21 @@ export class QuotationRequests {
   }
 
   private toDraftLines(pricing: PriceBreakdown): PriceLine[] {
-    return pricing.lines.map(({ label, cents }) => ({ label, amount: cents / 100 }));
+    const net = pricing.total_cents - pricing.vat_cents;
+    if (pricing.vat_inclusive || pricing.vat_cents === 0 || net <= 0) {
+      return pricing.lines.map(({ label, cents }) => ({ label, amount: cents / 100 }));
+    }
+
+    // Allocate VAT by cumulative net so every quoted cent is preserved when reopening an older price.
+    let netThroughLine = 0;
+    let grossThroughLine = 0;
+    return pricing.lines.map(({ label, cents }) => {
+      netThroughLine += cents;
+      const nextGross = Math.round(netThroughLine / net * pricing.total_cents);
+      const amount = (nextGross - grossThroughLine) / 100;
+      grossThroughLine = nextGross;
+      return { label, amount };
+    });
   }
 
   private cents(amount: number | null): number {

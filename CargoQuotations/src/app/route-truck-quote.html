@@ -1,0 +1,77 @@
+@if (options(); as rates) {
+  <form (submit)="calculate($event)">
+    <fieldset [disabled]="busy()">
+      <p class="muted">The quote uses the one-way road distance through your drop-offs in order.</p>
+      <ol class="route-stops">
+        @for (stop of stops(); track stop.id; let i = $index; let last = $last) {
+          <li class="route-stop" [class.route-stop-active]="active() === stop.id">
+            <div>
+              <strong>{{ label(i) }}</strong>
+              <small>{{ stop.point?.place || 'Choose a map point' }}</small>
+            </div>
+            <button type="button" class="button secondary" [attr.aria-pressed]="active() === stop.id"
+              [attr.aria-label]="'Pick ' + label(i).toLowerCase() + ' on map'" (click)="active.set(stop.id)">
+              {{ active() === stop.id ? 'Selecting' : 'Pick on map' }}
+            </button>
+            @if (i === 0 && stop.point?.place !== rates.origin.place && rates.origin.lat !== null && rates.origin.lng !== null) {
+              <button type="button" class="button subtle route-stop-actions" (click)="resetStart()">Use {{ rates.origin.place }}</button>
+            }
+            @if (i > 0 && stops().length > 2) {
+              <div class="route-stop-actions">
+                <button type="button" class="button subtle" [disabled]="i === 1"
+                  [attr.aria-label]="'Move drop-off ' + i + ' up'" (click)="moveDrop(i, -1)">Move up</button>
+                <button type="button" class="button subtle" [disabled]="last"
+                  [attr.aria-label]="'Move drop-off ' + i + ' down'" (click)="moveDrop(i, 1)">Move down</button>
+                <button type="button" class="button subtle" [attr.aria-label]="'Remove drop-off ' + i"
+                  (click)="removeDrop(stop.id)">Remove</button>
+              </div>
+            }
+          </li>
+        }
+      </ol>
+      <button type="button" class="button secondary" [disabled]="stops().length - 1 >= rates.max_drop_offs"
+        (click)="addDrop()">Add drop-off</button>
+      <app-trucking-route-map [pins]="pins()" [path]="route()?.path ?? []" [activeLabel]="activeLabel()"
+        [activeId]="active()" (picked)="pick($event)" />
+
+      <div class="truck-rate-heading">
+        <label for="route-truck-size">Truck size</label>
+        <button type="button" class="button subtle" (click)="openRateSettings(rateDialog)">Rate settings</button>
+      </div>
+      <select id="route-truck-size" (change)="selectTruck($any($event.target).value)">
+          <option value="" [selected]="!truck()">Choose a truck size</option>
+          @for (size of rates.truck_sizes; track size.id) {
+            <option [value]="size.id" [selected]="truckId() === size.id">
+              {{ size.name }}{{ size.cbm ? ' · ' + size.cbm + ' CBM' : '' }} · {{ money.format(size.quotation_per_km_cents / 100) }}/km
+            </option>
+          }
+      </select>
+      @if (!rates.truck_sizes.length) {
+        <p class="muted">No truck sizes have a per-kilometre rate yet.</p>
+        <button type="button" class="button subtle" (click)="load()">Refresh rates</button>
+      }
+      <ng-content />
+      @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+      <div class="form-actions">
+        <button type="submit" class="button primary" [disabled]="!truck() || busy()">
+          {{ busy() ? 'Measuring road distance…' : 'Calculate quotation' }}
+        </button>
+      </div>
+    </fieldset>
+  </form>
+} @else if (loadError()) {
+  <p class="error" role="alert">Could not load route quotation rates.</p>
+  <button type="button" class="button secondary" (click)="load()">Retry</button>
+} @else {
+  <p role="status" class="muted">Loading route quotation rates…</p>
+}
+
+<dialog #rateDialog class="card panel quotation-settings-dialog" aria-labelledby="inline-rate-settings-title">
+  <header class="settings-heading">
+    <h2 id="inline-rate-settings-title">Route quotation rates</h2>
+    <button type="button" class="button secondary" (click)="rateDialog.close()">Close</button>
+  </header>
+  @if (settingsOpened()) {
+    <app-quotation-rate-settings (ratesSaved)="refreshRates($event)" />
+  }
+</dialog>

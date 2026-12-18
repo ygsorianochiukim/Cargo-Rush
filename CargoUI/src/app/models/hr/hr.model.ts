@@ -42,6 +42,8 @@ export interface Employee extends Timestamped {
   contract_id: string | null;
   contract_effective_from: string | null;
   has_contract: boolean;
+  office_pay?: { amount_cents: number; effective_from: string } | null;
+  crew_pay?: { amount_cents: number; effective_from: string; pay_basis: PayBasis; pay_basis_label: string } | null;
 
   paid_per_unit_worked: boolean;
 

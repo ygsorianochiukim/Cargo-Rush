@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Hr\Models\Employee;
+use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Vehicle\Models\Vehicle;
@@ -116,6 +117,71 @@ it('keeps birthdays for company drivers and subcontractor helpers', function ():
 });
 
 describe('who goes on which run', function (): void {
+    it('pays separate office and crew rates to an employee with both positions', function (bool $officeFirst): void {
+        $office = Position::where('key', 'office-staff')->sole();
+        $crewPosition = Position::where('key', $officeFirst ? 'helper' : 'driver')->sole();
+        $person = $this->actingAs($this->admin)->postJson('/api/v1/employees', [
+            'first_name' => 'Alex', 'last_name' => 'Reyes', 'contact' => '0917 555 0199',
+            'position_id' => $officeFirst ? $office->id : $crewPosition->id,
+            'additional_position_ids' => [$officeFirst ? $crewPosition->id : $office->id],
+            'hired_on' => '2026-09-01', 'sss_enrolled' => true,
+            'office_pay' => ['amount_cents' => 3_000_000],
+            'crew_pay' => ['amount_cents' => 150_000, 'pay_basis' => 'per_trip'],
+            ...($officeFirst ? [] : ['licence_no' => 'N01-23-456789', 'licence_expiry' => '2029-08-31']),
+        ])->assertCreated()
+            ->assertJsonPath('data.office_pay.amount_cents', 3_000_000)
+            ->assertJsonPath('data.crew_pay.amount_cents', 150_000)
+            ->json('data');
+
+        if ($officeFirst) {
+            $driver = ($this->crew)('Other Driver');
+            ($this->haul)('2026-09-03', $driver['id'], [$person['driver_id']]);
+        } else {
+            ($this->haul)('2026-09-03', $person['driver_id']);
+        }
+
+        $officeRun = ($this->open)('office')->assertCreated()->json('data');
+        $crewRun = ($this->open)('crew')->assertCreated()->json('data');
+        $officeLine = collect($officeRun['lines'])->firstWhere('employee_id', $person['id']);
+        $crewLine = collect($crewRun['lines'])->firstWhere('employee_id', $person['id']);
+        expect($officeLine['basic_cents'])->toBe(1_500_000)
+            ->and($officeLine['position'])->toBe($office->name)
+            ->and($officeLine['crew'])->toBeFalse()
+            ->and($officeLine['trip_details'])->toBeEmpty()
+            ->and($crewLine['basic_cents'])->toBe(150_000)
+            ->and($crewLine['position'])->toBe($crewPosition->name)
+            ->and($crewLine['crew'])->toBeTrue()
+            ->and($crewLine['crew_role'])->toBe($officeFirst ? 'helper' : 'driver')
+            ->and($crewLine['trips'])->toBe(1)
+            ->and($officeLine['sss_enrolled'])->toBe($officeFirst)
+            ->and($crewLine['sss_enrolled'])->toBe(! $officeFirst);
+
+        $this->postJson("/api/v1/payroll/{$officeRun['id']}/approve")->assertOk();
+        $this->postJson("/api/v1/payroll/{$crewRun['id']}/approve")->assertOk();
+    })->with([true, false]);
+
+    it('fills the crew draft when an existing office employee receives a helper rate', function (): void {
+        $employee = ($this->office)();
+        $helper = Position::where('key', 'helper')->sole();
+        $profile = '/api/v1/employees/'.$employee['id'];
+        $driverId = $this->patchJson($profile, ['additional_position_ids' => [$helper->id]])
+            ->assertOk()->json('data.driver_id');
+        $driver = ($this->crew)('Other Driver');
+        ($this->haul)('2026-09-03', $driver['id'], [$driverId]);
+        $office = ($this->open)('office')->assertCreated()->json('data');
+        $crew = ($this->open)('crew')->assertCreated()->json('data');
+        expect(collect($crew['lines'])->firstWhere('employee_id', $employee['id'])['basic_cents'])->toBe(0);
+
+        $this->patchJson($profile, ['crew_pay' => [
+            'amount_cents' => 50_000, 'pay_basis' => 'per_trip', 'effective_from' => '2026-09-01',
+        ]])->assertOk()->assertJsonPath('data.office_pay.amount_cents', 3_000_000);
+
+        $officeRows = $this->getJson('/api/v1/payroll/'.$office['id'])->assertOk()->json('data.lines');
+        $crewRows = $this->getJson('/api/v1/payroll/'.$crew['id'])->assertOk()->json('data.lines');
+        expect($officeRows)->toBe($office['lines'])
+            ->and(collect($crewRows)->firstWhere('employee_id', $employee['id'])['basic_cents'])->toBe(50_000);
+    });
+
     it('includes active company crew when they have no rate or no trips', function (): void {
         $unrated = ($this->crew)('No Rate', rateCents: null);
         $helper = ($this->crew)('Crew Helper', role: 'helper', rateCents: null);

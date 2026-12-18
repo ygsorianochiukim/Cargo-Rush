@@ -4,7 +4,7 @@ import { RateCatalog } from '../../../../../shared/quotations/rates';
 import { Estimate } from '../../../../../shared/quotations/estimate';
 import { ApiService } from '../shared/api.service';
 
-export type QuoteSource = 'published' | 'distance';
+export type QuoteSource = 'published' | 'distance' | 'per-km';
 
 export interface PublishedPricingSettings {
   available: boolean;

@@ -89,6 +89,7 @@ use App\Domain\Pricing\Controllers\CustomerRateController;
 use App\Domain\Pricing\Controllers\PricingController;
 use App\Domain\Pricing\Controllers\PublishedPricingController;
 use App\Domain\Pricing\Controllers\QuotationResolutionController;
+use App\Domain\Pricing\Controllers\RouteQuotationController;
 use App\Domain\Printing\Controllers\PrintableController;
 use App\Domain\Supplier\Controllers\SupplierCategoryController;
 use App\Domain\Supplier\Controllers\SupplierController;
@@ -134,6 +135,15 @@ Route::prefix('v1')->group(function (): void {
         return response()->json([
             'data' => $apiKey !== '' && $mapId !== '' ? ['api_key' => $apiKey, 'map_id' => $mapId] : null,
         ]);
+    });
+
+    Route::prefix('quotations')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->group(function (): void {
+        Route::get('route-options', [RouteQuotationController::class, 'portalOptions'])
+            ->middleware('throttle:60,1,public-route-options');
+        Route::post('road-route', [RouteQuotationController::class, 'portalRoute'])
+            ->middleware('throttle:20,1,public-road-route');
+        Route::post('document.pdf', [RouteQuotationController::class, 'portalPdf'])
+            ->middleware('throttle:12,1,public-quotation-pdf');
     });
 
     Route::prefix('interview')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)
@@ -320,6 +330,8 @@ Route::prefix('v1')->group(function (): void {
 
         // The two endpoints that make the shell data-driven (section 7.2, 7.3).
         Route::get('me', MeController::class);
+        Route::get('quotations/settings', [RouteQuotationController::class, 'portalSettings'])->middleware('permission:pricing.manage');
+        Route::put('quotations/settings', [RouteQuotationController::class, 'savePortalSettings'])->middleware('permission:pricing.manage');
         Route::prefix('owners/me')->middleware('permission:partner.view')->group(function (): void {
             Route::get('statement', [OwnerPayablesController::class, 'myStatement']);
             Route::get('statement.pdf', [OwnerPayablesController::class, 'myStatementPdf']);
@@ -1238,6 +1250,9 @@ Route::prefix('v1')->group(function (): void {
             Route::post('quotation-requests/{id}/send', [WebsiteQuoteRequestController::class, 'send'])->whereUlid('id')->middleware('permission:pricing.manage');
             Route::get('quote-settings', [PricingController::class, 'quoteSettings'])->middleware('permission:pricing.manage');
             Route::put('quote-settings', [PricingController::class, 'saveQuoteSettings'])->middleware('permission:pricing.manage');
+            Route::get('route-quotation', [RouteQuotationController::class, 'options'])->middleware('permission:pricing.view,pricing.manage,trips.manage');
+            Route::put('route-quotation', [RouteQuotationController::class, 'saveRates'])->middleware('permission:pricing.manage');
+            Route::post('route-quotation/route', [RouteQuotationController::class, 'route'])->middleware('permission:pricing.view,pricing.manage,trips.manage');
             Route::get('diesel', [PricingController::class, 'diesel'])->middleware('permission:pricing.view');
             Route::post('diesel', [PricingController::class, 'storeDiesel'])->middleware('permission:pricing.manage');
 

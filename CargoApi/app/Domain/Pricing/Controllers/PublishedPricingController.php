@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Pricing\Controllers;
 
 use App\Domain\Pricing\Models\PublishedRateBook;
+use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -34,7 +35,7 @@ class PublishedPricingController extends ApiController
         $company = $tenant->company();
         abort_if($company === null, 403);
 
-        $data = $request->validate(['default_source' => ['required', 'string', Rule::in(['published', 'distance'])]]);
+        $data = $request->validate(['default_source' => ['required', 'string', Rule::in(['published', 'distance', 'per-km'])]]);
         $available = $this->available();
         if ($data['default_source'] === 'published' && ! $available) {
             throw ValidationException::withMessages(['default_source' => 'Load the Road2Go 2026 rate book before selecting it.']);
@@ -55,9 +56,15 @@ class PublishedPricingController extends ApiController
         $company = $tenant->company();
         abort_if($company === null, 403);
 
+        $default = $company->default_quote_source;
+        if ($default === null && TruckSize::query()->where('company_id', $company->id)->active()
+            ->whereNotNull('quotation_per_km_cents')->exists()) {
+            $default = 'per-km';
+        }
+
         return [
             'available' => $available,
-            'default_source' => $available ? ($company->default_quote_source ?? 'published') : 'distance',
+            'default_source' => $default === 'per-km' ? 'per-km' : ($available ? ($default ?? 'published') : 'distance'),
         ];
     }
 }
