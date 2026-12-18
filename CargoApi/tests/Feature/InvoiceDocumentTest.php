@@ -141,7 +141,7 @@ describe('the delivery invoice', function (): void {
             ->and($invoice->withholding_cents)->toBe(0);
         expect(view('pdf.billing-sheet', $sheet)->render())
             ->toContain('<td>'.$destination.'</td>', '<td class="store-type">'.$description.'</td>')
-            ->toContain('CargoRush Trucking Services', 'Billing Invoice - RDC - CDO', '<strong>TIN</strong> 008-123-456-000')
+            ->toContain('CargoRush Trucking Services', '<h1>BILLING INVOICE - RDC CDO</h1>', '<strong>TIN</strong> 008-123-456-000')
             ->toContain('<strong>Customer name</strong> Negros Fresh Mart', '<strong>TIN</strong> 004-987-654-000')
             ->toContain('<strong>Date</strong> '.Carbon::parse($section['rows']->sole()['billed_date'])->format('F j, Y'))
             ->toContain('<strong>Invoice number</strong> '.$invoice->billing_number, '<strong>Covered dates</strong>')

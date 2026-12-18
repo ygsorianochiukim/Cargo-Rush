@@ -37,6 +37,7 @@ class CompanyProfileRequest extends ApiFormRequest
 
             'billing_terms_days' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:365'],
 
+            'tin' => ['sometimes', 'nullable', 'string', 'max:20'],
             'vat_registered' => ['sometimes', 'boolean'],
             'vat_rate_bp' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:5000'],
             'withholding_rate_bp' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:5000'],
@@ -62,7 +63,7 @@ class CompanyProfileRequest extends ApiFormRequest
             'payroll_pay_dates', 'payroll_auto_drafts',
             'trucker_commission_bp',
             'billing_terms_days',
-            'vat_registered', 'vat_rate_bp', 'withholding_rate_bp', 'prices_include_vat',
+            'tin', 'vat_registered', 'vat_rate_bp', 'withholding_rate_bp', 'prices_include_vat',
         ]);
 
         foreach (['latitude', 'longitude'] as $key) {

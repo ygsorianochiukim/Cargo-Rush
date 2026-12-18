@@ -41,9 +41,18 @@ import { Field } from '../../shared/field';
           <fieldset [disabled]="busy()">
             <legend class="text-[13px] font-semibold">Tax and terms</legend>
             <p class="cr-meta mt-0.5">
-              Applied to invoices raised from here on. A document already issued froze the rates it
-              was raised under and is not touched.
+              Invoices keep the tax rates they were issued with.
             </p>
+
+            <div class="mt-3">
+              <app-field
+                label="TIN"
+                hint="Your company's tax identification number."
+                [error]="errorFor('tin')"
+              >
+                <input type="text" maxlength="20" formControlName="tin" [class]="inputClass" />
+              </app-field>
+            </div>
 
             <label class="mt-3 flex items-start gap-2 text-[14px]">
               <input
@@ -119,10 +128,7 @@ import { Field } from '../../shared/field';
         </form>
 
         @if (usingDefaults()) {
-          <p class="cr-meta mt-4">
-            Every figure here is the system default. Saving adopts them as your own, which only
-            matters if the defaults ever move.
-          </p>
+          <p class="cr-meta mt-4">All rates match the system defaults.</p>
         } @else {
           <p class="cr-meta mt-4">System default: {{ defaultSummary() }}.</p>
         }
@@ -142,7 +148,7 @@ import { Field } from '../../shared/field';
             [disabled]="busy() || !dirty()"
             (click)="save()"
           >
-            {{ busy() ? 'Saving…' : 'Save rates' }}
+            {{ busy() ? 'Saving…' : 'Save changes' }}
           </button>
 
           <button
@@ -184,21 +190,28 @@ export class RatesCard {
   protected readonly form = this.fb.nonNullable.group({
     commission: [12],
     terms: [30],
+    tin: [''],
     vatRegistered: [true],
     vat: [12],
     withholding: [2],
     pricesIncludeVat: [false],
   });
 
-  protected readonly dirty = computed(() => {
+  private readonly changes = computed((): Record<string, unknown> => {
     this.edits();
 
     const row = this.company();
+    if (row === null) return {};
 
-    if (row === null) return false;
+    const rates = this.ratePayload();
+    const changes = JSON.stringify(rates) === JSON.stringify(this.payloadFor(row.rates)) ? {} : rates;
+    const tin = this.form.controls.tin.value.trim() || null;
+    if (tin !== (row.tin ?? null)) changes['tin'] = tin;
 
-    return JSON.stringify(this.payload()) !== JSON.stringify(this.payloadFor(row.rates));
+    return changes;
   });
+
+  protected readonly dirty = computed(() => Object.keys(this.changes()).length > 0);
 
   protected readonly usingDefaults = computed(() => {
     const row = this.company();
@@ -235,7 +248,7 @@ export class RatesCard {
   }
 
   protected save(): void {
-    this.write(this.payload());
+    this.write(this.changes());
   }
 
   protected restore(): void {
@@ -272,7 +285,7 @@ export class RatesCard {
     });
   }
 
-  private payload(): Record<string, unknown> {
+  private ratePayload(): Record<string, unknown> {
     const value = this.form.getRawValue();
 
     return {
@@ -312,6 +325,7 @@ export class RatesCard {
       {
         commission: this.percent(rates.trucker_commission_bp),
         terms: rates.billing_terms_days,
+        tin: company.tin ?? '',
         vatRegistered: rates.vat_registered,
         vat: this.percent(rates.vat_rate_bp),
         withholding: this.percent(rates.withholding_rate_bp),

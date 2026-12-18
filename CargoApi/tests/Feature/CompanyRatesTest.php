@@ -95,6 +95,23 @@ describe('tax', function (): void {
             ]);
     });
 
+    it('saves and clears the company TIN used on invoices', function (): void {
+        $tin = '008-123-456-000';
+
+        ($this->setRates)(['tin' => $tin])->assertOk()->assertJsonPath('data.tin', $tin);
+        $this->getJson('/api/v1/company')->assertOk()->assertJsonPath('data.tin', $tin);
+
+        $invoiceId = ($this->raise)()->assertCreated()->json('data.id');
+        $this->getJson("/api/v1/billing/{$invoiceId}/document")
+            ->assertOk()
+            ->assertJsonPath('data.issuer.tin', $tin);
+
+        ($this->setRates)(['tin' => str_repeat('1', 21)])->assertJsonValidationErrors('tin');
+        ($this->setRates)(['vat_rate_bp' => null])->assertOk()->assertJsonPath('data.tin', $tin);
+        ($this->setRates)(['tin' => null])->assertOk()->assertJsonPath('data.tin', null);
+        $this->getJson('/api/v1/company')->assertOk()->assertJsonPath('data.tin', null);
+    });
+
     it('bills at the rate the office set', function (): void {
         ($this->setRates)(['vat_rate_bp' => 1000])->assertOk();
 
