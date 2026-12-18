@@ -58,7 +58,7 @@
             <p class="issuer-name">{{ $isCargoRush ? 'CargoRush Trucking Services' : $issuer?->name }}</p>
             <p>{{ $issuer?->address ?: '-' }}</p>
             <p><strong>TIN</strong> {{ $issuer?->tin ?: '-' }}</p>
-            <h1>{{ $isCargoRush ? 'Billing Invoice - RDC - CDO' : 'Billing Invoice' }}</h1>
+            <h1>{{ $isCargoRush ? 'BILLING INVOICE - RDC CDO' : 'Billing Invoice' }}</h1>
             @if ($first['pending'])
                 <p>Pending billing · For review</p>
             @endif
