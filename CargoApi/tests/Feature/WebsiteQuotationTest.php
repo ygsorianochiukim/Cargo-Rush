@@ -97,6 +97,10 @@ it('prices suitable trucks and emails the selected PDF once on retry', function 
         ->and($attachment->getFilename())->toBe($reference.'.pdf')
         ->and($attachment->getBody())->toStartWith('%PDF');
     expect(MarketingLead::where('reference', $reference)->sole()->notes)->toContain('Wing van', 'PHP 8,960.00');
+    $lead = MarketingLead::where('reference', $reference)->sole();
+    expect($lead->quote_details['fields']['Vehicle class'])->toContain('Wing van')
+        ->and($lead->quote_details['estimate_cents'])->toBe(896_000)
+        ->and($lead->quote_delivery['revision'])->toBe(0);
 });
 
 it('leaves estimates and routes outside coverage for review and rejects expired options', function (): void {

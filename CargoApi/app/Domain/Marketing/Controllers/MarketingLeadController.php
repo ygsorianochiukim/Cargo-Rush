@@ -8,6 +8,7 @@ use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Marketing\Services\MarketingFacebook;
 use App\Domain\Marketing\Services\MarketingLeadTracking;
+use App\Domain\Marketing\Services\WebsiteQuoteDocument;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -131,6 +132,10 @@ class MarketingLeadController extends ApiController
             'quote_reference' => ['required', 'string', 'max:100'],
             'utm_content' => ['nullable', 'string', 'max:100'],
             'website_form' => ['sometimes', 'in:quote,contact'],
+            'quote_details' => ['exclude_unless:website_form,quote', 'sometimes', 'array:fields,estimate_cents'],
+            'quote_details.fields' => ['required_with:quote_details', 'array:'.implode(',', WebsiteQuoteDocument::REQUEST_FIELDS)],
+            'quote_details.fields.*' => ['nullable', 'string', 'max:16000'],
+            'quote_details.estimate_cents' => ['nullable', 'integer', 'min:0', 'max:99999999999'],
             'contact_name' => ['nullable', 'string', 'max:120'],
             'email' => ['nullable', 'email:rfc', 'max:254'],
             'phone' => ['nullable', 'string', 'max:40'],
@@ -141,7 +146,7 @@ class MarketingLeadController extends ApiController
         return $tenant->use($company, function () use ($tenant, $tracking, $input): JsonResponse {
             abort_unless($tenant->company()?->isActive(), 404);
             $lead = $tracking->quote($input['quote_reference'], $input['utm_content'] ?? null,
-                Arr::only($input, ['website_form', 'contact_name', 'email', 'phone', 'notes']));
+                Arr::only($input, ['website_form', 'contact_name', 'email', 'phone', 'notes', 'quote_details']));
 
             return $this->payload(['id' => $lead->id, 'attributed' => $lead->marketing_draft_id !== null]);
         });

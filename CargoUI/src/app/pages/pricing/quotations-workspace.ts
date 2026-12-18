@@ -8,12 +8,13 @@ import { PublishedPricingService } from '../../services/pricing/published-pricin
 import { quotationsOrigin } from '../../services/shared/site-origins';
 import { ErrorState, SkeletonRows } from '../../shared/states';
 import { PublishedPricing } from './published-pricing';
+import { QuotationRequests } from './quotation-requests';
 import { QuotationResolutions } from './quotation-resolutions';
 import { QuotationsPage } from './quotations.page';
 
 @Component({
   selector: 'app-quotations-workspace',
-  imports: [ErrorState, PublishedPricing, QuotationResolutions, QuotationsPage, RouterLink, SkeletonRows],
+  imports: [ErrorState, PublishedPricing, QuotationRequests, QuotationResolutions, QuotationsPage, RouterLink, SkeletonRows],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let result = pricing();
@@ -23,9 +24,11 @@ import { QuotationsPage } from './quotations.page';
           <a routerLink="/quotations" [queryParams]="{ pricing: 'published' }"
             [attr.aria-current]="published() ? 'page' : null" [class]="tabClass">Published freight</a>
           <a routerLink="/quotations" [queryParams]="{ pricing: 'distance' }"
-            [attr.aria-current]="!published() && !resolutionView() ? 'page' : null" [class]="tabClass">Distance-based trip</a>
+            [attr.aria-current]="!requestView && !published() && !resolutionView() ? 'page' : null" [class]="tabClass">Distance-based trip</a>
         }
         @if (canViewPricing() || canManage()) {
+          <a routerLink="/quotations/requests" [attr.aria-current]="requestView ? 'page' : null"
+            [class]="tabClass">Request Quotation</a>
           <a routerLink="/quotations" [queryParams]="{ pricing: 'resolutions' }"
             [attr.aria-current]="resolutionView() ? 'page' : null" [class]="tabClass">Resolutions</a>
         }
@@ -48,13 +51,15 @@ import { QuotationsPage } from './quotations.page';
         </div>
       }
     }
-    @if (!resolutionView() && result === null && method() !== 'distance') {
+    @if (!requestView && !resolutionView() && result === null && method() !== 'distance') {
       <app-skeleton-rows [count]="3" />
     }
-    @if (!resolutionView() && result === false) {
+    @if (!requestView && !resolutionView() && result === false) {
       <app-error-state message="Could not load published freight pricing." (retry)="reload()" />
     }
-    @if (resolutionView()) {
+    @if (requestView) {
+      <app-quotation-requests [canManage]="canManage()" />
+    } @else if (resolutionView()) {
       <app-quotation-resolutions />
     } @else if (result && result.catalog && (ratesOnly() || published())) {
       <app-published-pricing [catalog]="result.catalog" [ratesOnly]="ratesOnly()" />
@@ -68,7 +73,9 @@ export class QuotationsWorkspace {
 
   private readonly service = inject(PublishedPricingService);
   private readonly identity = inject(IdentityService);
-  private readonly params = toSignal(inject(ActivatedRoute).queryParamMap);
+  private readonly route = inject(ActivatedRoute);
+  private readonly params = toSignal(this.route.queryParamMap);
+  protected readonly requestView = this.route.snapshot?.data?.['requestQuotations'] === true;
   private readonly version = signal(0);
   protected readonly canManage = computed(() => this.identity.can('pricing.manage'));
   protected readonly canViewPricing = computed(() => this.identity.can('pricing.view'));
@@ -83,7 +90,7 @@ export class QuotationsWorkspace {
   protected readonly published = computed(() => {
     const result = this.pricing();
     const method = this.method();
-    return !this.resolutionView() && !!result && !!result.catalog
+    return !this.requestView && !this.resolutionView() && !!result && !!result.catalog
       && (method === 'published' || (method !== 'distance' && result.default_source === 'published'));
   });
   protected readonly tabClass = 'rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue aria-[current=page]:border-cr-blue aria-[current=page]:bg-cr-tint';
