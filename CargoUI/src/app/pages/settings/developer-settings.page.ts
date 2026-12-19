@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
+import { isFreightMode } from '../../../../../shared/quotations/freight-rate-editor';
+import { freightCategory, MODES, SERVICES } from '../../../../../shared/quotations/rates';
 import { IdentityService } from '../../services/identity/identity.service';
 import { Card } from '../../shared/card';
 import { DiscordBotSettings } from '../../shared/discord-bot-settings';
@@ -11,6 +13,7 @@ import { InvoiceEmailSettings } from '../automation/invoice-email-settings';
 import { AssistantPage } from './assistant.page';
 import { BenefitsPage } from './benefits.page';
 import { CategoriesPage } from './categories.page';
+import { FreightRateSettings } from './freight-rate-settings';
 import { OfficeAgentSettings } from './office-agent-settings';
 import { PayrollDeductionSettings } from './payroll-deduction-settings';
 import { PrintablesPage } from './printables.page';
@@ -39,7 +42,7 @@ const categories: SettingsCategory[] = [
 @Component({
   selector: 'app-developer-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AccessPage, AssistantPage, BenefitsPage, Card, CategoriesPage, DiscordBotSettings, InvoiceEmailSettings,
+  imports: [AccessPage, AssistantPage, BenefitsPage, Card, CategoriesPage, DiscordBotSettings, FreightRateSettings, InvoiceEmailSettings,
     OfficeAgentSettings, PayrollDeductionSettings, PortalAccessPage, PrintablesPage, PublishedPricingSettingsCard,
     QuoteSettings, RouteQuotationSettings, RouterLink, SettingsCategoryNav, ZoningPage],
   templateUrl: './developer-settings.page.html',
@@ -51,6 +54,15 @@ export class DeveloperSettingsPage {
 
   protected readonly developer = computed(() => this.identity.me()?.permissions.includes('automation.manage') === true);
   protected readonly pricing = computed(() => this.identity.has('pricing.manage'));
+  protected readonly canViewRates = computed(() => this.identity.has('pricing.view'));
+  protected readonly freightCategories = MODES;
+  protected readonly freight = computed(() => freightCategory(this.params().get('freight')));
+  protected readonly companyFreightMode = computed(() => {
+    const mode = this.freight().id;
+    return isFreightMode(mode) ? mode : null;
+  });
+  protected readonly freightServices = computed(() => SERVICES.filter(({ mode }) => mode === this.freight().id));
+  protected readonly truckingOpened = signal(false);
   protected readonly marketing = computed(() => this.identity.me()?.portal_access?.marketing === true);
   protected readonly categories = computed(() => {
     const visible = {
@@ -72,6 +84,7 @@ export class DeveloperSettingsPage {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(() => {
       const selected = this.selected();
       if (selected) this.visited.update((visited) => new Set([...visited, selected.id]));
+      if (selected?.id === 'billing-and-pricing' && this.freight().id === 'truck') this.truckingOpened.set(true);
     });
   }
 

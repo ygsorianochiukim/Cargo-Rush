@@ -10,6 +10,7 @@ import { environment } from '../../../environments/environment';
 import { routes } from '../../app.routes';
 import { IdentityService } from '../../services/identity/identity.service';
 import { CashReport, MonthField, monthlyFields } from './cash-report';
+import { CashFlowBankAccount } from './cash-flow-bank-account';
 
 describe('Cash Flow menu', () => {
   const url = '/shareholder/cash-flow';
@@ -37,7 +38,7 @@ describe('Cash Flow menu', () => {
     })),
   };
 
-  async function setup(canManage: boolean, path = url, canLink = false) {
+  async function setup(canManage: boolean, path = url, canLink = false, account: CashFlowBankAccount | null = null) {
     HTMLElement.prototype.scrollTo ??= () => {};
     TestBed.configureTestingModule({
       providers: [
@@ -58,7 +59,7 @@ describe('Cash Flow menu', () => {
     const http = TestBed.inject(HttpTestingController);
     http
       .expectOne({ url: endpoint, method: 'GET' })
-      .flush({ data: { report, cash_flow_account: null, can_edit_cash_flow_account: canLink } });
+      .flush({ data: { report, cash_flow_account: account, can_edit_cash_flow_account: canLink } });
     harness.detectChanges();
     const page = harness.routeNativeElement!;
     const button = (label: string) =>
@@ -157,6 +158,58 @@ describe('Cash Flow menu', () => {
     harness.detectChanges();
     expect(page.textContent).toContain('No fund activity matches these filters.');
     http.expectNone(endpoint);
+  });
+
+  const opening: CashFlowBankAccount = {
+    id: null, name: null, provider: null, last_four: null, balance_recorded_at: null,
+    remaining_balance_cents: null, cash_on_hand_cents: 5_000, checking_balance_cents: 20_000,
+    savings_balance_cents: 100_000, fund_version: 2, company_fund_cents: 125_000,
+  };
+
+  it('keeps refunds unavailable to a viewer with a one-time balance edit grant', async () => {
+    const { button } = await setup(false, url, true, opening);
+    expect(button('Refund to Savings')).toBeUndefined();
+  });
+
+  it('previews the selected source, protects retries and shows the returned Savings balance', async () => {
+    const { harness, http, page, button } = await setup(true, url, false, opening);
+    const path = `${environment.apiUrl}/api/v1/shareholders/cash-flow-account/refunds`;
+    button('Refund to Savings')!.click();
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    const amount = page.querySelector<HTMLInputElement>('input[name="refund_amount"]')!;
+    amount.value = '75.25';
+    amount.dispatchEvent(new Event('input', { bubbles: true }));
+    harness.detectChanges();
+    expect(button('Confirm refund')?.disabled).toBe(true);
+    expect(page.textContent).toContain('exceeds the available');
+    const select = page.querySelector<HTMLSelectElement>('select[name="refund_source"]')!;
+    select.value = 'checking';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(page.textContent).toContain('Checking ₱124.75');
+    expect(page.textContent).toContain('Savings ₱1,075.25');
+    button('Confirm refund')!.click();
+    harness.detectChanges();
+    const request = http.expectOne({ url: path, method: 'POST' });
+    expect(request.request.body).toEqual({
+      source: 'checking', amount_cents: 7525, fund_version: 2, request_key: expect.any(String),
+    });
+    request.flush({}, { status: 503, statusText: 'Unavailable' });
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    button('Confirm refund')!.click();
+    const retry = http.expectOne({ url: path, method: 'POST' });
+    expect(retry.request.body).toEqual(request.request.body);
+    retry.flush({ data: { ...opening, checking_balance_cents: 12_475, savings_balance_cents: 107_525, fund_version: 3 } });
+    harness.detectChanges();
+    expect(button('Confirm refund')).toBeUndefined();
+    expect(page.textContent).toContain('Refund to Savings recorded');
+    expect(page.textContent).toContain('₱1,075.25');
+    expect(page.textContent).toContain('₱1,250.00');
   });
 
   it('records the cash and bank balances, locks them, and restores them after a fresh grant', async () => {

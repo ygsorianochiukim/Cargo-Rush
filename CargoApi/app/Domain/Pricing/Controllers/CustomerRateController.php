@@ -9,11 +9,18 @@ use App\Domain\Customer\Models\Customer;
 use App\Domain\Pricing\Models\CustomerRate;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Services\CustomerRateDrafts;
+use App\Domain\Pricing\Services\FreightDocuments;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\RateBook;
+use App\Domain\Tenancy\Support\Tenant;
+use Database\Seeders\CdiCustomerRateSeeder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 class CustomerRateController extends ApiController
 {
@@ -37,6 +44,8 @@ class CustomerRateController extends ApiController
 
         return $this->payload([
             'currency' => $rates->currency(),
+            'trip_origin' => $customer->tripOrigin(),
+            'can_edit_route_crew' => $canManage && $customer->isSafeexpress(),
             'uses_eisenlink_default' => $entries->isEmpty() && $customer->isEisenlink(),
             'uses_company_zones' => $entries->isEmpty() && $customer->isCdiCdo(),
             'fuel_preference' => $customer->rateFuelPreference(),
@@ -66,9 +75,35 @@ class CustomerRateController extends ApiController
         ]);
     }
 
+    public function downloadCdiSheet(Customer $customer, Tenant $tenant, FreightDocuments $documents): Response
+    {
+        abort_unless($customer->isCdiCdo(), 404);
+        $company = $tenant->company();
+        abort_if($company === null, 403);
+
+        return response($documents->cdiSheet($company, $customer), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="cargorush-cdi-trucking-rate-card.pdf"',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     public function copyBands(Customer $customer, CustomerRateDrafts $drafts): JsonResponse
     {
         return $this->payload($drafts->copyBandsToOtherCustomers($customer));
+    }
+
+    public function initializeCdiCard(Customer $customer, CdiCustomerRateSeeder $seeder): JsonResponse
+    {
+        abort_unless($customer->isCdiCdo(), 404);
+
+        try {
+            $result = $seeder->copyTo($customer, independent: true);
+        } catch (RuntimeException $error) {
+            throw ValidationException::withMessages(['rates' => $error->getMessage()]);
+        }
+
+        return $this->payload(['added' => $result['new']]);
     }
 
     public function publishDraft(Customer $customer, string $rate): JsonResponse
@@ -90,26 +125,60 @@ class CustomerRateController extends ApiController
 
     public function update(Request $request, Customer $customer, string $rate): JsonResponse
     {
-        $entry = $customer->rates()->findOrFail($rate);
-        if ($entry->zone_rate !== null && ($entry->isTransferredBand() || $entry->copied_from_rate_id !== null) && $request->has('crew_rates')) {
-            $crew = $request->validate([
-                'crew_rates' => ['required', 'array:driver_salary_cents,helper_salary_cents,allowance_cents'],
-                'crew_rates.driver_salary_cents' => ['nullable', 'integer', 'between:0,100000000'],
-                'crew_rates.helper_salary_cents' => ['nullable', 'integer', 'between:0,100000000'],
-                'crew_rates.allowance_cents' => ['nullable', 'integer', 'between:0,200000000'],
-            ])['crew_rates'];
+        $entry = DB::transaction(function () use ($request, $customer, $rate): CustomerRate {
+            $entry = $customer->rates()->lockForUpdate()->findOrFail($rate);
             $rules = $entry->zone_rate;
-            $rules['bracket'] = array_replace($rules['bracket'], $crew);
-            $entry->forceFill(['zone_rate' => $rules]);
-        }
-        $entry->update($this->validated($request));
+            $editableBand = $rules !== null && ($entry->isTransferredBand() || $entry->copied_from_rate_id !== null);
+            $editableRoute = $rules === null && $entry->route_fuel !== null && $customer->isSafeexpress();
+            if (($editableBand || $editableRoute) && $request->has('crew_rates')) {
+                $crew = $request->validate([
+                    'crew_rates' => ['required', 'array:driver_salary_cents,helper_salary_cents,allowance_cents'],
+                    'crew_rates.driver_salary_cents' => ['nullable', 'integer', 'between:0,100000000'],
+                    'crew_rates.helper_salary_cents' => ['nullable', 'integer', 'between:0,100000000'],
+                    'crew_rates.allowance_cents' => ['nullable', 'integer', 'between:0,200000000'],
+                ])['crew_rates'];
+                if ($editableRoute) {
+                    $route = $entry->route_fuel;
+                    $route['crew_rates'] = array_replace($route['crew_rates'] ?? [], array_map(
+                        fn ($amount): ?int => $amount === null ? null : (int) $amount, $crew,
+                    ));
+                    $entry->route_fuel = $route;
+                } else {
+                    $rules['bracket'] = array_replace($rules['bracket'], $crew);
+                }
+            }
+            if ($request->has('band_pricing')) {
+                abort_unless(isset($rules['company_band']), 422, 'Select an independent CDI band to edit these prices.');
+                $band = $request->validate([
+                    'band_pricing' => ['required', 'array:per_km_cents,per_kg_cents,minimum_cents,diesel_step_cents,diesel_baseline_cents'],
+                    'band_pricing.per_km_cents' => ['required', 'integer', 'between:0,100000000'],
+                    'band_pricing.per_kg_cents' => ['required', 'integer', 'between:0,100000000'],
+                    'band_pricing.minimum_cents' => ['required', 'integer', 'between:0,100000000'],
+                    'band_pricing.diesel_step_cents' => ['required', 'integer', 'between:0,100000000'],
+                    'band_pricing.diesel_baseline_cents' => ['required', 'integer', 'between:1,100000'],
+                ])['band_pricing'];
+                $rules['diesel_baseline_cents'] = (int) $band['diesel_baseline_cents'];
+                unset($band['diesel_baseline_cents']);
+                $rules['bracket'] = array_replace($rules['bracket'], array_map('intval', $band));
+            }
+            $entry->forceFill(['zone_rate' => $rules])->fill($this->validated($request))->saveOrFail();
+
+            return $entry;
+        });
 
         return $this->payload($this->row($entry, true));
     }
 
     public function destroy(Customer $customer, string $rate): JsonResponse
     {
-        $customer->rates()->findOrFail($rate)->delete();
+        DB::transaction(function () use ($customer, $rate): void {
+            Customer::query()->lockForUpdate()->findOrFail($customer->id);
+            $entry = $customer->rates()->lockForUpdate()->findOrFail($rate);
+            if ($customer->isCdiCdo() && isset($entry->zone_rate['company_band']) && $customer->rates()->bookable()->count() === 1) {
+                throw ValidationException::withMessages(['rates' => 'Keep at least one active CDI rate to retain its separate card.']);
+            }
+            $entry->delete();
+        });
 
         return $this->noContent();
     }
@@ -133,7 +202,7 @@ class CustomerRateController extends ApiController
             $row['is_draft'] = true;
         }
         if ($rate->route_fuel !== null) {
-            $row['route_fuel'] = array_intersect_key($rate->route_fuel, array_flip(['baseline_cents', 'round_trip_m', 'km_per_litre']));
+            $row['route_fuel'] = array_intersect_key($rate->route_fuel, array_flip(['baseline_cents', 'round_trip_m', 'km_per_litre', 'origin']));
         }
         if ($rate->zone_rate !== null) {
             $zone = new PricingZone($rate->zone_rate['band']);
@@ -147,6 +216,11 @@ class CustomerRateController extends ApiController
                 'truck_category_id' => $rate->zone_rate['truck_category_id'] ?? null,
                 'truck_size_id' => $rate->zone_rate['bracket']['truck_size_id'] ?? null,
             ];
+            if (isset($rate->zone_rate['company_band'])) {
+                $row['band_pricing'] = array_intersect_key($rate->zone_rate['bracket'], array_flip([
+                    'per_km_cents', 'per_kg_cents', 'minimum_cents', 'diesel_step_cents',
+                ])) + ['diesel_baseline_cents' => $rate->zone_rate['diesel_baseline_cents']];
+            }
         }
         if ($canSeeCrewRates) {
             $crewRates = $rate->cardCrewRates();

@@ -21,6 +21,7 @@ class NotificationResource extends ApiResource
             'at' => $this->iso($this->created_at),
             'tone' => $this->tone->value,
             'read' => $this->read,
+            'action_url' => $this->action_url,
 
             ...$this->stamps(),
         ];

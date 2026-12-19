@@ -232,6 +232,13 @@ class PricingService
         }
 
         $km = $this->kilometres($distanceM);
+        $companyBands = $zoned->filter(fn (CustomerRate $rate): bool => isset($rate->zone_rate['company_band']));
+        if ($companyBands->isNotEmpty()) {
+            $rate = $this->matchCompanyBandSnapshot($companyBands, $km, $truckCategoryId, $truckSizeId);
+
+            return [$rate, $rate === null ? "No customer rate covers {$km} km for the selected truck class and size." : null];
+        }
+
         $matches = [];
         foreach ($zoned as $rate) {
             [$zone, $bracket] = $this->customerRateLine($rate);
@@ -250,6 +257,48 @@ class PricingService
         return count($best) === 1
             ? [$best[0], null]
             : [null, 'Multiple customer rates match this trip. Choose the rate to apply.'];
+    }
+
+    /** @param Collection<int, CustomerRate> $rates */
+    private function matchCompanyBandSnapshot(Collection $rates, int $km, ?string $categoryId, ?string $sizeId): ?CustomerRate
+    {
+        $bands = $rates->groupBy('zone_rate.company_band.id');
+        $specific = $categoryId === null ? collect() : $bands->filter(
+            fn (Collection $band): bool => $band->first()->zone_rate['company_band']['truck_category_id'] === $categoryId,
+        );
+        $general = $bands->filter(fn (Collection $band): bool => $band->first()->zone_rate['company_band']['truck_category_id'] === null);
+        $eligible = $specific->isNotEmpty() ? $specific : $general;
+        if ($eligible->isEmpty()) {
+            $eligible = $bands->filter(fn (Collection $band): bool => $band->first()->zone_rate['company_band']['truck_category_key'] === 'dry-goods'
+                && ($categoryId === null || $band->contains(fn (CustomerRate $rate): bool => $rate->zone_rate['company_bracket']['truck_category_id'] === $categoryId)));
+        }
+
+        $selected = $eligible->sortBy(fn (Collection $band): array => [
+            $band->first()->zone_rate['company_band']['position'],
+            $band->first()->zone_rate['band']['min_km'],
+            $band->first()->zone_rate['band']['code'],
+        ])->first(fn (Collection $band): bool => (new PricingZone($band->first()->zone_rate['band']))->covers($km));
+        if ($selected === null) {
+            return null;
+        }
+
+        $brackets = $selected->map(function (CustomerRate $rate): PricingBracket {
+            [, $bracket] = $this->customerRateLine($rate);
+
+            return $bracket->forceFill($rate->zone_rate['company_bracket']);
+        });
+        $rateSizeId = $sizeId;
+        if ($rateSizeId === null && $brackets->contains(fn (PricingBracket $bracket): bool => $bracket->truck_size_id !== null)) {
+            $rateSizeId = TruckSize::query()->active()->where('cbm', $this->cardCbm())->orderBy('id')->value('id');
+        }
+        $bracket = $this->brackets->pick($brackets, $km, $categoryId, $rateSizeId);
+        if ($bracket === null && $categoryId === null && $sizeId !== null) {
+            $sizeRates = $brackets->filter(fn (PricingBracket $line): bool => $line->truck_size_id === $sizeId
+                && $line->appliesTo($km, $line->truck_category_id, $sizeId));
+            $bracket = $sizeRates->count() === 1 ? $sizeRates->first() : null;
+        }
+
+        return $bracket === null ? null : $selected->firstWhere('zone_rate.company_bracket.id', $bracket->id);
     }
 
     public function breakdownForCustomerRate(

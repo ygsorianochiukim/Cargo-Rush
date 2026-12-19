@@ -1,30 +1,64 @@
 @switch (state()) {
   @case ('ready') {
     @if (settings(); as current) {
-      <p class="muted">These rates apply to new route quotes for {{ current.origin.place }}.</p>
-      @if (current.truck_sizes.length) {
-        <form [formGroup]="rates" (ngSubmit)="save()">
-          <fieldset [disabled]="saving() || signing()">
-            <div class="fields settings-fields">
-              @for (size of current.truck_sizes; track size.id) {
-                <label>{{ size.name }}{{ size.cbm ? ' · ' + size.cbm + ' CBM' : '' }} (₱/km)
-                  <input type="number" [formControlName]="size.id" [attr.name]="size.id"
-                    min="0.01" max="999999.99" step="0.01" placeholder="No rate" />
+      <p class="muted">Choose how each vehicle type at {{ current.origin.place }} is priced.</p>
+      <form class="settings-rate-editor" [formGroup]="form" (ngSubmit)="save()">
+        <fieldset [disabled]="saving() || signing()">
+          <div class="settings-rate-toolbar">
+            <h3>Vehicle types</h3>
+            <button #addButton type="button" class="button secondary" (click)="addVehicle()">Add vehicle type</button>
+          </div>
+          @for (vehicle of newVehicles.controls; track vehicle; let index = $index) {
+            <fieldset class="settings-vehicle" [formGroup]="vehicle">
+              <legend>New vehicle type</legend>
+              <div class="settings-vehicle-fields">
+                <label>Vehicle type name
+                  <input #vehicleName formControlName="name" maxlength="60" required />
                 </label>
-              }
+                <label>Capacity (CBM)
+                  <input type="number" formControlName="cbm" min="1" max="200" step="1" required />
+                </label>
+              </div>
+              <ng-container *ngTemplateOutlet="pricingFields; context: { $implicit: vehicle.controls.pricing }" />
+              <button type="button" class="button subtle settings-remove" (click)="removeVehicle(index)">Remove new vehicle type</button>
+            </fieldset>
+          }
+          @if (current.truck_sizes.length) {
+            <div class="settings-rate-list">
+              <ul>
+                @for (size of current.truck_sizes; track size.id) {
+                  <li>
+                    <details class="settings-vehicle-pricing">
+                      <summary>
+                        <span class="settings-vehicle-label">
+                          <strong>{{ size.name }} @if (size.cbm) { <small>· {{ size.cbm }} CBM</small> }</strong>
+                          <span class="muted">{{ pricingSummary(size) }}</span>
+                        </span>
+                        <span class="settings-edit-pricing">Edit pricing</span>
+                      </summary>
+                      <ng-container *ngTemplateOutlet="pricingFields; context: { $implicit: rates.controls[size.id] }" />
+                    </details>
+                  </li>
+                }
+              </ul>
             </div>
-            <p class="muted">Leave a rate blank to hide that truck size from route quotes.</p>
-            <div class="form-actions">
-              <button type="submit" class="button primary" [disabled]="rates.pristine || saving()">
+          } @else if (!newVehicles.length) {
+            <p class="muted settings-rate-empty">Add a vehicle type to set its pricing.</p>
+          }
+          <div class="settings-rate-footer">
+            @if (saved()) { <p role="status" class="settings-saved">Route quotation rates saved.</p> }
+            @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+            <div class="settings-rate-actions">
+              <button type="submit" class="button primary" [disabled]="saving() || (rates.pristine && !newVehicles.length)">
                 {{ saving() ? 'Saving…' : 'Save rates' }}
               </button>
-              <button type="button" class="button subtle" (click)="signOut()">Sign out of Cargo Rush</button>
+              <button type="button" class="button subtle" (click)="signOut()">Sign out</button>
             </div>
-          </fieldset>
-        </form>
-      } @else {
-        <p class="muted">Add an active truck size in Cargo Rush Fleet &amp; operations.</p>
-        <button type="button" class="button subtle" [disabled]="signing()" (click)="signOut()">Sign out of Cargo Rush</button>
+          </div>
+        </fieldset>
+      </form>
+      @if (current.trucking_charges; as charges) {
+        <app-trucking-charge-settings [groups]="charges" (accessError)="requireAccess($event)" />
       }
     }
   }
@@ -62,5 +96,35 @@
     <p class="muted" role="status">Loading route quotation settings…</p>
   }
 }
-@if (saved()) { <p role="status" class="settings-saved">Route quotation rates saved.</p> }
-@if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+@if (state() !== 'ready' && error()) { <p role="alert" class="error">{{ error() }}</p> }
+
+<ng-template #pricingFields let-pricing>
+  <div class="settings-pricing-fields" [formGroup]="pricing">
+    <label class="settings-pricing-mode">Price by
+      <select formControlName="mode">
+        <option value="distance">Distance (km)</option>
+        <option value="weight">Cargo weight (kg)</option>
+        <option value="combined">Cargo weight and distance</option>
+        <option value="hidden">Hide from quotes</option>
+      </select>
+    </label>
+    @let mode = pricing.controls.mode.value;
+    @if (pricesByWeight(mode)) {
+      <div class="settings-amount-fields">
+        <label>Included weight (kg)<input type="number" formControlName="includedKg" min="0.001" max="100000" step="0.001" /></label>
+        <label>Flat price for included weight (₱)<input type="number" formControlName="weightBase" min="0" max="999999.99" step="0.01" /></label>
+        <label>Price per extra kg (₱)<input type="number" formControlName="excessKgRate" min="0" max="999999.99" step="0.01" /></label>
+      </div>
+    }
+    @if (pricesByDistance(mode)) {
+      <div class="settings-amount-fields">
+        <label>Included distance (km)<input type="number" formControlName="includedKm" min="0.001" max="40000" step="0.001" [placeholder]="mode === 'distance' ? 'Optional' : ''" /></label>
+        <label>Flat price for included distance (₱)<input type="number" formControlName="distanceBase" min="0" max="999999.99" step="0.01" [placeholder]="mode === 'distance' ? 'Optional' : ''" /></label>
+        <label>{{ mode === 'combined' || pricing.controls.includedKm.value != null ? 'Price per extra km (₱)' : 'Price per km (₱)' }}<input type="number" formControlName="rate" min="0.01" max="999999.99" step="0.01" /></label>
+      </div>
+      @if (mode === 'distance') {
+        <p class="muted">Leave the included distance and its price blank to charge per kilometer from the start.</p>
+      }
+    }
+  </div>
+</ng-template>

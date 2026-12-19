@@ -1,21 +1,38 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
-import { map, Observable, switchMap, throwError } from 'rxjs';
+import { inject, Injectable, InjectionToken, signal } from '@angular/core';
+import { map, Observable, switchMap, tap, throwError } from 'rxjs';
+import { NewRouteVehicle, RouteRateChange } from '../../../shared/quotations/route-rate-settings';
 import { portalApiOrigin } from './portal-api-origin';
-import { RouteOptions, TruckRate } from './route-pricing';
+import { RouteOptions } from './route-pricing';
 
-export interface TruckRateChange {
+export const TRUCKING_CHARGE_REVISION = new InjectionToken('Trucking charge revision', {
+  providedIn: 'root', factory: () => signal(0),
+});
+
+export interface TruckingChargeField {
   id: string;
-  quotation_per_km_cents: number | null;
+  truck_id?: string;
+  key?: string;
+  label: string;
+  unit: 'money' | 'percent' | 'count';
+  value: number | null;
+  sample?: number;
 }
 
-export interface QuotationSettings extends Omit<RouteOptions, 'truck_sizes'> {
-  truck_sizes: (Omit<TruckRate, 'quotation_per_km_cents'> & TruckRateChange)[];
+export interface TruckingChargeGroup {
+  title: string;
+  terms: { label: string; notation: string; truck_id?: string; cbm?: number | null }[];
+  fields: TruckingChargeField[];
+}
+
+export interface QuotationSettings extends RouteOptions {
+  trucking_charges?: TruckingChargeGroup[];
 }
 
 @Injectable({ providedIn: 'root' })
 export class QuotationSettingsApi {
+  private readonly chargeRevision = inject(TRUCKING_CHARGE_REVISION);
   private readonly http = inject(HttpClient);
   private readonly document = inject(DOCUMENT);
   private readonly origin = portalApiOrigin(this.document);
@@ -26,10 +43,17 @@ export class QuotationSettingsApi {
     return this.http.get<{ data: QuotationSettings }>(this.settingsUrl, this.credentials).pipe(map(({ data }) => data));
   }
 
-  save(rates: TruckRateChange[]): Observable<QuotationSettings> {
+  save(rates: RouteRateChange[], newVehicles: NewRouteVehicle[] = []): Observable<QuotationSettings> {
+    const body = { rates, ...(newVehicles.length ? { new_truck_sizes: newVehicles } : {}) };
     return this.withCsrf((options) =>
-      this.http.put<{ data: QuotationSettings }>(this.settingsUrl, { rates }, options),
+      this.http.put<{ data: QuotationSettings }>(this.settingsUrl, body, options),
     ).pipe(map(({ data }) => data));
+  }
+
+  saveTruckingCharges(values: Record<string, number | null>): Observable<TruckingChargeGroup[]> {
+    return this.withCsrf((options) =>
+      this.http.put<{ data: TruckingChargeGroup[] }>(`${this.settingsUrl}/trucking-charges`, { values }, options),
+    ).pipe(map(({ data }) => data), tap(() => this.chargeRevision.update(value => value + 1)));
   }
 
   signIn(email: string, password: string): Observable<QuotationSettings> {

@@ -336,8 +336,8 @@ export const routes: Routes = [
       {
         path: 'pricing',
         title: 'Rate Card · Cargo Rush',
-        data: { title: 'Rate Card' },
-        loadComponent: () => import('./pages/pricing/pricing.page').then((m) => m.PricingPage),
+        data: { title: 'Rate Card', rateCardHome: true },
+        loadComponent: () => import('./pages/pricing/customer-pricing.page').then((m) => m.CustomerPricingPage),
       },
       {
         path: 'customer-pricing',

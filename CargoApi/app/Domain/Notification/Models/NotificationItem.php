@@ -18,7 +18,7 @@ class NotificationItem extends Model
     /** @use HasFactory<NotificationItemFactory> */
     use BelongsToCompany, HasFactory, HasUlids;
 
-    protected $fillable = ['user_id', 'icon', 'title', 'detail', 'tone', 'read'];
+    protected $fillable = ['user_id', 'icon', 'title', 'detail', 'tone', 'read', 'event_key', 'action_url'];
 
     protected function casts(): array
     {

@@ -86,6 +86,7 @@ use App\Domain\Payroll\Controllers\PayrollDeductionSettingsController;
 use App\Domain\Payroll\Controllers\PayrollDiscordAlertController;
 use App\Domain\Payroll\Controllers\StoreCreditController;
 use App\Domain\Pricing\Controllers\CustomerRateController;
+use App\Domain\Pricing\Controllers\FreightRateCardController;
 use App\Domain\Pricing\Controllers\PricingController;
 use App\Domain\Pricing\Controllers\PublishedPricingController;
 use App\Domain\Pricing\Controllers\QuotationResolutionController;
@@ -140,6 +141,10 @@ Route::prefix('v1')->group(function (): void {
     Route::prefix('quotations')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->group(function (): void {
         Route::get('route-options', [RouteQuotationController::class, 'portalOptions'])
             ->middleware('throttle:60,1,public-route-options');
+        Route::get('trucking-rate-card.pdf', [RouteQuotationController::class, 'portalRateCard'])
+            ->middleware('throttle:12,1,public-trucking-rate-card');
+        Route::get('trucking-charges', [RouteQuotationController::class, 'portalTruckingCharges'])
+            ->middleware('throttle:60,1,public-trucking-charges');
         Route::post('road-route', [RouteQuotationController::class, 'portalRoute'])
             ->middleware('throttle:20,1,public-road-route');
         Route::post('document.pdf', [RouteQuotationController::class, 'portalPdf'])
@@ -167,6 +172,8 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('throttle:60,1,website-quotation-zone');
         Route::post('quotation-catalog', [WebsiteQuotationController::class, 'catalog'])
             ->middleware('throttle:120,1,website-quotation-catalog');
+        Route::post('quotation-charges', [WebsiteQuotationController::class, 'charges'])
+            ->middleware('throttle:120,1,website-quotation-charges');
         Route::post('quotation-estimate', [WebsiteQuotationController::class, 'estimate'])
             ->middleware('throttle:60,1,website-quotation-estimate');
         Route::post('quotation-options', [WebsiteQuotationController::class, 'options'])
@@ -332,6 +339,7 @@ Route::prefix('v1')->group(function (): void {
         Route::get('me', MeController::class);
         Route::get('quotations/settings', [RouteQuotationController::class, 'portalSettings'])->middleware('permission:pricing.manage');
         Route::put('quotations/settings', [RouteQuotationController::class, 'savePortalSettings'])->middleware('permission:pricing.manage');
+        Route::put('quotations/settings/trucking-charges', [RouteQuotationController::class, 'saveTruckingCharges'])->middleware('permission:pricing.manage');
         Route::prefix('owners/me')->middleware('permission:partner.view')->group(function (): void {
             Route::get('statement', [OwnerPayablesController::class, 'myStatement']);
             Route::get('statement.pdf', [OwnerPayablesController::class, 'myStatementPdf']);
@@ -402,6 +410,8 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::get('shareholders/cash-flow/history', CashFlowHistoryController::class)
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
+        Route::post('shareholders/cash-flow-account/refunds', [CashFlowBankAccountController::class, 'refund'])
+            ->middleware(['permission:'.Permission::SHAREHOLDERS_ACCESS, 'permission:company.manage']);
         Route::put('shareholders/cash-report', [ShareholderCashReportController::class, 'update'])
             ->middleware(['permission:'.Permission::SHAREHOLDERS_ACCESS, 'permission:company.manage']);
         Route::middleware('permission:'.Permission::CASH_FLOW_ACCOUNT_LINK)->group(function (): void {
@@ -1222,14 +1232,18 @@ Route::prefix('v1')->group(function (): void {
         // Declared before the resource so `pricing/zones/quote` and
         // `pricing/zones/diesel` are never read as a zone id.
         Route::prefix('pricing')->group(function (): void {
+            Route::get('trucking-charges', [RouteQuotationController::class, 'truckingCharges'])
+                ->middleware('permission:pricing.view,pricing.manage,trips.manage');
             Route::get('customers', [CustomerRateController::class, 'customers'])->middleware('permission:pricing.view');
             Route::put('customers/{customer}/fuel-preference', [CustomerRateController::class, 'saveFuelPreference'])
                 ->middleware('permission:pricing.manage');
             Route::prefix('customers/{customer}/rates')->group(function (): void {
                 Route::get('/', [CustomerRateController::class, 'index'])->middleware('permission:pricing.view,pricing.manage,trips.manage');
+                Route::get('rate-card.pdf', [CustomerRateController::class, 'downloadCdiSheet'])->middleware('permission:pricing.view,pricing.manage');
                 Route::middleware('permission:pricing.manage')->group(function (): void {
                     Route::post('/', [CustomerRateController::class, 'store']);
                     Route::post('copy-bands', [CustomerRateController::class, 'copyBands']);
+                    Route::post('initialize-cdi-card', [CustomerRateController::class, 'initializeCdiCard']);
                     Route::post('{rate}/publish', [CustomerRateController::class, 'publishDraft']);
                     Route::put('{rate}', [CustomerRateController::class, 'update']);
                     Route::delete('{rate}', [CustomerRateController::class, 'destroy']);
@@ -1242,6 +1256,13 @@ Route::prefix('v1')->group(function (): void {
             Route::get('published', [PublishedPricingController::class, 'show'])->middleware('permission:pricing.view,pricing.manage,trips.manage');
             Route::get('published/settings', [PublishedPricingController::class, 'settings'])->middleware('permission:pricing.manage');
             Route::put('published/settings', [PublishedPricingController::class, 'saveSettings'])->middleware('permission:pricing.manage');
+            Route::prefix('freight-cards/{mode}')->whereIn('mode', ['air', 'land', 'sea'])->middleware('permission:pricing.manage')->group(function (): void {
+                Route::get('/', [FreightRateCardController::class, 'index']);
+                Route::post('rates', [FreightRateCardController::class, 'store']);
+                Route::put('rates/{id}', [FreightRateCardController::class, 'update'])->whereUlid('id');
+                Route::get('rate-card.pdf', [FreightRateCardController::class, 'sheet']);
+                Route::post('rates/{id}/quote.pdf', [FreightRateCardController::class, 'quote'])->whereUlid('id');
+            });
             Route::get('quotation-resolutions', [QuotationResolutionController::class, 'index'])->middleware('permission:pricing.view,pricing.manage');
             Route::post('quotation-resolutions', [QuotationResolutionController::class, 'store'])->middleware('permission:pricing.manage');
             Route::get('quotation-requests', [WebsiteQuoteRequestController::class, 'index'])->middleware('permission:pricing.view,pricing.manage');
@@ -1375,6 +1396,7 @@ Route::prefix('v1')->group(function (): void {
         // `totals` and `aging` before the resource, so neither is read as an
         // invoice id.
         Route::middleware('permission:billing.view')->group(function (): void {
+            Route::get('billing/awaiting-delivery', [BillingController::class, 'awaitingDelivery']);
             Route::get('billing/email-history', [InvoiceEmailController::class, 'index']);
             Route::get('billing/fuel-reviews', [BillingFuelController::class, 'index']);
             Route::get('billing/fuel-reviews/{review}/changes', [BillingFuelController::class, 'changes'])->whereUlid('review');

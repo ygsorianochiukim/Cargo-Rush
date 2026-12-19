@@ -35,18 +35,24 @@ class CdiCustomerRateSeeder extends Seeder
     }
 
     /** @return array{bands: int, rates: int, new: int, existing: int} */
-    public function copyTo(Customer $customer, bool $dryRun = false): array
+    public function copyTo(Customer $customer, bool $dryRun = false, bool $independent = false): array
     {
         if ($this->tenant->id() !== $customer->company_id) {
             throw new RuntimeException('The customer must belong to the selected company.');
         }
 
-        return DB::transaction(function () use ($customer, $dryRun): array {
+        return DB::transaction(function () use ($customer, $dryRun, $independent): array {
             $target = Customer::query()->lockForUpdate()->findOrFail($customer->id);
+            if ($independent && (! $target->isCdiCdo() || $target->rates()->bookable()->exists())) {
+                throw new RuntimeException('Only CDI CDO without active customer rates can copy the company rate card.');
+            }
+            if (! $independent && $target->rates()->whereNotNull('zone_rate->company_band')->exists()) {
+                throw new RuntimeException('This customer already has a separate rate card. Edit its rates directly.');
+            }
             $categories = TruckCategory::withTrashed()->pluck('name', 'id');
             $sizes = TruckSize::withTrashed()->pluck('name', 'id');
             $bands = PricingZone::query()->active()->inBandOrder()
-                ->whereHas('brackets')->with('brackets')->lockForUpdate()->get();
+                ->whereHas('brackets')->with(['brackets', 'truckCategory:id,key'])->lockForUpdate()->get();
             if ($bands->isEmpty()) {
                 throw new RuntimeException('There are no active pricing bands with rates in this company.');
             }
@@ -69,18 +75,26 @@ class CdiCustomerRateSeeder extends Seeder
                     $bandLabel = "{$band->code} · {$band->band()}";
                     $label = implode(' · ', array_filter([$bandLabel, $bracket->label, $truckClass, $truckSize]));
                     $rate->forceFill([
-                        'source_bracket_id' => $bracket->id,
+                        'source_bracket_id' => $independent ? null : $bracket->id,
                         'label' => Str::limit($label, 160, '…'),
                         'amount_cents' => $bracket->base_cents,
-                        'notes' => $this->notes($band, $bracket),
+                        'notes' => $independent ? null : $this->notes($band, $bracket),
                         'zone_rate' => [
                             'band' => $band->only(['code', 'name', 'min_km', 'max_km']),
                             'diesel_baseline_cents' => $this->fuel->baselineFor($band),
                             'bracket' => $bracket->only([
                                 'min_km', 'max_km', 'per_km_cents', 'per_kg_cents', 'minimum_cents',
                                 'diesel_step_cents', 'diesel_rate_formula', 'truck_size_id',
-                            ]),
+                            ]) + ($independent ? $bracket->only(['driver_salary_cents', 'helper_salary_cents', 'allowance_cents']) : []),
                             'truck_category_id' => $categoryId,
+                            ...($independent ? [
+                                'transferred' => true,
+                                'company_band' => [
+                                    ...$band->only(['id', 'position', 'truck_category_id']),
+                                    'truck_category_key' => $band->truckCategory?->key,
+                                ],
+                                'company_bracket' => $bracket->only(['id', 'position', 'truck_category_id']),
+                            ] : []),
                         ],
                     ])->saveOrFail();
                 }

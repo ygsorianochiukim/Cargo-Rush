@@ -2,7 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { Estimate, SavedQuote } from '../../../shared/quotations/estimate';
+import { Estimate, quotationTruck, SavedQuote } from '../../../shared/quotations/estimate';
 import { portalApiOrigin } from './portal-api-origin';
 
 @Component({
@@ -19,6 +19,7 @@ import { portalApiOrigin } from './portal-api-origin';
 export class QuotationPdfButton {
   readonly estimate = input.required<Estimate>();
   readonly saved = input<SavedQuote | null>(null);
+  readonly provisionalRates = input(false);
 
   private readonly http = inject(HttpClient);
   private readonly document = inject(DOCUMENT);
@@ -31,6 +32,7 @@ export class QuotationPdfButton {
     const estimate = this.estimate();
     const saved = this.saved();
     const details = estimate.details;
+    const routePricing = estimate.routePricing;
     this.busy.set(true);
     this.error.set('');
 
@@ -45,6 +47,9 @@ export class QuotationPdfButton {
         service: estimate.service,
         route: estimate.route,
         shipment: estimate.shipment,
+        truck_name: quotationTruck(estimate),
+        truck_size_id: estimate.truckSizeId,
+        provisional_rates: this.provisionalRates(),
         cargo: details?.cargo,
         pickup: details?.pickupAddress,
         delivery: details?.deliveryAddress,
@@ -58,6 +63,11 @@ export class QuotationPdfButton {
         notes: estimate.notes,
         dropoffs: estimate.routeStops,
         route_metres: estimate.routeMetres,
+        route_leg_metres: estimate.routeLegMetres,
+        route_source: estimate.routeSource,
+        route_pricing: routePricing && routePricing.basis !== 'weight' ? {
+          basis: routePricing.basis, per_km_cents: routePricing.perKmCents, included_metres: routePricing.includedMetres,
+        } : routePricing,
         route_pins: estimate.routePins,
       }, { responseType: 'blob', observe: 'response' }));
       if (!response.body || response.body.type !== 'application/pdf') throw new Error('Missing PDF response');

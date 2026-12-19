@@ -6,13 +6,9 @@ namespace App\Domain\Assistant\Services;
 
 use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Automation\Models\AutomationRun;
-use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\Payment;
-use App\Domain\Billing\Support\BillingCutoff;
+use App\Domain\Billing\Services\BillingCutoffReminders;
 use App\Domain\Finance\Models\DiscordExpenseReceipt;
-use App\Domain\Shared\Enums\InvoiceDirection;
-use App\Domain\Shared\Enums\StatusValue;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Carbon;
@@ -20,6 +16,8 @@ use Illuminate\Support\Facades\DB;
 
 class DiscordFinanceActivity
 {
+    public function __construct(private readonly BillingCutoffReminders $reminders) {}
+
     /** @param array<string, mixed> $input */
     public function page(AssistantSetting $settings, array $input): array
     {
@@ -32,7 +30,7 @@ class DiscordFinanceActivity
             return ['events' => [], 'next' => null];
         }
         if ($kind === 'cutoff-reminders') {
-            return ['events' => $this->cutoffReminders($input['day']), 'next' => null];
+            return ['events' => $this->reminders->forDay($input['day']), 'next' => null];
         }
 
         [$query, $id, $date] = match ($kind) {
@@ -75,74 +73,6 @@ class DiscordFinanceActivity
             })->values(),
             'next' => $rows->count() > 100 ? (string) $page->last()->id : null,
         ];
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function cutoffReminders(string $day): array
-    {
-        $date = CarbonImmutable::parse($day, 'Asia/Manila');
-        $events = [];
-
-        // The billing window and payment target fall within two cutoffs of the delivery cutoff.
-        for ($i = 0; $i < 3; $i++) {
-            $cutoff = BillingCutoff::forDate($date);
-            $date = CarbonImmutable::parse($cutoff['start'], 'Asia/Manila')->subDay();
-            $kind = match (true) {
-                $day >= $cutoff['billing_from'] && $day <= $cutoff['billing_to'] => 'billing',
-                $day === $cutoff['payment_target'] => 'payment',
-                default => null,
-            };
-            if ($kind === null) {
-                continue;
-            }
-
-            $start = CarbonImmutable::parse($cutoff['start'], 'Asia/Manila')->utc();
-            $end = CarbonImmutable::parse($cutoff['end'], 'Asia/Manila')->addDay()->utc();
-            $summary = $this->cutoffBalance($start, $end, $kind === 'payment');
-            if ($summary['invoice_count'] > 0) {
-                $events[] = ['id' => $kind.':'.$cutoff['start'], 'kind' => $kind, ...$cutoff, ...$summary];
-            }
-        }
-
-        return $events;
-    }
-
-    /** @return array{invoice_count: int, balances: list<array{currency: string, balance_cents: int}>} */
-    private function cutoffBalance(CarbonImmutable $start, CarbonImmutable $end, bool $billed): array
-    {
-        $invoices = Invoice::query()
-            ->select(['id', 'amount_cents', 'withholding_cents', 'currency'])
-            ->withSum('allocations', 'amount_cents')
-            ->where('direction', InvoiceDirection::Receivable->value)
-            ->whereIn('status', [StatusValue::Pending->value, StatusValue::Partial->value, StatusValue::Overdue->value])
-            ->whereNull('billed_at', not: $billed)
-            ->whereHas('trip', fn ($trip) => $trip->where(
-                fn ($dates) => $dates->whereHas('deliveryLog', fn ($log) => $log
-                    ->where('delivered_at', '>=', $start)->where('delivered_at', '<', $end))
-                    ->orWhere(fn ($scheduled) => $scheduled
-                        ->whereDoesntHave('deliveryLog', fn ($log) => $log->whereNotNull('delivered_at'))
-                        ->where('scheduled_at', '>=', $start)->where('scheduled_at', '<', $end)),
-            ))
-            ->lazyById();
-
-        $count = 0;
-        $totals = [];
-        foreach ($invoices as $invoice) {
-            $balance = $invoice->balanceCents();
-            if ($billed && $balance <= 0) {
-                continue;
-            }
-            $count++;
-            $totals[$invoice->currency] = ($totals[$invoice->currency] ?? 0) + $balance;
-        }
-        ksort($totals);
-
-        $balances = [];
-        foreach ($totals as $currency => $balance) {
-            $balances[] = ['currency' => $currency, 'balance_cents' => $balance];
-        }
-
-        return ['invoice_count' => $count, 'balances' => $balances];
     }
 
     private function runs(bool $alerts): array

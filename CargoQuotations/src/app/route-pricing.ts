@@ -3,21 +3,22 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
 import { firstValueFrom } from 'rxjs';
-import { Estimate, money, QuoteDetails } from '../../../shared/quotations/estimate';
+import { Estimate, QuoteDetails, RoutePricingRecord } from '../../../shared/quotations/estimate';
 import {
-  drivingRoadRoute, MeasuredRoadRoute, routeFareCents, RoutePoint,
+  drivingRoadRoute, MeasuredRoadRoute, RoutePoint,
 } from '../../../shared/quotations/road-route';
+import { calculateRouteCharges } from '../../../shared/quotations/route-charges';
+import { pricesByWeight, routePricingMode, RouteRateSettings } from '../../../shared/quotations/route-rate-settings';
 import { portalApiOrigin } from './portal-api-origin';
 
 export interface NamedRoutePoint extends RoutePoint {
   place: string;
 }
 
-export interface TruckRate {
+export interface TruckRate extends RouteRateSettings {
   id: string;
   name: string;
   cbm: number | null;
-  quotation_per_km_cents: number;
 }
 
 export interface RouteOptions {
@@ -106,27 +107,36 @@ export class RoutePricing {
 }
 
 export function routeEstimate(
-  rate: TruckRate, route: MeasuredRoadRoute, points: NamedRoutePoint[], customer: string, details: QuoteDetails,
-): Estimate {
+  rate: TruckRate, route: MeasuredRoadRoute, points: NamedRoutePoint[], customer: string, details: QuoteDetails, grams: number | null,
+): Estimate | null {
+  const charges = calculateRouteCharges(rate, route.metres, grams);
+  if (!charges) return null;
+
   const start = points[0].place;
   const end = points[points.length - 1].place;
-  const distance = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 3 }).format(route.metres / 1000);
+  const mode = routePricingMode(rate);
+  const byWeight = pricesByWeight(mode);
+  const weight = byWeight && grams !== null ? ` · ${new Intl.NumberFormat('en-PH', { maximumFractionDigits: 3 }).format(grams / 1000)} kg` : '';
+  const routePricing: RoutePricingRecord | undefined = mode === 'weight' ? { basis: 'weight' }
+    : rate.quotation_per_km_cents === null ? undefined
+      : { basis: mode === 'combined' ? 'combined' : 'distance', perKmCents: rate.quotation_per_km_cents, includedMetres: rate.quotation_distance_tier?.included_metres };
   const distanceSource = route.source === 'truck' ? 'OpenRouteService truck routing' : 'Google Maps driving directions';
   const truckLabel = rate.cbm ? `${rate.name} · ${rate.cbm} CBM` : rate.name;
-  const total = routeFareCents(route.metres, rate.quotation_per_km_cents) / 100;
+  const total = charges.totalCents / 100;
   return {
-    mode: 'truck', service: 'Route trucking', customer,
-    route: `${start} → ${end}`, shipment: `${truckLabel} · ${distance} km one way`,
-    lines: [{
-      label: 'Road distance charge',
-      amount: total,
-      basis: `${distance} km × ${money.format(rate.quotation_per_km_cents / 100)}/km`,
-      source: `${distanceSource} · Cargo Rush per-kilometre rate for ${truckLabel}`,
-    }],
+    mode: 'truck', service: 'Route trucking', truckName: rate.name, truckSizeId: rate.id, customer,
+    route: `${start} → ${end}`, shipment: `${truckLabel}${weight}`,
+    lines: charges.lines.map(({ kind, label, basis, cents }) => ({
+      label, basis, amount: cents / 100,
+      source: kind === 'weight' ? `Cargo Rush weight pricing for ${truckLabel}` : `${distanceSource} · Cargo Rush rates for ${truckLabel}`,
+    })),
     subtotal: total, total, vat: 0, notes: [], rateSource: 'Cargo Rush route quotation rates',
     routeStops: points.slice(1).map((point) => point.place),
     routePins: points.map(({ lat, lng }) => ({ lat, lng })),
     routeMetres: Math.round(route.metres),
+    routeLegMetres: route.legs,
+    routeSource: route.source,
+    routePricing,
     details: { ...details, pickupAddress: start, deliveryAddress: end },
   };
 }

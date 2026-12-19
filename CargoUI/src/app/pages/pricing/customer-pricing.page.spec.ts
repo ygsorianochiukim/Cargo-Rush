@@ -1,3 +1,4 @@
+import { HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, of } from 'rxjs';
@@ -9,23 +10,42 @@ import { PricingService, RateCardService } from '../../services/pricing/pricing.
 import { PublishedPricingService } from '../../services/pricing/published-pricing.service';
 import { CustomerPricingPage } from './customer-pricing.page';
 
-it('shows the original rate card for CDI CDO and the route card for FastExpress', async () => {
+it('switches between company bands and separate CDI and Safeexpress cards', async () => {
   const list = vi.fn(() => of({ data: [{
     id: 'a1', code: 'A1', name: 'Original CDI band', band: '1–40 km', min_km: 1, max_km: 41,
     status: 'active', brackets: [{ id: 'fleet', label: 'Original CDI rate', base_cents: 416_500 }],
   }] }));
-  const customerRates = vi.fn(() => of({ currency: 'PHP', rates: [{
-    id: 'fast-route', label: 'FastExpress Butuan', amount_cents: 1_193_653, notes: null,
-  }] }));
+  let initialized = false;
+  const cdiRate: CustomerRate = { id: 'cdi-band', label: 'CDI Zone A1', amount_cents: 416_500, notes: null,
+    zoned: true, transferred_band: true,
+    zone: { code: 'A1', name: 'Zone A1', band: '1–40 km', min_km: 1 },
+    band_pricing: { per_km_cents: 1000, per_kg_cents: 0, minimum_cents: 0, diesel_baseline_cents: 4300, diesel_step_cents: 1200 },
+  };
+  const cdiRateB: CustomerRate = { ...cdiRate, id: 'cdi-band-b', label: 'CDI Zone B', amount_cents: 580_000,
+    zone: { code: 'B', name: 'Zone B', band: '41–80 km', min_km: 41 },
+  };
+  const safeRate: CustomerRate = { id: 'safe-route', label: 'Safeexpress Butuan', amount_cents: 1_193_653, notes: null };
+  const customerRates = vi.fn((id: string) => of({ currency: 'PHP',
+    rates: id === 'cdi' ? (initialized ? [cdiRateB, cdiRate] : []) : [safeRate], uses_company_zones: id === 'cdi' && !initialized,
+    fuel_preview: id === 'cdi' ? { price_per_litre_cents: 4400, adjusted_base_cents: { 'cdi-band': 417_700 } } : null,
+  }));
+  const initializeCdiCard = vi.fn(() => {
+    initialized = true;
+    return of({ added: 2 });
+  });
+  const saveCustomerRate = vi.fn((_id: string, _payload: CustomerRatePayload, _rateId?: string) => of(cdiRate));
+  const downloadCdiRateCard = vi.fn(() => of(new HttpResponse<Blob>()));
+  const quote = vi.fn(() => of({ cents: 625_000, total_cents: 700_000, vat_cents: 75_000, currency: 'PHP' }));
   TestBed.configureTestingModule({ providers: [
     provideRouter([]),
+    { provide: ActivatedRoute, useValue: { snapshot: { data: { rateCardHome: true } }, queryParamMap: of(convertToParamMap({})) } },
     { provide: IdentityService, useValue: { can: () => true, has: () => true, customerPricingEnabled: () => true } },
     { provide: PricingService, useValue: {
       customerOptions: () => of({ data: [
         { id: 'cdi', name: 'Convenience Distribution Inc. (CDI) - CDO', contact: '' },
-        { id: 'fast', name: 'FastExpress', contact: '' },
+        { id: 'safe', name: 'Safeexpress', contact: '' },
       ] }),
-      customerRates,
+      customerRates, initializeCdiCard, saveCustomerRate, downloadCdiRateCard, quote,
       list,
       diesel: () => of({ currency: 'PHP', baseline_cents: 4300 }),
     } },
@@ -37,32 +57,78 @@ it('shows the original rate card for CDI CDO and the route card for FastExpress'
   const page = fixture.nativeElement as HTMLElement;
   await fixture.whenStable();
 
-  const pick = async (name: string) => {
-    const search = page.querySelector<HTMLInputElement>('input[aria-label="Search customers"]')!;
-    search.value = name;
-    search.dispatchEvent(new Event('input'));
-    await fixture.whenStable();
-    page.querySelector<HTMLButtonElement>('ul[aria-label="Matching customers"] button')!.click();
+  const pick = async (id: string) => {
+    const select = page.querySelector<HTMLSelectElement>('select[aria-label="Rate card"]')!;
+    select.value = id;
+    select.dispatchEvent(new Event('change'));
     await fixture.whenStable();
   };
 
-  await pick('CDI');
-  const original = page.querySelector('app-pricing')!;
-  expect(original.textContent).toContain('Original CDI band');
-  expect(original.querySelector<HTMLInputElement>('input[formcontrolname="base"]')?.value).toBe('4,165');
-  expect(original.querySelector('a[href="/customer-pricing"]')).toBeNull();
-  expect(customerRates).not.toHaveBeenCalled();
-
-  await pick('FastExpress');
-  expect(page.querySelector('app-pricing')).toBeNull();
-  expect(page.textContent).toContain('FastExpress Butuan');
-  expect(customerRates).toHaveBeenCalledExactlyOnceWith('fast');
-  expect(list).toHaveBeenCalledOnce();
-
-  await pick('CDI');
   expect(page.querySelector('app-pricing')?.textContent).toContain('Original CDI band');
-  expect(page.textContent).not.toContain('FastExpress Butuan');
-  expect(customerRates).toHaveBeenCalledExactlyOnceWith('fast');
+  await pick('cdi');
+  expect(page.querySelector('app-pricing')).toBeNull();
+  expect(page.textContent).toContain('CDI currently uses the company bands.');
+  expect(page.querySelector('app-default-pricing')?.textContent).toContain('Original CDI band');
+  [...page.querySelectorAll('button')].find((button) => button.textContent?.includes('Enable CDI band editing'))!.click();
+  await fixture.whenStable();
+  expect(initializeCdiCard).toHaveBeenCalledExactlyOnceWith('cdi');
+  expect(page.textContent).toContain('CDI company bands');
+  expect(page.querySelector('app-default-pricing')).toBeNull();
+  const tableRows = [...page.querySelectorAll('app-cdi-rate-table tbody tr')];
+  expect(tableRows.map((row) => row.querySelector('td')?.textContent?.trim())).toEqual(['A1', 'B']);
+  expect(tableRows[0].textContent).toContain('₱4,165.00');
+  expect(tableRows[0].textContent).toContain('₱4,177.00');
+  tableRows[1].querySelector<HTMLButtonElement>('button[aria-label="Quote CDI Zone B"]')!.click();
+  await fixture.whenStable();
+  const distance = page.querySelector<HTMLInputElement>('[role="dialog"] input[formcontrolname="distance"]')!;
+  distance.value = '45.5';
+  distance.dispatchEvent(new Event('input'));
+  await fixture.whenStable();
+  page.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click();
+  await fixture.whenStable();
+  expect(quote).toHaveBeenCalledExactlyOnceWith({
+    customer_id: 'cdi', customer_rate_id: 'cdi-band-b', distance_km: 45.5, weight_kg: 0, drop_count: 1,
+  });
+  expect(page.querySelector('[role="dialog"]')?.textContent).toContain('Estimated trip total ₱7,000.00');
+  page.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close dialog"]')!.click();
+  await fixture.whenStable();
+  [...page.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Band details')!.click();
+  await fixture.whenStable();
+
+  const bands = page.querySelector('nav[aria-label="Company bands"]')!;
+  const [bandA1, bandB] = Array.from(bands.querySelectorAll('button'));
+  expect(bandA1.textContent).toMatch(/A1\s*1–40 km/);
+  expect(bandB.textContent).toMatch(/B\s*41–80 km/);
+  bandB.click();
+  await fixture.whenStable();
+  expect(page.querySelector('section > ul')?.textContent).toContain('CDI Zone B');
+  expect(page.querySelector('section > ul')?.textContent).toContain('₱5,800.00');
+  bandA1.click();
+  await fixture.whenStable();
+  expect(page.querySelector('dl[aria-label="Band pricing"]')?.textContent).toContain('₱10.00');
+  const downloadButton = () => [...page.querySelectorAll('button')].find((button) => button.textContent?.includes('Download pricing PDF'));
+  downloadButton()!.click();
+  await fixture.whenStable();
+  expect(downloadCdiRateCard).toHaveBeenCalledExactlyOnceWith('cdi');
+  page.querySelector<HTMLButtonElement>('button[aria-label="Edit CDI Zone A1"]')!.click();
+  await fixture.whenStable();
+  expect(page.querySelector<HTMLInputElement>('input[formcontrolname="perKm"]')?.value).toBe('10');
+  page.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+  await fixture.whenStable();
+  expect(saveCustomerRate).toHaveBeenCalledExactlyOnceWith('cdi', expect.objectContaining({ band_pricing: cdiRate.band_pricing }), 'cdi-band');
+
+  await pick('safe');
+  expect(page.querySelector('app-cdi-rate-table')).toBeNull();
+  expect(downloadButton()).toBeUndefined();
+  expect(page.textContent).toContain('Safeexpress Butuan');
+  expect(page.textContent).not.toContain('CDI Zone A1');
+  page.querySelector<HTMLButtonElement>('button[aria-label="Edit Safeexpress Butuan"]')!.click();
+  await fixture.whenStable();
+  page.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+  await fixture.whenStable();
+  expect(saveCustomerRate).toHaveBeenLastCalledWith('safe', {
+    label: 'Safeexpress Butuan', amount_cents: 1_193_653, notes: null,
+  }, 'safe-route');
 });
 
 it('selects a FastExpress destination and displays its rates in vehicle size order', async () => {
@@ -296,6 +362,60 @@ it.each([
   expect(page.textContent).toContain('Diesel ₱105.00/L');
   expect(page.textContent).toContain('₱4,547.00');
   expect(page.textContent).toContain('₱4,167.00 base · +₱380.00 fuel');
+});
+
+it('saves and reopens separate crew rates for the selected Safeexpress destination and truck', async () => {
+  const route = { baseline_cents: 6000, round_trip_m: 404000, km_per_litre: 9 };
+  const rates: CustomerRate[] = [
+    { id: 'auv', label: 'AURORA · AUV', amount_cents: 786576, notes: null, route_fuel: route },
+    { id: 'four', label: 'AURORA · 4-wheeler', amount_cents: 948518, notes: null, route_fuel: route },
+  ];
+  const save = vi.fn((_customer: string, payload: CustomerRatePayload, id: string) => {
+    const rate = rates.find((row) => row.id === id)!;
+    return of(Object.assign(rate, payload));
+  });
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([]),
+    { provide: IdentityService, useValue: { can: () => true } },
+    { provide: PricingService, useValue: {
+      customerOptions: () => of({ data: [{ id: 'safe', name: 'Safeexpress', contact: '' }] }),
+      customerRates: () => of({ currency: 'PHP', can_edit_route_crew: true, rates }),
+      saveCustomerRate: save,
+    } },
+  ] });
+
+  const fixture = TestBed.createComponent(CustomerPricingPage);
+  await fixture.whenStable();
+  fixture.componentInstance['chooseCustomer']('safe');
+  await fixture.whenStable();
+  const page = fixture.nativeElement as HTMLElement;
+  const edit = async (truck: string) => {
+    page.querySelector<HTMLButtonElement>(`button[aria-label="Edit AURORA · ${truck}"]`)!.click();
+    await fixture.whenStable();
+  };
+  const field = (key: string) => page.querySelector<HTMLInputElement>(`input[formcontrolname="${key}"]`)!;
+  await edit('AUV');
+  for (const [key, value] of Object.entries({ driver: '825.50', helper: '450', allowance: '0' })) {
+    const input = field(key);
+    expect(input.value).toBe('');
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  field('driver').form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await fixture.whenStable();
+  expect(save).toHaveBeenCalledExactlyOnceWith('safe', {
+    label: 'AURORA · AUV', amount_cents: 786576, notes: null,
+    crew_rates: { driver_salary_cents: 82550, helper_salary_cents: 45000, allowance_cents: 0 },
+  }, 'auv');
+  expect(page.querySelectorAll('[aria-label="Crew rates"]')).toHaveLength(1);
+  expect(page.textContent).toContain('₱825.50');
+  expect(page.textContent).not.toContain('Company crew rates by band');
+  await edit('AUV');
+  expect(field('helper').value).toBe('450');
+  expect(field('allowance').value).toBe('0');
+  await edit('4-wheeler');
+  expect(field('driver').value).toBe('');
+  expect(field('allowance').value).toBe('');
 });
 
 it('edits crew rates in a saved CDI rate snapshot', async () => {

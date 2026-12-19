@@ -25,7 +25,7 @@ import { ErrorState, SkeletonRows } from '../../shared/states';
             <select formControlName="source"
               class="h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm focus:border-cr-blue focus:outline-none">
               <option value="published" [disabled]="!current.available">Published freight · Road2Go 2026</option>
-              <option value="per-km">Route quote per kilometre</option>
+              <option value="per-km">Route quote by distance or weight</option>
               <option value="distance">Distance-band trip pricing</option>
             </select>
           </app-field>

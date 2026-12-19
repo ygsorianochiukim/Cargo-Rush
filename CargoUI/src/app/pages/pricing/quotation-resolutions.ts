@@ -48,8 +48,8 @@ import { PublishedQuoteSheet } from './published-quote-sheet';
 
       @if (active(); as record) {
         <app-card heading="Recorded quotation" icon="tag">
-          <app-published-quote-sheet [estimate]="record.estimate" [record]="record" />
-          <button type="button" (click)="print()"
+          <app-published-quote-sheet #quoteSheet [estimate]="record.estimate" [record]="record" />
+          <button type="button" [disabled]="!quoteSheet.chargeSchedule()?.readyToPrint()" (click)="print()"
             class="cr-no-print mt-4 rounded-control border border-cr-line px-3 py-2 text-sm font-semibold hover:bg-cr-tint">Print / PDF</button>
         </app-card>
       }

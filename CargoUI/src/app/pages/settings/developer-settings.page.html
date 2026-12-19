@@ -1,6 +1,8 @@
-<div class="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-5 md:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8">
+@let wide = selected()?.id === 'billing-and-pricing';
+<div class="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-5"
+  [class]="wide ? '' : 'md:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8'">
   @if (selected(); as active) {
-    <app-settings-category-nav [categories]="categories()" [selected]="active.id" />
+    <app-settings-category-nav [categories]="categories()" [selected]="active.id" [horizontal]="wide" />
   }
 
   <div class="@container min-w-0">
@@ -15,8 +17,42 @@
               @case ('cutoffs-and-benefits') { <app-benefits /> }
               @case ('billing-and-pricing') {
                 @if (pricing()) {
-                  <app-quote-settings />
-                  <app-route-quotation-settings (ratesSaved)="defaultPricing.refresh()" />
+                  <nav aria-label="Freight categories" class="grid grid-cols-2 gap-1 rounded-card border border-cr-line bg-cr-surface p-1 sm:grid-cols-4">
+                    @for (option of freightCategories; track option.id) {
+                      <a routerLink="/settings" [queryParams]="{ category: 'billing-and-pricing', freight: option.id }" queryParamsHandling="merge"
+                        [attr.aria-current]="freight().id === option.id ? 'page' : null"
+                        class="flex min-h-10 items-center justify-center rounded-control border-b-2 border-transparent px-2 text-center text-sm font-semibold text-cr-ink-muted hover:bg-cr-tint aria-[current=page]:border-cr-blue aria-[current=page]:bg-cr-tint aria-[current=page]:text-cr-blue">{{ option.label }}</a>
+                    }
+                  </nav>
+                  @if (truckingOpened()) {
+                    <div [hidden]="freight().id !== 'truck'" class="space-y-4">
+                      <app-route-quotation-settings (ratesSaved)="defaultPricing.refresh()" />
+                      <app-quote-settings />
+                    </div>
+                  }
+                  @if (companyFreightMode(); as mode) {
+                    <app-freight-rate-settings [mode]="mode" />
+                    <app-card [heading]="freight().label + ' rate cards'" icon="tag">
+                      <p class="text-sm text-cr-ink-muted">Road2Go 2026 published rates</p>
+                      <ul class="mt-3 divide-y divide-cr-line border-y border-cr-line">
+                        @for (service of freightServices(); track service.id) {
+                          <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 text-sm">
+                            <strong class="font-semibold">{{ service.label }}</strong>
+                            <div class="flex flex-wrap gap-2">
+                              @if (canViewRates()) {
+                                <a routerLink="/customer-pricing" [queryParams]="{ view: 'default', service: service.id }"
+                                  [attr.aria-label]="'View rates for ' + service.label"
+                                  class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue hover:bg-cr-tint">View rates</a>
+                              }
+                              <a routerLink="/quotations" [queryParams]="{ pricing: 'published', service: service.id }"
+                                [attr.aria-label]="'Start quote for ' + service.label"
+                                class="rounded-control bg-cr-blue px-3 py-2 font-semibold text-cr-surface hover:bg-cr-blue-hover">Start quote</a>
+                            </div>
+                          </li>
+                        }
+                      </ul>
+                    </app-card>
+                  }
                   <app-published-pricing-settings #defaultPricing />
                 }
                 @if (developer()) { <app-invoice-email-settings /> }

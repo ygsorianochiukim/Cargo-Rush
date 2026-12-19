@@ -42,8 +42,11 @@ use App\Domain\Payroll\Console\GenerateDuePayrollDraftsCommand;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\StoreCredit;
 use App\Domain\Pricing\Console\LoadContisCardCommand;
+use App\Domain\Pricing\Console\LoadSafeexpressRatesCommand;
 use App\Domain\Pricing\Console\LoadSubsidyCardCommand;
 use App\Domain\Pricing\Console\SeedCdiRatesCommand;
+use App\Domain\Pricing\Console\SeedFreightRatesCommand;
+use App\Domain\Pricing\Console\SeedPricingCommand;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Shared\Console\PrefixTablesCommand;
@@ -129,6 +132,9 @@ class DomainServiceProvider extends ServiceProvider
                 LoadContisCardCommand::class,
                 LoadSubsidyCardCommand::class,
                 SeedCdiRatesCommand::class,
+                SeedFreightRatesCommand::class,
+                SeedPricingCommand::class,
+                LoadSafeexpressRatesCommand::class,
                 ChargeTruckRentCommand::class,
                 PostFuelFillsCommand::class,
                 DemoPayrollCommand::class,

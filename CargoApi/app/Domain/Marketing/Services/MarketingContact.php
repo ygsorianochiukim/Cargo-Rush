@@ -9,6 +9,8 @@ use Illuminate\Support\Str;
 
 final class MarketingContact
 {
+    public const EMAIL = 'cargorush.services@gmail.com';
+
     /** @return array{email: string, mobile: string, address: string, website: string, caption: string}|null */
     public static function forCompany(?Company $company): ?array
     {
@@ -16,7 +18,7 @@ final class MarketingContact
             return null;
         }
 
-        $email = 'cargorush.services@gmail.com';
+        $email = self::EMAIL;
         $mobile = '09175407488';
         $address = 'Zone 1C, Regency Road, Iponan, Cagayan de Oro City';
         $website = 'https://www.cargorush-logistics.com/';

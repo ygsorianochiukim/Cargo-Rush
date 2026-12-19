@@ -4,6 +4,8 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { catchError, defer, forkJoin, of, Subscription, switchMap, timeout } from 'rxjs';
+import estimateTerms from '../../../../../CargoApi/resources/data/estimate-terms.json';
+import { FreightChargeSchedule } from './freight-charge-schedule';
 
 import { TripLocation } from '../../models/geo/geo.model';
 import { PricingZone, QuoteBreakdown, QuoteRequest, QuoteRoute, QuoteRoutePins, TruckCategory, TruckSize, pricingZonesForClass } from '../../models/pricing/pricing.model';
@@ -22,7 +24,7 @@ import { QuoteRouteMap } from './quote-route-map';
 @Component({
   selector: 'app-quotations',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, ErrorState, Field, LocationField, QuoteRouteMap, ReactiveFormsModule, RouterLink, SkeletonRows],
+  imports: [Card, ErrorState, Field, FreightChargeSchedule, LocationField, QuoteRouteMap, ReactiveFormsModule, RouterLink, SkeletonRows],
   templateUrl: './quotations.page.html',
 })
 export class QuotationsPage {
@@ -36,6 +38,7 @@ export class QuotationsPage {
   private routeRequest?: Subscription;
 
   protected readonly fmt = fmt;
+  protected readonly terms = estimateTerms;
   protected readonly quotationsPortal = quotationsOrigin();
   protected readonly inputClass =
     'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink focus:border-cr-blue focus:outline-none';
@@ -50,6 +53,7 @@ export class QuotationsPage {
   protected readonly zones = signal<PricingZone[] | null>(null);
   protected readonly zoneLoadError = signal(false);
   protected readonly quote = signal<QuoteBreakdown | null>(null);
+  protected readonly quotedTruck = signal<string | undefined>(undefined);
   protected readonly quoting = signal(false);
   protected readonly quoteError = signal('');
   protected readonly distanceMode = signal<'map' | 'manual'>('map');
@@ -287,6 +291,7 @@ export class QuotationsPage {
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe({
         next: (breakdown) => {
+          this.quotedTruck.set(this.options()?.sizes.find(size => size.id === truck_size_id)?.name ?? breakdown.bracket?.label);
           this.quote.set(breakdown);
           this.quoting.set(false);
         },

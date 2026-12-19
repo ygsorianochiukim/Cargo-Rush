@@ -26,7 +26,7 @@ class Expense extends Model
 
     protected $fillable = [
         'category_id', 'truck_id', 'trip_id', 'vehicle_id', 'driver_id', 'supplier_id', 'asset_id',
-        'payment_source_id', 'pay_schedule', 'ledger_entry_id', 'date', 'amount_cents', 'currency', 'is_vatable',
+        'payment_source_id', 'cash_flow_payment_source', 'pay_schedule', 'ledger_entry_id', 'date', 'amount_cents', 'currency', 'is_vatable',
         'payee', 'reference', 'note', 'status', 'recorded_by', 'scheduled_expense_id', 'scheduled_due_on', 'rent_period',
     ];
 
@@ -51,6 +51,16 @@ class Expense extends Model
         $amount = (int) $this->amount_cents;
 
         return $amount - intdiv($amount * 10_000 + intdiv(10_000 + $rateBp, 2), 10_000 + $rateBp);
+    }
+
+    public function paidWith(): ?string
+    {
+        return match ($this->cash_flow_payment_source) {
+            'cash_on_hand' => 'Cash on hand',
+            'savings' => 'Savings',
+            'checking' => 'Checking',
+            default => $this->paymentSource?->label(),
+        };
     }
 
     public function paymentSource(): BelongsTo

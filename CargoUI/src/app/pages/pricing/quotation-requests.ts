@@ -7,6 +7,7 @@ import { catchError, finalize, of, startWith, switchMap } from 'rxjs';
 
 import { ApiService } from '../../services/shared/api.service';
 import { Card } from '../../shared/card';
+import { Icon } from '../../shared/icon';
 import { saveDownload } from '../../shared/save-file';
 import { ErrorState, SkeletonRows } from '../../shared/states';
 
@@ -42,6 +43,7 @@ interface QuoteRequest {
   sent_revision: number | null;
   sent_at: string | null;
   sent_total_cents: number | null;
+  sent_email?: { subject: string; caption: string; body: string; source: 'ai' | 'template' } | null;
 }
 
 interface RequestPage {
@@ -57,7 +59,7 @@ interface PriceLine {
 
 @Component({
   selector: 'app-quotation-requests',
-  imports: [Card, CurrencyPipe, DatePipe, ErrorState, FormsModule, SkeletonRows],
+  imports: [Card, CurrencyPipe, DatePipe, ErrorState, FormsModule, Icon, SkeletonRows],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './quotation-requests.html',
 })
@@ -78,6 +80,7 @@ export class QuotationRequests {
     return result ? result.rows.map((row) => this.overrides()[row.id] ?? row) : [];
   });
   protected readonly selected = signal<string | null>(null);
+  protected readonly detailsOpen = signal(true);
   protected readonly active = computed(() => this.rows().find(({ id }) => id === this.selected()) ?? null);
   protected readonly fields = computed(() => Object.entries(this.active()?.fields ?? {}).filter(([, value]) => value));
   protected readonly lines = signal<PriceLine[]>([]);
@@ -85,6 +88,7 @@ export class QuotationRequests {
   protected readonly terms = signal('');
   protected readonly dirty = signal(false);
   protected readonly busy = signal(false);
+  protected readonly sending = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
   protected readonly total = computed(() => this.lines().reduce((total, line) => total + this.cents(line.amount), 0));
@@ -102,6 +106,7 @@ export class QuotationRequests {
 
   protected show(row: QuoteRequest): void {
     const pricing = row.pricing ?? row.initial_pricing;
+    if (this.selected() !== row.id) this.detailsOpen.set(true);
     this.selected.set(row.id);
     this.lines.set(pricing ? this.toDraftLines(pricing) : [
       { label: 'Freight', amount: (row.estimate_cents ?? 0) / 100 || null },
@@ -186,8 +191,12 @@ export class QuotationRequests {
   protected send(row: QuoteRequest): void {
     if (this.busy() || this.dirty()) return;
     this.begin();
+    this.sending.set(true);
     this.api.post<QuoteRequest>(`${this.path}/${row.id}/send`, { revision: row.revision })
-      .pipe(finalize(() => this.busy.set(false))).subscribe({
+      .pipe(finalize(() => {
+        this.sending.set(false);
+        this.busy.set(false);
+      })).subscribe({
         next: (saved) => this.apply(saved, `Quotation emailed to ${saved.email}.`),
         error: (error: unknown) => this.failed(error, 'Could not email the quotation PDF.'),
       });

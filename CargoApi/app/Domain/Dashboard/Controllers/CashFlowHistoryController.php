@@ -24,6 +24,7 @@ class CashFlowHistoryController extends ApiController
         'payables' => ['owner_payout', 'trucker_payout', 'supplier_payment', 'supplier_payment_reversal',
             'expense_payment', 'expense_payment_reversal', 'payroll_payment', 'payroll_remittance', TripAllowanceCashFlow::KIND],
         'transfer' => ['transfer'],
+        'refund' => ['savings_refund'],
         'manual' => ['balance_edit'],
     ];
 
@@ -49,6 +50,11 @@ class CashFlowHistoryController extends ApiController
                 $join->on('approver.id', '=', 'requisition.decided_by')
                     ->on('approver.company_id', '=', 'requisition.company_id');
             })
+            ->leftJoin('users as recorder', function (JoinClause $join): void {
+                $join->on('recorder.id', '=', 'movement.recorded_by')
+                    ->on('recorder.company_id', '=', 'movement.company_id')
+                    ->where('movement.kind', 'savings_refund');
+            })
             ->where('movement.company_id', $company->id);
         if (isset($filters['type'])) {
             $rows->whereIn('movement.kind', self::TYPES[$filters['type']]);
@@ -60,13 +66,14 @@ class CashFlowHistoryController extends ApiController
             $rows->where('movement.created_at', '<', CarbonImmutable::parse($filters['to'], BillingCutoff::TIMEZONE)->addDay()->utc());
         }
         $page = $rows->orderByDesc('movement.created_at')->orderByDesc('movement.id')
-            ->paginate(25, ['movement.*', 'approver.name as approver_name']);
+            ->paginate(25, ['movement.*', 'approver.name as approver_name', 'recorder.name as recorder_name']);
 
         return $this->payload([
             'entries' => $page->getCollection()->map(static fn (object $row): array => [
                 'id' => $row->id,
                 'kind' => $row->kind,
                 'approver_name' => $row->approver_name,
+                'recorder_name' => $row->recorder_name,
                 'recorded_at' => CarbonImmutable::parse($row->created_at, 'UTC')->toIso8601String(),
                 'savings_change_cents' => (int) $row->savings_balance_cents,
                 'checking_change_cents' => (int) $row->checking_balance_cents,

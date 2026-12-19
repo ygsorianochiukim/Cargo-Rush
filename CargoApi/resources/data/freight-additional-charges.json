@@ -1,0 +1,82 @@
+{
+  "air": [
+    {
+      "title": "Documentation, pickup and delivery",
+      "rows": [
+        ["Waybill", "Each consignee on the shipment.", "PHP 100 per consignee"],
+        ["Valuation", "A cargo value is declared.", "1% of the declared value"],
+        ["Return documents", "A hard-copy waybill is returned on an outbound shipment.", "PHP 100 per waybill"],
+        ["Outbound pickup", "Pickup is requested on a Manila-origin shipment.", "PHP 1,000 for the first 100 kg. Free from 1,000 kg. Confirm the rate for intermediate weights."],
+        ["Outbound delivery", "Delivery is requested on a Manila-origin shipment.", "PHP 1,000 for the first 150 kg. Confirm the rate for heavier shipments."],
+        ["Provincial pullout", "Pickup is requested for cargo going to Manila Airport.", "PHP 2,500 minimum for the first 250 kg. Confirm the rate above 250 kg."],
+        ["Outside-Manila trucking or outer delivery", "Pickup or delivery falls outside the published coverage.", "Actual approved delivery cost or separate trucking quote"],
+        ["Temporary fuel increase (TFI)", "The current weekly fuel percentage applies to the route.", "Confirmed percentage of freight. The outbound reference lists 40%, subject to weekly revision."],
+        ["Airline fuel surcharge", "A separate approved air-fuel surcharge applies.", "Current per-kg rate on actual weight"]
+      ]
+    },
+    {
+      "title": "Handling, storage and returns",
+      "rows": [
+        ["Handling labor (mano)", "Additional workers are required.", "PHP 1,000 per worker"],
+        ["Repacking", "Boxes require repacking.", "PHP 350 per box"],
+        ["Perishables", "Perishable cargo requires handling.", "25% of the weight charge"],
+        ["Storage", "Cargo stays in storage beyond 48 hours.", "PHP 15 per kg"],
+        ["Refund or pullout", "A refund or pullout is subject to this charge.", "50% of freight"],
+        ["Return to shipper", "Cargo must be shipped back to its origin.", "Price the return using the corresponding origin rate"],
+        ["Crating, inspection, escort or special handling", "Requested or required by the cargo or route, including BARMM facilitation where applicable.", "Separate quote"]
+      ]
+    }
+  ],
+  "land": [
+    {
+      "title": "Documentation and transport",
+      "rows": [
+        ["Waybill", "Each consignee on the shipment.", "PHP 100 per consignee"],
+        ["Valuation", "A cargo value is declared.", "1% of the declared value"],
+        ["Return documents", "A hard-copy waybill is returned for door-to-door service.", "PHP 100 per waybill"],
+        ["Outside-Manila trucking or outer delivery", "Door-to-door service requires out-of-area trucking or delivery.", "Separate trucking quote or actual approved delivery cost"],
+        ["Temporary fuel increase (TFI)", "A weekly diesel tier applies to the route.", "Current approved percentage of freight. The published reference ranges from 15% to 45%."]
+      ]
+    },
+    {
+      "title": "Handling, storage and returns",
+      "rows": [
+        ["Box handling", "Boxes require handling.", "PHP 100 per box"],
+        ["Packing", "Boxes require packing.", "PHP 100 per box"],
+        ["Handling labor (mano)", "Additional workers are required.", "PHP 1,000 per worker"],
+        ["Perishables", "Perishable cargo requires handling.", "25% of the weight charge"],
+        ["Storage", "Cargo stays in storage beyond 48 hours.", "PHP 15 per kg"],
+        ["Refund or pullout", "A refund or pullout is subject to this charge.", "50% of freight"],
+        ["Return to shipper", "A return is required for door-to-door service. Door-to-branch service does not offer this return.", "Price the return using the corresponding origin rate"],
+        ["Crating or special handling", "Crating, equipment or handling is requested.", "Separate quote"]
+      ]
+    }
+  ],
+  "sea": [
+    {
+      "title": "Documentation, pickup and delivery",
+      "rows": [
+        ["Waybill", "Each consignee on the shipment.", "PHP 100 per consignee"],
+        ["Valuation", "A cargo value is declared.", "1% of the declared value"],
+        ["Pickup", "Pickup is requested under the door-to-door schedule.", "PHP 1,000 per CBM"],
+        ["Delivery", "Delivery is requested under the door-to-door schedule.", "PHP 1,000 per CBM"],
+        ["Outer delivery", "An out-of-area door-to-door delivery is requested.", "Separate quote for approval"],
+        ["Temporary fuel increase (TFI)", "Confirm the weekly fuel rate for the route. LCL uses regional diesel tiers.", "Current percentage of freight. Published LCL reference: Visayas 15–45% and Mindanao 19–49%."],
+        ["Separate fuel surcharge", "An approved per-kg surcharge applies to door-to-door cargo.", "Current rate on actual weight"]
+      ]
+    },
+    {
+      "title": "Crating, handling and returns",
+      "rows": [
+        ["Skeletal or closed crating", "The shipment requires crating.", "PHP 3,000 per CBM for skeletal or PHP 6,000 per CBM for closed crating"],
+        ["Crating outside Manila", "Outside-Manila handling and mobilization are needed for crating.", "PHP 5,000 at the 1 CBM minimum"],
+        ["Storage", "Cargo requires storage.", "PHP 800 per CBM"],
+        ["Break bulk", "The shipment qualifies for a break-bulk service level.", "BB01 is 25% of freight. BB02 is PHP 3,500 plus the BB01 charge."],
+        ["Fragile cargo", "Fragile handling is required.", "20% of freight"],
+        ["Handling labor (mano)", "Additional workers are required.", "PHP 1,000 per worker"],
+        ["Return to shipper", "Cargo must be shipped back to its origin.", "Price the return using the corresponding origin rate"],
+        ["Inspection, escort, facilitation or special handling", "Required by the cargo, routing or service. Confirm BARMM facilitation and escort charges when applicable.", "Separate quote"]
+      ]
+    }
+  ]
+}

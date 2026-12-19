@@ -58,7 +58,7 @@ return [
             'require_tls' => true,
             'timeout' => 15,
             'from' => [
-                'address' => env('QUOTATION_SMTP_FROM', env('QUOTATION_SMTP_USERNAME')),
+                'address' => env('QUOTATION_SMTP_FROM') ?: env('QUOTATION_SMTP_USERNAME'),
                 'name' => 'Cargorush Logistics',
             ],
         ],

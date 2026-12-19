@@ -1,11 +1,14 @@
 <app-card heading="Company funding">
-  @if (canEdit() && !editing()) {
+  @if (!editing() && !refunding()) {
     <div card-actions class="ml-auto flex flex-wrap gap-2">
-      @if (editable()) {
+      @if (editable() && canRefund() && account()) {
+        <button type="button" class="report-button text-cr-blue" (click)="startRefund()">Refund to Savings</button>
+      }
+      @if (canEdit() && editable()) {
         <button type="button" class="report-button" (click)="edit()">
           {{ account()?.id ? 'Edit account or balances' : 'Link account' }}
         </button>
-      } @else {
+      } @else if (canEdit()) {
         <a routerLink="/shareholder/cash-flow" class="report-button inline-flex items-center">
           {{ account()?.id ? 'Edit account or balances' : 'Link account' }}
         </a>
@@ -55,6 +58,50 @@
     </dl>
   } @else {
     <p class="text-sm text-cr-ink-muted">No bank account linked.</p>
+  }
+
+  @if (refunding() && canRefund() && editable()) {
+    <form #refundForm="ngForm" class="mt-4 grid gap-3 rounded-control border border-cr-line p-4"
+      (ngSubmit)="refundForm.valid && refund()">
+      <div>
+        <h3 class="font-semibold">Refund to Savings</h3>
+        <p class="text-sm text-cr-ink-muted">Record unused funds returned to Savings. The company fund stays the same.</p>
+      </div>
+      <div class="grid max-w-2xl gap-3 sm:grid-cols-2">
+        <label class="grid gap-1 text-sm font-semibold">
+          Return funds from
+          <select name="refund_source" class="report-input font-normal" [(ngModel)]="refundSource" [disabled]="saving()">
+            <option value="cash_on_hand">Cash on hand</option>
+            <option value="checking">Checking</option>
+          </select>
+        </label>
+        <label class="grid gap-1 text-sm font-semibold">
+          Refund amount (₱)
+          <input name="refund_amount" type="text" moneyInput required min="0.01" [max]="available() / 100"
+            placeholder="0.00" class="report-input font-normal" [(ngModel)]="refundAmount" [disabled]="saving()" />
+        </label>
+      </div>
+      <div aria-live="polite" class="text-sm">
+        @if (available() <= 0) {
+          <p class="text-cr-red">{{ refundFrom().label }} has no available funds to return.</p>
+        } @else if (refundCents() > available()) {
+          <p class="text-cr-red">The refund exceeds the available {{ available() / 100 | currency: 'PHP' : '₱' }}.</p>
+        } @else if (refundCents() > 0 && refundForm.valid) {
+          <p class="font-semibold">Balances after refund</p>
+          <p>{{ refundFrom().label }} {{ (available() - refundCents()) / 100 | currency: 'PHP' : '₱' }}
+            · Savings {{ ((account()?.savings_balance_cents ?? 0) + refundCents()) / 100 | currency: 'PHP' : '₱' }}</p>
+        } @else {
+          <p>Available in {{ refundFrom().label }} · {{ available() / 100 | currency: 'PHP' : '₱' }}</p>
+        }
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button type="submit" class="report-button report-primary"
+          [disabled]="saving() || !refundForm.valid || refundCents() <= 0 || refundCents() > available()">
+          {{ saving() ? 'Recording…' : 'Confirm refund' }}
+        </button>
+        <button type="button" class="report-button" [disabled]="saving()" (click)="cancel()">Cancel</button>
+      </div>
+    </form>
   }
 
   @if (canEdit() && editing()) {
@@ -117,7 +164,7 @@
       }
     </form>
   }
-  @if (editable() && !editing()) {
+  @if (editable() && !editing() && !refunding()) {
     <p class="mt-2 text-sm text-cr-ink-muted">Request fund transfers in Treasury → Budget Requests.</p>
   }
   @if (error()) {

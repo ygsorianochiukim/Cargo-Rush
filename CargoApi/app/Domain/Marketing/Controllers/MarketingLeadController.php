@@ -132,7 +132,14 @@ class MarketingLeadController extends ApiController
             'quote_reference' => ['required', 'string', 'max:100'],
             'utm_content' => ['nullable', 'string', 'max:100'],
             'website_form' => ['sometimes', 'in:quote,contact'],
-            'quote_details' => ['exclude_unless:website_form,quote', 'sometimes', 'array:fields,estimate_cents'],
+            'quote_details' => ['exclude_unless:website_form,quote', 'sometimes', 'array:fields,estimate_cents,truck_size_id,route_pricing'],
+            'quote_details.truck_size_id' => ['required_with:quote_details.route_pricing', 'ulid'],
+            'quote_details.route_pricing' => ['sometimes', 'required', 'array:lines,vat_cents'],
+            'quote_details.route_pricing.lines' => ['required_with:quote_details.route_pricing', 'array', 'list', 'min:1', 'max:4'],
+            'quote_details.route_pricing.lines.*' => ['array:label,cents'],
+            'quote_details.route_pricing.lines.*.label' => ['required', 'string', 'max:100'],
+            'quote_details.route_pricing.lines.*.cents' => ['required', 'integer', 'between:0,99999999999'],
+            'quote_details.route_pricing.vat_cents' => ['required_with:quote_details.route_pricing', 'integer', 'min:0', 'lte:quote_details.estimate_cents'],
             'quote_details.fields' => ['required_with:quote_details', 'array:'.implode(',', WebsiteQuoteDocument::REQUEST_FIELDS)],
             'quote_details.fields.*' => ['nullable', 'string', 'max:16000'],
             'quote_details.estimate_cents' => ['nullable', 'integer', 'min:0', 'max:99999999999'],
@@ -141,6 +148,12 @@ class MarketingLeadController extends ApiController
             'phone' => ['nullable', 'string', 'max:40'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
+        $pricing = $input['quote_details']['route_pricing'] ?? null;
+        if ($pricing !== null) {
+            abort_unless(isset($input['quote_details']['estimate_cents'])
+                && array_sum(array_column($pricing['lines'], 'cents')) === (int) $input['quote_details']['estimate_cents'],
+                422, 'Route charges must match the estimate.');
+        }
         $company = $this->company();
 
         return $tenant->use($company, function () use ($tenant, $tracking, $input): JsonResponse {

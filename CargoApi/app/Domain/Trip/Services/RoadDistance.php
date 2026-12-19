@@ -56,7 +56,7 @@ class RoadDistance
 
     /**
      * @param  list<array{lat: float, lng: float}>  $stops
-     * @return array{metres: int, path: list<array{lat: float, lng: float}>}|null
+     * @return array{metres: int, path: list<array{lat: float, lng: float}>, legs?: list<int>}|null
      */
     public function orderedRoadRoute(array $stops): ?array
     {
@@ -66,7 +66,7 @@ class RoadDistance
         }
 
         $coordinates = array_map(static fn (array $stop): array => [$stop['lng'], $stop['lat']], $stops);
-        $cacheKey = 'ordered-road-route:'.config('cargo.routing.profile').':'.hash('sha256', json_encode($coordinates, JSON_THROW_ON_ERROR));
+        $cacheKey = 'ordered-road-route-with-legs:'.config('cargo.routing.profile').':'.hash('sha256', json_encode($coordinates, JSON_THROW_ON_ERROR));
 
         $cached = Cache::get($cacheKey);
         if (is_array($cached)) {
@@ -129,7 +129,7 @@ class RoadDistance
 
     /**
      * @param  list<array{float, float}>  $coordinates  Longitude and latitude pairs in route order.
-     * @return array{metres: int, path: list<array{lat: float, lng: float}>}|null
+     * @return array{metres: int, path: list<array{lat: float, lng: float}>, legs?: list<int>}|null
      */
     private function ask(string $key, array $coordinates, bool $shape = false): ?array
     {
@@ -172,6 +172,39 @@ class RoadDistance
             }
         }
 
-        return ['metres' => (int) round((float) $metres), 'path' => $path];
+        $total = (int) round((float) $metres);
+        $segments = $shape ? $response->json('features.0.properties.segments') : null;
+        $legs = is_array($segments) && count($segments) === count($coordinates) - 1
+            ? $this->legDistances($segments, $total) : null;
+
+        return ['metres' => $total, 'path' => $path, ...($legs === null ? [] : ['legs' => $legs])];
+    }
+
+    /** @return list<int>|null */
+    private function legDistances(array $segments, int $total): ?array
+    {
+        $legs = [];
+        $running = 0.0;
+        $rounded = 0;
+        foreach ($segments as $segment) {
+            $distance = $segment['distance'] ?? null;
+            if (! is_numeric($distance) || $distance < 0) {
+                return null;
+            }
+            $running += (float) $distance;
+            $next = (int) round($running);
+            $legs[] = $next - $rounded;
+            $rounded = $next;
+        }
+
+        // OpenRouteService rounds the summary and its segments separately.
+        $difference = $total - $rounded;
+        $last = count($legs) - 1;
+        if ($last < 0 || abs($difference) > 1 || $legs[$last] + $difference < 0) {
+            return null;
+        }
+        $legs[$last] += $difference;
+
+        return $legs;
     }
 }

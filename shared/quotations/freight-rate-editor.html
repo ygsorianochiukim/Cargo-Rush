@@ -1,0 +1,177 @@
+<section class="company-freight" aria-label="Company freight rates">
+  <header class="freight-heading">
+    <div>
+      <h2>Your {{ mode() }} freight rates</h2>
+      <p>Manage freight routes across the Philippines and download rate cards or customer quotations.</p>
+    </div>
+    @if (editor.status === 'ready') {
+      <div class="freight-actions">
+        <button type="button" [disabled]="editor.busy || editor.loadingPage" (click)="editor.downloadSheet()">Download rate card PDF</button>
+        <button type="button" class="freight-primary" [disabled]="editor.busy || editor.loadingPage" (click)="editor.edit()">Add rate</button>
+      </div>
+    }
+  </header>
+
+  @switch (editor.status) {
+    @case ('loading') { <p role="status">Loading freight rates…</p> }
+    @case ('sign-in') {
+      <p>Sign in with a Cargo Rush account that can manage pricing.</p>
+      <form #login="ngForm" class="freight-form" (ngSubmit)="editor.signIn()">
+        <fieldset [disabled]="editor.busy">
+          <div class="freight-grid">
+            <label>Email <input type="email" name="email" [(ngModel)]="editor.email" autocomplete="username" required></label>
+            <label>Password <input type="password" name="password" [(ngModel)]="editor.password" autocomplete="current-password" required></label>
+          </div>
+          <button class="freight-primary" type="submit" [disabled]="login.invalid">Sign in</button>
+        </fieldset>
+      </form>
+    }
+    @case ('forbidden') { <p role="status">Your account needs pricing management access.</p> }
+    @case ('error') {
+      <p role="alert">Could not load company freight rates.</p>
+      <button type="button" (click)="editor.load()">Retry</button>
+    }
+    @case ('ready') {
+      @if (editor.editing) {
+        <form #rateForm="ngForm" class="freight-form" (ngSubmit)="editor.save()">
+          <fieldset [disabled]="editor.busy || editor.loadingPage">
+            <legend>{{ editor.rateId ? 'Edit rate' : 'New rate' }}</legend>
+            <div class="freight-grid">
+              <label>Service
+                <select name="service" [ngModel]="editor.draft.service" (ngModelChange)="editor.changeService($event)" required>
+                  @for (service of editor.card?.services ?? []; track service.id) { <option [value]="service.id">{{ service.label }}</option> }
+                </select>
+              </label>
+              <label>Origin <input name="origin" [(ngModel)]="editor.draft.origin" placeholder="e.g. Iloilo City, Iloilo" maxlength="100" required></label>
+              <label>Destination <input name="destination" [(ngModel)]="editor.draft.destination" placeholder="e.g. Davao City, Davao del Sur" maxlength="100" required></label>
+              <label>Included quantity ({{ editor.unit(editor.draft.service) }})
+                <input type="number" name="included" [(ngModel)]="editor.draft.included" min="0.001" max="100000" step="0.001">
+              </label>
+              <label>Starting price (₱)
+                <input type="number" name="base" [(ngModel)]="editor.draft.base" min="0" max="999999.99" step="0.01">
+              </label>
+              <label>Price per extra {{ editor.unit(editor.draft.service) }} (₱)
+                <input type="number" name="excess" [(ngModel)]="editor.draft.excess" min="0" max="999999.99" step="0.01">
+              </label>
+              @if (editor.draft.service === 'air-general') {
+                <label>Price per extra kg at 1 tonne or more (₱)
+                  <input type="number" name="bulkExcess" [(ngModel)]="editor.draft.bulkExcess" min="0" max="999999.99" step="0.01">
+                </label>
+              }
+              <label>Estimated transit (optional) <input name="leadTime" [(ngModel)]="editor.draft.leadTime" maxlength="100"></label>
+            </div>
+            <p>Use a city, municipality, port or airport for either end of the route. Leave the pricing fields blank to show “Request a quote.”</p>
+            <label class="freight-check"><input type="checkbox" name="listed" [(ngModel)]="editor.draft.listed"> Include on the rate card PDF</label>
+            <div class="freight-actions">
+              <button class="freight-primary" type="submit" [disabled]="rateForm.invalid">Save rate</button>
+              <button type="button" (click)="editor.swapLocations()">Swap origin and destination</button>
+              <button type="button" (click)="editor.close()">Cancel</button>
+            </div>
+          </fieldset>
+        </form>
+      }
+
+      @if (editor.quoteRate; as rate) {
+        <form #quoteForm="ngForm" class="freight-form" (ngSubmit)="editor.downloadQuote()">
+          <fieldset [disabled]="editor.busy || editor.loadingPage">
+            <legend>Quote {{ rate.origin }} to {{ rate.destination }}</legend>
+            <div class="freight-grid">
+              <label>Customer (optional) <input name="customer" [(ngModel)]="editor.customer" maxlength="120"></label>
+              <label>Chargeable quantity ({{ editor.unit(rate.service) }})
+                <input type="number" name="quantity" [(ngModel)]="editor.quantity" min="0.001" max="100000" step="0.001" required>
+              </label>
+            </div>
+            <div class="freight-actions">
+              <button class="freight-primary" type="submit" [disabled]="quoteForm.invalid">Download quotation PDF</button>
+              <button type="button" (click)="editor.close()">Cancel</button>
+            </div>
+          </fieldset>
+        </form>
+      }
+
+      @if (editor.error) { <p class="freight-error" role="alert">{{ editor.error }}</p> }
+      @if (editor.feedback) { <p class="freight-feedback" role="status">{{ editor.feedback }}</p> }
+
+      <form class="freight-form" (ngSubmit)="editor.applyFilters()">
+        <fieldset class="freight-grid freight-filters" [disabled]="editor.busy || editor.loadingPage">
+          <legend>Filter rates</legend>
+          <label>Origin
+            <input type="search" name="filterOrigin" [(ngModel)]="editor.filters.origin" maxlength="100" placeholder="City, province, port or airport">
+          </label>
+          <label>Destination
+            <input type="search" name="filterDestination" [(ngModel)]="editor.filters.destination" maxlength="100" placeholder="City, province, port or airport">
+          </label>
+          <label>Service
+            <select name="filterService" [(ngModel)]="editor.filters.service">
+              <option value="">All services</option>
+              @for (service of editor.card?.services ?? []; track service.id) { <option [value]="service.id">{{ service.label }}</option> }
+            </select>
+          </label>
+          <div class="freight-actions">
+            <button type="submit">Apply filters</button>
+            <button type="button" (click)="editor.clearFilters()">Clear filters</button>
+          </div>
+        </fieldset>
+      </form>
+
+      @if (editor.card?.rates?.length) {
+        <div class="freight-table-scroll" [attr.aria-busy]="editor.loadingPage">
+          <table aria-label="Saved company freight rates">
+            <thead><tr><th scope="col">Origin</th><th scope="col">Destination</th><th scope="col">Service</th><th scope="col">Starting price</th><th scope="col">Extra rate</th><th scope="col">Actions</th></tr></thead>
+            <tbody>
+              @for (rate of editor.card?.rates ?? []; track rate.id) {
+                <tr>
+                  <th scope="row">{{ rate.origin }}</th>
+                  <td>{{ rate.destination }}</td>
+                  <td>{{ editor.label(rate.service) }} @if (!rate.listed) { <small>Omitted from rate card</small> }</td>
+                  @if (rate.base_cents !== null) {
+                    <td>{{ rate.base_cents / 100 | currency:'PHP' }}<small>First {{ (rate.included_milli ?? 0) / 1000 | number:'1.0-3' }} {{ editor.unit(rate.service) }}</small></td>
+                    <td>
+                      {{ (rate.excess_cents ?? 0) / 100 | currency:'PHP' }} per {{ editor.unit(rate.service) }}
+                      @if (rate.bulk_excess_cents != null) {
+                        <small>{{ rate.bulk_excess_cents / 100 | currency:'PHP' }} per extra kg at 1 t+</small>
+                      }
+                    </td>
+                  } @else {
+                    <td colspan="2">Request a quote</td>
+                  }
+                  <td><div class="freight-actions">
+                    <button type="button" [disabled]="editor.busy || editor.loadingPage" (click)="editor.edit(rate)">Edit</button>
+                    @if (rate.base_cents !== null) {
+                      <button type="button" [disabled]="editor.busy || editor.loadingPage" (click)="editor.openQuote(rate)">Quote</button>
+                    }
+                  </div></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="freight-pager">
+          <label>Rows per page
+            <select #pageSize [value]="editor.pageSize" [disabled]="editor.busy || editor.loadingPage" (change)="editor.changePageSize(+pageSize.value)">
+              @for (size of editor.pageSizes; track size) { <option [value]="size" [selected]="size === editor.pageSize">{{ size }}</option> }
+            </select>
+          </label>
+          <p class="freight-count" role="status">
+            @if (editor.loadingPage) { Loading rates… }
+            @else {
+              {{ (editor.page - 1) * editor.pageSize + 1 }}–{{ (editor.page - 1) * editor.pageSize + (editor.card?.rates?.length ?? 0) }} of {{ editor.total }} rates
+            }
+          </p>
+          <nav class="freight-actions" aria-label="Freight rate pages">
+            <button type="button" [disabled]="editor.busy || editor.loadingPage || editor.page === 1" (click)="editor.changePage(editor.page - 1)">Previous</button>
+            <span>Page {{ editor.page }} of {{ editor.lastPage }}</span>
+            <button type="button" [disabled]="editor.busy || editor.loadingPage || editor.page >= editor.lastPage" (click)="editor.changePage(editor.page + 1)">Next</button>
+          </nav>
+        </div>
+      } @else if (editor.loadingPage) {
+        <p role="status">Loading rates…</p>
+      } @else if (editor.hasFilters) {
+        <p class="freight-empty" role="status">No rates match these filters. Clear the filters or add a rate for the route you need.</p>
+      } @else if (!editor.editing) {
+        <p class="freight-empty">Add your first route to start building this rate card.</p>
+      }
+    }
+  }
+  @if (editor.status !== 'ready' && editor.error) { <p class="freight-error" role="alert">{{ editor.error }}</p> }
+</section>

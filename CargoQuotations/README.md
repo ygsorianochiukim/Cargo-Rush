@@ -8,15 +8,17 @@ quotation estimate from the calculator or Saved quotations. The download uses
 the portal's CargoApi origin and includes the route, itemized charges and rate
 sources when available.
 
-**New quotation → Trucking → Road distance** starts from the saved Cargorush
+**New quotation → Trucking → Route quote** starts from the saved Cargorush
 Trucking Services map pin. Add drop-offs to price the one-way road route in
-order. The portal reads the truck size rates from **CargoUI → Settings →
-Billing & pricing → Route quotation rates**. Published trucking lanes are
+order. Truck rates can use road distance, cargo weight, or both. When both apply, the
+quote includes each starting price and any excess weight and distance charges. The
+portal reads the rates from **CargoUI → Settings →
+Billing & pricing → Trucking**. Published trucking lanes are
 available under **Published route**.
 
 Pricing managers can open **Rate settings** beside the truck selector, or
-choose **Settings** in the sidebar. The editor uses the existing Cargo Rush
-session and saves to the same rates as CargoUI.
+choose **Settings → Trucking** in the sidebar. The editor uses the existing
+Cargo Rush session and saves to the same rates as CargoUI.
 
 To fill blank CargoRush route rates with the Zone B starting values, run
 `php artisan db:seed --class=CargorushRouteQuotationRateSeeder` from

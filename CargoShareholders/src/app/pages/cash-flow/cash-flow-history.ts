@@ -30,6 +30,7 @@ interface FundEntry {
   id: number;
   kind: string;
   approver_name: string | null;
+  recorder_name?: string | null;
   recorded_at: string;
   savings_change_cents: number;
   checking_change_cents: number;
@@ -86,6 +87,9 @@ export class CashFlowHistory {
   }
 
   protected label(entry: FundEntry): string {
+    if (entry.kind === 'savings_refund') {
+      return entry.checking_change_cents < 0 ? 'Refund from Checking to Savings' : 'Refund from Cash on hand to Savings';
+    }
     if (entry.kind === 'transfer') {
       return entry.checking_change_cents > 0 ? 'Savings to Checking' : 'Savings to Cash on hand';
     }

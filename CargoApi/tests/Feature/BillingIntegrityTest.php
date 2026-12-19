@@ -69,6 +69,35 @@ beforeEach(function (): void {
     ]);
 });
 
+it('shows upcoming trips per billing customer and replaces them with invoices on delivery', function (): void {
+    $this->actingAs($this->admin);
+    $safe = Customer::create(['name' => 'Safeexpress', 'contact' => 'Dispatch']);
+    $trip = ($this->trip)([
+        'customer_id' => $safe->id, 'status' => 'scheduled', 'price_cents' => 876_354, 'pricing_source' => 'manual',
+        'origin' => 'N&G Industrial', 'destination' => 'AURORA', 'scheduled_at' => now()->subDay(),
+    ]);
+    $assigned = ($this->trip)(['status' => 'assigned']);
+    ($this->trip)(['status' => 'cancelled']);
+    ($this->trip)(['status' => 'in_transit', 'booking_source' => 'direct']);
+    ($this->trip)(['status' => 'delivered']);
+    $alreadyInvoiced = ($this->trip)(['status' => 'scheduled']);
+    app(BillingService::class)->raiseForTrip($alreadyInvoiced);
+
+    $url = '/api/v1/billing/awaiting-delivery';
+    $this->getJson($url.'?per_page=1')->assertOk()->assertJsonPath('meta.total', 2)
+        ->assertJsonPath('data.0.id', $assigned->id);
+    $this->getJson($url.'?customer_id='.$safe->id)->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.reference', $trip->reference)->assertJsonPath('data.0.customer', 'Safeexpress')
+        ->assertJsonPath('data.0.status', 'scheduled')->assertJsonPath('data.0.price_cents', 876_354)
+        ->assertJsonMissingPath('data.0.driver_salary_cents');
+    expect(Invoice::where('trip_id', $trip->id)->exists())->toBeFalse();
+
+    $this->patchJson("/api/v1/trips/{$trip->id}", ['status' => 'delivered'])->assertOk();
+    $this->getJson($url.'?customer_id='.$safe->id)->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson('/api/v1/billing?customer_id='.$safe->id)->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.trip_id', $trip->id)->assertJsonPath('data.0.billing_status', 'pending');
+});
+
 describe('cancelling and deleting', function (): void {
     it('refuses to cancel an invoice that has money against it', function (): void {
         $invoice = ($this->raise)();

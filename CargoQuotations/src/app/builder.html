@@ -24,14 +24,14 @@
         <legend>Trucking pricing</legend>
         <div class="mode-options route-method-options">
           <button type="button" [class.selected]="routeTrucking()" [attr.aria-pressed]="routeTrucking()"
-            (click)="!routeTrucking() && changeTruckMethod('route')">Road distance</button>
+            (click)="!routeTrucking() && changeTruckMethod('route')">Route quote</button>
           <button type="button" [class.selected]="!routeTrucking()" [attr.aria-pressed]="!routeTrucking()"
             (click)="routeTrucking() && changeTruckMethod('published')">Published route</button>
         </div>
       </fieldset>
     }
     @if (routeTrucking()) {
-      <app-route-truck-quote [details]="routeDetails()" [customer]="form.controls.customer.value"
+      <app-route-truck-quote [details]="routeDetails()" [customer]="form.controls.customer.value" [initialTruckId]="initialTruckId()"
         (calculated)="acceptRouteQuote($event)">
         <label class="route-truck-size">Prepared for <small class="inline-hint">Optional</small>
           <input type="text" [formControl]="form.controls.customer" maxlength="120" placeholder="Customer or company">
@@ -140,11 +140,11 @@
   <section class="card panel estimate-panel" aria-labelledby="estimate-title" aria-live="polite">
     <h2 id="estimate-title" class="no-print">Quote breakdown</h2>
     @if (estimate(); as quote) {
-      <div class="print-sheet"><app-estimate-sheet [estimate]="quote" [saved]="saved()" /></div>
+      <div class="print-sheet"><app-estimate-sheet #quoteSheet [estimate]="quote" [saved]="saved()" /></div>
       <div class="form-actions no-print">
-        <button type="button" class="button primary" [disabled]="!!saved()" (click)="save()">{{ saved() ? 'Saved' : 'Save quotation' }}</button>
-        <app-quotation-pdf-button [estimate]="quote" [saved]="saved()" />
-        <button type="button" class="button secondary" (click)="print()">Print</button>
+        <button type="button" class="button primary" [disabled]="!!saved()" (click)="save(quoteSheet.provisionalRates())">{{ saved() ? 'Saved' : 'Save quotation' }}</button>
+        <app-quotation-pdf-button [estimate]="quote" [saved]="saved()" [provisionalRates]="quoteSheet.provisionalRates()" />
+        <button type="button" class="button secondary" [disabled]="!quoteSheet.chargeSchedule()?.readyToPrint()" (click)="print()">Print</button>
       </div>
       @if (saveError()) { <p class="error no-print" role="alert">{{ saveError() }}</p> }
     } @else {

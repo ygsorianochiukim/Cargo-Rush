@@ -30,6 +30,7 @@ export class Builder {
   protected readonly modes = MODES;
   protected readonly mode = signal<Mode>('air');
   protected readonly truckMethod = signal<'route' | 'published'>('route');
+  protected readonly initialTruckId = signal('');
   protected readonly routeTrucking = computed(() => this.mode() === 'truck' && this.truckMethod() === 'route');
   protected readonly routeDetails = computed(() => quoteDetails({ ...blankQuote, ...this.values() }));
   protected readonly services = computed(() => SERVICES.filter((service) => service.mode === this.mode()));
@@ -58,8 +59,12 @@ export class Builder {
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       const service = SERVICES.find(({ id }) => id === params.get('service'));
+      this.initialTruckId.set(!service && params.get('mode') === 'truck' ? params.get('truckSize') ?? '' : '');
       if (!service) {
-        if (params.get('mode') === 'truck' && this.mode() !== 'truck') this.changeMode('truck');
+        if (params.get('mode') === 'truck') {
+          if (this.mode() !== 'truck') this.changeMode('truck');
+          if (this.truckMethod() !== 'route') this.changeTruckMethod('route');
+        }
         return;
       }
       this.changeMode(service.mode);
@@ -143,11 +148,11 @@ export class Builder {
     }
   }
 
-  protected save(): void {
+  protected save(provisionalRates: boolean): void {
     const estimate = this.estimate();
     if (!estimate || this.saved()) return;
     try {
-      this.saved.set(this.store.add(estimate));
+      this.saved.set(this.store.add(provisionalRates ? { ...estimate, provisionalRates } : estimate));
       this.saveError.set('');
     } catch {
       this.saveError.set('This browser could not save the quotation. You can still print or save it as a PDF.');

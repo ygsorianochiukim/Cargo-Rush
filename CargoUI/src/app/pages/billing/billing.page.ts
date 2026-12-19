@@ -12,11 +12,12 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { catchError, forkJoin, map, of } from 'rxjs';
 
 import { MoneyInput } from '../../shared/money-input';
 import { BillingService, InvoiceReprintFormat, invoiceReprintFormat } from '../../services/billing/billing.service';
 import { IdentityService } from '../../services/identity/identity.service';
-import { BillingCutoff, Invoice } from '../../models/billing/billing.model';
+import { AwaitingDeliveryTrip, BillingCutoff, Invoice } from '../../models/billing/billing.model';
 import { cutoffDate, cutoffRange } from '../../shared/billing-cutoff';
 import { Card } from '../../shared/card';
 import { Column, DataTable } from '../../shared/data-table';
@@ -25,7 +26,8 @@ import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { Modal } from '../../shared/modal';
 import { PaymentDialog } from '../../shared/payment-dialog';
-import { invoiceSpec } from '../../services/billing/billing.form';
+import { invoiceAccounts, invoiceSpec } from '../../services/billing/billing.form';
+import { RecordDialog } from '../../shared/record-dialog';
 import { recordList } from '../../shared/record-list';
 import { ErrorState } from '../../shared/states';
 import { statusLabel } from '../../shared/status';
@@ -35,6 +37,7 @@ import { billingInvoiceTotals, listedAmount, listedBalance } from './billing-lis
 import { InvoiceEmailHistory } from './invoice-email-history';
 
 type Direction = 'all' | 'receivable' | 'payable';
+const UNASSIGNED = 'unassigned';
 type FuelPriceInput = { date: string; cdo: number | null; butuan: number | null };
 
 import { allPages } from '../../services/shared/all-pages';
@@ -52,13 +55,15 @@ export class BillingPage {
   private readonly payments = inject(PaymentDialog);
   private readonly identity = inject(IdentityService);
   private readonly destroy = inject(DestroyRef);
-  private readonly spec = invoiceSpec();
+  private readonly dialog = inject(RecordDialog);
+  private readonly directory = invoiceAccounts();
+  private readonly spec = invoiceSpec(this.directory);
 
   private settleId: string | null = this.route.snapshot.queryParamMap.get('settle');
   protected readonly historyCutoff = signal(this.route.snapshot.queryParamMap.get('fuel'));
   protected readonly billingView = signal<'invoices' | 'history' | 'email'>(this.historyCutoff() ? 'history' : 'invoices');
   protected readonly billingViews = [
-    { key: 'invoices', label: 'Invoices' }, { key: 'history', label: 'Changes history' }, { key: 'email', label: 'Email history' },
+    { key: 'invoices', label: 'Invoices' }, { key: 'history', label: 'Company fuel history' }, { key: 'email', label: 'Email history' },
   ] as const;
   protected readonly fuelHistory = viewChild(BillingFuel);
   protected readonly fuelReviewId = signal<string | null>(null);
@@ -74,16 +79,87 @@ export class BillingPage {
     (row) => row.date && [row.cdo, row.butuan].every((price) => price !== null && price >= 0.01 && price <= 1000),
   ));
 
-  protected readonly list = recordList<Invoice>(this.spec, () =>
-    allPages((page) => this.billingApi.list(page)),
+  protected readonly awaiting = signal<AwaitingDeliveryTrip[] | null>([]);
+  protected readonly list = recordList<Invoice>(this.spec, () => forkJoin({
+    invoices: allPages((page) => this.billingApi.list(page)),
+    trips: allPages((page) => this.billingApi.awaitingDelivery(page)).pipe(catchError(() => of(null))),
+  }).pipe(map(({ invoices, trips }) => {
+    // Delivery may finish while the two lists are loading. Prefer the invoice.
+    const invoiced = new Set(invoices.filter((row) => row.direction === 'receivable' && row.status !== 'cancelled')
+      .map((row) => row.trip_id));
+    this.awaiting.set(trips?.filter((trip) => !invoiced.has(trip.id)) ?? null);
+    return invoices;
+  })));
+
+  protected readonly accounts = computed(() => {
+    const invoices = this.list.rows();
+    if (!invoices) return [];
+    const accounts = new Map<string, { id: string; name: string; count: number; upcoming: number }>();
+    for (const { value, label } of this.directory()) {
+      accounts.set(value, { id: value, name: label, count: 0, upcoming: 0 });
+    }
+    for (const invoice of invoices) {
+      const id = invoice.customer_id ?? UNASSIGNED;
+      const name = id === UNASSIGNED ? 'No customer assigned' : invoice.customer;
+      const account = accounts.get(id) ?? { id, name, count: 0, upcoming: 0 };
+      account.count++;
+      accounts.set(id, account);
+    }
+    for (const trip of this.awaiting() ?? []) {
+      const id = trip.customer_id;
+      const account = accounts.get(id) ?? { id, name: trip.customer, count: 0, upcoming: 0 };
+      account.upcoming++;
+      accounts.set(id, account);
+    }
+    return [...accounts.values()].sort((a, b) =>
+      Number(!a.count && !a.upcoming) - Number(!b.count && !b.upcoming) || a.name.localeCompare(b.name));
+  });
+
+  protected readonly accountId = linkedSignal({
+    source: this.accounts,
+    computation: (accounts, previous): string => {
+      const invoices = this.list.rows() ?? [];
+      const params = this.route.snapshot.queryParamMap;
+      const target = invoices.find((row) => row.id === params.get('settle'));
+      const requested = target ? target.customer_id ?? UNASSIGNED : params.get('customer_id');
+      const keep = previous?.value || requested;
+      if (keep && accounts.some((account) => account.id === keep)) return keep;
+      const cutoff = params.get('cutoff');
+      const first = (cutoff && invoices.find((row) => row.billing_cutoff?.start === cutoff))
+        || invoices.find((row) => row.customer_id);
+      return first ? first.customer_id ?? UNASSIGNED : accounts[0]?.id ?? '';
+    },
+  });
+
+  protected readonly accountInvoices = computed(() =>
+    this.list.rows()?.filter((row) => (row.customer_id ?? UNASSIGNED) === this.accountId()) ?? null,
   );
 
-  private readonly all = this.list.rows;
+  protected chooseAccount(id: string): void {
+    if (!this.accounts().some((account) => account.id === id)) return;
+    this.accountId.set(id);
+    this.direction.set('all');
+    this.actionError.set(null);
+    void this.router.navigate([], {
+      relativeTo: this.route, queryParams: { customer_id: id, cutoff: null }, queryParamsHandling: 'merge', replaceUrl: true,
+    });
+  }
+
+  protected newInvoice(): void {
+    const id = this.accountId();
+    this.dialog.create(this.spec, id && id !== UNASSIGNED
+      ? { customer_id: id, direction: 'receivable' }
+      : id === UNASSIGNED ? { direction: 'payable' } : {});
+  }
 
   protected readonly label = (i: Invoice) => i.number;
 
+  protected readonly openInvoices = computed(() =>
+    (this.accountInvoices() ?? []).filter((invoice) => invoice.balance_cents > 0),
+  );
+
   protected recordPayment(): void {
-    this.payments.forAny((this.all() ?? []).filter((invoice) => invoice.balance_cents > 0));
+    if (this.openInvoices().length) this.payments.forAny(this.openInvoices());
   }
 
   protected openCutoffFuelHistory(cutoff: string): void {
@@ -165,34 +241,42 @@ export class BillingPage {
   }
 
   constructor() {
+    this.dialog.savedFor(this.spec).pipe(takeUntilDestroyed()).subscribe((invoice) => {
+      this.chooseAccount(invoice.customer_id ?? UNASSIGNED);
+      this.selectedCutoff.set(invoice.billing_cutoff?.start ?? 'none');
+    });
     this.payments.recorded.pipe(takeUntilDestroyed()).subscribe(() => {
       this.selectedIds.set(new Set());
       this.list.refresh();
     });
 
     effect(() => {
-      const rows = this.all();
+      const rows = this.list.rows();
 
       if (this.settleId === null || rows === null) return;
 
       const invoice = rows.find((row) => row.id === this.settleId);
 
       this.settleId = null;
-      void this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
+      void this.router.navigate([], { relativeTo: this.route, queryParams: { customer_id: this.accountId() }, replaceUrl: true });
 
       if (invoice && invoice.balance_cents > 0) this.payments.forInvoice(invoice);
     });
   }
 
   protected openDocument(invoice: Invoice): void {
-    this.router.navigate(['/billing', invoice.id]);
+    this.router.navigate(['/billing', invoice.id], {
+      queryParams: { customer_id: this.accountId(), cutoff: this.selectedCutoff() },
+    });
   }
 
   protected exportList(): void {
+    if (!this.accountId()) return;
     const direction = this.direction();
 
     window.location.assign(
       this.billingApi.exportUrl({
+        customer_id: this.accountId(),
         direction: direction === 'all' ? undefined : direction,
         cutoff: this.selectedCutoff() === 'all' ? undefined : this.selectedCutoff(),
       }),
@@ -202,7 +286,7 @@ export class BillingPage {
   protected readonly direction = signal<Direction>('all');
 
   protected readonly filters = computed<FilterOption[]>(() => {
-    const rows = this.all() ?? [];
+    const rows = this.accountInvoices() ?? [];
     return [
       { value: 'all', label: 'All', count: rows.length },
       {
@@ -219,7 +303,7 @@ export class BillingPage {
   });
 
   private readonly directionRows = computed(() => {
-    const rows = this.all();
+    const rows = this.accountInvoices();
     if (rows === null) return null;
     const d = this.direction();
     return d === 'all' ? rows : rows.filter((r) => r.direction === d);
@@ -257,6 +341,10 @@ export class BillingPage {
       const selected = previous?.value;
       if (selected && (selected === 'all' || options.some((option) => option.value === selected))) {
         return selected;
+      }
+      if (!previous?.source.length) {
+        const requested = this.route.snapshot.queryParamMap.get('cutoff');
+        if (requested && (requested === 'all' || options.some((option) => option.value === requested))) return requested;
       }
       return options[0]?.value ?? '';
     },
@@ -305,6 +393,7 @@ export class BillingPage {
   protected readonly reprinting = signal(false);
   protected readonly actionError = signal<string | null>(null);
   private readonly selectedIds = linkedSignal(() => {
+    this.accountId();
     this.direction();
     this.selectedCutoff();
     return new Set<string>();
@@ -341,12 +430,12 @@ export class BillingPage {
   });
 
   protected downloadCutoff(): void {
-    if (!this.cutoffNavigation().schedule || this.reprinting() || this.updating()) return;
+    if (!this.accountId() || !this.cutoffNavigation().schedule || this.reprinting() || this.updating()) return;
 
     const cutoff = this.selectedCutoff();
     this.reprinting.set(true);
     this.actionError.set(null);
-    this.billingApi.downloadCutoff(cutoff).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+    this.billingApi.downloadCutoff(cutoff, this.accountId()).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: (response) => {
         saveDownload(response, `billing-cutoff-${cutoff}.pdf`);
         this.reprinting.set(false);
@@ -427,11 +516,11 @@ export class BillingPage {
   }
 
   private sumBalance(pred: (i: Invoice) => boolean): number {
-    return (this.all() ?? []).filter(pred).reduce((t, i) => t + i.balance_cents, 0);
+    return (this.accountInvoices() ?? []).filter(pred).reduce((t, i) => t + i.balance_cents, 0);
   }
 
   private sumPaid(pred: (i: Invoice) => boolean): number {
-    return (this.all() ?? []).filter(pred).reduce((t, i) => t + i.paid_cents, 0);
+    return (this.accountInvoices() ?? []).filter(pred).reduce((t, i) => t + i.paid_cents, 0);
   }
 
   private readonly unsettled = (i: Invoice): boolean => i.status !== 'paid';

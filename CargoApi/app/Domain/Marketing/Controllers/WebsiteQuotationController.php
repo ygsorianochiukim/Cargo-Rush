@@ -10,6 +10,9 @@ use App\Domain\Marketing\Models\MarketingLead;
 use App\Domain\Marketing\Services\MarketingLeadTracking;
 use App\Domain\Marketing\Services\WebsiteQuoteDocument;
 use App\Domain\Pricing\Models\TruckCategory;
+use App\Domain\Pricing\Services\FreightChargeSchedule;
+use App\Domain\Pricing\Services\RouteQuotationPricing;
+use App\Domain\Pricing\Services\TruckingChargeTerms;
 use App\Domain\Pricing\Services\ZoneResolver;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Controllers\ApiController;
@@ -63,22 +66,57 @@ class WebsiteQuotationController extends ApiController
         });
     }
 
-    public function catalog(Request $request): JsonResponse
+    public function catalog(Request $request, RouteQuotationPricing $routes): JsonResponse
     {
-        return $this->forWebsite($request, fn (): JsonResponse => $this->payload([
-            'vehicles' => $this->websiteFleet()->get()
-                ->map(fn (Vehicle $vehicle): array => $this->vehicleClass($vehicle))
-                ->sortBy('label')->values()->all(),
-        ]));
+        return $this->forWebsite($request, function () use ($request, $routes): JsonResponse {
+            $request->validate(['pricing_basis' => ['sometimes', 'in:route,zone']]);
+            $route = $request->input('pricing_basis') === 'route';
+            $vehicles = $this->websiteFleet(route: $route)->get()
+                ->map(fn (Vehicle $vehicle): array => $this->vehicleClass($vehicle) + ($route
+                    ? ['rate_summary' => $routes->summary($vehicle->size)]
+                    : []));
+
+            return $this->payload(['vehicles' => $vehicles->sortBy($route ? 'capacity_cbm' : 'label')->values()->all()]);
+        });
     }
 
-    public function estimate(Request $request, PricingService $pricing, TaxService $tax): JsonResponse
+    public function charges(Request $request, Tenant $tenant): JsonResponse
     {
-        return $this->forWebsite($request, function () use ($request, $pricing, $tax): JsonResponse {
-            // The authenticated website calculates road distance on its server.
+        return $this->forWebsite($request, function () use ($request, $tenant): JsonResponse {
             $input = $request->validate([
+                'mode' => ['required', 'in:air,land,sea,truck'],
+                'pricing_basis' => ['sometimes', 'in:route,zone'],
+                'truck_size_id' => ['sometimes', 'prohibited_unless:mode,truck', 'ulid'],
+            ]);
+            $company = $tenant->company();
+            if ($input['mode'] !== 'truck') {
+                return $this->payload(FreightChargeSchedule::forMode($input['mode'], $company));
+            }
+
+            // With automatic selection, show shared terms until the estimate identifies a truck.
+            $sizes = collect();
+            $id = $input['truck_size_id'] ?? null;
+            if ($id !== null) {
+                $vehicle = $this->websiteFleet(route: ($input['pricing_basis'] ?? 'route') === 'route')
+                    ->where('truck_size_id', $id)->firstOrFail();
+                $sizes->push($vehicle->size);
+            }
+
+            return $this->payload(TruckingChargeTerms::schedule($company, truckId: $id, sizes: $sizes));
+        });
+    }
+
+    public function estimate(Request $request, PricingService $pricing, TaxService $tax, RouteQuotationPricing $routes): JsonResponse
+    {
+        return $this->forWebsite($request, function () use ($request, $pricing, $tax, $routes): JsonResponse {
+            // The authenticated website calculates road distance on its server.
+            $route = $request->input('pricing_basis') === 'route';
+            $input = $request->validate([
+                'pricing_basis' => ['sometimes', 'in:route,zone'],
                 'distance_m' => ['required', 'integer', 'min:1', 'max:6000000'],
-                'weight_kg' => ['required', 'integer', 'between:1,60000'],
+                'weight_kg' => $route
+                    ? ['required', 'numeric', 'decimal:0,3', 'between:0.001,60000']
+                    : ['required', 'integer', 'between:1,60000'],
                 'volume_cbm' => ['sometimes', 'nullable', 'numeric', 'gt:0', 'max:200'],
                 'intermediate_stops' => ['sometimes', 'array', 'list', 'max:9'],
                 'intermediate_stops.*' => ['required', 'array:lat,lng'],
@@ -96,8 +134,12 @@ class WebsiteQuotationController extends ApiController
             }
 
             $dropCount = count($input['intermediate_stops'] ?? []) + 1;
-            $result = $this->priceVehicleClasses($input, (int) $input['distance_m'], $pricing, $tax, preferDryGoods: true, dropCount: $dropCount);
+            $result = $this->priceVehicleClasses($input, (int) $input['distance_m'], $pricing, $tax,
+                preferDryGoods: true, dropCount: $dropCount, routes: $route ? $routes : null);
             $option = $result['options'][0] ?? null;
+            if ($route && $option !== null) {
+                $option['additional_charges'] = TruckingChargeTerms::schedule(app(Tenant::class)->company(), truckId: $option['truck_size_id']);
+            }
 
             return $this->payload($option === null
                 ? ['option' => null, 'reason' => $result['reason']]
@@ -118,7 +160,7 @@ class WebsiteQuotationController extends ApiController
                 'company' => ['nullable', 'string', 'max:120'],
                 'email' => ['required', 'email:rfc', 'max:254'],
                 'phone' => ['required', 'string', 'max:40'],
-                'service' => ['required', Rule::in(['Freight Hauling', 'Inter-City & Provincial Delivery'])],
+                'service' => ['required', Rule::in(['Trucking', 'Freight Hauling', 'Inter-City & Provincial Delivery'])],
                 'pickup' => ['nullable', 'string', 'max:240'],
                 'dropoff' => ['nullable', 'string', 'max:240'],
                 'cargo' => ['required', 'string', 'min:3', 'max:240'],
@@ -171,14 +213,15 @@ class WebsiteQuotationController extends ApiController
         ];
     }
 
-    private function websiteFleet(int $weightKg = 1, float $volumeCbm = 0): Builder
+    private function websiteFleet(int $weightKg = 1, float $volumeCbm = 0, bool $route = false): Builder
     {
         return Vehicle::query()
             ->whereIn('status', [StatusValue::Active->value, StatusValue::Available->value])
             ->where('capacity_kg', '>=', $weightKg)
             ->whereHas('truckCategory', fn ($query) => $query->active())
-            ->whereHas('size', fn ($query) => $query->active()->where('cbm', '>=', $volumeCbm))
-            ->with(['truckCategory:id,key,name', 'size:id,name,cbm'])
+            ->whereHas('size', fn ($query) => $query->active()->where('cbm', '>=', $volumeCbm)
+                ->when($route, fn ($query) => $query->hasQuotationRates()))
+            ->with(['truckCategory:id,key,name', $route ? 'size' : 'size:id,name,cbm'])
             ->select('truck_category_id', 'truck_size_id')->distinct();
     }
 
@@ -200,8 +243,10 @@ class WebsiteQuotationController extends ApiController
         TaxService $tax,
         bool $preferDryGoods = false,
         int $dropCount = 1,
+        ?RouteQuotationPricing $routes = null,
     ): array {
-        $fleet = $this->websiteFleet((int) $input['weight_kg'], (float) ($input['volume_cbm'] ?? 0));
+        $grams = (int) round((float) $input['weight_kg'] * 1000);
+        $fleet = $this->websiteFleet((int) ceil($grams / 1000), (float) ($input['volume_cbm'] ?? 0), $routes !== null);
         if (! empty($input['truck_category_id']) && ! empty($input['truck_size_id'])) {
             $fleet->where('truck_category_id', $input['truck_category_id'])->where('truck_size_id', $input['truck_size_id']);
         }
@@ -213,6 +258,11 @@ class WebsiteQuotationController extends ApiController
         $options = [];
         $hasZone = false;
         foreach ($vehicles as $vehicle) {
+            if ($routes !== null) {
+                $options[] = $this->vehicleClass($vehicle) + $routes->estimate($vehicle->size, $metres, $grams);
+
+                continue;
+            }
             $rate = $pricing->breakdownFor(
                 distanceM: $metres,
                 weightKg: (int) $input['weight_kg'],

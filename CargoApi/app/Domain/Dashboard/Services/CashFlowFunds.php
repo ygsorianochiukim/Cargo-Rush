@@ -40,13 +40,29 @@ class CashFlowFunds
         }
     }
 
+    public function refundToSavings(User $actor, string $reference, string $source, int $amount, int $version): void
+    {
+        DB::transaction(function () use ($actor, $reference, $source, $amount, $version): void {
+            $posted = $this->post($actor->company_id, 'savings_refund', $reference, [
+                self::TRANSFER_DESTINATIONS[$source] => -$amount,
+                'savings_balance_cents' => $amount,
+            ], $actor->id, expectedVersion: $version);
+            if ($posted) {
+                $this->resolutions->publish($actor, 'cash_account', 'Unused funds returned to Savings', [
+                    'reference' => $reference, 'source' => $source, 'amount_cents' => $amount,
+                ]);
+            }
+        }, 3);
+    }
+
     /**
      * @param  array<string, int>  $changes  Signed amounts in cents.
      */
     public function post(
         string $companyId, string $kind, string $reference, array $changes, ?int $actorId, ?int $settledAmount = null,
+        ?int $expectedVersion = null,
     ): bool {
-        return DB::transaction(function () use ($companyId, $kind, $reference, $changes, $actorId, $settledAmount): bool {
+        return DB::transaction(function () use ($companyId, $kind, $reference, $changes, $actorId, $settledAmount, $expectedVersion): bool {
             Company::query()->lockForUpdate()->findOrFail($companyId);
             $event = ['company_id' => $companyId, 'kind' => $kind, 'reference' => $reference];
             $existing = DB::table('company_cash_flow_movements')->where($event)->lockForUpdate()->first();
@@ -60,6 +76,15 @@ class CashFlowFunds
             }
 
             $account = DB::table('company_cash_flow_accounts')->where('company_id', $companyId)->lockForUpdate()->first();
+            abort_if($expectedVersion !== null && $expectedVersion !== (int) ($account?->fund_version ?? 0),
+                409, 'Cash Flow changed. Refresh the page and check the balances before recording a refund.');
+            if ($kind === 'savings_refund') {
+                foreach (self::TRANSFER_DESTINATIONS as $field) {
+                    if ($amounts[$field] < 0 && ($account?->{$field} ?? 0) < -$amounts[$field]) {
+                        throw ValidationException::withMessages(['amount_cents' => 'The refund exceeds the available source balance.']);
+                    }
+                }
+            }
             if ($kind === 'transfer' && ($account?->savings_balance_cents ?? 0) + $amounts['savings_balance_cents'] < 0) {
                 throw ValidationException::withMessages(['amount_cents' => 'The transfer exceeds available Savings.']);
             }

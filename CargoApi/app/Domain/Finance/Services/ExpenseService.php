@@ -36,14 +36,18 @@ class ExpenseService extends CrudService
 
     public function record(ExpenseData $data, ?int $userId): Expense
     {
-        /** @var Expense $expense */
-        $expense = $this->expenses->create($data);
+        return DB::transaction(function () use ($data, $userId): Expense {
+            /** @var Expense $expense */
+            $expense = $this->expenses->create($data);
 
-        if ($expense->recorded_by === null && $userId !== null) {
-            $expense->forceFill(['recorded_by' => $userId])->save();
-        }
+            if ($expense->recorded_by === null && $userId !== null) {
+                $expense->forceFill(['recorded_by' => $userId])->save();
+            }
 
-        return $this->attachToLedger($expense);
+            $this->syncCashFlowPayment($expense, $userId);
+
+            return $this->attachToLedger($expense);
+        }, 3);
     }
 
     public function updateExpense(Expense $expense, ExpenseData $data, ?int $actorId = null): Expense
@@ -51,16 +55,10 @@ class ExpenseService extends CrudService
         return DB::transaction(function () use ($expense, $data, $actorId): Expense {
             $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
             $previousAmount = $expense->amount_cents;
+            $previousSource = $expense->cash_flow_payment_source;
             $expense = $this->expenses->update($expense, $data);
-            if ($expense->cash_flow_payment_id !== null) {
-                if ($expense->status !== StatusValue::Active) {
-                    $this->reverseCashFlowPayment($expense, $actorId);
-                    $expense->forceFill(['cash_flow_payment_id' => null, 'cash_flow_payment_source' => null])->save();
-                } elseif ($expense->amount_cents !== $previousAmount || strtoupper($expense->currency) !== 'PHP') {
-                    $this->reverseCashFlowPayment($expense, $actorId);
-                    $this->recordCashFlowPayment($expense, $expense->cash_flow_payment_source, $actorId);
-                }
-            }
+            $this->syncCashFlowPayment($expense, $actorId,
+                $expense->amount_cents !== $previousAmount || $expense->cash_flow_payment_source !== $previousSource);
 
             return $this->attachToLedger($expense);
         }, 3);
@@ -85,6 +83,25 @@ class ExpenseService extends CrudService
             $this->reverseCashFlowPayment($expense, $actorId);
             $this->delete($expense);
         }, 3);
+    }
+
+    private function syncCashFlowPayment(Expense $expense, ?int $actorId, bool $changed = false): void
+    {
+        $source = $expense->cash_flow_payment_source;
+        $payable = $expense->status === StatusValue::Active && $source !== null && $expense->amount_cents > 0;
+        if ($expense->cash_flow_payment_id !== null) {
+            if ($payable && ! $changed && strtoupper($expense->currency) === 'PHP') {
+                return;
+            }
+            $this->reverseCashFlowPayment($expense, $actorId);
+            $expense->cash_flow_payment_id = null;
+        }
+
+        if ($payable) {
+            $this->recordCashFlowPayment($expense, $source, $actorId);
+        } elseif ($expense->isDirty('cash_flow_payment_id')) {
+            $expense->save();
+        }
     }
 
     private function recordCashFlowPayment(Expense $expense, string $source, ?int $actorId): void

@@ -1,0 +1,25 @@
+<section aria-label="Additional charges">
+  <h3>Additional charges</h3>
+  <p>Charges already itemized are included in the quotation total. Other charges apply only when the listed conditions are met.</p>
+  @for (group of groups(); track group.title) {
+    <h4>{{ group.title }}</h4>
+    <table [attr.aria-label]="group.title">
+      <thead><tr><th scope="col" style="width: 23%">Charge</th><th scope="col" style="width: 43%">When it applies</th><th scope="col">Rate</th></tr></thead>
+      @for (term of group.terms; track term.label) {
+        <tbody>
+          @for (charge of term.charges; track $index) {
+            <tr>
+              @if ($first) { <th scope="rowgroup" [attr.rowspan]="term.charges.length">{{ term.label }}</th> }
+              <td>{{ charge.when }}</td><td>{{ mode() === 'truck' ? charge.rate.replaceAll('PHP ', '₱') : charge.rate }}</td>
+            </tr>
+          }
+        </tbody>
+      }
+    </table>
+    @if (group.note) { <p>{{ group.note }}</p> }
+  } @empty {
+    <p>{{ truckingTerms }}</p>
+    @if (loading()) { <p role="status">Loading the current trucking rates…</p> }
+    @else { <p>The detailed trucking rates could not be loaded. Use the PDF for the full schedule.</p> }
+  }
+</section>

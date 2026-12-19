@@ -6,6 +6,7 @@ namespace App\Domain\Marketing\Services;
 
 use App\Domain\Billing\Services\TaxService;
 use App\Domain\Marketing\Models\MarketingLead;
+use App\Domain\Pricing\Services\FreightChargeSchedule;
 use App\Domain\Tenancy\Services\LogoStore;
 use App\Domain\Tenancy\Support\RateBook;
 use App\Domain\Tenancy\Support\Tenant;
@@ -55,8 +56,16 @@ class WebsiteQuoteDocument
         }
 
         $fields = $this->fields($lead);
+        $mode = match ($fields['Service'] ?? null) {
+            'Air Freight' => 'air',
+            'Land Freight' => 'land',
+            'Sea Freight' => 'sea',
+            default => 'truck',
+        };
 
         return $this->render([
+            'title' => $mode === 'truck' ? 'Trucking Quotation' : $fields['Service'].' Quotation',
+            'freightMode' => $mode,
             'reference' => $lead->reference,
             'revision' => $lead->quote_revision,
             'customerName' => $lead->contact_name,
@@ -64,6 +73,7 @@ class WebsiteQuoteDocument
             'customerPhone' => $lead->phone,
             'pricing' => $pricing,
             'customerCompany' => $fields['Company'] ?? null,
+            'truckId' => $lead->quote_details['truck_size_id'] ?? null,
             'fields' => $fields,
             'preparedAt' => $pricing['prepared_at'],
             'currency' => 'PHP',
@@ -120,21 +130,37 @@ class WebsiteQuoteDocument
         $pins = $estimate['route_pins'] ?? [];
         $pin = static fn (int $index): ?string => isset($pins[$index])
             ? sprintf('%.6f, %.6f', $pins[$index]['lat'], $pins[$index]['lng']) : null;
-        $stops = array_map(fn (string $address, int $index): array => [
-            'number' => $index + 1, 'address' => $address, 'pin' => $this->mapUrl($pin($index + 1) ?? ''),
-            'leg' => null, 'running' => null,
-        ], $dropoffs, array_keys($dropoffs));
+        $legs = $estimate['route_leg_metres'] ?? [];
+        $hasLegs = $legs !== [] && count($legs) === count($dropoffs) && array_sum($legs) === (int) ($estimate['route_metres'] ?? -1);
+        $running = 0;
+        $stops = [];
+        foreach ($dropoffs as $index => $address) {
+            $leg = $hasLegs ? (int) $legs[$index] : null;
+            $running += $leg ?? 0;
+            $stops[] = [
+                'number' => $index + 1,
+                'address' => $address,
+                'pin' => $this->mapUrl($pin($index + 1) ?? ''),
+                'leg' => $leg === null ? null : $this->kilometres($leg),
+                'running' => $leg === null ? null : $this->kilometres($running),
+            ];
+        }
 
         $charges = array_sum(array_column($estimate['lines'], 'cents'));
         $vatInclusive = $estimate['mode'] === 'truck' && $dropoffs !== [];
         $rate = $vatInclusive && $this->rates->chargesVat() ? $this->rates->vatRateBp() : 0;
         $subtotal = TaxService::roundDiv($charges * 10_000, 10_000 + $rate);
         $vat = $vatInclusive ? $charges - $subtotal : (int) $estimate['vat_cents'];
-
         return $this->render([
             'reference' => $reference,
             'title' => $estimate['mode'] === 'truck' ? 'Trucking Quotation' : 'Freight Quotation',
             'isEstimate' => true,
+            'freightMode' => $estimate['mode'],
+            'truckId' => $estimate['truck_size_id'] ?? null,
+            'provisionalRates' => (bool) ($estimate['provisional_rates'] ?? false),
+            'routeFreightCents' => $vatInclusive ? $charges : null,
+            'truckName' => $estimate['truck_name'] ?? ($estimate['service'] === 'Route trucking'
+                ? explode(' · ', $estimate['shipment'], 2)[0] : $estimate['service']),
             'revision' => null,
             'customerName' => $estimate['customer'] ?? null,
             'customerCompany' => null,
@@ -144,6 +170,7 @@ class WebsiteQuoteDocument
             'preparedAt' => $estimate['saved_at'] ?? now()->toIso8601String(),
             'currency' => 'PHP',
             'rateSource' => $estimate['rate_source'] ?? null,
+            'routeRecord' => $this->estimateRouteRecord($estimate),
             'vatSource' => $estimate['vat_source'] ?? null,
             'resolution' => $estimate['resolution'] ?? null,
             'pricing' => [
@@ -153,7 +180,6 @@ class WebsiteQuoteDocument
                 'vat_cents' => $vat,
                 'total_cents' => $subtotal + $vat,
                 'valid_until' => $estimate['valid_until'] ?? null,
-                'terms' => 'Subject to route availability, rate confirmation and any applicable accessorial charges.',
             ],
             'fields' => [
                 'Service' => $estimate['service'],
@@ -164,12 +190,55 @@ class WebsiteQuoteDocument
                 'Pickup pin' => $pin(0),
                 'Delivery' => $dropoffs === [] ? ($estimate['delivery'] ?? null) : null,
                 'Total route by road' => isset($estimate['route_metres'])
-                    ? rtrim(rtrim(number_format($estimate['route_metres'] / 1000, 3), '0'), '.').' km' : null,
+                    ? $this->kilometres((int) $estimate['route_metres']).' km' : null,
                 'Lead time' => $estimate['lead_time'] ?? null,
                 'Notes' => implode("\n", $estimate['notes']),
             ],
             'dropoffs' => $stops,
         ]);
+    }
+
+    private function estimateRouteRecord(array $estimate): ?array
+    {
+        if ($estimate['mode'] !== 'truck' || ! isset($estimate['route_metres'])) {
+            return null;
+        }
+
+        $metres = (int) $estimate['route_metres'];
+        $pricing = $estimate['route_pricing'] ?? [];
+        $labels = array_column($estimate['lines'], 'label');
+        $basis = $pricing['basis'] ?? match (true) {
+            in_array('Starting weight charge', $labels, true) => 'weight',
+            in_array('Road distance charge', $labels, true), in_array('Starting distance charge', $labels, true) => 'distance',
+            default => null,
+        };
+        $included = (int) ($pricing['included_metres'] ?? 0);
+        $hasDistancePricing = in_array($basis, ['distance', 'combined'], true);
+        $perKm = $hasDistancePricing ? ($pricing['per_km_cents'] ?? null) : null;
+
+        return [
+            'distance' => $this->kilometres($metres).' km',
+            'source' => match ($estimate['route_source'] ?? null) {
+                'truck' => 'OpenRouteService truck routing',
+                'driving' => 'Google Maps driving directions',
+                default => null,
+            },
+            'basis' => match ($basis) {
+                'distance' => 'Road distance',
+                'weight' => 'Cargo weight',
+                'combined' => 'Cargo weight and road distance',
+                default => null,
+            },
+            'weightPriced' => $basis === 'weight',
+            'perKm' => $perKm,
+            'included' => $hasDistancePricing && $included > 0 ? $this->kilometres($included).' km' : null,
+            'chargeable' => $perKm !== null ? $this->kilometres(max(0, $metres - $included)).' km' : null,
+        ];
+    }
+
+    private function kilometres(int $metres): string
+    {
+        return rtrim(rtrim(number_format($metres / 1000, 3), '0'), '.');
     }
 
     private function render(array $data): string
@@ -187,10 +256,13 @@ class WebsiteQuoteDocument
             'title' => 'Trucking Quotation',
             'isEstimate' => false,
             ...$data,
+            'additionalCharges' => FreightChargeSchedule::forMode($data['freightMode'] ?? 'truck', $company,
+                $data['truckName'] ?? $data['fields']['Vehicle class'] ?? null, $data['truckId'] ?? null,
+                $data['provisionalRates'] ?? false),
             'companyName' => $company?->name ?? MarketingBrand::NAME,
             'companyAddress' => $company?->address ?: ($contact['address'] ?? null),
             'companyTin' => $company?->tin,
-            'companyEmail' => $isCargoRush ? 'cargorush.service@gmail.com' : ($company?->contact_email ?: ($contact['email'] ?? null)),
+            'companyEmail' => $isCargoRush ? MarketingContact::EMAIL : ($company?->contact_email ?: ($contact['email'] ?? null)),
             'companyPhone' => $isCargoRush ? '+639175407488' : ($company?->contact_phone ?: ($contact['mobile'] ?? null)),
             'logo' => $logo,
             'prepared' => Carbon::parse($data['preparedAt'])->timezone('Asia/Manila')->format('d M Y'),
@@ -280,13 +352,13 @@ class WebsiteQuoteDocument
         return $mailer;
     }
 
-    public function email(MarketingLead $lead, string $mailer, string $pdf): void
+    public function email(MarketingLead $lead, string $mailer, string $pdf, array $content): void
     {
-        $ref = $lead->reference;
-        $message = Mail::mailer($mailer)->raw(
-            "Your Cargorush Logistics quotation {$ref} is attached. Please reply to this email to arrange your shipment.",
+        $message = Mail::mailer($mailer)->send(
+            ['html' => 'marketing.quotation-email', 'text' => 'marketing.quotation-email-text'],
+            $content,
             fn (Message $message) => $message->to($lead->email)
-                ->subject("Cargorush Logistics quotation {$ref}")
+                ->subject($content['subject'])
                 ->attachData($pdf, $this->filename($lead), ['mime' => 'application/pdf']),
         );
         abort_if($message === null, 503, 'The mail service did not accept the quotation.');

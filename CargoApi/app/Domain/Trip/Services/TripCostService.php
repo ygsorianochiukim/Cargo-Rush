@@ -44,7 +44,7 @@ class TripCostService
                 cents: (int) $expense->amount_cents,
                 source: 'expense',
                 recordId: $expense->id,
-                paidWith: $expense->paymentSource?->label(),
+                paidWith: $expense->paidWith(),
             );
         }
 

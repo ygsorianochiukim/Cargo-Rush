@@ -1,4 +1,19 @@
-@if (customerPricingEnabled()) {
+@if (rateCardHome && canSwitchRateCard()) {
+  <div class="mb-4 max-w-md">
+    <app-field label="Rate card">
+      <select #card aria-label="Rate card" [class]="inputClass" [value]="customerId()" [disabled]="saving() || !customers()"
+        (change)="chooseCustomer(card.value)">
+        <option value="">Company bands</option>
+        @for (option of customerOptions(); track option.id) {
+          <option [value]="option.id">{{ option.label }}</option>
+        }
+      </select>
+    </app-field>
+    @if (customers() === false) {
+      <app-error-state message="Could not load customer rate cards." (retry)="reloadCustomers()" />
+    }
+  </div>
+} @else if (!rateCardHome && customerPricingEnabled()) {
   <nav aria-label="Pricing views" class="mb-4 flex flex-wrap gap-2">
     <a routerLink="/customer-pricing" [attr.aria-current]="defaultView() ? null : 'page'"
       class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue aria-[current=page]:border-cr-blue aria-[current=page]:bg-cr-tint">Customer rates</a>
@@ -7,14 +22,17 @@
   </nav>
 }
 
-@if (defaultView()) {
+@if (rateCardHome && !customerId()) {
+  <app-pricing [showCustomerPricingLink]="false" />
+} @else if (!rateCardHome && defaultView()) {
   <div class="space-y-4">
     <app-quotations-workspace [ratesOnly]="true" />
     <app-default-pricing />
   </div>
 } @else {
   <div class="space-y-4">
-    <app-card heading="Select a customer" icon="customers">
+    @if (!rateCardHome) {
+      <app-card heading="Select a customer" icon="customers">
       @if (customers() === false) {
         <app-error-state message="Could not load customers." (retry)="reloadCustomers()" />
       } @else if (customers() === null) {
@@ -28,26 +46,40 @@
             [disabled]="saving()" (picked)="chooseCustomer($event)" />
         </div>
       }
-    </app-card>
+      </app-card>
+    }
 
-    @if (showCdiRateCard()) {
-      <app-pricing [showCustomerPricingLink]="false" />
-    } @else if (customer(); as selected) {
-      <app-card [heading]="selected.name + ' rate card'" icon="tag">
-        @if (canManage() && rateCard()?.card && !editor()) {
-          <div card-actions class="ml-auto flex flex-wrap justify-end gap-2">
-            @if (!showingDrafts()) {
-              @if (canCopyBands()) {
+    @if (customer(); as selected) {
+      <app-card [heading]="hasCdiBands() ? 'CDI company bands' : selected.name + ' rate card'" icon="tag">
+        <div card-actions class="ml-auto flex flex-wrap justify-end gap-2">
+          @if (canDownloadCard()) {
+            <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
+              [disabled]="saving() || downloadingCard()" (click)="downloadCdiRateCard()">{{ downloadingCard() ? 'Preparing PDF…' : 'Download pricing PDF' }}</button>
+          }
+          @if (canManage() && rateCard()?.card && !editor()) {
+            @if (rateCard()?.card?.uses_company_zones) {
+              <button type="button" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50"
+                [disabled]="saving()" (click)="initializeCdiCard()">{{ saving() ? 'Copying rates…' : 'Enable CDI band editing' }}</button>
+            } @else if (!showingDrafts()) {
+              @if (!rateCardHome && canCopyBands()) {
                 <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
                   [disabled]="saving()" (click)="copyBands()">Copy bands to all customers</button>
               }
               <button type="button" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50"
                 [disabled]="saving()" (click)="editRate()">{{ hasFuelRates() ? 'Add fixed rate' : 'Add rate' }}</button>
             }
-          </div>
+          }
+        </div>
+        @if (cardDownloadError(); as error) {
+          <p class="mb-3 text-sm text-cr-red" role="alert">{{ error }}</p>
         }
         @if (rateCard()?.failed) {
           <app-error-state message="Could not load customer rates." (retry)="reloadRates()" />
+        } @else if (rateCard()?.card?.uses_company_zones) {
+          <p class="text-sm text-cr-ink-muted">CDI currently uses the company bands. Enable editing to give CDI its own copy of these bands.</p>
+          @if (actionError(); as error) {
+            <p class="mt-2 text-sm text-cr-red" role="alert">{{ error }}</p>
+          }
         } @else if (rateCard()?.card; as activeCard) {
           @if (activeCard.draft_rates?.length || showingDrafts()) {
             <div aria-label="Customer rate status" class="mb-3 flex flex-wrap gap-2">
@@ -79,7 +111,7 @@
           }
           @if (editor(); as editing) {
               <form class="mb-4 space-y-3 rounded-control border border-cr-line p-3" [formGroup]="form" (ngSubmit)="save()">
-                <h3 class="text-sm font-semibold">{{ editing.rateId ? 'Edit customer rate' : 'Add customer rate' }}</h3>
+                <h3 class="text-sm font-semibold">{{ editing.editBand ? 'Edit CDI band rate' : editing.rateId ? 'Edit customer rate' : 'Add customer rate' }}</h3>
                 <div class="grid gap-3 sm:grid-cols-[2fr_1fr]">
                   <app-field label="Rate name" required>
                     <input [class]="inputClass" formControlName="label" maxlength="160" placeholder="e.g. CDO to Butuan · 28 CBM" [readOnly]="saving()" />
@@ -89,7 +121,19 @@
                     <input [class]="inputClass" type="text" moneyInput min="0" max="1000000" step="0.01" formControlName="amount" [readOnly]="saving()" />
                   </app-field>
                 </div>
+                @if (editing.editBand) {
+                  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <app-field label="Price per km (₱)"><input type="text" moneyInput [class]="inputClass" formControlName="perKm" /></app-field>
+                    <app-field label="Price per kg (₱)"><input type="text" moneyInput [class]="inputClass" formControlName="perKg" /></app-field>
+                    <app-field label="Minimum trip price (₱)"><input type="text" moneyInput [class]="inputClass" formControlName="minimum" /></app-field>
+                    <app-field label="Diesel baseline (₱/L)"><input type="text" moneyInput [class]="inputClass" formControlName="dieselBaseline" /></app-field>
+                    <app-field label="Trip price change per ₱1/L of diesel"><input type="text" moneyInput [class]="inputClass" formControlName="dieselStep" /></app-field>
+                  </div>
+                }
                 @if (editing.editCrew) {
+                  @if (editing.editCrew === 'route') {
+                    <p class="text-xs text-cr-ink-muted">Crew rates apply to new trips for this destination and truck. Leave a field blank to use the usual defaults or enter 0 for no payment.</p>
+                  }
                   <div class="grid gap-3 sm:grid-cols-3">
                     <app-field label="Driver per trip (₱)">
                       <input [class]="inputClass" type="text" moneyInput min="0" max="1000000" step="0.01" formControlName="driver" [readOnly]="saving()" />
@@ -113,12 +157,24 @@
               </form>
           }
 
-          @if (activeGroup(); as group) {
+          @if (cdiBandRates().length) {
+            <div class="mb-3 flex flex-wrap gap-2" role="group" aria-label="CDI rate card view">
+              <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue aria-pressed:bg-cr-tint disabled:opacity-50"
+                [attr.aria-pressed]="!showBandDetails()" [disabled]="saving() || !!editor()" (click)="showBandDetails.set(false)">Pricing table</button>
+              <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue aria-pressed:bg-cr-tint disabled:opacity-50"
+                [attr.aria-pressed]="showBandDetails()" [disabled]="saving() || !!editor()" (click)="showBandDetails.set(true)">Band details</button>
+            </div>
+          }
+
+          @if (cdiBandRates().length && !showBandDetails()) {
+            <app-cdi-rate-table [customerId]="selected.id" [currency]="activeCard.currency" [rates]="cdiBandRates()"
+              [canQuote]="canQuoteCdi()" [fuelPreview]="fuelPreview()" />
+          } @else if (activeGroup(); as group) {
             <div class="grid min-w-0 gap-4" [class]="showRateGroups() ? 'md:grid-cols-[14rem_minmax(0,1fr)]' : ''">
               @if (showRateGroups()) {
                 <div>
                   <app-field class="block md:hidden" [label]="rateGroupPickerLabel()">
-                    <select #groupSelect [class]="inputClass" [disabled]="saving()" (change)="chooseRateGroup(groupSelect.value)">
+                    <select #groupSelect [attr.aria-label]="rateGroupPickerLabel()" [class]="inputClass" [disabled]="saving()" (change)="chooseRateGroup(groupSelect.value)">
                       @for (option of rateGroups(); track option.id) {
                         <option [value]="option.id" [selected]="option.id === group.id">
                           {{ option.label }}{{ option.range ? ' · ' + option.range : '' }}
@@ -149,7 +205,7 @@
               <section class="min-w-0 overflow-hidden rounded-control border border-cr-line">
                 @if (showRateGroups()) {
                   <div class="border-b border-cr-line px-4 py-3">
-                    <h3 class="text-sm font-semibold">{{ group.label }}{{ group.range ? ' · ' + group.range : '' }}</h3>
+                    <h3 class="text-sm font-semibold">{{ group.label }}{{ group.bandName ? ' · ' + group.bandName : '' }}{{ group.range ? ' · ' + group.range : '' }}</h3>
                     @if (!showingDrafts() && group.rows[0]?.rate?.zoned) {
                       <p class="mt-1 text-xs text-cr-ink-muted">
                         @if (fuelPreview()?.price_per_litre_cents; as dieselCents) {
@@ -171,6 +227,23 @@
                           <p class="mt-1 text-xs text-cr-ink-muted">
                             {{ fmt.km(fuel.round_trip_m / 1000) }} round trip · {{ fuel.km_per_litre }} km/L · {{ fmt.pesos(fuel.baseline_cents, activeCard.currency) }}/L baseline
                           </p>
+                        }
+                        @if (rate.band_pricing; as band) {
+                          <dl aria-label="Band pricing" class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                            @if (band.per_km_cents) {
+                              <div class="flex gap-1"><dt class="text-cr-ink-muted">Per km</dt><dd class="cr-num font-semibold">{{ fmt.pesos(band.per_km_cents, activeCard.currency) }}</dd></div>
+                            }
+                            @if (band.per_kg_cents) {
+                              <div class="flex gap-1"><dt class="text-cr-ink-muted">Per kg</dt><dd class="cr-num font-semibold">{{ fmt.pesos(band.per_kg_cents, activeCard.currency) }}</dd></div>
+                            }
+                            @if (band.minimum_cents) {
+                              <div class="flex gap-1"><dt class="text-cr-ink-muted">Minimum trip price</dt><dd class="cr-num font-semibold">{{ fmt.pesos(band.minimum_cents, activeCard.currency) }}</dd></div>
+                            }
+                            <div class="flex gap-1"><dt class="text-cr-ink-muted">Diesel baseline</dt><dd class="cr-num font-semibold">{{ fmt.pesos(band.diesel_baseline_cents, activeCard.currency) }}/L</dd></div>
+                            @if (band.diesel_step_cents) {
+                              <div class="flex gap-1"><dt class="text-cr-ink-muted">Per ₱1/L diesel change</dt><dd class="cr-num font-semibold">±{{ fmt.pesos(band.diesel_step_cents, activeCard.currency) }}</dd></div>
+                            }
+                          </dl>
                         }
                         @if (rate.notes) { <p class="mt-1 wrap-break-word whitespace-pre-line text-xs leading-relaxed text-cr-ink-muted">{{ rate.notes }}</p> }
                         @if (rate.crew_rates; as crew) {
@@ -226,6 +299,9 @@
           <app-skeleton-rows [count]="2" />
         }
       </app-card>
+      @if (rateCard()?.card?.uses_company_zones) {
+        <app-default-pricing />
+      }
     }
   </div>
 }

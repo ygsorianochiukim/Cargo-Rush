@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { finalize } from 'rxjs';
 
 import { Expense } from '../../models/expense/expense.model';
@@ -37,7 +37,7 @@ export class ExpenseSettleDialog {
   readonly closed = output<void>();
 
   protected readonly fmt = fmt;
-  protected readonly source = signal<CashFlowSource | ''>('');
+  protected readonly source = linkedSignal<CashFlowSource | ''>(() => this.expense().cash_flow_payment_source ?? '');
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
 
