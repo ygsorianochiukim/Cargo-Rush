@@ -91,15 +91,60 @@ legend, label { font-size: 13px; font-weight: 600; }
 .route-stop-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
 .route-stop-actions .button { min-height: 28px; padding: 2px 6px; font-size: 12px; }
 .route-map, .route-truck-size { display: block; margin: 14px 0 0; }
+.settings-selected-rate { margin-top: 6px; font-size: 13px; }
 .truck-rate-heading, .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .truck-rate-heading { margin-top: 10px; }
+.truck-rate-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .truck-rate-heading .button { min-height: 30px; padding: 4px 8px; font-size: 13px; }
-.quotation-settings-page { max-width: 760px; }
-.quotation-settings-dialog { width: min(680px, calc(100% - 24px)); max-height: calc(100dvh - 24px); margin: auto; color: var(--ink); }
+.content:has(> .quotation-settings-page) { max-width: none; }
+.quotation-settings-page { display: block; }
+.freight-category-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; padding: 5px; }
+.freight-category-nav a { justify-content: center; text-align: center; }
+.freight-category-nav a[aria-current="page"] { color: var(--blue); background: var(--tint); box-shadow: inset 0 -2px var(--blue); }
+.freight-service-list { margin: 12px 0 0; padding: 0; list-style: none; }
+.freight-service-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.freight-service-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.quotation-settings-dialog { width: calc(100% - 24px); max-width: none; max-height: calc(100dvh - 24px); margin: auto; color: var(--ink); }
 .quotation-settings-dialog::backdrop { background: #15223880; }
 .settings-heading, .settings-fields { margin-bottom: 12px; }
 .settings-fields { margin-top: 15px; }
-.settings-saved { margin-top: 10px; color: #126b4b; }
+.settings-rate-editor { container-type: inline-size; margin-top: 16px; }
+.settings-rate-editor fieldset { min-inline-size: 0; }
+.settings-rate-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.settings-rate-toolbar h3 { margin: 0; font-size: 14px; }
+.settings-vehicle { margin-top: 12px; padding: 8px 12px 10px; border: 1px solid var(--blue); border-radius: var(--radius-control); background: var(--tint); }
+.settings-vehicle legend { padding: 0 5px; color: var(--blue); }
+.settings-vehicle-fields { display: grid; gap: 10px; }
+.settings-remove { min-height: 32px; margin-top: 8px; padding: 4px 0; font-size: 12px; }
+.settings-rate-list { margin-top: 12px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.settings-rate-list ul { margin: 0; padding: 0; list-style: none; }
+.settings-rate-list li + li { border-top: 1px solid var(--line); }
+.settings-vehicle-pricing summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 12px 0; list-style: none; }
+.settings-vehicle-label { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.settings-vehicle-label .muted { font-size: 13px; font-weight: 400; }
+.settings-edit-pricing { color: var(--blue); font-size: 13px; }
+.settings-vehicle-pricing[open] > summary { border-bottom: 1px solid var(--line); }
+.settings-pricing-fields { display: grid; gap: 10px; padding: 12px 0; }
+.settings-pricing-mode { width: 100%; }
+.settings-amount-fields { display: grid; gap: 10px; align-items: end; }
+.settings-pricing-fields > p { font-size: 13px; }
+.settings-rate-empty { margin-top: 12px; padding: 12px; border: 1px dashed var(--line); border-radius: var(--radius-control); }
+.settings-rate-footer { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 8px; margin-top: 16px; border-top: 1px solid var(--line); padding: 10px 0 4px; background: var(--surface); }
+.settings-rate-footer > p { margin: 0; }
+.settings-rate-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+@container (min-width: 32rem) {
+  .settings-vehicle-fields { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .settings-pricing-mode { width: 16rem; }
+  .settings-amount-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.settings-saved { color: #126b4b; }
+.trucking-charge-settings { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.provisional-option { margin: 14px 0; padding: 10px 12px; background: var(--tint); border-radius: var(--radius-control); }
+.provisional-option input { vertical-align: middle; margin: 0 5px 0 0; }
+.provisional-option small { font-size: 12px; line-height: 1.4; }
+.sample-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.sample-actions .button { min-height: 32px; padding: 5px 10px; color: var(--blue); font-size: 13px; }
+.trucking-charge-settings .charge-preview { margin: 8px 0 12px; padding: 10px; background: var(--tint); border-radius: var(--radius-control); font-size: 13px; }
 .route-map p { margin: 6px 0; }
 .route-search { display: flex; align-items: end; gap: 7px; }
 .route-search input { min-width: 0; }
@@ -170,6 +215,7 @@ thead th { white-space: nowrap; }
   .sidebar { position: static; height: auto; padding: 10px; }
   .brand { margin: 0 4px 5px; padding: 3px 0 9px; }
   nav { display: flex; flex-wrap: wrap; }
+  .freight-category-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   nav a { min-height: 35px; }
   .sidebar-footer { margin-top: 5px; padding-top: 3px; }
   .content { padding-top: 13px; }

@@ -1,5 +1,7 @@
 <?php
 
+use App\Domain\Billing\Services\ScheduledBillingNotifications;
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Finance\Services\OwnerDocumentEmails;
 use App\Domain\Hr\Models\JobInterview;
 use App\Domain\Marketing\Jobs\PublishMarketingDraft;
@@ -99,6 +101,12 @@ Schedule::command('cargo:trips-quote')->everyFiveMinutes()->withoutOverlapping()
 // date is a date, so nothing can change between one morning and the next.
 Schedule::command('cargo:invoices-overdue', ['--scheduled'])->dailyAt('00:05')->withoutOverlapping();
 Schedule::command('cargo:payroll-drafts')->dailyAt('12:00')->timezone('Asia/Manila')->withoutOverlapping();
+
+Artisan::command('cargo:billing-reminders', function (ScheduledBillingNotifications $notifications): void {
+    $notifications->sendDue();
+})->purpose('Notify billing staff of invoices awaiting billing during a cutoff window');
+
+Schedule::command('cargo:billing-reminders')->cron('0 9-23 * * *')->timezone(BillingCutoff::TIMEZONE)->withoutOverlapping();
 
 /*
 | The rent on every truck the fleet hires at a flat fee.

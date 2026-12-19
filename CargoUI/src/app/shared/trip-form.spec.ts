@@ -328,8 +328,86 @@ describe('trip draft vehicle changes', () => {
     expect(element.querySelector('[placeholder="Search covered destinations"]')).toBeNull();
   });
 
-  it('shows FastExpress destination rates with only the truck options for the chosen location', async () => {
-    const routeFuel = { round_trip_m: 322_000, km_per_litre: 7.5, baseline_cents: 6000 };
+  it('books covered Safeexpress cities from N&G Industrial without delivery stores from another customer', async () => {
+    const trip_origin = { place: 'N&G Industrial', lat: 8.47596, lng: 124.72260 };
+    const route_fuel = { origin: 'Cagayan Warehouse', round_trip_m: 21_800, km_per_litre: 7.5, baseline_cents: 6000 };
+    const quote = vi.fn((request: QuoteRequest) => of({
+      cents: 320_000, currency: 'PHP', customer_rate_id: request.customer_rate_id, diesel: { price_per_litre_cents: 8000 },
+    } as QuoteBreakdown));
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const fixture = mount(undefined, { create }, {
+      quote, customerRates: (id) => of(id === 'safeexpress' ? { currency: 'PHP', trip_origin, rates: [
+        { id: 'city-four', label: 'CAGAYAN · 4-wheeler', amount_cents: 320_000, notes: null, route_fuel },
+        { id: 'city-six', label: 'CAGAYAN · 6-wheeler', amount_cents: 420_000, notes: null, route_fuel },
+        { id: 'butuan', label: 'BUTUAN · 4-wheeler', amount_cents: 850_000, notes: null, route_fuel },
+        { id: 'copied-zone', label: 'Zone A1', amount_cents: 416_500, notes: null, zoned: true, copied_band: true },
+      ] } : { currency: 'PHP', rates: [], uses_company_zones: true }),
+    }, true, true, true, true);
+    const component = fixture.componentInstance;
+    const form = component['form'];
+    const element = fixture.nativeElement as HTMLElement;
+    component['origin'].set({ place: 'Depot', lat: null, lng: null });
+    component['destination'].set({ place: 'Gaisano City Mall', lat: 8.48636, lng: 124.64988 });
+    component['addTripCategory']('Dry goods');
+    form.patchValue({ customer_id: 'safeexpress', vehicle_id: 'one', scheduled_at: '2026-12-01T08:00', weight_kg: 500 });
+    await fixture.whenStable();
+    expect(form.controls.origin.value).toBe('N&G Industrial');
+    expect(form.controls.destination.value).toBe('');
+    expect(element.querySelector('app-location-field')).toBeNull();
+    expect(element.textContent).not.toContain('Rate destination');
+    expect(element.textContent).not.toContain('Delivery stores (optional)');
+    expect(element.querySelector('[placeholder="Search by store number or name"]')).toBeNull();
+    expect(component['needsCustomerRate']()).toBe(true);
+    const chooseCity = async (city: string) => {
+      const cities = element.querySelector<HTMLSelectElement>('select[aria-label="Destination"]')!;
+      expect(Array.from(cities.options, (option) => option.value)).toEqual(['', 'butuan', 'cagayan']);
+      cities.value = city;
+      cities.dispatchEvent(new Event('change'));
+      await fixture.whenStable();
+    };
+    await chooseCity('butuan');
+    expect(form.controls.customer_rate_id.value).toBe('butuan');
+    form.controls.customer_id.setValue('cdi');
+    await fixture.whenStable();
+    expect(form.controls.origin.value).toBe('Depot');
+    expect(form.controls.destination.value).toBe('Gaisano City Mall');
+    expect(element.querySelectorAll('app-location-field')).toHaveLength(2);
+    expect(element.textContent).toContain('Delivery stores (optional)');
+    component['addStop']('north');
+    component['addStop']('south');
+    expect(component['analysisDraft']().store_ids).toEqual(['north', 'south']);
+    form.controls.customer_id.setValue('safeexpress');
+    await fixture.whenStable();
+    expect(element.textContent).not.toContain('Delivery stores (optional)');
+    expect(element.textContent).not.toContain('include the full route through all stops');
+    expect(component['analysisDraft']().store_ids).toEqual([]);
+    expect(component['selectedRateDestination']()).toBeUndefined();
+    await chooseCity('butuan');
+    await chooseCity('cagayan');
+    expect(form.controls.customer_rate_id.value).toBe('');
+    expect(form.controls.destination.value).toBe('CAGAYAN');
+    expect(element.textContent).toContain('N&G Industrial → CAGAYAN');
+    const trucks = element.querySelector<HTMLSelectElement>('[aria-label="Truck for this rate"]')!;
+    expect(Array.from(trucks.options, (option) => option.value)).toEqual(['', 'city-four', 'city-six']);
+    trucks.value = 'city-four';
+    trucks.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
+        customer_id: 'safeexpress', customer_rate_id: 'city-four',
+      }));
+    });
+    component['submit']();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      customer_id: 'safeexpress', customer_rate_id: 'city-four', origin: 'N&G Industrial',
+      origin_lat: 8.47596, origin_lng: 124.72260, destination: 'CAGAYAN',
+      destination_lat: null, destination_lng: null,
+    }));
+    expect(create.mock.lastCall?.[0]).not.toHaveProperty('store_ids');
+  });
+
+  it('keeps the separate destination picker for route cards without a fixed origin', async () => {
+    const routeFuel = { origin: 'Cagayan Warehouse', round_trip_m: 322_000, km_per_litre: 7.5, baseline_cents: 6000 };
     const quote = vi.fn((request: QuoteRequest) => of({
       cents: 1_279_519, customer_rate_id: request.customer_rate_id, customer_rate_label: 'BUTUAN · 4-wheeler',
       currency: 'PHP', diesel: { price_per_litre_cents: 8000 }, fuel_rule: 'route',
@@ -348,9 +426,8 @@ describe('trip draft vehicle changes', () => {
     const component = fixture.componentInstance;
     const form = component['form'];
     const element = fixture.nativeElement as HTMLElement;
-    component['origin'].set({ place: 'CDO Warehouse', lat: null, lng: null });
     component['addTripCategory']('Dry goods');
-    form.patchValue({ customer_id: 'fastexpress', vehicle_id: 'one', weight_kg: 500, scheduled_at: '2026-12-01T08:00' });
+    form.patchValue({ customer_id: 'route-customer', vehicle_id: 'one', weight_kg: 500, scheduled_at: '2026-12-01T08:00' });
     await fixture.whenStable();
 
     const search = element.querySelector<HTMLInputElement>('input[placeholder="Search covered destinations"]')!;
@@ -367,6 +444,8 @@ describe('trip draft vehicle changes', () => {
     destination.click();
     fixture.detectChanges();
     expect(component['destination']().place).toBe('BUTUAN');
+    expect(component['origin']().place).toBe('Cagayan Warehouse');
+    expect(element.textContent).toContain('161 km one way');
     expect(Array.from(trucks.options, (option) => option.value)).toEqual(['', 'butuan-four', 'butuan-six']);
     expect(component['needsCustomerRate']()).toBe(true);
 
@@ -375,13 +454,15 @@ describe('trip draft vehicle changes', () => {
     await vi.waitFor(() => {
       fixture.detectChanges();
       expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
-        customer_id: 'fastexpress', customer_rate_id: 'butuan-four', pricing_zone_id: null,
+        customer_id: 'route-customer', customer_rate_id: 'butuan-four', pricing_zone_id: null,
       }));
       expect(element.querySelector('[aria-label="Trip rate preview"]')?.textContent).toContain('₱12,795.19');
+      expect(element.textContent).toContain('Pricing may change during the trip');
+      expect(element.textContent).toContain('waiting time or demurrage');
     });
     component['submit']();
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
-      customer_id: 'fastexpress', customer_rate_id: 'butuan-four', destination: 'BUTUAN',
+      customer_id: 'route-customer', customer_rate_id: 'butuan-four', origin: 'Cagayan Warehouse', destination: 'BUTUAN',
     }));
   });
 
@@ -737,6 +818,21 @@ describe('trip draft vehicle changes', () => {
 
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ trip_type: type, destination: 'North Road' }));
     expect(create.mock.lastCall?.[0]).not.toHaveProperty('store_ids');
+  });
+
+  it('hides delivery stores for existing Safe Express trips without pricing access', async () => {
+    const existing = {
+      id: 'previous', customer_id: 'safe', customer: 'Safe Express', status: 'scheduled',
+      scheduled_at: '2026-11-25T08:00:00Z', destination: 'AURORA',
+      delivery_stops: [{ store_id: 'north', name: 'North Store', address: 'North Road' }],
+    } as unknown as Trip;
+    const fixture = mount(existing, {}, undefined, true);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    expect(fixture.nativeElement.textContent).not.toContain('Delivery stores (optional)');
+    expect(component['deliveryStoresEnabled']()).toBe(false);
+    expect(component['stops']()).toEqual(existing.delivery_stops);
+    expect(component['analysisDraft']().store_ids).toEqual([]);
   });
 
   it('saves stores without requiring a fleet driver or vehicle on an existing trip', async () => {

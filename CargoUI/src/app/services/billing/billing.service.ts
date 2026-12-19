@@ -5,6 +5,7 @@ import { Observable } from 'rxjs';
 import { ApiService } from '../shared/api.service';
 import {
   Aging,
+  AwaitingDeliveryTrip,
   BillingTotals,
   Invoice,
   InvoicePayload,
@@ -36,6 +37,10 @@ export class BillingService {
 
   list(query?: ListQuery): Observable<Envelope<Invoice[]>> {
     return this.api.envelope<Invoice[]>('billing', query);
+  }
+
+  awaitingDelivery(query: ListQuery): Observable<Envelope<AwaitingDeliveryTrip[]>> {
+    return this.api.envelope<AwaitingDeliveryTrip[]>('billing/awaiting-delivery', query);
   }
 
   find(id: string): Observable<Invoice> {
@@ -74,8 +79,8 @@ export class BillingService {
     return this.api.postBlobResponse('billing/reprint.pdf', { invoice_ids: ids, format });
   }
 
-  downloadCutoff(cutoff: string): Observable<HttpResponse<Blob>> {
-    return this.api.blobResponse('billing/cutoff.pdf', { cutoff });
+  downloadCutoff(cutoff: string, customerId: string): Observable<HttpResponse<Blob>> {
+    return this.api.blobResponse('billing/cutoff.pdf', { cutoff, customer_id: customerId });
   }
 
   uploadFuelPricing(prices: File | FuelPriceRow[], cutoff: string): Observable<{

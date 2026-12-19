@@ -127,7 +127,7 @@
       <app-card heading="Quote breakdown" icon="billing">
         <div aria-live="polite">
           @if (estimate(); as quote) {
-            <app-published-quote-sheet [estimate]="issued()?.estimate ?? quote" [record]="issued()" />
+            <app-published-quote-sheet #quoteSheet [estimate]="issued()?.estimate ?? quote" [record]="issued()" />
             <div class="cr-no-print mt-4 flex flex-wrap items-center gap-2">
               @if (canIssue() && !issued()) {
                 <button type="button" [disabled]="issuing()" (click)="recordResolution()"
@@ -135,7 +135,7 @@
                   {{ issuing() ? 'Recording…' : 'Record resolution' }}
                 </button>
               }
-              <button type="button" (click)="print()" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold hover:bg-cr-tint">Print / PDF</button>
+              <button type="button" [disabled]="!quoteSheet.chargeSchedule()?.readyToPrint()" (click)="print()" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold hover:bg-cr-tint disabled:opacity-50">Print / PDF</button>
             </div>
             @if (resolutionError()) { <p class="cr-no-print mt-2 text-sm text-cr-red" role="alert">{{ resolutionError() }}</p> }
           } @else {

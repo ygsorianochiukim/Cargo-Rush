@@ -26,15 +26,21 @@ class NotificationService
         string $detail,
         Tone $tone = Tone::Info,
         ?int $userId = null,
+        ?string $eventKey = null,
+        ?string $actionUrl = null,
     ): NotificationItem {
-        return NotificationItem::create([
-            'user_id' => $userId,
+        $data = [
             'icon' => $icon,
             'title' => $title,
             'detail' => $detail,
             'tone' => $tone->value,
             'read' => false,
-        ]);
+            'action_url' => $actionUrl,
+        ];
+
+        return $eventKey === null
+            ? NotificationItem::create(['user_id' => $userId, ...$data])
+            : NotificationItem::query()->firstOrCreate(['user_id' => $userId, 'event_key' => $eventKey], $data);
     }
 
     /**

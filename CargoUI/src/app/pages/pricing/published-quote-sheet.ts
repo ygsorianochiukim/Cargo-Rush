@@ -1,10 +1,13 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, viewChild } from '@angular/core';
+import estimateTerms from '../../../../../CargoApi/resources/data/estimate-terms.json';
+import { FreightChargeSchedule } from './freight-charge-schedule';
 
-import { Estimate, money, quotationFacts } from '../../../../../shared/quotations/estimate';
+import { Estimate, money, quotationFacts, quotationTruck } from '../../../../../shared/quotations/estimate';
 import { QuotationResolution } from '../../services/pricing/published-pricing.service';
 
 @Component({
   selector: 'app-published-quote-sheet',
+  imports: [FreightChargeSchedule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     @media print {
@@ -53,6 +56,12 @@ import { QuotationResolution } from '../../services/pricing/published-pricing.se
     <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-cr-ink-muted">
       @for (note of quote.notes; track note) { <li>{{ note }}</li> }
     </ul>
+    @if (!record()) {
+      <div class="mt-2 space-y-1 text-sm text-cr-ink-muted">
+        <p>{{ terms.pricing }}</p>
+      </div>
+    }
+    <app-freight-charge-schedule [mode]="quote.mode" [truckName]="quotationTruck(quote)" [truckSizeId]="quote.truckSizeId" />
     @if (quote.details?.resolution; as resolution) {
       <h3 class="mt-4 text-sm font-semibold">{{ record() ? 'Resolution' : 'Resolution draft' }}</h3>
       <p class="mt-1 wrap-break-word whitespace-pre-wrap text-sm">{{ resolution }}</p>
@@ -62,6 +71,9 @@ import { QuotationResolution } from '../../services/pricing/published-pricing.se
 export class PublishedQuoteSheet {
   readonly estimate = input.required<Estimate>();
   readonly record = input<QuotationResolution | null>(null);
+  readonly chargeSchedule = viewChild(FreightChargeSchedule);
   protected readonly currency = money;
   protected readonly facts = quotationFacts;
+  protected readonly quotationTruck = quotationTruck;
+  protected readonly terms = estimateTerms;
 }

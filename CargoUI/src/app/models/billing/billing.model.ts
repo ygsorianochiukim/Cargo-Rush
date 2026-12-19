@@ -13,6 +13,20 @@ export interface BillingCutoff {
   payment_target: string;
 }
 
+export interface AwaitingDeliveryTrip {
+  id: string;
+  reference: string;
+  customer_id: string;
+  customer: string;
+  origin: string;
+  destination: string;
+  status: StatusValue;
+  scheduled_at: string | null;
+  scheduled_cutoff: BillingCutoff | null;
+  price_cents: number | null;
+  currency: string;
+}
+
 export interface Invoice extends Timestamped {
   id: string;
   number: string;

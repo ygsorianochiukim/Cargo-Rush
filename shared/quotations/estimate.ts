@@ -38,12 +38,18 @@ export interface Charge {
   basis?: string;
 }
 
+export type RoutePricingRecord = { basis: 'weight' }
+  | { basis: 'distance' | 'combined'; perKmCents: number; includedMetres?: number };
+
 export interface Estimate {
   mode: Mode;
   service: string;
   route: string;
   customer: string;
   shipment: string;
+  truckName?: string;
+  truckSizeId?: string;
+  provisionalRates?: boolean;
   leadTime?: string;
   rateSource: string;
   lines: Charge[];
@@ -56,6 +62,15 @@ export interface Estimate {
   routeStops?: string[];
   routePins?: RoutePoint[];
   routeMetres?: number;
+  routeLegMetres?: number[];
+  routeSource?: 'truck' | 'driving';
+  routePricing?: RoutePricingRecord;
+}
+
+export function quotationTruck(quote: Estimate): string | undefined {
+  if (quote.mode !== 'truck') return undefined;
+  // Older route estimates stored the truck name before the capacity and weight.
+  return quote.truckName ?? (quote.service === 'Route trucking' ? quote.shipment.split(' · ')[0] : quote.service);
 }
 
 export interface SavedQuote {

@@ -40,13 +40,13 @@ class CustomerRate extends Model
     /** @return array{driver_salary_cents: ?int, helper_salary_cents: ?int, allowance_cents: ?int} */
     public function cardCrewRates(): array
     {
-        $bracket = $this->zone_rate['bracket'] ?? [];
+        $crew = $this->zone_rate['bracket'] ?? $this->route_fuel['crew_rates'] ?? [];
         $source = $this->source_bracket_id === null || $this->isTransferredBand() ? null : $this->sourceBracket;
 
         return [
-            'driver_salary_cents' => $bracket['driver_salary_cents'] ?? $source?->driver_salary_cents,
-            'helper_salary_cents' => $bracket['helper_salary_cents'] ?? $source?->helper_salary_cents,
-            'allowance_cents' => $bracket['allowance_cents'] ?? $source?->allowance_cents,
+            'driver_salary_cents' => $crew['driver_salary_cents'] ?? $source?->driver_salary_cents,
+            'helper_salary_cents' => $crew['helper_salary_cents'] ?? $source?->helper_salary_cents,
+            'allowance_cents' => $crew['allowance_cents'] ?? $source?->allowance_cents,
         ];
     }
 

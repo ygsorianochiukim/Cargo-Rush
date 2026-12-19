@@ -19,9 +19,15 @@ class InvoiceEmailController extends ApiController
 {
     public function index(Request $request): JsonResponse
     {
-        $input = $request->validate(['search' => ['nullable', 'string', 'max:255']]);
+        $input = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'customer_id' => ['sometimes', 'required', 'string', 'max:26'],
+        ]);
         $search = trim($input['search'] ?? '');
         $query = InvoiceEmailDelivery::query()->select((new InvoiceEmailDelivery)->getVisible())->latest('id');
+        if (isset($input['customer_id'])) {
+            $query->where('customer_id', $input['customer_id'] === 'unassigned' ? null : $input['customer_id']);
+        }
         if ($search !== '') {
             $query->where(function ($rows) use ($search): void {
                 $rows->whereLike('invoice_number', "%{$search}%")

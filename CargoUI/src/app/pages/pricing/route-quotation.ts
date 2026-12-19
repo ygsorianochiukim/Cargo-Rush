@@ -2,8 +2,11 @@ import { CurrencyPipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
+import estimateTerms from '../../../../../CargoApi/resources/data/estimate-terms.json';
+import { FreightChargeSchedule } from './freight-charge-schedule';
 
-import { routeFareCents } from '../../../../../shared/quotations/road-route';
+import { calculateRouteCharges, hasRoutePricing } from '../../../../../shared/quotations/route-charges';
+import { maxRouteWeightKg, pricesByWeight, routePricingMode, routePricingSummary, routeWeightGrams } from '../../../../../shared/quotations/route-rate-settings';
 import { GeoPoint, TripLocation } from '../../models/geo/geo.model';
 import { QuoteRoutePins } from '../../models/pricing/pricing.model';
 import {
@@ -26,7 +29,7 @@ interface DropOff {
 @Component({
   selector: 'app-route-quotation',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, CurrencyPipe, DecimalPipe, ErrorState, Field, Icon, LocationField, QuoteRouteMap, RouterLink, SkeletonRows],
+  imports: [Card, CurrencyPipe, DecimalPipe, ErrorState, Field, FreightChargeSchedule, Icon, LocationField, QuoteRouteMap, RouterLink, SkeletonRows],
   templateUrl: './route-quotation.html',
 })
 export class RouteQuotation {
@@ -40,18 +43,25 @@ export class RouteQuotation {
   protected readonly origin = signal<TripLocation>(blankLocation());
   protected readonly dropOffs = signal<DropOff[]>([{ id: 0, location: blankLocation() }]);
   protected readonly truckSizeId = signal('');
+  protected readonly weightKg = signal<number | null>(null);
+  protected readonly maxWeightKg = maxRouteWeightKg;
+  protected readonly pricingSummary = routePricingSummary;
+  protected readonly terms = estimateTerms;
   protected readonly route = signal<MeasuredRoute | null>(null);
   protected readonly routeError = signal('');
   protected readonly busy = signal(false);
 
   protected readonly pricedSizes = computed(() =>
-    this.options()?.truck_sizes.filter((size) => size.quotation_per_km_cents !== null) ?? []);
-  protected readonly rate = computed(() =>
-    this.pricedSizes().find((size) => size.id === this.truckSizeId())?.quotation_per_km_cents ?? null);
-  protected readonly amountCents = computed(() => {
+    this.options()?.truck_sizes.filter(hasRoutePricing) ?? []);
+  protected readonly truck = computed(() => this.pricedSizes().find((size) => size.id === this.truckSizeId()));
+  protected readonly byWeight = computed(() => {
+    const truck = this.truck();
+    return truck ? pricesByWeight(routePricingMode(truck)) : false;
+  });
+  protected readonly charges = computed(() => {
     const route = this.route();
-    const rate = this.rate();
-    return route && rate !== null ? routeFareCents(route.metres, rate) : null;
+    const truck = this.truck();
+    return route && truck ? calculateRouteCharges(truck, route.metres, routeWeightGrams(this.weightKg())) : null;
   });
   protected readonly points = computed(() => {
     const locations = [this.origin(), ...this.dropOffs().map((dropOff) => dropOff.location)];
@@ -111,11 +121,26 @@ export class RouteQuotation {
     this.clearRoute();
   }
 
+  protected selectTruck(id: string): void {
+    this.truckSizeId.set(id);
+    this.routeError.set('');
+  }
+
+  protected updateWeight(kg: number): void {
+    this.weightKg.set(Number.isFinite(kg) ? kg : null);
+    this.routeError.set('');
+  }
+
   protected async calculate(event: Event): Promise<void> {
     event.preventDefault();
     const points = this.points();
     const options = this.options();
-    if (!options || this.busy() || this.rate() === null) return;
+    const truck = this.truck();
+    if (!options || this.busy() || !truck) return;
+    if (this.byWeight() && routeWeightGrams(this.weightKg()) === null) {
+      this.routeError.set('Enter the total cargo weight in kilograms.');
+      return;
+    }
     this.clearRoute();
     if (!points) {
       this.routeError.set('Choose a map pin for the starting point and each drop-off.');

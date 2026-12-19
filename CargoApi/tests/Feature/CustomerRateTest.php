@@ -3,11 +3,110 @@
 declare(strict_types=1);
 
 use App\Domain\Customer\Models\Customer;
+use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\User;
+use App\Domain\Pricing\Models\DieselPrice;
 use App\Domain\Shared\Enums\Role;
 
 beforeEach(function (): void {
     config(['cargo.customer_pricing_enabled' => true]);
+});
+
+it('loads the Safeexpress workbook routes and books them using the same diesel index as CDI', function (): void {
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    zoneCard();
+    $cdi = Customer::create(['name' => 'Convenience Distribution Inc. (CDI) - CDO', 'contact' => 'Dispatch']);
+    DieselPrice::create(['effective_on' => '2026-01-01', 'price_per_litre_cents' => 8000, 'currency' => 'PHP']);
+    $ratesUrl = fn (Customer $customer): string => "/api/v1/pricing/customers/{$customer->id}/rates";
+    $cdiRates = $this->getJson($ratesUrl($cdi))->assertOk()->json('data');
+    expect($cdiRates['trip_origin'])->toBeNull();
+    $cdiQuote = fn () => $this->postJson('/api/v1/pricing/quote', [
+        'customer_id' => $cdi->id, 'distance_km' => 34, 'weight_kg' => 500,
+    ])->assertOk()->json('data');
+    $originalCdiPrice = $cdiQuote();
+
+    $import = fn () => $this->artisan('cargo:load-safeexpress-rates', ['--company' => $this->company->code])->assertSuccessful();
+    $import();
+    $import();
+    $safeexpress = Customer::query()->where('name', 'Safeexpress')->sole();
+    $butuan = $safeexpress->rates()->where('label', 'BUTUAN · 4-wheeler')->sole();
+    $this->getJson($ratesUrl($safeexpress))->assertOk()->assertJsonCount(117, 'data.rates')
+        ->assertJsonPath('data.trip_origin', ['place' => 'N&G Industrial', 'lat' => 8.47596, 'lng' => 124.72260])
+        ->assertJsonPath('data.fuel_preference.mode', 'live')
+        ->assertJsonPath('data.fuel_preview.price_per_litre_cents', 8000)
+        ->assertJsonPath("data.fuel_preview.adjusted_base_cents.{$butuan->id}", 1_279_519)
+        ->assertJsonFragment(['id' => $butuan->id, 'amount_cents' => 1_193_653, 'route_fuel' => [
+            'origin' => 'Cagayan Warehouse', 'round_trip_m' => 322000, 'km_per_litre' => 7.5, 'baseline_cents' => 6000,
+        ]]);
+    $this->getJson($ratesUrl($cdi))->assertOk()->assertJsonPath('data', $cdiRates);
+    expect($cdiQuote())->toBe($originalCdiPrice);
+
+    $trip = [
+        'origin' => 'N&G Industrial', 'origin_lat' => 8.47596, 'origin_lng' => 124.72260,
+        'destination' => 'BUTUAN', 'cargo' => 'Dry goods',
+        'weight_kg' => 500, 'scheduled_at' => now()->addHours(2)->toIso8601String(), 'customer_rate_id' => $butuan->id,
+    ];
+    $this->postJson('/api/v1/trips', [...$trip, 'customer_id' => $cdi->id])
+        ->assertUnprocessable()->assertJsonValidationErrors('customer_rate_id');
+    $this->postJson('/api/v1/trips', [...$trip, 'customer_id' => $safeexpress->id, 'destination' => 'CAGAYAN'])
+        ->assertUnprocessable()->assertJsonValidationErrors('destination');
+    $this->postJson('/api/v1/trips', [...$trip, 'customer_id' => $safeexpress->id, 'origin' => 'Old warehouse'])
+        ->assertCreated()
+        ->assertJsonPath('data.destination', 'BUTUAN')
+        ->assertJsonPath('data.origin', 'N&G Industrial')
+        ->assertJsonPath('data.origin_lat', 8.47596)
+        ->assertJsonPath('data.origin_lng', 124.72260)
+        ->assertJsonPath('data.price_cents', 1_279_519)
+        ->assertJsonPath('data.customer_rate_id', $butuan->id)
+        ->assertJsonPath('data.customer_rate_label', 'BUTUAN · 4-wheeler')
+        ->assertJsonPath('data.pricing_zone_id', null);
+});
+
+it('keeps Safeexpress crew pay on one truck route and applies it only to new bookings', function (): void {
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    $this->artisan('cargo:load-safeexpress-rates', ['--company' => $this->company->code])->assertSuccessful();
+    $customer = Customer::where('name', 'Safeexpress')->sole();
+    $rate = $customer->rates()->where('label', 'AURORA · AUV')->sole();
+    $fuel = $rate->route_fuel;
+    DieselPrice::create(['effective_on' => '2026-01-01', 'price_per_litre_cents' => 8000, 'currency' => 'PHP']);
+    $path = "/api/v1/pricing/customers/{$customer->id}/rates";
+    $selection = ['customer_id' => $customer->id, 'customer_rate_id' => $rate->id];
+    $quote = fn () => $this->postJson('/api/v1/pricing/quote', $selection)->assertOk();
+    $fare = $quote()->json('data.cents');
+    $save = fn (array $crew) => $this->putJson("{$path}/{$rate->id}", [
+        ...$rate->only(['label', 'amount_cents', 'notes']), 'crew_rates' => $crew,
+    ]);
+    $save(['driver_salary_cents' => -1])->assertUnprocessable()->assertJsonValidationErrors('crew_rates.driver_salary_cents');
+    $crew = ['driver_salary_cents' => 82_550, 'helper_salary_cents' => 45_000, 'allowance_cents' => 15_000];
+    $save($crew)->assertOk()->assertJsonPath('data.crew_rates', $crew);
+    $this->getJson($path)->assertOk()->assertJsonPath('data.can_edit_route_crew', true)
+        ->assertJsonFragment(['id' => $rate->id, 'crew_rates' => $crew]);
+    expect(collect($rate->refresh()->route_fuel)->except('crew_rates')->all())->toEqual($fuel);
+    foreach (['AURORA · 4-wheeler', 'BUTUAN · AUV'] as $label) {
+        expect($customer->rates()->where('label', $label)->sole()->route_fuel)->not->toHaveKey('crew_rates');
+    }
+    $quote()->assertJsonPath('data.cents', $fare)->assertJsonPath('data.crew_defaults', $crew);
+    $person = fn (int $n, string $role) => Driver::create([
+        'name' => "Crew {$n}", 'role' => $role, 'licence_no' => "F01-00-00000{$n}",
+        'licence_expiry' => '2029-08-31', 'status' => 'available',
+    ])->id;
+    $trip = $this->postJson('/api/v1/trips', [
+        ...$selection, 'origin' => 'N&G Industrial', 'destination' => 'AURORA', 'cargo' => 'Dry goods',
+        'driver_id' => $person(1, 'driver'), 'helper_ids' => [$person(2, 'helper'), $person(3, 'helper')],
+        'weight_kg' => 500, 'scheduled_at' => now()->addHours(3)->toIso8601String(),
+    ])->assertCreated()->assertJsonPath('data.price_cents', $fare)
+        ->assertJsonPath('data.driver_salary_cents', 82_550)->assertJsonPath('data.helper_salary_cents', 90_000)
+        ->assertJsonPath('data.allowance_cents', 15_000)->json('data.id');
+
+    $save(['helper_salary_cents' => null, 'allowance_cents' => 0])->assertOk();
+    $quote()->assertJsonPath('data.crew_defaults.driver_salary_cents', 82_550)
+        ->assertJsonPath('data.crew_defaults.helper_salary_cents', null)->assertJsonPath('data.crew_defaults.allowance_cents', 0);
+    $this->getJson("/api/v1/trips/{$trip}")->assertOk()->assertJsonPath('data.helper_salary_cents', 90_000)
+        ->assertJsonPath('data.allowance_cents', 15_000);
+    $this->actingAs(User::factory()->create(['role' => Role::Dispatcher]));
+    $this->getJson($path)->assertOk()->assertJsonPath('data.can_edit_route_crew', false)
+        ->assertJsonMissingPath('data.rates.0.crew_rates')->assertJsonMissingPath('data.rates.0.route_fuel.crew_rates');
+    $save($crew)->assertForbidden();
 });
 
 it('requires a contract rate for a new trip once the selected customer has rates', function (): void {
@@ -92,6 +191,61 @@ it('uses company zones for CDI CDO until a customer rate is active', function ()
     $this->postJson($path, ['label' => 'Contract rate', 'amount_cents' => 495_000])->assertCreated();
     $this->getJson($path)->assertOk()->assertJsonCount(1, 'data.rates')
         ->assertJsonPath('data.uses_company_zones', false);
+});
+
+it('edits a detached CDI rate without changing Safeexpress or the company bands', function (): void {
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    $zone = zoneCard(baseCents: 400_000, perKmCents: 0, perKgCents: 0);
+    $zone->update(['code' => 'A1']);
+    $bracket = $zone->brackets()->sole();
+    $bracket->update(['driver_salary_cents' => 50_000]);
+    $second = zoneCard(baseCents: 500_000, perKmCents: 0, perKgCents: 0);
+    $second->update(['code' => 'A2', 'position' => 1]);
+    $cdi = Customer::create(['name' => 'Convenience Distribution Inc. (CDI) - CDO', 'contact' => 'Dispatch']);
+    $safeexpress = Customer::create(['name' => 'Safeexpress', 'contact' => 'Dispatch']);
+    $safeRate = $safeexpress->rates()->create(['label' => 'BUTUAN · 4-wheeler', 'amount_cents' => 1_193_653]);
+    $cdiPath = "/api/v1/pricing/customers/{$cdi->id}/rates";
+    $quote = fn (Customer $customer) => $this->postJson('/api/v1/pricing/quote', ['customer_id' => $customer->id, 'distance_km' => 34]);
+
+    $quote($cdi)->assertOk()->assertJsonPath('data.cents', 400_000);
+    $this->postJson("{$cdiPath}/initialize-cdi-card")->assertOk()->assertJsonPath('data.added', 2);
+    $this->postJson("{$cdiPath}/initialize-cdi-card")->assertUnprocessable();
+    $this->postJson("/api/v1/pricing/customers/{$safeexpress->id}/rates/initialize-cdi-card")->assertNotFound();
+    $cdiRate = $cdi->rates()->get()->first(fn ($rate) => $rate->zone_rate['company_band']['id'] === $zone->id);
+    $this->getJson($cdiPath)->assertOk()->assertJsonPath('data.uses_company_zones', false)
+        ->assertJsonCount(2, 'data.rates');
+    expect($cdiRate->source_bracket_id)->toBeNull();
+    $quote($cdi)->assertOk()->assertJsonPath('data.cents', 400_000)->assertJsonPath('data.customer_rate_id', $cdiRate->id);
+
+    $this->putJson("{$cdiPath}/{$cdiRate->id}", [
+        'label' => $cdiRate->label, 'amount_cents' => 440_000,
+        'band_pricing' => ['per_km_cents' => 100, 'per_kg_cents' => 0, 'minimum_cents' => 0, 'diesel_step_cents' => 0, 'diesel_baseline_cents' => 6000],
+    ])->assertOk()->assertJsonPath('data.band_pricing.per_km_cents', 100);
+    $quote($cdi)->assertOk()->assertJsonPath('data.cents', 443_400);
+    $quote($safeexpress)->assertOk()->assertJsonPath('data.cents', 1_193_653)->assertJsonPath('data.customer_rate_id', $safeRate->id);
+    $this->postJson('/api/v1/pricing/quote', ['distance_km' => 34])->assertOk()->assertJsonPath('data.cents', 400_000);
+    expect($bracket->fresh()->base_cents)->toBe(400_000);
+});
+
+it('downloads the CDI trucking sheet for staff with pricing access', function (): void {
+    $cdi = Customer::create(['name' => 'Convenience Distribution Inc. (CDI) - CDO', 'contact' => 'Dispatch']);
+    $safe = Customer::create(['name' => 'Safeexpress', 'contact' => 'Dispatch']);
+    $path = "/api/v1/pricing/customers/{$cdi->id}/rates";
+    $download = "$path/rate-card.pdf";
+
+    $this->actingAs(User::factory()->create(['role' => Role::Customer, 'customer_id' => $cdi->id]));
+    $this->get($download)->assertForbidden();
+
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    $this->get($download)->assertNotFound();
+    $this->get("/api/v1/pricing/customers/{$safe->id}/rates/rate-card.pdf")->assertNotFound();
+    zoneCard();
+    expect($this->get($download)->assertOk()->assertDownload('cargorush-cdi-trucking-rate-card.pdf')->getContent())->toStartWith('%PDF');
+
+    $this->postJson("$path/initialize-cdi-card")->assertOk();
+    $file = $this->get($download)->assertOk()->assertHeader('Content-Type', 'application/pdf')
+        ->assertDownload('cargorush-cdi-trucking-rate-card.pdf');
+    expect($file->getContent())->toStartWith('%PDF');
 });
 
 it('checks rate permissions and keeps customer lookup within the company', function (): void {

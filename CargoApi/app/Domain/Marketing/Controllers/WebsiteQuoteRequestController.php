@@ -6,6 +6,7 @@ namespace App\Domain\Marketing\Controllers;
 
 use App\Domain\Billing\Services\TaxService;
 use App\Domain\Marketing\Models\MarketingLead;
+use App\Domain\Marketing\Services\QuotationEmail;
 use App\Domain\Marketing\Services\WebsiteQuoteDocument;
 use App\Domain\Marketing\Services\WebsiteQuoteEstimate;
 use App\Domain\Shared\Http\Controllers\ApiController;
@@ -99,27 +100,45 @@ class WebsiteQuoteRequestController extends ApiController
         ]);
     }
 
-    public function send(Request $request, string $id): JsonResponse
+    public function send(Request $request, string $id, QuotationEmail $email): JsonResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer', 'min:1']]);
+        $revision = (int) $data['revision'];
+        $lead = $this->requests()->findOrFail($id);
+        if ($this->alreadySent($lead, $revision)) {
+            return $this->privatePayload($this->row($lead));
+        }
 
-        return DB::transaction(function () use ($id, $data): JsonResponse {
+        // Do not hold the row lock while waiting for the AI provider.
+        $mailer = $this->document->mailer();
+        $content = $email->compose($lead, $this->document->fields($lead));
+
+        return DB::transaction(function () use ($id, $revision, $content, $mailer): JsonResponse {
             $lead = $this->requests()->lockForUpdate()->findOrFail($id);
-            abort_unless($lead->quote_revision === (int) $data['revision'], 409, 'This quotation changed. Reload it before emailing.');
-            if (($lead->quote_delivery['revision'] ?? null) === $lead->quote_revision) {
+            if ($this->alreadySent($lead, $revision)) {
                 return $this->privatePayload($this->row($lead));
             }
-            abort_unless(filter_var($lead->email, FILTER_VALIDATE_EMAIL), 422, 'This request has no valid customer email.');
-            $mailer = $this->document->mailer();
-            $this->document->email($lead, $mailer, $this->document->pdf($lead));
+            $this->document->email($lead, $mailer, $this->document->pdf($lead), $content);
             $lead->forceFill(['quote_delivery' => [
                 'revision' => $lead->quote_revision,
                 'at' => now()->toIso8601String(),
                 'pricing' => $lead->quote_pricing,
+                'email' => array_intersect_key($content, array_flip(['subject', 'caption', 'body', 'source'])),
             ]])->saveOrFail();
 
             return $this->privatePayload($this->row($lead));
         });
+    }
+
+    private function alreadySent(MarketingLead $lead, int $revision): bool
+    {
+        abort_unless($lead->quote_revision === $revision && $lead->quote_pricing !== null, 409, 'This quotation changed. Reload it before emailing.');
+        if (($lead->quote_delivery['revision'] ?? null) === $revision) {
+            return true;
+        }
+        abort_unless(filter_var($lead->email, FILTER_VALIDATE_EMAIL), 422, 'This request has no valid customer email.');
+
+        return false;
     }
 
     private function requests(): Builder
@@ -153,6 +172,7 @@ class WebsiteQuoteRequestController extends ApiController
             'revision' => $lead->quote_revision,
             'sent_revision' => $lead->quote_delivery['revision'] ?? null,
             'sent_at' => $lead->quote_delivery['at'] ?? null,
+            'sent_email' => $lead->quote_delivery['email'] ?? null,
             'sent_total_cents' => $lead->quote_delivery['pricing']['total_cents']
                 ?? ($lead->quote_delivery !== null ? ($lead->quote_details['instant']['option']['total_cents'] ?? null) : null),
         ];

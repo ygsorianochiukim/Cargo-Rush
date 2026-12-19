@@ -31,11 +31,12 @@ it('uses the Cargo Rush session and adds the decoded CSRF token to settings writ
   await expect(signIn).resolves.toEqual(settings);
 
   const updates = [{ id: 'small', quotation_per_km_cents: 7000 }];
-  const save = firstValueFrom(api.save(updates));
+  const newVehicles = [{ name: 'Cargo Van', cbm: 4, quotation_per_km_cents: 3750 }];
+  const save = firstValueFrom(api.save(updates, newVehicles));
   http.expectOne((request) => request.url.endsWith('/sanctum/csrf-cookie'))
     .flush(null, { status: 204, statusText: 'No Content' });
   const write = http.expectOne((request) => request.method === 'PUT' && request.url.endsWith('/api/v1/quotations/settings'));
-  expect(write.request.body).toEqual({ rates: updates });
+  expect(write.request.body).toEqual({ rates: updates, new_truck_sizes: newVehicles });
   expect(write.request.withCredentials).toBe(true);
   expect(write.request.headers.get('X-XSRF-TOKEN')).toBe('test+token=');
   write.flush({ data: { ...settings, truck_sizes: updates } });

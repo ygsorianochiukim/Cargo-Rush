@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Finance\Requests;
 
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Finance\DTO\ExpenseData;
 use App\Domain\Shared\Enums\PaySchedule;
 use App\Domain\Shared\Enums\StatusValue;
@@ -21,6 +22,9 @@ class ExpenseRequest extends ApiFormRequest
             'category_id' => [$required, 'string', 'exists:expense_categories,id'],
             'trip_id' => ['nullable', 'string', 'exists:trips,id'],
             'supplier_id' => ['nullable', 'string', 'exists:suppliers,id'],
+            'cash_flow_payment_source' => [
+                'nullable', 'string', 'prohibits:payment_source_id', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES)),
+            ],
             'payment_source_id' => [
                 'nullable', 'string',
                 Rule::exists('payment_sources', 'id')
@@ -57,6 +61,11 @@ class ExpenseRequest extends ApiFormRequest
 
     public function toData(): ExpenseData
     {
-        return ExpenseData::fromArray($this->validated());
+        $data = $this->validated();
+        if (isset($data['cash_flow_payment_source'])) {
+            $data['payment_source_id'] = null;
+        }
+
+        return ExpenseData::fromArray($data);
     }
 }

@@ -1,21 +1,25 @@
 import { inject } from '@angular/core';
 
 import { Expense, PAY_SCHEDULES } from '../../models/expense/expense.model';
+import { CashFlowSource } from '../../models/finance/cash-flow-source.model';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
-import { PaymentSourceService } from '../accounting/payment-source.service';
 import { SupplierService } from '../supplier/supplier.service';
 import { TripService } from '../trip/trip.service';
 import { ExpenseService } from './expense.service';
 
+const balances: { value: CashFlowSource; label: string }[] = [
+  { value: 'cash_on_hand', label: 'Cash on hand' },
+  { value: 'savings', label: 'Savings' },
+  { value: 'checking', label: 'Checking' },
+];
+
 export function expenseSpec(): RecordSpec<Expense> {
   const expenses = inject(ExpenseService);
   const suppliers = inject(SupplierService);
-  const sources = inject(PaymentSourceService);
   const trips = inject(TripService);
 
   const categories: { value: string; label: string }[] = [];
   const shops: { value: string; label: string }[] = [];
-  const wallets: { value: string; label: string }[] = [];
   const runs: { value: string; label: string }[] = [];
 
   expenses.categories(true).subscribe((rows) => {
@@ -35,11 +39,6 @@ export function expenseSpec(): RecordSpec<Expense> {
     );
   });
 
-  sources.options().subscribe((rows) => {
-    wallets.length = 0;
-    wallets.push(...rows);
-  });
-
   return {
     noun: 'expense',
     archiveOnRemove: true,
@@ -56,10 +55,15 @@ export function expenseSpec(): RecordSpec<Expense> {
       { key: 'amount', label: 'Amount (₱)', kind: 'money', required: true },
       { key: 'date', label: 'Date', kind: 'date', required: true },
       {
-        key: 'payment_source_id',
+        key: 'cash_flow_payment_source',
         label: 'Paid with',
         kind: 'select',
-        options: () => wallets,
+        options: () => balances,
+        hint: (values) => values['status'] === 'pending'
+          ? 'The balance is deducted when the expense is paid.'
+          : values['cash_flow_payment_source'] && values['status'] !== 'cancelled'
+            ? 'Saving an active expense deducts it from this balance.'
+            : '',
       },
       {
         key: 'pay_schedule',
@@ -109,7 +113,7 @@ export function expenseSpec(): RecordSpec<Expense> {
         category_id: record.category_id,
         amount: record.amount_cents / 100,
         date: record.date,
-        payment_source_id: record.payment_source_id ?? '',
+        cash_flow_payment_source: record.cash_flow_payment_source ?? '',
         pay_schedule: record.pay_schedule,
         is_vatable: record.is_vatable,
         supplier_id: record.supplier_id ?? '',
@@ -126,7 +130,7 @@ export function expenseSpec(): RecordSpec<Expense> {
       amount_cents: Math.round(Number(values['amount'] ?? 0) * 100),
       currency: 'PHP',
       date: values['date'],
-      payment_source_id: values['payment_source_id'] || null,
+      cash_flow_payment_source: values['cash_flow_payment_source'] || null,
       pay_schedule: values['pay_schedule'] || 'on_receipt',
       is_vatable: values['is_vatable'] === true,
       supplier_id: values['supplier_id'] || null,

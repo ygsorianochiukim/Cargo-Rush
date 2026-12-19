@@ -34,20 +34,29 @@
           </div>
 
           <app-field label="Truck size" required>
-            <select aria-label="Truck size" [value]="truckSizeId()" (change)="truckSizeId.set($any($event.target).value)"
+            <select aria-label="Truck size" [value]="truckSizeId()" (change)="selectTruck($any($event.target).value)"
               class="h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm focus:border-cr-blue focus:outline-none">
               <option value="">Select a truck size</option>
               @for (size of pricedSizes(); track size.id) {
                 <option [value]="size.id" [selected]="size.id === truckSizeId()">
-                  {{ size.name }}{{ size.cbm ? ' · ' + size.cbm + ' CBM' : '' }} ·
-                  {{ (size.quotation_per_km_cents ?? 0) / 100 | currency:'PHP':'symbol':'1.2-2' }}/km
+                  {{ size.name }}{{ size.cbm ? ' · ' + size.cbm + ' CBM' : '' }}
                 </option>
               }
             </select>
           </app-field>
+          @if (truck(); as selected) {
+            <p class="-mt-2 text-sm text-cr-ink-muted">{{ pricingSummary(selected) }}</p>
+          }
+          @if (byWeight()) {
+            <app-field label="Total cargo weight (kg)" required>
+              <input type="number" name="cargo-weight" [value]="weightKg() ?? ''" min="0.001" [max]="maxWeightKg" step="0.001"
+                required (input)="updateWeight($any($event.target).valueAsNumber)"
+                class="h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm focus:border-cr-blue focus:outline-none" />
+            </app-field>
+          }
           @if (!pricedSizes().length) {
             <p class="text-sm text-cr-ink-muted">
-              Set a per-kilometre rate for at least one active truck size to calculate a route quote.
+              Set distance or weight pricing for an active truck size to calculate a route quote.
               @if (canManage()) {
                 <a routerLink="/settings" [queryParams]="{ category: 'billing-and-pricing' }"
                   class="font-semibold text-cr-blue hover:underline">Set rates</a>
@@ -55,7 +64,7 @@
             </p>
           }
           @if (routeError()) { <p class="text-sm text-cr-red" role="alert">{{ routeError() }}</p> }
-          <button type="submit" [disabled]="rate() === null || busy()"
+          <button type="submit" [disabled]="!truck() || busy()"
             class="rounded-control bg-cr-blue px-4 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50">
             {{ busy() ? 'Measuring road distance…' : 'Calculate quote' }}
           </button>
@@ -63,29 +72,40 @@
       </form>
     </app-card>
 
-    <app-card heading="Distance and pricing" icon="tag">
+    <app-card heading="Quote breakdown" icon="tag">
       @if (route(); as measured) {
         <dl class="grid grid-cols-2 gap-4" aria-live="polite">
           <div>
             <dt class="text-sm text-cr-ink-muted">One-way road distance</dt>
             <dd class="cr-num mt-1 text-xl font-semibold">{{ measured.metres / 1000 | number:'1.0-3' }} km</dd>
           </div>
-          @if (rate(); as cents) {
+          @if (byWeight() && weightKg() !== null) {
             <div>
-              <dt class="text-sm text-cr-ink-muted">Truck size rate</dt>
-              <dd class="cr-num mt-1 text-xl font-semibold">{{ cents / 100 | currency:'PHP':'symbol':'1.2-2' }}/km</dd>
+              <dt class="text-sm text-cr-ink-muted">Total cargo weight</dt>
+              <dd class="cr-num mt-1 text-xl font-semibold">{{ weightKg() | number:'1.0-3' }} kg</dd>
             </div>
+          }
+          @if (charges(); as calculated) {
+            @for (line of calculated.lines; track line.label) {
+              <div class="col-span-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-t border-cr-line pt-2 text-sm">
+                <dt>{{ line.label }} <span class="block text-cr-ink-muted">{{ line.basis }}</span></dt>
+                <dd class="cr-num">{{ line.cents / 100 | currency:'PHP':'symbol':'1.2-2' }}</dd>
+              </div>
+            }
             <div class="col-span-2 rounded-control bg-cr-tint px-4 py-3">
               <dt class="text-sm text-cr-ink-muted">Route quote total</dt>
               <dd class="cr-num mt-1 text-2xl font-semibold text-cr-blue">
-                {{ (amountCents() ?? 0) / 100 | currency:'PHP':'symbol':'1.2-2' }}
-              </dd>
-              <dd class="mt-1 text-sm text-cr-ink-muted">
-                {{ measured.metres / 1000 | number:'1.0-3' }} km × {{ cents / 100 | currency:'PHP':'symbol':'1.2-2' }}/km
+                {{ calculated.totalCents / 100 | currency:'PHP':'symbol':'1.2-2' }}
               </dd>
             </div>
           }
         </dl>
+        @if (charges()) {
+          <div class="mt-3 space-y-1 text-sm text-cr-ink-muted">
+            <p>{{ terms.pricing }}</p>
+          </div>
+          <app-freight-charge-schedule mode="truck" [truckName]="truck()?.name" [truckSizeId]="truck()?.id" />
+        }
         <p class="my-3 text-sm text-cr-ink-muted">
           {{ measured.source === 'truck' ? 'Truck road route from OpenRouteService' : 'Driving route from Google Maps' }}
         </p>

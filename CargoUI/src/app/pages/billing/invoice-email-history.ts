@@ -1,7 +1,7 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, linkedSignal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { catchError, debounceTime, of, switchMap } from 'rxjs';
+import { catchError, of, switchMap, timer } from 'rxjs';
 
 import { Envelope } from '../../models/shared/envelope.model';
 import { ApiService } from '../../services/shared/api.service';
@@ -128,20 +128,30 @@ export class InvoiceEmailHistory {
   private readonly api = inject(ApiService);
   private readonly destroy = inject(DestroyRef);
   protected readonly labels = statusLabels;
-  protected readonly query = signal({ page: 1, per_page: 10, search: '' });
-  protected readonly page = signal<Envelope<EmailDelivery[]> | null>(null);
+  readonly customerId = input.required<string>();
+  protected readonly query = linkedSignal(() => ({ customer_id: this.customerId(), page: 1, per_page: 10, search: '' }));
+  protected readonly page = linkedSignal<Envelope<EmailDelivery[]> | null>(() => {
+    this.customerId();
+    return null;
+  });
   protected readonly error = signal(false);
   protected readonly retrying = signal<string | null>(null);
-  protected readonly retryResult = signal<{ ok: boolean; message: string } | null>(null);
+  protected readonly retryResult = linkedSignal<{ ok: boolean; message: string } | null>(() => {
+    this.customerId();
+    return null;
+  });
 
   constructor() {
-    toObservable(this.query).pipe(debounceTime(200), switchMap((query) => {
+    toObservable(this.query).pipe(switchMap((query) => {
       this.page.set(null);
       this.error.set(false);
-      return this.api.envelope<EmailDelivery[]>('billing/email-history', query).pipe(catchError(() => {
-        this.error.set(true);
-        return of(null);
-      }));
+      return timer(query.search ? 200 : 0).pipe(
+        switchMap(() => this.api.envelope<EmailDelivery[]>('billing/email-history', query)),
+        catchError(() => {
+          this.error.set(true);
+          return of(null);
+        }),
+      );
     }), takeUntilDestroyed()).subscribe((page) => this.page.set(page));
   }
 
@@ -167,18 +177,21 @@ export class InvoiceEmailHistory {
 
   protected retry(delivery: EmailDelivery): void {
     if (this.retrying() !== null) return;
+    const customerId = this.customerId();
     this.retrying.set(delivery.id);
     this.retryResult.set(null);
     this.api.post<EmailDelivery>(`billing/email-history/${delivery.id}/retry`, {})
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: () => {
           this.retrying.set(null);
+          if (customerId !== this.customerId()) return;
           const count = delivery.invoice_numbers?.length ?? 1;
           this.retryResult.set({ ok: true, message: `Email queued for ${delivery.billing_number ?? (count > 1 ? `${count} invoices` : delivery.invoice_number)}.` });
           this.refresh();
         },
         error: (error) => {
           this.retrying.set(null);
+          if (customerId !== this.customerId()) return;
           this.retryResult.set({ ok: false, message: error.error?.message ?? 'Could not retry the invoice email.' });
         },
       });

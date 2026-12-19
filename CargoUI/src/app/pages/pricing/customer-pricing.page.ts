@@ -14,8 +14,10 @@ import { Card } from '../../shared/card';
 import { Confirm } from '../../shared/confirm';
 import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
+import { saveDownload } from '../../shared/save-file';
 import { SearchPicker } from '../../shared/search-picker';
 import { ErrorState, SkeletonRows } from '../../shared/states';
+import { CdiRateTable } from './cdi-rate-table';
 import { CustomerFuelPreferencePanel } from './customer-fuel-preference';
 import { DefaultPricing } from './default-pricing';
 import { PricingPage } from './pricing.page';
@@ -24,6 +26,7 @@ import { QuotationsWorkspace } from './quotations-workspace';
 interface RateGroup {
   id: string;
   label: string;
+  bandName?: string;
   range?: string;
   minKm: number;
   destination: boolean;
@@ -33,7 +36,6 @@ interface RateGroup {
 const FIXED_RATES = 'fixed';
 const ROUTE_RATES = 'route';
 const UNGROUPED_RATES = 'ungrouped';
-const CDI_CDO_CUSTOMER_NAME = 'convenience distribution inc. (cdi) - cdo';
 const rateGroupOrder = new Intl.Collator(undefined, { numeric: true });
 
 @Component({
@@ -41,7 +43,7 @@ const rateGroupOrder = new Intl.Collator(undefined, { numeric: true });
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     MoneyInput,
-    Card, CustomerFuelPreferencePanel, DefaultPricing, ErrorState, Field, PricingPage, QuotationsWorkspace,
+    Card, CdiRateTable, CustomerFuelPreferencePanel, DefaultPricing, ErrorState, Field, PricingPage, QuotationsWorkspace,
     ReactiveFormsModule, RouterLink, SearchPicker, SkeletonRows,
   ],
   templateUrl: './customer-pricing.page.html',
@@ -56,15 +58,18 @@ export class CustomerPricingPage {
   protected readonly fmt = fmt;
   protected readonly canManage = computed(() => this.identity.can('pricing.manage'));
   protected readonly customerPricingEnabled = computed(() => this.identity.customerPricingEnabled?.() === true);
+  protected readonly rateCardHome = this.route.snapshot?.data['rateCardHome'] === true;
+  protected readonly canSwitchRateCard = computed(() => this.customerPricingEnabled() && this.identity.has('pricing.view'));
   protected readonly defaultView = toSignal(
     this.route.queryParamMap.pipe(map((params) => params.get('view') === 'default')), { initialValue: false },
   );
   private readonly directoryVersion = signal(0);
   private readonly ratesVersion = signal(0);
   protected readonly customers = toSignal(toObservable(this.directoryVersion).pipe(
-    switchMap(() => allPages((query) => this.pricing.customerOptions(query)).pipe(
-      startWith(null), catchError(() => of(false as const)),
-    )),
+    switchMap(() => this.rateCardHome && !this.canSwitchRateCard()
+      ? of([]) : allPages((query) => this.pricing.customerOptions(query)).pipe(
+        startWith(null), catchError(() => of(false as const)),
+      )),
   ), { initialValue: null });
   protected readonly customerId = signal('');
   protected readonly customerOptions = computed(() => (this.customers() || []).map(({ id, name, contact }) => ({
@@ -72,14 +77,7 @@ export class CustomerPricingPage {
     label: [name, contact].filter(Boolean).join(' · '),
   })));
   protected readonly customer = computed(() => (this.customers() || []).find((customer) => customer.id === this.customerId()));
-  protected readonly showCdiRateCard = computed(() =>
-    this.customer()?.name.trim().toLowerCase() === CDI_CDO_CUSTOMER_NAME,
-  );
-
-  private readonly selection = computed(() => ({
-    id: this.showCdiRateCard() ? null : this.customerId(),
-    version: this.ratesVersion(),
-  }));
+  private readonly selection = computed(() => ({ id: this.customerId(), version: this.ratesVersion() }));
   private readonly rateResult = toSignal(toObservable(this.selection).pipe(
     switchMap(({ id }) => id ? this.pricing.customerRates(id).pipe(
       map((card) => ({ id, card, failed: false })),
@@ -99,12 +97,21 @@ export class CustomerPricingPage {
   });
   protected readonly hasFuelRates = computed(() =>
     this.rateCard()?.card?.rates.some((rate) => rate.zoned || rate.route_fuel) ?? false);
+  protected readonly hasCdiBands = computed(() => {
+    const card = this.rateCard()?.card;
+    return !!card && (card.uses_company_zones || card.rates.some((rate) => rate.band_pricing));
+  });
   protected readonly hasCompanyCrewRates = computed(() =>
-    this.rateCard()?.card?.rates.some((rate) => rate.crew_rates && !rate.transferred_band && !rate.copied_band) ?? false);
+    this.rateCard()?.card?.rates.some((rate) => rate.crew_rates && !rate.route_fuel && !rate.transferred_band && !rate.copied_band) ?? false);
   protected readonly canCopyBands = computed(() =>
     this.canManage() && (this.rateCard()?.card?.rates.some((rate) => rate.zoned && !rate.copied_band && !rate.transferred_band) ?? false));
   protected readonly showingDrafts = signal(false);
+  protected readonly canDownloadCard = computed(() => this.hasCdiBands() && !this.showingDrafts()
+    && (this.canManage() || this.identity.has('pricing.view')));
+  protected readonly downloadingCard = signal(false);
+  protected readonly cardDownloadError = signal<string | null>(null);
   protected readonly selectedGroupId = signal<string | null>(null);
+  protected readonly showBandDetails = signal(false);
   protected readonly rateGroups = computed(() => {
     const groups = new Map<string, RateGroup>();
     const card = this.rateCard()?.card;
@@ -120,7 +127,9 @@ export class CustomerPricingPage {
       if (!group) {
         group = {
           id,
-          label: destination || zone?.name || zone?.code || (rate.zoned ? 'Other zoned rates' : rate.route_fuel ? 'Route rates' : 'Fixed rates'),
+          label: rate.band_pricing && zone ? zone.code
+            : destination || zone?.name || zone?.code || (rate.zoned ? 'Other zoned rates' : rate.route_fuel ? 'Route rates' : 'Fixed rates'),
+          bandName: rate.band_pricing && zone?.name !== zone?.code ? zone?.name : undefined,
           range: zone?.band,
           minKm: zone?.min_km ?? Number.POSITIVE_INFINITY,
           destination: Boolean(destination),
@@ -139,15 +148,19 @@ export class CustomerPricingPage {
   });
   protected readonly showRateGroups = computed(() =>
     this.rateGroups().length > 1 || this.rateGroups().some(({ id }) => id !== FIXED_RATES && id !== ROUTE_RATES));
+  protected readonly cdiBandRates = computed(() => this.showingDrafts() || !this.hasCdiBands() ? []
+    : this.rateGroups().flatMap((group) => group.rows.map(({ rate }) => rate).filter((rate) => rate.band_pricing)));
+  protected readonly canQuoteCdi = computed(() => this.identity.has('pricing.view') || this.identity.can('trips.manage'));
   protected readonly activeGroup = computed(() =>
     this.rateGroups().find(({ id }) => id === this.selectedGroupId()) ?? this.rateGroups().at(0));
   protected readonly rateGroupPickerLabel = computed(() => {
+    if (this.hasCdiBands()) return 'Company bands';
     const groups = this.rateGroups();
     if (!groups.some((group) => group.destination)) return 'Distance bands';
     return groups.some((group) => group.rows[0]?.rate.zoned) ? 'Rate groups' : 'Destinations';
   });
 
-  protected readonly editor = signal<{ rateId?: string; usesBaseAmount?: boolean; editCrew?: boolean } | null>(null);
+  protected readonly editor = signal<{ rateId?: string; usesBaseAmount?: boolean; editCrew?: 'route' | 'band'; editBand?: boolean } | null>(null);
   protected readonly saving = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly actionError = signal<string | null>(null);
@@ -160,6 +173,11 @@ export class CustomerPricingPage {
     driver: [null as number | null, [Validators.min(0), Validators.max(1_000_000)]],
     helper: [null as number | null, [Validators.min(0), Validators.max(1_000_000)]],
     allowance: [null as number | null, [Validators.min(0), Validators.max(2_000_000)]],
+    perKm: [null as number | null, [Validators.min(0), Validators.max(1_000_000)]],
+    perKg: [null as number | null, [Validators.min(0), Validators.max(1_000_000)]],
+    minimum: [null as number | null, [Validators.min(0), Validators.max(1_000_000)]],
+    dieselStep: [null as number | null, [Validators.min(0), Validators.max(1_000_000)]],
+    dieselBaseline: [null as number | null, [Validators.min(0.01), Validators.max(1000)]],
   });
 
   protected reloadCustomers(): void {
@@ -176,26 +194,36 @@ export class CustomerPricingPage {
     this.savedFuelPreference.set(null);
     this.customerId.set(id);
     this.showingDrafts.set(false);
+    this.showBandDetails.set(false);
     this.selectedGroupId.set(null);
     this.editor.set(null);
     this.actionError.set(null);
+    this.cardDownloadError.set(null);
     this.message.set(null);
   }
 
   protected editRate(rate?: CustomerRate): void {
     const crew = rate?.crew_rates;
+    const band = rate?.band_pricing;
     this.form.reset({
       label: rate?.label ?? '', amount: rate ? rate.amount_cents / 100 : null, notes: rate?.notes ?? '',
       driver: crew?.driver_salary_cents == null ? null : crew.driver_salary_cents / 100,
       helper: crew?.helper_salary_cents == null ? null : crew.helper_salary_cents / 100,
       allowance: crew?.allowance_cents == null ? null : crew.allowance_cents / 100,
+      perKm: band ? band.per_km_cents / 100 : null,
+      perKg: band ? band.per_kg_cents / 100 : null,
+      minimum: band ? band.minimum_cents / 100 : null,
+      dieselStep: band ? band.diesel_step_cents / 100 : null,
+      dieselBaseline: band ? band.diesel_baseline_cents / 100 : null,
     });
     this.message.set(null);
     this.actionError.set(null);
     this.editor.set({
       rateId: rate?.id,
       usesBaseAmount: !!(rate?.zoned || rate?.route_fuel),
-      editCrew: rate?.transferred_band || rate?.copied_band,
+      editCrew: rate?.transferred_band || rate?.copied_band ? 'band'
+        : rate?.route_fuel && this.rateCard()?.card?.can_edit_route_crew ? 'route' : undefined,
+      editBand: !!band,
     });
   }
 
@@ -208,9 +236,13 @@ export class CustomerPricingPage {
     const editing = this.editor();
     const id = this.customerId();
     if (!editing || !id || !this.canManage() || this.form.invalid || this.saving()) return;
-    const { label, amount, notes, driver, helper, allowance } = this.form.getRawValue();
+    const { label, amount, notes, driver, helper, allowance, perKm, perKg, minimum, dieselStep, dieselBaseline } = this.form.getRawValue();
     if (!label.trim() || amount === null) {
       this.actionError.set('Enter a rate name and amount.');
+      return;
+    }
+    if (editing.editBand && (perKm === null || perKg === null || minimum === null || dieselStep === null || dieselBaseline === null)) {
+      this.actionError.set('Enter all band prices. Use zero for charges that do not apply.');
       return;
     }
 
@@ -220,6 +252,13 @@ export class CustomerPricingPage {
         driver_salary_cents: driver === null ? null : Math.round(driver * 100),
         helper_salary_cents: helper === null ? null : Math.round(helper * 100),
         allowance_cents: allowance === null ? null : Math.round(allowance * 100),
+      } } : {}),
+      ...(editing.editBand ? { band_pricing: {
+        per_km_cents: Math.round((perKm ?? 0) * 100),
+        per_kg_cents: Math.round((perKg ?? 0) * 100),
+        minimum_cents: Math.round((minimum ?? 0) * 100),
+        diesel_step_cents: Math.round((dieselStep ?? 0) * 100),
+        diesel_baseline_cents: Math.round((dieselBaseline ?? 0) * 100),
       } } : {}),
     }, editing.rateId), 'Rate saved.', editing.rateId ? undefined : FIXED_RATES);
   }
@@ -236,6 +275,29 @@ export class CustomerPricingPage {
     if (!id || !this.canCopyBands() || this.saving()) return;
     this.write(this.pricing.copyCustomerBands(id), ({ added, customers }) =>
       added ? `Added ${added} draft rates across ${customers} customer cards.` : 'All customer cards already have a copy of these bands.');
+  }
+
+  protected initializeCdiCard(): void {
+    const id = this.customerId();
+    if (!id || !this.rateCard()?.card?.uses_company_zones || !this.canManage() || this.saving()) return;
+    this.write(this.pricing.initializeCdiCard(id), ({ added }) => `Copied ${added} rates to CDI’s separate card.`);
+  }
+
+  protected downloadCdiRateCard(): void {
+    const customerId = this.customerId();
+    if (!customerId || !this.canDownloadCard() || this.saving() || this.downloadingCard()) return;
+
+    this.downloadingCard.set(true);
+    this.cardDownloadError.set(null);
+    this.pricing.downloadCdiRateCard(customerId).pipe(
+      takeUntilDestroyed(this.destroy),
+      finalize(() => this.downloadingCard.set(false)),
+    ).subscribe({
+      next: (file) => saveDownload(file, 'cargorush-cdi-trucking-rate-card.pdf'),
+      error: () => {
+        if (this.customerId() === customerId) this.cardDownloadError.set('Could not download the CDI rate card. Try again.');
+      },
+    });
   }
 
   protected async publishDraft(rate: CustomerRate): Promise<void> {

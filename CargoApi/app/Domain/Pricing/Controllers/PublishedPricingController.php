@@ -58,7 +58,7 @@ class PublishedPricingController extends ApiController
 
         $default = $company->default_quote_source;
         if ($default === null && TruckSize::query()->where('company_id', $company->id)->active()
-            ->whereNotNull('quotation_per_km_cents')->exists()) {
+            ->hasQuotationRates()->exists()) {
             $default = 'per-km';
         }
 

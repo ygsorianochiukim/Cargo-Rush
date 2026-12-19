@@ -10,6 +10,14 @@ class WebsiteQuoteEstimate
 {
     public function forRequest(MarketingLead $lead): ?array
     {
+        if (isset($lead->quote_details['route_pricing'])) {
+            return [
+                ...$lead->quote_details['route_pricing'],
+                'vat_inclusive' => true,
+                'total_cents' => $lead->quote_details['estimate_cents'],
+            ];
+        }
+
         $option = $lead->quote_details['instant']['option'] ?? null;
         $amounts = $option === null ? $this->fromWebsiteNotes((string) $lead->notes) : [
             'Freight' => $option['freight_cents'] ?? null,

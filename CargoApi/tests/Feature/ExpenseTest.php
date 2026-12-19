@@ -12,6 +12,7 @@ use App\Domain\Shared\Enums\Role;
 use App\Domain\Supplier\Models\Supplier;
 use Database\Seeders\ExpenseCategorySeeder;
 use Database\Seeders\NavigationSeeder;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->seed(NavigationSeeder::class);
@@ -30,6 +31,47 @@ beforeEach(function (): void {
             'amount_cents' => 45_000,
             ...$payload,
         ]);
+});
+
+it('saves a pending balance and reconciles only the active expense payment', function (): void {
+    $company = ['company_id' => $this->company->id];
+    $opening = [...$company, 'cash_on_hand_cents' => 100_000, 'savings_balance_cents' => 200_000, 'checking_balance_cents' => 300_000];
+    DB::table('company_cash_flow_accounts')->insert($opening);
+    $id = ($this->file)(['status' => 'pending'])->assertCreated()->json('data.id');
+    $url = "/api/v1/expenses/{$id}";
+    $this->patchJson($url, ['cash_flow_payment_source' => 'cash_on_hand'])->assertOk()
+        ->assertJsonPath('data.cash_flow_payment_source', 'cash_on_hand')->assertJsonPath('data.payment_source_label', 'Cash on hand');
+    $this->assertDatabaseCount('company_cash_flow_movements', 0);
+    $this->patchJson($url, ['status' => 'active'])->assertOk();
+    $this->patchJson($url, ['note' => 'No change to payment', 'cash_flow_payment_source' => 'cash_on_hand'])->assertOk();
+    $this->assertDatabaseCount('company_cash_flow_movements', 1);
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$opening, 'cash_on_hand_cents' => 55_000]);
+
+    $this->patchJson($url, ['cash_flow_payment_source' => 'savings'])->assertOk()->assertJsonPath('data.payment_source_label', 'Savings');
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$opening, 'savings_balance_cents' => 155_000]);
+    $this->patchJson($url, ['amount_cents' => 20_010])->assertOk();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$opening, 'savings_balance_cents' => 179_990]);
+    $this->patchJson($url, ['cash_flow_payment_source' => null])->assertOk()->assertJsonPath('data.cash_flow_payment_source', null);
+    $this->assertDatabaseHas('company_cash_flow_accounts', $opening);
+
+    $this->patchJson($url, ['cash_flow_payment_source' => 'checking'])->assertOk()->assertJsonPath('data.payment_source_label', 'Checking');
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$opening, 'checking_balance_cents' => 279_990]);
+    $this->patchJson($url, ['status' => 'pending'])->assertOk();
+    $this->assertDatabaseHas('company_cash_flow_accounts', $opening);
+    $this->postJson($url.'/settle', ['funding_source' => 'checking'])->assertOk();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$opening, 'checking_balance_cents' => 279_990]);
+    $this->deleteJson($url)->assertNoContent();
+    $this->assertDatabaseHas('company_cash_flow_accounts', $opening);
+});
+
+it('posts active expenses on creation and rolls back invalid cash flow payments', function (): void {
+    ($this->file)(['cash_flow_payment_source' => 'card'])->assertJsonValidationErrors('cash_flow_payment_source');
+    ($this->file)(['cash_flow_payment_source' => 'savings', 'currency' => 'USD'])->assertUnprocessable();
+    expect(Expense::count())->toBe(0);
+    ($this->file)(['cash_flow_payment_source' => 'savings'])->assertCreated()
+        ->assertJsonPath('data.payment_source_id', null)
+        ->assertJsonPath('data.payment_source_label', 'Savings');
+    $this->assertDatabaseHas('company_cash_flow_movements', ['kind' => 'expense_payment', 'savings_balance_cents' => -45_000]);
 });
 
 describe('filing an expense', function (): void {

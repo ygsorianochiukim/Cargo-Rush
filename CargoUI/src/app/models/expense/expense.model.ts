@@ -1,3 +1,4 @@
+import { CashFlowSource } from '../finance/cash-flow-source.model';
 import { StatusValue } from '../shared/status.model';
 import { Timestamped } from '../shared/envelope.model';
 
@@ -37,6 +38,7 @@ export interface Expense extends Timestamped {
   supplier_id: string | null;
   supplier_name?: string | null;
   payment_source_id: string | null;
+  cash_flow_payment_source?: CashFlowSource | null;
   payment_source_label: string | null;
   payment_source_kind: string | null;
   pay_schedule: PaySchedule;
@@ -76,6 +78,7 @@ export interface ExpensePayload {
   trip_id?: string | null;
   supplier_id?: string | null;
   payment_source_id?: string | null;
+  cash_flow_payment_source?: CashFlowSource | null;
   pay_schedule?: PaySchedule;
   date: string;
   amount_cents: number;

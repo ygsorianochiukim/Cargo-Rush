@@ -7,7 +7,41 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
-## Copy the current company rate card to CDI
+## Install CargoRush pricing on another installation
+
+Run the normal migrations and company setup first. The target must be an active
+company with code `cargorush-trucking-services`. This is also the default for
+`QUOTATIONS_COMPANY_CODE`. From `CargoApi`, preview the additions, then install.
+
+```sh
+php artisan cargo:seed-pricing --dry-run
+php artisan cargo:seed-pricing
+```
+
+The preview only reads data. The install runs in a single transaction. It is
+also available as `php artisan db:seed --class=CargorushPricingSeeder`. The
+normal application seed and release scripts do not install these customer cards.
+
+| Pricing | Initial values and behavior on rerun |
+| --- | --- |
+| Published rates | Adds the 2026 book, including published trucking routes, if absent. |
+| Editable freight | Adds missing routes by service, origin and destination. A fresh install gets 76 air, 268 land and 110 sea rates. Existing prices and listing choices are kept. |
+| Truck quotations | Fills only unconfigured sizes. Small Truck gets ₱1,500 for the first 15 kg plus ₱45 per extra kg, and ₱120 for the first 15 km plus ₱120 per extra km. Standard Truck and 10 Wheeler get ₱150/km and ₱300/km. |
+| Additional charges | Uses the existing quotation terms with the saved 50% late cancellation rate on a new settings record. Leaves existing settings intact. Unsaved waiting and extra-stop examples stay unset. |
+| Company bands | Installs 17 bands with 51 rates, diesel rules, driver and helper pay and allowances only when there is no existing band or bracket table data. |
+| CDI CDO | An empty card receives an independent copy of the active company bands. Subsequent edits to either card stay separate. |
+| Safeexpress | An empty card receives 117 rates for 39 destinations. New accounts use ₱85/L fixed diesel. Aurora AUV has ₱1,200 driver pay, ₱1,000 helper pay and ₱1,000 allowance. Other routes have no saved crew amounts. |
+| Company diesel index | Starts with the recorded ₱80/L on 17 December 2026 only if the index is empty. Review the current diesel price before booking. |
+
+Missing CDI CDO and Safeexpress accounts are created with blank contacts.
+Populated customer cards are skipped as a whole, including renamed rates.
+Resolve duplicate or inactive accounts before retrying. No trips, invoices,
+payments or quotation history are imported.
+
+## Copy the current company rate card to a linked CDI account
+
+This separate command is for a linked card. Skip it for an independent CDI
+card created by `cargo:seed-pricing`.
 
 After the pricing migrations, preview the import from the CargoApi directory.
 

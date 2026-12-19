@@ -16,8 +16,30 @@
     (showAll)="fuelReviewId.set(null); historyCutoff.set(null); fuelUploadResult.set(null)" (applied)="fuelUploadResult.set(null); list.refresh()" />
 }
 
-@if (billingView() === 'email') {
-  <app-invoice-email-history />
+@if (billingView() !== 'history') {
+  <div class="mb-4 flex flex-wrap items-center gap-3 rounded-card bg-cr-surface px-4 py-3 shadow-card ring-1 ring-cr-line/60">
+    <label class="flex min-w-0 flex-1 flex-wrap items-center gap-3 text-sm font-semibold">
+      Billing customer
+      <select class="h-10 w-full min-w-0 rounded-control border border-cr-line bg-cr-surface px-3 text-sm focus:border-cr-blue sm:max-w-md"
+        aria-label="Billing customer" [ngModel]="accountId()" (ngModelChange)="chooseAccount($event)"
+        [disabled]="!accounts().length || updating() || reprinting()">
+        @if (!accounts().length) {
+          <option value="">{{ list.rows() ? 'No customers available' : 'Loading customers…' }}</option>
+        }
+        @for (account of accounts(); track account.id) {
+          <option [value]="account.id">{{ account.name }} · {{ account.count }} {{ account.count === 1 ? 'invoice' : 'invoices' }}</option>
+        }
+      </select>
+    </label>
+    @if (billingView() === 'invoices') {
+      <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+        [disabled]="updating() || reprinting()" (click)="list.refresh()">Refresh billing</button>
+    }
+  </div>
+}
+
+@if (billingView() === 'email' && accountId()) {
+  <app-invoice-email-history [customerId]="accountId()" />
 }
 
 <section [hidden]="billingView() !== 'invoices'" aria-label="Invoices">
@@ -50,7 +72,7 @@
 
 <div class="my-4 flex flex-wrap items-center justify-between gap-3">
   <p class="text-[13px] text-cr-ink-muted">
-    @if (list.rows(); as invoices) {
+    @if (accountInvoices(); as invoices) {
       <span class="cr-num font-semibold text-cr-ink">{{ invoices.length }}</span>
       {{ invoices.length === 1 ? 'invoice' : 'invoices' }}
     }
@@ -60,7 +82,7 @@
     <button
       type="button"
       class="flex h-10 items-center gap-1.5 rounded-control bg-cr-blue px-3 text-[14px] font-semibold whitespace-nowrap text-cr-surface transition-colors hover:bg-cr-blue-hover sm:px-4"
-      (click)="list.create()"
+      (click)="newInvoice()"
     >
       <app-icon name="plus" [size]="16" />
       New invoice
@@ -69,7 +91,7 @@
     <button
       type="button"
       class="flex h-10 items-center gap-1.5 rounded-control bg-cr-success px-3 text-[14px] font-semibold whitespace-nowrap text-cr-surface transition-colors hover:opacity-90 sm:px-4"
-      (click)="recordPayment()"
+      [disabled]="!openInvoices().length" (click)="recordPayment()"
     >
       <app-icon name="wallet" [size]="16" />
       Record payment
@@ -78,7 +100,7 @@
     <button
       type="button"
       class="flex h-10 items-center gap-1.5 rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] font-semibold whitespace-nowrap text-cr-blue transition-colors hover:bg-cr-tint sm:px-4"
-      (click)="exportList()"
+      [disabled]="!accountInvoices()?.length" (click)="exportList()"
     >
       <app-icon name="clipboard" [size]="16" />
       Export CSV
@@ -98,7 +120,7 @@
       class="ml-auto flex h-9 items-center gap-1.5 rounded-control border border-cr-line bg-cr-surface px-3 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
       (click)="openFuelUpload()">
       <app-icon name="camera" [size]="16" />
-      Upload fuel pricing
+      Upload company fuel pricing
     </button>
   }
 </div>
@@ -245,18 +267,16 @@
   @if (list.error(); as message) {
     <app-error-state [message]="message" (retry)="list.refresh()" />
   } @else {
-    @if (selectedCutoff() !== 'all' || reprintGroups().length || (canManage() && (pendingSelection().length || billedSelection().length))) {
+    @if (navigation.schedule || reprintGroups().length || (canManage() && (pendingSelection().length || billedSelection().length))) {
       <div class="flex flex-wrap items-center gap-2 border-b border-cr-line px-4 py-2">
         @if (navigation.schedule) {
           <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
             [disabled]="reprinting() || updating()" (click)="downloadCutoff()">
-            Download whole cutoff
+            Download customer cutoff
           </button>
-        }
-        @if (selectedCutoff() !== 'all') {
           <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
             [disabled]="updating() || reprinting()" (click)="openCutoffFuelHistory(selectedCutoff())">
-            Fuel prices for cutoff
+            Company fuel prices for cutoff
           </button>
         }
         @for (group of reprintGroups(); track group.format) {
@@ -312,7 +332,7 @@
       (selectionChange)="selectRows($event.rows, $event.checked)"
       emptyIcon="billing"
       emptyTitle="No invoices in this view"
-      emptyBody="Switch the direction or trip cutoff to see more invoices."
+      emptyBody="Choose another customer, direction or trip cutoff to see more invoices."
       (open)="openDocument($any($event))"
       (remove)="list.remove($any($event))"
     />

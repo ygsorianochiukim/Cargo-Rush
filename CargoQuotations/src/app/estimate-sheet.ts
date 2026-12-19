@@ -1,10 +1,12 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { Estimate, money, quotationFacts, SavedQuote } from '../../../shared/quotations/estimate';
+import { ChangeDetectionStrategy, Component, input, linkedSignal, viewChild } from '@angular/core';
+import { DatePipe, DecimalPipe } from '@angular/common';
+import estimateTerms from '../../../CargoApi/resources/data/estimate-terms.json';
+import { FreightChargeSchedule } from './freight-charge-schedule';
+import { Estimate, money, quotationFacts, quotationTruck, SavedQuote } from '../../../shared/quotations/estimate';
 
 @Component({
   selector: 'app-estimate-sheet',
-  imports: [DatePipe],
+  imports: [DatePipe, DecimalPipe, FreightChargeSchedule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let quote = estimate();
@@ -18,13 +20,22 @@ import { Estimate, money, quotationFacts, SavedQuote } from '../../../shared/quo
     </div>
     <h2>{{ quote.route }}</h2>
     <p class="muted">{{ quote.service }} · {{ quote.shipment }}</p>
+    @if (quote.routeMetres != null) {
+      <p class="quote-fact"><strong>One-way road distance</strong> {{ quote.routeMetres / 1000 | number:'1.0-3' }} km</p>
+    }
     @for (fact of facts(quote); track fact.label) {
       <p class="quote-fact"><strong>{{ fact.label }}</strong> {{ fact.value }}</p>
     }
     @if (quote.routeStops; as stops) {
       <h3 class="resolution-heading">Drop-off order</h3>
       <ol class="estimate-notes">
-        @for (stop of stops; track $index) { <li>{{ stop }}</li> }
+        @for (stop of stops; track $index) {
+          <li>{{ stop }}
+            @if (quote.routeLegMetres?.[$index] != null) {
+              <small> · {{ (quote.routeLegMetres?.[$index] ?? 0) / 1000 | number:'1.0-3' }} km from previous stop</small>
+            }
+          </li>
+        }
       </ol>
     }
     <dl class="charges">
@@ -47,7 +58,16 @@ import { Estimate, money, quotationFacts, SavedQuote } from '../../../shared/quo
     @if (quote.notes.length) {
       <ul class="estimate-notes">@for (note of quote.notes; track note) { <li>{{ note }}</li> }</ul>
     }
-    <p class="muted">Subject to route availability, rate confirmation and any applicable accessorial charges.</p>
+    <p class="muted">{{ terms.pricing }}</p>
+    @if (quote.mode === 'truck' && (provisionalRates() || chargeSchedule()?.hasUnsetRates())) {
+      <label class="no-print provisional-option">
+        <input type="checkbox" [checked]="provisionalRates()" (change)="provisionalRates.set($any($event.target).checked)" />
+        Show provisional rates for this estimate only
+        <small>Use the truck’s settings examples for missing fees. Saved rates and the estimated total stay unchanged.</small>
+      </label>
+    }
+    <app-freight-charge-schedule [mode]="quote.mode" [truckName]="quotationTruck(quote)" [truckSizeId]="quote.truckSizeId"
+      [routeFreight]="quote.routeStops?.length ? quote.total : undefined" [provisionalRates]="provisionalRates()" />
     @if (quote.details?.resolution; as resolution) {
       <h3 class="resolution-heading">Resolution draft</h3>
       <p class="quote-fact">{{ resolution }}</p>
@@ -57,6 +77,10 @@ import { Estimate, money, quotationFacts, SavedQuote } from '../../../shared/quo
 export class EstimateSheet {
   readonly estimate = input.required<Estimate>();
   readonly saved = input<SavedQuote | null>(null);
+  readonly provisionalRates = linkedSignal(() => this.estimate().provisionalRates ?? false);
+  readonly chargeSchedule = viewChild(FreightChargeSchedule);
   protected readonly currency = money;
   protected readonly facts = quotationFacts;
+  protected readonly quotationTruck = quotationTruck;
+  protected readonly terms = estimateTerms;
 }
