@@ -59,7 +59,7 @@ return new class extends Migration
                 ];
                 $source = LedgerEntry::where('truck_id', $truck)->whereDate('date', $from)->lockForUpdate()->firstOrFail();
                 foreach ($amounts as $field => $amount) {
-                    if ($source->$field < $amount) {
+                    if ($amount > $source->$field) {
                         throw new RuntimeException("Insufficient posted {$field} for delivery {$log->id}");
                     }
                 }
