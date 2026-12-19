@@ -37,10 +37,10 @@ import { QuoteStore } from './quote-store';
       </section>
       @if (active(); as quote) {
         <section class="card panel estimate-panel" aria-label="Selected quotation">
-          <div class="print-sheet"><app-estimate-sheet [estimate]="quote.estimate" [saved]="quote" /></div>
+          <div class="print-sheet"><app-estimate-sheet #quoteSheet [estimate]="quote.estimate" [saved]="quote" /></div>
           <div class="form-actions no-print">
-            <app-quotation-pdf-button [estimate]="quote.estimate" [saved]="quote" />
-            <button type="button" class="button secondary" (click)="print()">Print</button>
+            <app-quotation-pdf-button [estimate]="quote.estimate" [saved]="quote" [provisionalRates]="quoteSheet.provisionalRates()" />
+            <button type="button" class="button secondary" [disabled]="!quoteSheet.chargeSchedule()?.readyToPrint()" (click)="print()">Print</button>
             <button type="button" class="button secondary" (click)="remove(quote.id)">Remove</button>
           </div>
           @if (error()) { <p role="alert" class="error no-print">{{ error() }}</p> }

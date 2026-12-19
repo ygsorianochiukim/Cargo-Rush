@@ -5,6 +5,18 @@ import { expect, it, vi } from 'vitest';
 import { ExpenseService } from '../../services/expense/expense.service';
 import { ExpenseSettleDialog } from './expense-settle-dialog';
 
+it('preselects the balance saved on the pending expense', () => {
+  const settle = vi.fn(() => of({}));
+  TestBed.configureTestingModule({ providers: [{ provide: ExpenseService, useValue: { settle } }] });
+  const fixture = TestBed.createComponent(ExpenseSettleDialog);
+  fixture.componentRef.setInput('expense', { id: 'rent', amount_cents: 5000000, cash_flow_payment_source: 'checking' });
+  fixture.detectChanges();
+  const page = fixture.nativeElement as HTMLElement;
+  expect(page.querySelector('select')?.value).toBe('checking');
+  Array.from(page.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Settle expense')!.click();
+  expect(settle).toHaveBeenCalledExactlyOnceWith('rent', 'checking');
+});
+
 it('requires a balance before settling an expense and sends the selected source', () => {
   const settle = vi.fn(() => of({}));
   TestBed.configureTestingModule({ providers: [

@@ -1,3 +1,4 @@
+import { HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
@@ -45,6 +46,10 @@ export class PricingService {
     return this.api.get<CustomerRateCard>(`pricing/customers/${customerId}/rates`);
   }
 
+  downloadCdiRateCard(customerId: string): Observable<HttpResponse<Blob>> {
+    return this.api.blobResponse(`pricing/customers/${customerId}/rates/rate-card.pdf`);
+  }
+
   saveCustomerFuelPreference(customerId: string, preference: CustomerFuelPreference): Observable<CustomerFuelPreferenceResult> {
     return this.api.put<CustomerFuelPreferenceResult>(`pricing/customers/${customerId}/fuel-preference`, preference);
   }
@@ -60,6 +65,10 @@ export class PricingService {
 
   copyCustomerBands(customerId: string): Observable<CustomerRateCopyResult> {
     return this.api.post<CustomerRateCopyResult>(`pricing/customers/${customerId}/rates/copy-bands`, {});
+  }
+
+  initializeCdiCard(customerId: string): Observable<{ added: number }> {
+    return this.api.post<{ added: number }>(`pricing/customers/${customerId}/rates/initialize-cdi-card`, {});
   }
 
   publishCustomerDraft(customerId: string, rateId: string): Observable<void> {

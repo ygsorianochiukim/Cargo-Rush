@@ -128,6 +128,19 @@ it('downloads the full cutoff as billing sheets without changing its invoices or
     Bus::assertDispatchedTimes(SendInvoiceEmail::class, 2);
     Http::assertNothingSent();
 
+    $customerId = $first->customer_id;
+    $this->getJson($url.'&customer_id='.$customerId)->assertOk();
+    expect(collect($sections)->pluck('invoices')->flatten()->all())->toBe([$first->id, $second->id, $pending->id]);
+    $this->getJson($url.'&customer_id='.$paid->customer_id)->assertOk();
+    expect(collect($sections)->pluck('invoices')->flatten()->all())->toBe([$paid->id]);
+    $this->getJson($url.'&customer_id=unassigned')->assertNotFound();
+    $this->getJson($url.'&customer_id=')->assertUnprocessable();
+    $this->getJson('/api/v1/billing/email-history?customer_id='.$customerId)->assertOk()
+        ->assertJsonCount(1, 'data')->assertJsonPath('data.0.billing_number', $first->refresh()->billing_number);
+    $csv = $this->get('/api/v1/billing/export?cutoff=2026-11-26&customer_id='.$customerId)->assertOk()->streamedContent();
+    expect($csv)->toContain($first->number, $second->number, $pending->number)
+        ->not->toContain($paid->number, $nextCutoff->number);
+
     $this->getJson('/api/v1/billing/cutoff.pdf?cutoff=all')->assertUnprocessable()->assertJsonValidationErrors('cutoff');
     $other = $this->makeCompany('Other Billing Company');
     $otherAdmin = $this->asCompany($other, fn () => User::factory()->create(['role' => Role::Administrator]));

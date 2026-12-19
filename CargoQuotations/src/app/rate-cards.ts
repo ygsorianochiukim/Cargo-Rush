@@ -2,18 +2,22 @@ import { CATALOG } from './rate-catalog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { money } from '../../../shared/quotations/estimate';
+import { FreightChargeSchedule } from './freight-charge-schedule';
 import { SERVICES, SOURCES, TERMS } from '../../../shared/quotations/rates';
 
 const PAGE_SIZE = 15;
 
 @Component({
   selector: 'app-rate-cards',
-  imports: [RouterLink],
+  imports: [RouterLink, FreightChargeSchedule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page-heading">
       <div><h1>Rate cards</h1><p>Road2Go published freight rates for 2026 · PHP before VAT and additional charges</p></div>
-      <a routerLink="/quotations" class="button primary">New quotation</a>
+      <div class="freight-service-actions">
+        <a routerLink="/rate-cards/trucking" class="button secondary">Cargo Rush trucking rates</a>
+        <a routerLink="/quotations" class="button primary">New quotation</a>
+      </div>
     </div>
     <section class="card panel catalog" aria-labelledby="rate-title">
       <h2 id="rate-title">{{ service().label }}</h2>
@@ -70,6 +74,9 @@ const PAGE_SIZE = 15;
           </div>
         }
       </div>
+    </section>
+    <section class="card panel">
+      <app-freight-charge-schedule [mode]="service().mode" />
     </section>
     <details class="card panel rate-terms">
       <summary>Published rate terms</summary>

@@ -27,6 +27,8 @@ export interface ListQuery {
   vehicle_id?: string;
   customer_id?: string;
   truck_id?: string;
+  truck_name?: string;
+  truck_size_id?: string;
   direction?: string;
   days?: number;
   category_id?: string;

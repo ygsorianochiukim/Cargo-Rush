@@ -19,13 +19,18 @@ class TruckSize extends Model
 {
     use BelongsToCompany, HasUlids, SoftDeletes;
 
-    protected $fillable = ['key', 'name', 'cbm', 'status'];
+    protected $fillable = [
+        'key', 'name', 'cbm', 'status', 'quotation_pricing_mode', 'quotation_per_km_cents',
+        'quotation_distance_tier', 'quotation_weight_tier',
+    ];
 
     protected function casts(): array
     {
         return [
             'cbm' => 'integer',
             'quotation_per_km_cents' => 'integer',
+            'quotation_distance_tier' => 'array',
+            'quotation_weight_tier' => 'array',
             'status' => StatusValue::class,
         ];
     }
@@ -63,6 +68,26 @@ class TruckSize extends Model
     public function scopeSmallestFirst(Builder $query): Builder
     {
         return $query->orderBy('cbm')->orderBy('name');
+    }
+
+    public function scopeHasQuotationRates(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $rates) => $rates
+            ->where(fn (Builder $distance) => $distance->whereNotNull('quotation_per_km_cents')
+                ->where(fn (Builder $mode) => $mode->where('quotation_pricing_mode', 'distance')->orWhereNull('quotation_pricing_mode')))
+            ->orWhere(fn (Builder $weight) => $weight->whereNotNull('quotation_weight_tier')
+                ->where(fn (Builder $mode) => $mode->where('quotation_pricing_mode', 'weight')->orWhereNull('quotation_pricing_mode')))
+            ->orWhere(fn (Builder $combined) => $combined->where('quotation_pricing_mode', 'combined')
+                ->whereNotNull('quotation_per_km_cents')->whereNotNull('quotation_distance_tier')->whereNotNull('quotation_weight_tier')));
+    }
+
+    public function quotationPricingMode(): string
+    {
+        return $this->quotation_pricing_mode ?? match (true) {
+            $this->quotation_weight_tier !== null => 'weight',
+            $this->quotation_per_km_cents !== null => 'distance',
+            default => 'hidden',
+        };
     }
 
     public static function sizedForWheels(?int $wheels): ?self

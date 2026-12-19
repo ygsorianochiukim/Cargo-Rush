@@ -524,6 +524,40 @@ it('requires the budget approval workflow even when a shareholder has a balance 
     $this->assertDatabaseMissing('company_cash_flow_movements', ['company_id' => $this->company->id, 'kind' => 'transfer']);
 });
 
+it('returns unused money to Savings exactly once without changing total company funds', function (string $source): void {
+    $path = '/api/v1/shareholders/cash-flow-account/refunds';
+    $opening = ['company_id' => $this->company->id, 'cash_on_hand_cents' => 10_050, 'checking_balance_cents' => 30_000,
+        'savings_balance_cents' => 75_000, 'fund_version' => 3];
+    DB::table('company_cash_flow_accounts')->insert($opening);
+    $input = ['request_key' => (string) Str::uuid(), 'source' => $source, 'amount_cents' => 10_050, 'fund_version' => 3];
+    $this->postJson($path, $input)->assertUnauthorized();
+    $this->actingAs($this->shareholder)->postJson($path, $input)->assertForbidden();
+    $this->actingAs($this->manager);
+    foreach (['source' => 'savings', 'amount_cents' => 0, 'request_key' => 'invalid', 'fund_version' => null] as $key => $value) {
+        $this->postJson($path, [...$input, $key => $value])->assertUnprocessable()->assertJsonValidationErrors($key);
+    }
+    $this->postJson($path, [...$input, 'amount_cents' => 30_001])->assertUnprocessable()->assertJsonValidationErrors('amount_cents');
+    $this->assertDatabaseHas('company_cash_flow_accounts', $opening);
+
+    foreach ([1, 2] as $attempt) {
+        $this->postJson($path, $input)->assertOk()
+            ->assertJsonPath('data.cash_on_hand_cents', $source === 'cash_on_hand' ? 0 : 10_050)
+            ->assertJsonPath('data.checking_balance_cents', $source === 'checking' ? 19_950 : 30_000)
+            ->assertJsonPath('data.savings_balance_cents', 85_050)
+            ->assertJsonPath('data.company_fund_cents', 115_050)
+            ->assertJsonPath('data.fund_version', 4);
+    }
+    $this->postJson($path, [...$input, 'amount_cents' => 1])->assertConflict();
+    $this->postJson($path, [...$input, 'request_key' => (string) Str::uuid()])->assertConflict();
+    $this->assertDatabaseCount('shareholder_resolutions', 1);
+    $this->getJson('/api/v1/shareholders/cash-flow/history?type=refund')->assertOk()
+        ->assertJsonCount(1, 'data.entries')
+        ->assertJsonPath('data.entries.0.kind', 'savings_refund')
+        ->assertJsonPath('data.entries.0.recorder_name', $this->manager->name)
+        ->assertJsonPath('data.entries.0.savings_change_cents', 10_050)
+        ->assertJsonPath('data.entries.0.company_fund_after_cents', 115_050);
+})->with(['cash_on_hand', 'checking']);
+
 it('filters the fund history by Manila dates and keeps it within the shareholders tenant', function (): void {
     $history = '/api/v1/shareholders/cash-flow/history';
     $viewerWithoutAccess = User::factory()->create(['role' => 'driver']);

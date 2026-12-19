@@ -17,11 +17,14 @@ use App\Domain\Shared\DTO\Data;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Repositories\Repository;
 use App\Domain\Shared\Services\CrudService;
+use App\Domain\Tenancy\Models\Company;
+use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class PricingZoneService extends CrudService
 {
@@ -84,16 +87,22 @@ class PricingZoneService extends CrudService
     /** @param array<string, mixed> $attributes */
     public function createTruckSize(array $attributes): TruckSize
     {
-        $name = (string) ($attributes['name'] ?? '');
+        return DB::transaction(function () use ($attributes): TruckSize {
+            Company::query()->lockForUpdate()->findOrFail(app(Tenant::class)->id());
+            $name = $attributes['name'];
+            if (TruckSize::query()->whereRaw('LOWER(name) = LOWER(?)', [$name])->exists()) {
+                throw ValidationException::withMessages(['name' => "There is already a truck size named {$name}."]);
+            }
 
-        $size = TruckSize::create([
-            ...$attributes,
-            'key' => $this->uniqueKey(TruckSize::class, Str::slug($name) ?: 'size'),
-        ])->refresh();
+            $size = TruckSize::create([
+                ...$attributes,
+                'key' => $this->uniqueKey(TruckSize::class, Str::slug($name) ?: 'size'),
+            ])->refresh();
 
-        $size->sizeUnsizedVehicles();
+            $size->sizeUnsizedVehicles();
 
-        return $size;
+            return $size;
+        });
     }
 
     public function deleteTruckSize(TruckSize $size): bool

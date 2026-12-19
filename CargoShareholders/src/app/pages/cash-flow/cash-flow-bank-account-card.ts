@@ -26,6 +26,11 @@ const ADDITIONAL_BALANCES = [
   { key: 'savings_balance_cents', label: 'Savings', minimum: -100_000_000_000 },
 ] as const;
 type BalanceField = (typeof ADDITIONAL_BALANCES)[number]['key'];
+const REFUND_SOURCES = {
+  cash_on_hand: { label: 'Cash on hand', field: 'cash_on_hand_cents' },
+  checking: { label: 'Checking', field: 'checking_balance_cents' },
+} as const;
+type RefundSource = keyof typeof REFUND_SOURCES;
 
 @Component({
   selector: 'app-cash-flow-bank-account-card',
@@ -42,6 +47,15 @@ export class CashFlowBankAccountCard {
   readonly account = model.required<CashFlowBankAccount | null>();
   readonly canEdit = model.required<boolean>();
   readonly editable = input(false);
+  readonly canRefund = input(false);
+
+  protected readonly refunding = signal(false);
+  protected readonly refundSource = signal<RefundSource>('cash_on_hand');
+  protected readonly refundFrom = computed(() => REFUND_SOURCES[this.refundSource()]);
+  protected readonly available = computed(() => this.account()?.[this.refundFrom().field] ?? 0);
+  protected readonly refundAmount = signal<number | null>(null);
+  protected readonly refundCents = computed(() => Math.round((this.refundAmount() ?? 0) * 100));
+  private refundKey = '';
 
   protected readonly editing = signal(false);
   protected readonly choices = signal<CashFlowBankOption[] | null>(null);
@@ -57,6 +71,49 @@ export class CashFlowBankAccountCard {
   protected readonly canSave = computed(
     () => !this.saving() && !!this.selectedId(),
   );
+
+  protected startRefund(): void {
+    if (!this.editable() || !this.canRefund() || !this.account() || this.saving()) return;
+    this.refundSource.set((this.account()?.cash_on_hand_cents ?? 0) > 0 ? 'cash_on_hand' : 'checking');
+    this.refundAmount.set(null);
+    this.refundKey = crypto.randomUUID();
+    this.saved.set('');
+    this.error.set('');
+    this.refunding.set(true);
+  }
+
+  protected refund(): void {
+    const account = this.account();
+    const cents = this.refundCents();
+    if (!this.refunding() || !this.editable() || !this.canRefund() || this.saving() || !account
+      || !Number.isSafeInteger(cents) || cents < 1 || cents > this.available()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.api.post<CashFlowBankAccount>(this.endpoint + '/refunds', {
+      request_key: this.refundKey,
+      source: this.refundSource(),
+      amount_cents: cents,
+      fund_version: account.fund_version ?? 0,
+    }).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.saving.set(false)))
+      .subscribe({
+        next: updated => {
+          this.account.set(updated);
+          this.refunding.set(false);
+          this.saved.set('Refund to Savings recorded in Fund history.');
+        },
+        error: (error: HttpErrorResponse) => {
+          if (error.status === 409) {
+            this.error.set('Balances changed or this refund was already recorded. Refresh and check Fund history.');
+          } else if (error.status === 403) {
+            this.error.set('You do not have permission to record refunds.');
+          } else if (error.status === 422) {
+            this.error.set(error.error?.errors?.amount_cents?.[0] ?? 'Check the refund details and try again.');
+          } else {
+            this.error.set('Could not confirm the refund. Retry with the same details or check Fund history.');
+          }
+        },
+      });
+  }
 
   protected edit(): void {
     if (!this.canEdit() || !this.editable() || this.loading()) return;
@@ -93,6 +150,7 @@ export class CashFlowBankAccountCard {
 
   protected cancel(): void {
     this.editing.set(false);
+    this.refunding.set(false);
     this.error.set('');
   }
 

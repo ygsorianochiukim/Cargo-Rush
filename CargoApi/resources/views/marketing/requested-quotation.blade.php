@@ -41,8 +41,16 @@
         .stops .distance { text-align: right; width: 17%; white-space: nowrap; }
         .map-pin { font-size: 8pt; white-space: nowrap; }
         .route-total { margin: 4pt 0; text-align: right; color: #294860; }
+        .route-record { margin-top: 10pt; page-break-inside: avoid; }
+        .route-record td { padding: 7pt 9pt; background: #eff6fc; border: .7pt solid #d8e3ec; }
+        .route-record strong { color: #103f70; }
         .shipment-note { margin-top: 4pt; }
         .shipment-note strong { color: #294860; }
+        @include('pricing.trucking-charge-schedule-styles')
+        @if (isset($routeFreightCents) && $currency === 'PHP')
+            .additional-rate-amount { font-family: "DejaVu Sans", sans-serif; font-size: 8pt; }
+            .additional-rate-amount .estimate-amount { display: block; font-weight: normal; }
+        @endif
         .multiline { white-space: pre-line; }
         a { color: #15589c; text-decoration: none; }
         footer { margin-top: 11pt; padding-top: 6pt; border-top: 0.7pt solid #d8e3ec; color: #476079; font-size: 8pt; }
@@ -96,6 +104,31 @@
         </div>
     @endif
 
+    @if (! empty($routeRecord))
+        <table class="route-record" aria-label="Recorded distance and pricing">
+            <tr>
+                <td>
+                    <strong>Recorded one-way road distance</strong><br>{{ $routeRecord['distance'] }}
+                    @if ($routeRecord['source'])<span class="charge-detail">{{ $routeRecord['source'] }}</span>@endif
+                </td>
+                @if ($routeRecord['basis'])
+                    <td>
+                        <strong>Pricing basis</strong><br>{{ $routeRecord['basis'] }}
+                        @if ($routeRecord['weightPriced'])
+                            <span class="charge-detail">Road distance is shown for route reference.</span>
+                        @elseif ($routeRecord['perKm'] !== null)
+                            <span class="charge-detail">{{ $currency }} {{ $money($routeRecord['perKm']) }} per km</span>
+                            @if ($routeRecord['included'])
+                                <span class="charge-detail">{{ $routeRecord['included'] }} included at the starting price</span>
+                            @endif
+                            <span class="charge-detail">{{ $routeRecord['chargeable'] }} billed at the per-kilometer rate</span>
+                        @endif
+                    </td>
+                @endif
+            </tr>
+        </table>
+    @endif
+
     <h2>Charges</h2>
     <table class="charges">
         <thead><tr><th scope="col">Description</th><th scope="col" class="amount">Amount ({{ $currency }}{{ $vatInclusive ? ', VAT incl.' : '' }})</th></tr></thead>
@@ -104,7 +137,7 @@
                 <tr class="line{{ $loop->even ? ' alt' : '' }}">
                     <td>
                         {{ $line['label'] }}
-                        @if (! empty($line['basis'])) <span class="charge-detail">{{ $line['basis'] }}</span> @endif
+                        @if (! empty($line['basis'])) <span class="charge-detail">{{ str_replace('₱', $currency.' ', $line['basis']) }}</span> @endif
                         @if (! empty($line['source'])) <span class="charge-detail">{{ $line['source'] }}</span> @endif
                     </td>
                     <td class="amount">{{ $money($line['cents']) }}</td>
@@ -185,7 +218,7 @@
             </table>
         @endif
 
-        @if (! empty($shipment['distance']))
+        @if (empty($routeRecord) && ! empty($shipment['distance']))
             <p class="route-total"><strong>Total road distance</strong> {{ $shipment['distance'] }}</p>
         @endif
         @if (! empty($shipment['stopNotes']))
@@ -201,10 +234,15 @@
         @endif
     @endif
 
-    @if ($pricing['terms'])
+    @if ($isEstimate)
+        <h2>Quotation terms</h2>
+        @include('pricing.estimate-terms')
+    @elseif ($pricing['terms'])
         <h2>Quotation terms</h2>
         <p class="multiline">{{ $pricing['terms'] }}</p>
     @endif
+
+    @include('pricing.trucking-charge-schedule')
 
     @if (! empty($resolution))
         <h2>Resolution draft</h2>

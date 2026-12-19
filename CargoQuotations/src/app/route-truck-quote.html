@@ -1,7 +1,7 @@
 @if (options(); as rates) {
   <form (submit)="calculate($event)">
     <fieldset [disabled]="busy()">
-      <p class="muted">The quote uses the one-way road distance through your drop-offs in order.</p>
+      <p class="muted">The route follows your drop-offs in order.</p>
       <ol class="route-stops">
         @for (stop of stops(); track stop.id; let i = $index; let last = $last) {
           <li class="route-stop" [class.route-stop-active]="active() === stop.id">
@@ -36,18 +36,32 @@
 
       <div class="truck-rate-heading">
         <label for="route-truck-size">Truck size</label>
-        <button type="button" class="button subtle" (click)="openRateSettings(rateDialog)">Rate settings</button>
+        <div class="truck-rate-actions">
+          <a href="rate-cards/trucking" target="_blank" rel="noopener" class="button subtle"
+            aria-label="View trucking rates (opens in a new tab)">View rates</a>
+          <a appTruckingRateCard class="button subtle" aria-label="Print pricing (opens PDF in a new tab)">Print pricing</a>
+          <button type="button" class="button subtle" (click)="openRateSettings(rateDialog)">Rate settings</button>
+        </div>
       </div>
       <select id="route-truck-size" (change)="selectTruck($any($event.target).value)">
           <option value="" [selected]="!truck()">Choose a truck size</option>
           @for (size of rates.truck_sizes; track size.id) {
             <option [value]="size.id" [selected]="truckId() === size.id">
-              {{ size.name }}{{ size.cbm ? ' · ' + size.cbm + ' CBM' : '' }} · {{ money.format(size.quotation_per_km_cents / 100) }}/km
+              {{ size.name }}{{ size.cbm ? ' · ' + size.cbm + ' CBM' : '' }}
             </option>
           }
       </select>
+      @if (truck(); as selected) {
+        <p class="muted settings-selected-rate">{{ pricingSummary(selected) }}</p>
+      }
+      @if (byWeight()) {
+        <label class="route-truck-size">Total cargo weight (kg)
+          <input type="number" name="cargo-weight" [value]="weightKg() ?? ''" min="0.001" [max]="maxWeightKg" step="0.001"
+            required (input)="updateWeight($any($event.target).valueAsNumber)" />
+        </label>
+      }
       @if (!rates.truck_sizes.length) {
-        <p class="muted">No truck sizes have a per-kilometre rate yet.</p>
+        <p class="muted">No truck sizes have route pricing yet.</p>
         <button type="button" class="button subtle" (click)="load()">Refresh rates</button>
       }
       <ng-content />
@@ -68,7 +82,7 @@
 
 <dialog #rateDialog class="card panel quotation-settings-dialog" aria-labelledby="inline-rate-settings-title">
   <header class="settings-heading">
-    <h2 id="inline-rate-settings-title">Route quotation rates</h2>
+    <h2 id="inline-rate-settings-title">Trucking quotation rates</h2>
     <button type="button" class="button secondary" (click)="rateDialog.close()">Close</button>
   </header>
   @if (settingsOpened()) {

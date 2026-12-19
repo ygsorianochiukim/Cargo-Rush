@@ -24,7 +24,8 @@ export interface SettingsCategoryLink {
       </select>
     </label>
 
-    <nav aria-label="Settings categories" class="hidden rounded-card bg-cr-surface p-2 ring-1 ring-cr-line/60 md:grid md:gap-1">
+    <nav aria-label="Settings categories" class="hidden rounded-card bg-cr-surface p-2 ring-1 ring-cr-line/60 md:gap-1"
+      [class]="horizontal() ? 'md:flex md:flex-wrap' : 'md:grid'">
       @for (category of categories(); track category.id) {
         <a [routerLink]="[]" [queryParams]="{ category: category.id }" queryParamsHandling="merge"
           [attr.aria-current]="selected() === category.id ? 'page' : null"
@@ -42,6 +43,7 @@ export class SettingsCategoryNav {
 
   readonly categories = input.required<readonly SettingsCategoryLink[]>();
   readonly selected = input.required<string>();
+  readonly horizontal = input(false);
 
   protected selectCategory(id: string): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { category: id }, queryParamsHandling: 'merge' });

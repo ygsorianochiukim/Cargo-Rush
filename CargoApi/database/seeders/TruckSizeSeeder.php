@@ -10,7 +10,7 @@ use Illuminate\Database\Seeder;
 class TruckSizeSeeder extends Seeder
 {
     /** @var array<int, array{0: string, 1: string, 2: int}> */
-    private const SIZES = [
+    public const SIZES = [
         ['small-truck', 'Small Truck', 17],
         ['standard-truck', 'Standard Truck', 28],
         ['10-wheeler', '10 Wheeler', 54],

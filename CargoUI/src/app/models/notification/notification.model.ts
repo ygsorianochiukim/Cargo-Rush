@@ -9,4 +9,5 @@ export interface NotificationItem extends Timestamped {
   at: string;
   tone: StatusTone;
   read: boolean;
+  action_url?: string | null;
 }

@@ -428,7 +428,10 @@ company for the matching website environment.
 | `ORS_API_KEY` | Copy the OpenRouteService key from the [HeiGIT account dashboard](https://account.heigit.org/). |
 | `ORS_URL` | Use `https://api.heigit.org/openrouteservice`. Update any existing override that points at the retired endpoint. [HeiGIT migration notice](https://heigit.org/changes-in-the-openrouteservice-universe/) |
 | `MARKETING_WEBSITE_QUOTATION_BOUNDS` | Enter the approved service area's bounding coordinates in `south latitude,west longitude,north latitude,east longitude` order. Both route pins must be inside. |
-| `MARKETING_WEBSITE_QUOTATION_MAILER` | Use `smtp` with a working CargoApi SMTP account and a monitored sender address. |
+| `MARKETING_WEBSITE_QUOTATION_MAILER` | Use `website_quotations` for the dedicated account, or `smtp` to use the default CargoApi SMTP settings. |
+| `QUOTATION_SMTP_HOST`, `QUOTATION_SMTP_PORT` | Use the same SMTP host and port as the website form mailer. |
+| `QUOTATION_SMTP_USERNAME`, `QUOTATION_SMTP_PASSWORD` | Supply the main account and its SMTP password in the protected runtime environment. |
+| `QUOTATION_SMTP_FROM` | Set to the monitored sender address. Defaults to the SMTP username. |
 
 For Resend over SMTP, verify your sending domain and create a sending key.
 Set `MAIL_HOST=smtp.resend.com`, `MAIL_PORT=465`, `MAIL_SCHEME=smtps`,

@@ -7,6 +7,7 @@ use App\Domain\Pricing\Models\PricingBracket;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Pricing\Models\TruckSize;
+use App\Domain\Pricing\Services\FreightChargeSchedule;
 use App\Domain\Vehicle\Models\Vehicle;
 use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\Http;
@@ -62,6 +63,86 @@ beforeEach(function (): void {
         'service' => 'Freight Hauling', 'cargo' => 'Palletised dry goods',
         'weight_kg' => 2500, 'volume_cbm' => 12,
     ];
+});
+
+it('uses the selected truck’s saved route tiers and conditional charges without adding zone fees or VAT twice', function (): void {
+    $size = TruckSize::where('key', 'size-0')->firstOrFail();
+    $size->update([
+        'quotation_pricing_mode' => 'combined',
+        'quotation_weight_tier' => ['included_grams' => 15_000, 'base_cents' => 150_000, 'per_kg_cents' => 4500],
+        'quotation_distance_tier' => ['included_metres' => 15_000, 'base_cents' => 12_000],
+        'quotation_per_km_cents' => 12_000,
+    ]);
+    $this->company->forceFill(['quote_additional_drop_cents' => 4000, 'trucking_charge_overrides' => [
+        "truck_{$size->id}_wait" => 42_000, "truck_{$size->id}_cluster" => 56_000,
+        "truck_{$size->id}_demurrage" => 4500,
+    ]])->saveOrFail();
+    $basis = ['pricing_basis' => 'route'];
+    $vehicle = $this->postJson($this->url.'quotation-catalog', $basis, $this->headers)
+        ->assertOk()->assertJsonCount(1, 'data.vehicles')->json('data.vehicles.0');
+    expect($vehicle['rate_summary'])->toContain('₱1,500.00 up to 15 kg', '₱120.00 up to 15 km');
+    $request = [
+        ...$this->shipment, ...$basis, 'weight_kg' => 75, 'distance_m' => 66_404, 'volume_cbm' => 5,
+        'truck_category_id' => $vehicle['truck_category_id'], 'truck_size_id' => $size->id,
+        'intermediate_stops' => [['lat' => 8.41, 'lng' => 124.69]],
+    ];
+    $url = $this->url.'quotation-estimate';
+    $quote = $this->postJson($url, $request, $this->headers)->assertOk()
+        ->assertJsonPath('data.option.total_cents', 1_048_848)
+        ->assertJsonPath('data.option.vat_cents', 112_377)
+        ->assertJsonPath('data.option.pricing_km', 66.404)->json('data.option');
+    expect(array_column($quote['lines'], 'cents'))->toBe([150_000, 270_000, 12_000, 616_848]);
+    $groups = collect($quote['additional_charges'])->keyBy('title');
+    $chargesUrl = $this->url.'quotation-charges';
+    $selection = ['mode' => 'truck', 'truck_size_id' => $size->id];
+    $this->postJson($chargesUrl, $selection, $this->headers)->assertOk()
+        ->assertJsonPath('data', $quote['additional_charges']);
+    $waiting = $groups['Waiting time and demurrage'];
+    expect($waiting)->not->toHaveKey('fields')
+        ->and($waiting['terms'])->toHaveCount(1)
+        ->and($waiting['terms'][0]['charges'][0]['rate'])->toContain('420.00')
+        ->and($waiting['terms'][0]['charges'][1]['freight_bp'])->toBe(4500)
+        ->and($groups['Extra delivery stops']['terms'][0]['charges'][0]['rate'])->toContain('560.00');
+    $this->postJson($url, [...$request, 'distance_m' => 15_000, 'weight_kg' => 15], $this->headers)
+        ->assertJsonCount(2, 'data.option.lines')->assertJsonPath('data.option.total_cents', 162_000);
+    $this->postJson($url, [...$request, 'distance_m' => 15_001, 'weight_kg' => 15.001], $this->headers)
+        ->assertJsonPath('data.option.total_cents', 162_017);
+    $this->postJson($url, [...$request, 'weight_kg' => 2000.001], $this->headers)->assertJsonPath('data.option', null);
+    $this->postJson($url, [...$request, 'weight_kg' => 15.0001], $this->headers)->assertUnprocessable();
+    $size->update(['quotation_pricing_mode' => 'hidden']);
+    $this->postJson($chargesUrl, $selection, $this->headers)->assertNotFound();
+    $this->postJson($url, $request, $this->headers)->assertJsonPath('data.option', null);
+});
+
+it('shows service charges before an estimate without exposing settings or unrelated trucks', function (): void {
+    $url = $this->url.'quotation-charges';
+    $this->postJson($url, ['mode' => 'truck'])->assertForbidden();
+    $this->postJson($url, ['mode' => 'unknown'], $this->headers)->assertUnprocessable();
+    TruckSize::where('key', 'size-0')->update(['quotation_per_km_cents' => 12_000]);
+    $common = $this->postJson($url, ['mode' => 'truck'], $this->headers)->assertOk()->json('data');
+    expect($common[0])->not->toHaveKey('fields')
+        ->and($common[0]['terms'][0]['charges'][0]['rate'])->toContain('per worker')
+        ->and(json_encode($common))->not->toContain('10 CBM', 'Waiting time and demurrage');
+    foreach (['air', 'land', 'sea'] as $mode) {
+        $groups = $this->postJson($url, ['mode' => $mode], $this->headers)->assertOk()->json('data');
+        expect($groups)->toBe(FreightChargeSchedule::forMode($mode, $this->company));
+    }
+});
+
+it('automatically selects an eligible route truck and refreshes its saved prices', function (): void {
+    $size = TruckSize::where('key', 'size-1')->firstOrFail();
+    $size->update(['quotation_pricing_mode' => 'distance', 'quotation_per_km_cents' => 15_000]);
+    $request = [...$this->shipment, 'pricing_basis' => 'route', 'distance_m' => 41_251];
+    $url = $this->url.'quotation-estimate';
+    $this->postJson($url, $request, $this->headers)->assertOk()
+        ->assertJsonPath('data.option.total_cents', 618_765)
+        ->assertJsonPath('data.option.truck_size_id', $size->id)
+        ->assertJsonPath('data.option.additional_charges.1.terms.0.charges.0.rate', 'Confirm rate before dispatch');
+    $size->update(['quotation_pricing_mode' => 'weight',
+        'quotation_weight_tier' => ['included_grams' => 2_499_500, 'base_cents' => 10_000, 'per_kg_cents' => 101]]);
+    $this->postJson($url, $request, $this->headers)->assertJsonPath('data.option.total_cents', 10_051);
+    $this->postJson($url, [...$request, 'destination' => ['lat' => 14, 'lng' => 121]], $this->headers)
+        ->assertJsonPath('data.reason', 'outside_coverage');
 });
 
 it('prices suitable trucks and emails the selected PDF once on retry', function (): void {

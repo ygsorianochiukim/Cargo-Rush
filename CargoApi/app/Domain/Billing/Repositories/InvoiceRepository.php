@@ -48,7 +48,7 @@ class InvoiceRepository extends Repository
         }
 
         if (! empty($filters['customer_id'])) {
-            $query->where('customer_id', $filters['customer_id']);
+            $query->where('customer_id', $filters['customer_id'] === 'unassigned' ? null : $filters['customer_id']);
         }
 
         return $query;

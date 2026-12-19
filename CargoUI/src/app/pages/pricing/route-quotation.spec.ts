@@ -33,7 +33,9 @@ it('quotes all pinned drops in order using the selected truck size and clears a 
         origin, max_drop_offs: 11, truck_routing_available: true,
         truck_sizes: [
           { id: 'small', name: 'Small Truck', quotation_per_km_cents: 3000 },
-          { id: 'large', name: '10 Wheeler', quotation_per_km_cents: 6500 },
+          { id: 'large', name: '10 Wheeler', quotation_per_km_cents: 6500,
+            quotation_distance_tier: { included_metres: 20_000, base_cents: 150_000 },
+            quotation_weight_tier: { included_grams: 5000, base_cents: 150_000, per_kg_cents: 6000 } },
           { id: 'unpriced', name: 'Unpriced truck', quotation_per_km_cents: null },
         ],
       }),
@@ -72,12 +74,21 @@ it('quotes all pinned drops in order using the selected truck size and clears a 
   truck.value = 'large';
   truck.dispatchEvent(new Event('change'));
   await fixture.whenStable();
-  expect(page.textContent).toContain('991.25');
+  expect(page.textContent).not.toContain('Route quote total');
+  const weight = page.querySelector<HTMLInputElement>('[name="cargo-weight"]')!;
+  weight.value = '5';
+  weight.dispatchEvent(new Event('input'));
+  await fixture.whenStable();
+  expect(page.textContent).not.toContain('distance charge');
+  expect(page.textContent).toContain('First 5 kg');
+  expect(page.textContent).not.toContain('Excess');
+  const total = page.querySelector('.bg-cr-tint dd')!;
+  expect(total.textContent).toContain('1,500.00');
   expect(measure).toHaveBeenCalledTimes(1);
 
   page.querySelector<HTMLButtonElement>('button[aria-label="Remove drop-off 1"]')!.click();
   await fixture.whenStable();
-  expect(page.textContent).not.toContain('991.25');
+  expect(page.textContent).not.toContain('Route quote total');
   expect(fields()[1].value()).toEqual(warehouse);
 });
 
@@ -87,7 +98,7 @@ it('requests the ordered Google Maps driving route when truck routing is unavail
     { lat: 8.23, lng: 124.24 }, { lat: 8.10, lng: 124.20 },
   ];
   const computeRoutes = vi.fn()
-    .mockResolvedValueOnce({ routes: [{ distanceMeters: 123456, path: stops }] })
+    .mockResolvedValueOnce({ routes: [{ distanceMeters: 123456, path: stops, legs: [20000, 40000, 63456].map((distanceMeters) => ({ distanceMeters })) }] })
     .mockResolvedValueOnce({ routes: [] });
   const post = vi.fn(() => of({ route: null }));
   TestBed.configureTestingModule({ providers: [
@@ -96,11 +107,12 @@ it('requests the ordered Google Maps driving route when truck routing is unavail
   ] });
   const service = TestBed.inject(RouteQuotationService);
 
-  await expect(service.measure(stops, true)).resolves.toEqual({ metres: 123456, path: stops, source: 'driving' });
+  await expect(service.measure(stops, true)).resolves.toEqual({ metres: 123456, legs: [20000, 40000, 63456], path: stops, source: 'driving' });
   expect(computeRoutes).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     origin: stops[0],
     intermediates: [{ location: stops[1], vehicleStopover: true }, { location: stops[2], vehicleStopover: true }],
     destination: stops[3],
+    fields: ['distanceMeters', 'path', 'legs'],
     travelMode: 'DRIVING',
   }));
   await expect(service.measure(stops, false)).rejects.toThrow('could not measure');

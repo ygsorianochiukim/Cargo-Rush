@@ -2,16 +2,13 @@ import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 import { drivingRoadRoute, MeasuredRoadRoute } from '../../../../../shared/quotations/road-route';
+import { NewRouteVehicle, RouteRateChange, RouteRateSettings } from '../../../../../shared/quotations/route-rate-settings';
 import { Coordinates, TripLocation } from '../../models/geo/geo.model';
 import { GoogleMapsService } from '../geo/google-maps.service';
 import { ApiService } from '../shared/api.service';
 
-export interface RouteQuotationRate {
+export interface RouteQuotationTruckSize extends RouteRateSettings {
   id: string;
-  quotation_per_km_cents: number | null;
-}
-
-export interface RouteQuotationTruckSize extends RouteQuotationRate {
   name: string;
   cbm: number | null;
 }
@@ -35,8 +32,9 @@ export class RouteQuotationService {
     return this.api.get<RouteQuotationOptions>('pricing/route-quotation');
   }
 
-  saveRates(rates: RouteQuotationRate[]) {
-    return this.api.put<RouteQuotationOptions>('pricing/route-quotation', { rates });
+  saveRates(rates: RouteRateChange[], newVehicles: NewRouteVehicle[] = []) {
+    const body = { rates, ...(newVehicles.length ? { new_truck_sizes: newVehicles } : {}) };
+    return this.api.put<RouteQuotationOptions>('pricing/route-quotation', body);
   }
 
   async measure(stops: Coordinates[], preferTruckRoute: boolean): Promise<MeasuredRoute> {

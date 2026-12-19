@@ -34,6 +34,8 @@ class CargorushRouteQuotationRateSeeder extends Seeder
                 TruckSize::acrossCompanies()->where('company_id', $companyId)->active()
                     ->where('key', $key)
                     ->whereNull('quotation_per_km_cents')
+                    ->whereNull('quotation_weight_tier')
+                    ->whereNull('quotation_pricing_mode')
                     ->update(['quotation_per_km_cents' => (int) round($baseCents / self::REFERENCE_KM)]);
             }
         });

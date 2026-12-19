@@ -1,0 +1,78 @@
+<section class="trucking-charge-settings" aria-label="Additional charges and notations">
+  <h3>Additional charges and notations</h3>
+  <p class="muted">Select a vehicle to edit its waiting fees, demurrage and extra stops. The other charges apply across vehicles.</p>
+  <form [formGroup]="form" (ngSubmit)="save()">
+    <fieldset [disabled]="saving()">
+      @for (group of sections(); track group.title) {
+        <details class="form-details">
+          <summary>{{ group.title }}</summary>
+          @if (group.vehicles.length) {
+            <div class="settings-rate-list">
+              <ul>
+                @for (vehicle of group.vehicles; track vehicle.truck_id) {
+                  <li>
+                    <details class="settings-vehicle-pricing">
+                      <summary>
+                        <span class="settings-vehicle-label">
+                          <strong>{{ vehicle.label }} @if (vehicle.cbm) { <small>· {{ vehicle.cbm }} CBM</small> }</strong>
+                        </span>
+                        <span class="settings-edit-pricing">Edit charges</span>
+                      </summary>
+                      <ng-container *ngTemplateOutlet="inputs; context: { $implicit: vehicle.fields }" />
+                      <div class="sample-actions">
+                        @if (hasSamples(vehicle.fields)) {
+                          <small>Only edited fields will be saved. Select “Use sample values” to include the remaining examples.</small>
+                          <button type="button" class="button secondary" (click)="acceptSamples(vehicle.fields)">
+                            Use sample values
+                          </button>
+                        } @else {
+                          <small>Leave blank to confirm the rate later. Enter 0 for no charge.</small>
+                        }
+                      </div>
+                      @if (preview(vehicle.fields); as draft) {
+                        <p class="charge-preview"><strong>{{ hasSamples(vehicle.fields) ? 'Sample preview' : 'Unsaved changes' }}</strong> {{ draft }}</p>
+                      } @else {
+                        <p class="charge-preview"><strong>Current terms</strong> {{ vehicle.notation.replaceAll('PHP ', '₱') }}</p>
+                      }
+                    </details>
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+          @if (group.fields.length) {
+            <ng-container *ngTemplateOutlet="inputs; context: { $implicit: group.fields }" />
+          }
+          @if (group.terms.length) {
+            <ul class="estimate-notes">
+              @for (term of group.terms; track term.label) {
+                <li><strong>{{ term.label }}</strong> {{ term.notation.replaceAll('PHP ', '₱') }}</li>
+              }
+            </ul>
+          }
+        </details>
+      }
+      @if (saved()) { <p role="status" class="settings-saved">Additional charges saved.</p> }
+      @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+      <div class="form-actions">
+        <button type="submit" class="button primary" [disabled]="form.pristine || saving()">
+          {{ saving() ? 'Saving…' : 'Save additional charges' }}
+        </button>
+        <a appTruckingRateCard class="button secondary">Print pricing</a>
+      </div>
+    </fieldset>
+    <ng-template #inputs let-fields>
+      <div class="fields">
+        @for (field of fields; track field.id) {
+          <label>
+            {{ field.label }}{{ field.unit === 'money' ? ' (₱)' : field.unit === 'percent' ? ' (%)' : '' }}
+            @if (isSample(field)) { <small class="inline-hint">Sample</small> }
+            <input type="number" [formControlName]="field.id" [attr.name]="field.id"
+              min="0" [max]="limit(field)" [step]="1 / scale(field)" [required]="!field.truck_id"
+              (input)="saved.set(false)" />
+          </label>
+        }
+      </div>
+    </ng-template>
+  </form>
+</section>

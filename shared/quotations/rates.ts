@@ -1,11 +1,18 @@
+const TRUCKING_MODE = { id: 'truck', label: 'Trucking' } as const;
+
 export const MODES = [
   { id: 'air', label: 'Air freight' },
-  { id: 'sea', label: 'Sea freight' },
   { id: 'land', label: 'Land freight' },
-  { id: 'truck', label: 'Trucking' },
+  { id: 'sea', label: 'Sea freight' },
+  TRUCKING_MODE,
 ] as const;
 
 export type Mode = typeof MODES[number]['id'];
+
+export function freightCategory(id: string | null) {
+  return MODES.find((mode) => mode.id === id) ?? TRUCKING_MODE;
+}
+
 export type Direction = 'outbound' | 'inbound';
 type Basis = 'weight' | 'volume' | 'roro-weight' | 'trip';
 

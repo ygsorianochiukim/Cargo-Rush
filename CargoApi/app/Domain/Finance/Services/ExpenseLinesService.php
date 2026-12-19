@@ -253,7 +253,7 @@ class ExpenseLinesService
                     cents: (int) $expense->amount_cents,
                     recordId: $expense->id,
                     truckId: $truck?->id,
-                    paidWith: $expense->paymentSource?->label(),
+                    paidWith: $expense->paidWith(),
                     category: $expense->category?->key === TruckRentService::CATEGORY_KEY ? 'Truck rental' : 'Operating expenses',
                 );
             })

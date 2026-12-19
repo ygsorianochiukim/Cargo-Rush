@@ -27,8 +27,10 @@ class NotificationController extends ApiController
         );
     }
 
-    public function read(NotificationItem $notification): JsonResponse
+    public function read(Request $request, NotificationItem $notification): JsonResponse
     {
+        abort_if($notification->user_id !== null && (int) $notification->user_id !== $request->user()->id, 404);
+
         return $this->item(new NotificationResource($this->notifications->markRead($notification)));
     }
 

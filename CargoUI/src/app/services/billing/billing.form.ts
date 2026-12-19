@@ -1,20 +1,23 @@
 import { inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { catchError, map, of } from 'rxjs';
 
 import { Invoice } from '../../models/billing/billing.model';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
 import { CustomerService } from '../customer/customer.service';
+import { allPages } from '../shared/all-pages';
 import { BillingService } from './billing.service';
 
-export function invoiceSpec(): RecordSpec<Invoice> {
-  const billing = inject(BillingService);
+export function invoiceAccounts() {
   const customers = inject(CustomerService);
+  return toSignal(allPages((page) => customers.list(page)).pipe(
+    map((rows) => rows.map((customer) => ({ value: customer.id, label: customer.name }))),
+    catchError(() => of([])),
+  ), { initialValue: [] });
+}
 
-  const accounts: { value: string; label: string }[] = [];
-
-  customers.list().subscribe((res) => {
-    accounts.length = 0;
-    accounts.push(...res.data.map((c) => ({ value: c.id, label: c.name })));
-  });
+export function invoiceSpec(accounts = invoiceAccounts()): RecordSpec<Invoice> {
+  const billing = inject(BillingService);
 
   return {
     noun: 'invoice',
@@ -35,7 +38,7 @@ export function invoiceSpec(): RecordSpec<Invoice> {
         key: 'customer_id',
         label: 'Customer',
         kind: 'select',
-        options: () => accounts,
+        options: () => accounts(),
         hint: 'Required for a receivable.',
       },
       {

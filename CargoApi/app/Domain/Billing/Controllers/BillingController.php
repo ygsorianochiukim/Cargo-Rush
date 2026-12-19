@@ -15,15 +15,18 @@ use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Printing\Printables\InvoicePrintable;
 use App\Domain\Printing\Services\PrintRenderer;
+use App\Domain\Shared\Enums\BookingSource;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Trip\Models\Trip;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BillingController extends ApiController
@@ -114,9 +117,15 @@ class BillingController extends ApiController
 
     public function downloadCutoff(Request $request, BillingSheet $sheet): Response
     {
-        $data = $request->validate(['cutoff' => ['required', 'date_format:Y-m-d']]);
+        $data = $request->validate([
+            'cutoff' => ['required', 'date_format:Y-m-d'],
+            'customer_id' => ['sometimes', 'required', 'string', 'max:26'],
+        ]);
         $cutoff = BillingCutoff::forDate(Carbon::parse($data['cutoff'], BillingCutoff::TIMEZONE));
         $invoices = BillingCutoff::receivables($cutoff)
+            ->when(isset($data['customer_id']), fn ($query) => $query->where(
+                'customer_id', $data['customer_id'] === 'unassigned' ? null : $data['customer_id'],
+            ))
             ->where('status', '!=', StatusValue::Cancelled->value)
             ->with('trip.deliveryLog')
             ->orderBy('id')
@@ -124,7 +133,8 @@ class BillingController extends ApiController
 
         abort_if($invoices->isEmpty(), 404, 'There are no active trip invoices for this cutoff.');
 
-        $filename = "billing-cutoff-{$cutoff['start']}-to-{$cutoff['end']}.pdf";
+        $customer = isset($data['customer_id']) ? Str::slug($invoices->first()->counterparty()).'-' : '';
+        $filename = "billing-cutoff-{$customer}{$cutoff['start']}-to-{$cutoff['end']}.pdf";
 
         return $sheet->document($sheet->html($invoices))->download($filename);
     }
@@ -134,7 +144,10 @@ class BillingController extends ApiController
         $invoices = $this->billing->all($this->filters($request));
         $selectedCutoff = $request->string('cutoff')->toString();
 
-        $filename = sprintf('invoices-%s.csv', now()->format('Y-m-d'));
+        $customer = $request->filled('customer_id') && $invoices->isNotEmpty()
+            ? ($request->input('customer_id') === 'unassigned' ? 'unassigned' : Str::slug($invoices->first()->counterparty())).'-'
+            : '';
+        $filename = sprintf('invoices-%s%s.csv', $customer, now()->format('Y-m-d'));
 
         return response()->streamDownload(function () use ($invoices, $selectedCutoff): void {
             $out = fopen('php://output', 'wb');
@@ -194,6 +207,37 @@ class BillingController extends ApiController
     private function pesos(?int $cents): string
     {
         return number_format(((int) $cents) / 100, 2, '.', '');
+    }
+
+    public function awaitingDelivery(Request $request): JsonResponse
+    {
+        $data = $request->validate(['customer_id' => ['sometimes', 'required', 'ulid']]);
+        $trips = Trip::query()
+            ->with('customer:id,name')
+            ->whereNotNull('customer_id')
+            ->when(isset($data['customer_id']), fn ($query) => $query->where('customer_id', $data['customer_id']))
+            ->whereNull('billed_at')
+            ->whereIn('status', [
+                StatusValue::Scheduled, StatusValue::Assigned, StatusValue::InTransit,
+                StatusValue::Pending, StatusValue::Overdue,
+            ])
+            ->where(fn ($query) => $query->whereNull('booking_source')->orWhere('booking_source', BookingSource::CargoRush))
+            ->whereDoesntHave('invoice', fn ($query) => $query
+                ->where('direction', InvoiceDirection::Receivable)->where('status', '!=', StatusValue::Cancelled))
+            ->orderByDesc('scheduled_at')->orderByDesc('id')
+            ->paginate($this->perPage($request), [
+                'id', 'reference', 'customer_id', 'origin', 'destination', 'scheduled_at', 'status', 'price_cents', 'currency',
+            ]);
+
+        $rows = $trips->getCollection()->map(static fn (Trip $trip): array => [
+            ...$trip->only(['id', 'reference', 'customer_id', 'origin', 'destination', 'scheduled_at', 'status', 'price_cents', 'currency']),
+            'customer' => $trip->customer?->name ?? 'Unknown',
+            'scheduled_cutoff' => $trip->scheduled_at ? BillingCutoff::forDate($trip->scheduled_at) : null,
+        ]);
+
+        return $this->payload($rows->all(), [
+            'page' => $trips->currentPage(), 'per_page' => $trips->perPage(), 'total' => $trips->total(),
+        ]);
     }
 
     public function index(Request $request): JsonResponse

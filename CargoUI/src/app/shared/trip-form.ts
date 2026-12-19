@@ -13,6 +13,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
+import estimateTerms from '../../../../CargoApi/resources/data/estimate-terms.json';
 
 import { MoneyInput } from './money-input';
 import { Customer } from '../models/customer/customer.model';
@@ -45,6 +46,14 @@ import { TripAnalyzerPanel } from './trip-analyzer';
 
 const BLANK_LOCATION: TripLocation = { place: '', lat: null, lng: null };
 const CARGO_CATEGORY_LIMIT = 5;
+
+interface RateDestination {
+  id: string;
+  label: string;
+  origin?: string;
+  oneWayKm: number;
+  rates: { id: string; label: string }[];
+}
 
 function straightLineMetres(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -150,25 +159,47 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           </div>
         }
 
-        <app-location-field
-          label="Origin"
-          [required]="tripType() === 'normal'"
-          [uppercase]="tripType() !== 'normal'"
-          [value]="origin()"
-          [error]="errorFor('origin')"
-          placeholder="e.g. Pagadian"
-          hint="Pin it on the map to record the coordinates."
-          (changed)="origin.set($event)"
-          (touched)="form.get('origin')?.markAsTouched()"
-        />
+        @if (fixedOrigin(); as pickup) {
+          <div class="flex flex-wrap items-center gap-2 rounded-control bg-cr-tint px-3 py-2 sm:col-span-2">
+            <app-icon name="map-pin" [size]="16" class="text-cr-blue" />
+            <span class="cr-meta">Origin</span>
+            <strong class="text-sm">{{ pickup.place }}</strong>
+            <span class="cr-num text-xs text-cr-ink-muted">{{ pickup.lat.toFixed(5) }}, {{ pickup.lng.toFixed(5) }}</span>
+          </div>
+        } @else {
+          <app-location-field
+            label="Origin"
+            [required]="tripType() === 'normal'"
+            [uppercase]="tripType() !== 'normal'"
+            [value]="origin()"
+            [error]="errorFor('origin')"
+            placeholder="e.g. Pagadian"
+            hint="Pin it on the map to record the coordinates."
+            (changed)="origin.set($event)"
+            (touched)="form.get('origin')?.markAsTouched()"
+          />
+        }
 
         @if (customerPricingMode() === 'location') {
           <div class="grid gap-3 sm:col-span-2 sm:grid-cols-2">
-            <app-field label="Rate destination" required>
-              <app-search-picker placeholder="Search covered destinations" resultsLabel="Covered destinations"
-                [items]="routeDestinations()" [selectedLabel]="selectedRateDestination()?.label ?? null"
-                [disabled]="saving()" (picked)="pickRateDestination($event)" />
-            </app-field>
+            @if (coveredCitiesOnly()) {
+              <app-field label="Destination" required [error]="errorFor('destination')">
+                <select aria-label="Destination" [class]="inputClass" [disabled]="saving()"
+                  [value]="selectedRateDestination()?.id ?? ''" (change)="pickRateDestination($any($event.target).value)"
+                  (blur)="form.controls.destination.markAsTouched()">
+                  <option value="" disabled>Choose a covered city</option>
+                  @for (route of routeDestinations(); track route.id) {
+                    <option [value]="route.id">{{ route.label }}</option>
+                  }
+                </select>
+              </app-field>
+            } @else {
+              <app-field label="Rate destination" required>
+                <app-search-picker placeholder="Search covered destinations" resultsLabel="Covered destinations"
+                  [items]="routeDestinations()" [selectedLabel]="selectedRateDestination()?.label ?? null"
+                  [disabled]="saving()" (picked)="pickRateDestination($event)" />
+              </app-field>
+            }
             <app-field label="Truck for this rate" required [error]="errorFor('customer_rate_id')">
               <select formControlName="customer_rate_id" aria-label="Truck for this rate" [class]="inputClass">
                 <option value="">{{ selectedRateDestination() ? 'Choose a truck' : 'Choose a destination first' }}</option>
@@ -177,20 +208,29 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 }
               </select>
             </app-field>
+            @if (selectedRateDestination(); as route) {
+              @if (fixedOrigin(); as pickup) {
+                <p class="cr-meta sm:col-span-2">{{ pickup.place }} → {{ route.label }} · {{ fmtKm(route.oneWayKm) }} one way</p>
+              } @else if (route.origin) {
+                <p class="cr-meta sm:col-span-2">Rate from {{ route.origin }} · {{ fmtKm(route.oneWayKm) }} one way</p>
+              }
+            }
           </div>
         }
 
-        <app-location-field
-          label="Destination"
-          [required]="tripType() === 'normal'"
-          [uppercase]="tripType() !== 'normal'"
-          [value]="destination()"
-          [error]="errorFor('destination')"
-          placeholder="e.g. Ozamis"
-          [hint]="customerPricingMode() === 'location' ? 'Pin the delivery address if you have it.' : 'Pinning both ends fills in the distance.'"
-          (changed)="destination.set($event)"
-          (touched)="form.get('destination')?.markAsTouched()"
-        />
+        @if (!coveredCitiesOnly()) {
+          <app-location-field
+            label="Destination"
+            [required]="tripType() === 'normal'"
+            [uppercase]="tripType() !== 'normal'"
+            [value]="destination()"
+            [error]="errorFor('destination')"
+            placeholder="e.g. Ozamis"
+            [hint]="customerPricingMode() === 'location' ? 'Pin the delivery address if you have it.' : 'Pinning both ends fills in the distance.'"
+            (changed)="destination.set($event)"
+            (touched)="form.get('destination')?.markAsTouched()"
+          />
+        }
 
         <app-field label="Trip type" class="sm:col-span-2">
           <select formControlName="trip_type" [class]="inputClass">
@@ -207,7 +247,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           </app-field>
         }
 
-        @if (tripType() === 'normal') {
+        @if (deliveryStoresEnabled()) {
         <section class="rounded-control border border-cr-line p-3 sm:col-span-2">
           <app-field
             label="Delivery stores (optional)"
@@ -529,7 +569,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
               label="Kilometers (optional)"
               [error]="errorFor('km')"
               [hint]="
-                tripType() === 'normal' && stops().length > 1
+                deliveryStoresEnabled() && stops().length > 1
                   ? 'If entered, include the full route through all stops.'
                   : 'Leave blank when the distance is unknown.'
               "
@@ -645,6 +685,13 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                   </span>
                 }
               }
+            </div>
+          }
+
+          @if (!editing() && !customTyped() && currentPreview()?.cents != null) {
+            <div class="mt-2 space-y-1 text-xs text-cr-ink-muted">
+              <p>{{ terms.pricing }}</p>
+              <p>{{ terms.additionalCharges }}</p>
             </div>
           }
 
@@ -895,6 +942,7 @@ export class TripForm {
   protected readonly fmtKm = fmt.km;
   protected readonly fmtLitres = fmt.litres;
   protected readonly fmtPesos = fmt.pesos;
+  protected readonly terms = estimateTerms;
 
   protected readonly vehicles = signal<Vehicle[]>([]);
   private readonly crew = signal<Driver[]>([]);
@@ -976,7 +1024,7 @@ export class TripForm {
     });
   });
   protected readonly storePickerDisabled = computed(() =>
-    this.saving() || !this.availableStores().length || this.stops().length >= 50,
+    !this.deliveryStoresEnabled() || this.saving() || !this.availableStores().length || this.stops().length >= 50,
   );
   protected readonly storePickerMessage = computed(() => {
     const directory = this.storeDirectory();
@@ -1082,6 +1130,20 @@ export class TripForm {
     const result = this.customerRateResult();
     return result?.id === this.ratesCustomerId() ? result : null;
   });
+  protected readonly fixedOrigin = computed(() => this.editing() ? null : this.customerRates()?.card?.trip_origin);
+  protected readonly deliveryStoresEnabled = computed(() => {
+    if (this.tripType() !== 'normal') return false;
+    const id = this.selectedCustomerId();
+    if (!id || id === NEW_CUSTOMER) return true;
+    const card = this.customerRates()?.card;
+    if (card) return !card.trip_origin;
+
+    // The customer can be selected before its rate card loads or without pricing access.
+    const name = this.customers().find((customer) => customer.id === id)?.name
+      ?? (this.trip()?.customer_id === id ? this.trip()?.customer : '');
+    return !/^safee?xpress$/i.test((name ?? '').replace(/[ -]/g, ''));
+  });
+  private readonly tripOrigin = computed(() => this.fixedOrigin() ?? this.origin());
   protected readonly customerPricingOnly = computed(() => {
     const customerId = this.ratesCustomerId();
     return !!customerId && customerId !== this.trip()?.customer_id && this.customerRates()?.card?.rates.length !== 0;
@@ -1113,8 +1175,9 @@ export class TripForm {
   });
 
   private readonly rateDestinationId = signal('');
+  private importedRouteLocations: { origin?: TripLocation; destination?: TripLocation } = {};
   protected readonly routeDestinations = computed(() => {
-    const destinations = new Map<string, { id: string; label: string; rates: { id: string; label: string }[] }>();
+    const destinations = new Map<string, RateDestination>();
     for (const rate of this.customerRates()?.card?.rates ?? []) {
       if (!rate.route_fuel) continue;
 
@@ -1122,7 +1185,9 @@ export class TripForm {
       const separator = rate.label.lastIndexOf(' · ');
       const label = separator === -1 ? rate.label : rate.label.slice(0, separator).trim();
       const id = label.toLowerCase();
-      const destination = destinations.get(id) ?? { id, label, rates: [] };
+      const destination = destinations.get(id) ?? {
+        id, label, origin: rate.route_fuel.origin, oneWayKm: rate.route_fuel.round_trip_m / 2000, rates: [],
+      };
       destination.rates.push({
         id: rate.id,
         label: separator === -1 ? 'Standard rate' : rate.label.slice(separator + 3).trim(),
@@ -1134,12 +1199,28 @@ export class TripForm {
   protected readonly selectedRateDestination = computed(() =>
     this.routeDestinations().find((option) => option.id === this.rateDestinationId()),
   );
+  protected readonly coveredCitiesOnly = computed(() => !!this.fixedOrigin() && this.customerPricingMode() === 'location');
+  private readonly tripDestination = computed(() => this.coveredCitiesOnly()
+    ? { ...BLANK_LOCATION, place: this.selectedRateDestination()?.label ?? '' }
+    : this.destination());
+
 
   protected pickRateDestination(id: string): void {
     const option = this.routeDestinations().find((destination) => destination.id === id);
     if (!option || id === this.rateDestinationId()) return;
 
-    this.destination.set({ ...BLANK_LOCATION, place: option.label });
+    if (!this.coveredCitiesOnly()) {
+      const destination = { ...BLANK_LOCATION, place: option.label };
+      this.destination.set(destination);
+      if (option.origin) {
+        let origin = this.importedRouteLocations.origin;
+        if (!this.origin().place.trim()) {
+          origin = { ...BLANK_LOCATION, place: option.origin };
+          this.origin.set(origin);
+        }
+        this.importedRouteLocations = { origin, destination };
+      }
+    }
     this.rateDestinationId.set(id);
     const rate = this.form.controls.customer_rate_id;
     rate.markAsDirty();
@@ -1365,8 +1446,8 @@ export class TripForm {
     if (customerPricing && !this.customerRates()?.card?.rates.length) return null;
     if (this.customerPricingMode() === 'location' && !this.selectedRateDestination()?.rates.some((rate) => rate.id === quotedRate?.id)) return null;
 
-    const origin = this.origin();
-    const destination = this.destination();
+    const origin = this.tripOrigin();
+    const destination = this.tripDestination();
     const useRoadDistance = tripType !== 'stock_transfer' && this.previewDistance().estimate
       && truck.category && truck.size
       && origin.lat !== null && origin.lng !== null && destination.lat !== null && destination.lng !== null
@@ -1398,8 +1479,8 @@ export class TripForm {
   private readonly fuelEfficiency = toSignal(this.form.controls.fuel_efficiency.valueChanges, { initialValue: null });
 
   protected readonly analysisDraft = computed<TripAnalysisDraft>(() => {
-    const origin = this.origin();
-    const destination = this.destination();
+    const origin = this.tripOrigin();
+    const destination = this.tripDestination();
     const distance = Number(this.typedKm());
     const type = this.tripType();
     const price = this.fuelPrice();
@@ -1415,7 +1496,7 @@ export class TripForm {
       destination_lat: destination.lat,
       destination_lng: destination.lng,
       trip_type: type,
-      store_ids: type === 'normal' ? this.stops().map((stop) => stop.store_id) : [],
+      store_ids: this.deliveryStoresEnabled() ? this.stops().map((stop) => stop.store_id) : [],
       pre_trip_odometer_km: this.preTripOdometer(),
       distance_km: distance > 0 && (!pinsMoved || this.form.controls.km.dirty) ? distance : null,
       vehicle_id: this.vehicleId() || null,
@@ -1445,8 +1526,8 @@ export class TripForm {
     if (km > 0) return { metres: Math.round(km * 1000), estimate: false };
 
     const t = this.trip();
-    const o = this.origin();
-    const d = this.destination();
+    const o = this.tripOrigin();
+    const d = this.tripDestination();
     const unmoved =
       t !== null &&
       o.lat === t.origin_lat &&
@@ -1507,8 +1588,8 @@ export class TripForm {
       if (this.canPrice() && !this.customerPricingOnly()) control.enable({ emitEvent: false });
       else control.disable({ emitEvent: false });
     });
-    effect(() => this.form.get('origin')?.setValue(this.origin().place));
-    effect(() => this.form.get('destination')?.setValue(this.destination().place));
+    effect(() => this.form.get('origin')?.setValue(this.tripOrigin().place));
+    effect(() => this.form.get('destination')?.setValue(this.tripDestination().place));
 
     effect(() => {
       if (this.open() && this.zoneId() && !this.selectedPricingZoneId()) {
@@ -1555,6 +1636,10 @@ export class TripForm {
       .subscribe((id) => {
         if (!this.resetting && this.customerPricingEnabled()) {
           const trip = this.trip();
+          const previous = this.importedRouteLocations;
+          if (this.origin() === previous.origin) this.origin.set(BLANK_LOCATION);
+          if (this.destination() === previous.destination) this.destination.set(BLANK_LOCATION);
+          this.importedRouteLocations = {};
           this.rateDestinationId.set('');
           this.form.controls.customer_rate_id.reset(trip?.customer_id === id ? trip.customer_rate_id ?? DEFAULT_RATE : '');
           if (!trip) {
@@ -1717,6 +1802,7 @@ export class TripForm {
 
     this.helpers.set(t?.helper_ids ?? []);
     this.rateDestinationId.set('');
+    this.importedRouteLocations = {};
     this.preview.set(null);
     this.failure.set(null);
 
@@ -1792,7 +1878,7 @@ export class TripForm {
     this.stops.set(stops);
     this.storeFeedback.set(null);
 
-    if (!this.editing() && last && previous?.store_id !== last.store_id) {
+    if (!this.editing() && this.deliveryStoresEnabled() && last && previous?.store_id !== last.store_id) {
       const place = last.address.trim() || (last.name !== (last.store_number ?? 'Store') ? last.name.trim() : '');
       if (place && this.destination().place !== place) {
         this.destination.set({ place, lat: null, lng: null });
@@ -1802,7 +1888,7 @@ export class TripForm {
 
   protected saveDeliveryStores(): void {
     const trip = this.trip();
-    if (!trip || this.tripType() !== 'normal' || (trip.trip_type ?? 'normal') !== 'normal' || this.saving() || !this.stopsChanged()) return;
+    if (!trip || !this.deliveryStoresEnabled() || (trip.trip_type ?? 'normal') !== 'normal' || this.saving() || !this.stopsChanged()) return;
 
     const storeIds = this.stops().map((stop) => stop.store_id);
     this.saving.set(true);
@@ -1966,8 +2052,8 @@ export class TripForm {
     const replaceBookedCustomerRate = !this.customerPricingEnabled() && !!existing?.customer_rate_id
       && this.form.controls.zone_id.dirty && zoneId !== null;
 
-    const origin = this.origin();
-    const destination = this.destination();
+    const origin = this.tripOrigin();
+    const destination = this.tripDestination();
 
     const payload: TripPayload = {
       ...(raw.customer_id === NEW_CUSTOMER
@@ -1999,7 +2085,7 @@ export class TripForm {
       trip_type: raw.trip_type,
       ...(raw.trip_type === 'special' && (!existing || this.form.controls.warehouse_name.dirty)
         ? { warehouse_name: raw.warehouse_name.trim() || null } : {}),
-      ...(raw.trip_type === 'normal' && this.stopsChanged() ? { store_ids: this.stops().map((stop) => stop.store_id) } : {}),
+      ...(this.deliveryStoresEnabled() && this.stopsChanged() ? { store_ids: this.stops().map((stop) => stop.store_id) } : {}),
       scheduled_at: new Date(raw.scheduled_at).toISOString(),
       ...(raw.status === 'delivered' && existing?.status !== 'delivered'
         ? {

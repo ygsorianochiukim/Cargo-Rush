@@ -1,4 +1,4 @@
-import type { Coordinates } from '../geo/geo.model';
+import type { Coordinates, GeoPoint } from '../geo/geo.model';
 import { StatusValue } from '../shared/status.model';
 import { Timestamped } from '../shared/envelope.model';
 import type { TripType } from '../trip/trip.model';
@@ -8,6 +8,15 @@ export interface CustomerRatePayload {
   amount_cents: number;
   notes: string | null;
   crew_rates?: PricingCrewRates;
+  band_pricing?: CustomerBandPricing;
+}
+
+interface CustomerBandPricing {
+  per_km_cents: number;
+  per_kg_cents: number;
+  minimum_cents: number;
+  diesel_step_cents: number;
+  diesel_baseline_cents: number;
 }
 
 export interface CustomerRate extends CustomerRatePayload {
@@ -20,6 +29,7 @@ export interface CustomerRate extends CustomerRatePayload {
     baseline_cents: number;
     round_trip_m: number;
     km_per_litre: number;
+    origin?: string;
   };
   zone?: {
     code: string;
@@ -39,6 +49,8 @@ interface PricingCrewRates {
 
 export interface CustomerRateCard {
   currency: string;
+  trip_origin?: GeoPoint | null;
+  can_edit_route_crew?: boolean;
   rates: CustomerRate[];
   draft_rates?: CustomerRate[];
   uses_eisenlink_default?: boolean;

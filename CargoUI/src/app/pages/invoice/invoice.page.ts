@@ -110,6 +110,6 @@ export class InvoicePage {
   }
 
   protected back(): void {
-    this.router.navigate(['/billing']);
+    this.router.navigate(['/billing'], { queryParamsHandling: 'preserve' });
   }
 }

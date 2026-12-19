@@ -65,6 +65,22 @@ class Customer extends Model
         return strcasecmp(trim($this->name), 'Convenience Distribution Inc. (CDI) - CDO') === 0;
     }
 
+    public function isSafeexpress(): bool
+    {
+        // Match the account names accepted by the Safeexpress workbook importer.
+        $name = strtolower(str_replace([' ', '-'], '', $this->name));
+
+        return in_array($name, ['safeexpress', 'safexpress'], true);
+    }
+
+    /** @return array{place: string, lat: float, lng: float}|null */
+    public function tripOrigin(): ?array
+    {
+        return $this->isSafeexpress()
+            ? ['place' => 'N&G Industrial', 'lat' => 8.47596, 'lng' => 124.72260]
+            : null;
+    }
+
     /** @return array{mode: string, price_per_litre_cents: ?int} */
     public function rateFuelPreference(): array
     {

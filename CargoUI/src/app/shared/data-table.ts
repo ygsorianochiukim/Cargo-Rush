@@ -164,8 +164,8 @@ export function dayOf(value: string | null | undefined): string | null {
                   </th>
                 }
                 @if (rowAction()) {
-                  <th class="cr-th px-4 py-2.5" [style.width.px]="deletable() ? 104 : 64">
-                    <span class="sr-only">Actions</span>
+                  <th scope="col" class="cr-th px-4 py-2.5 text-right" [style.width.px]="deletable() ? 104 : 64">
+                    <span [class.sr-only]="!textRowAction()">Actions</span>
                   </th>
                 }
               </tr>
@@ -261,14 +261,18 @@ export function dayOf(value: string | null | undefined): string | null {
                             <app-icon name="close" [size]="16" />
                           </button>
                         }
-                        <button
-                          type="button"
-                          class="flex h-8 w-8 items-center justify-center rounded-control text-cr-ink-muted transition-colors hover:bg-cr-tint hover:text-cr-blue"
-                          [attr.aria-label]="rowAction()"
-                          (click)="open.emit(row)"
-                        >
-                          <app-icon name="chevron-right" [size]="16" />
-                        </button>
+                        @if (textRowAction()) {
+                          <button type="button" class="rounded-control text-[13px] font-semibold text-cr-blue underline underline-offset-2 hover:no-underline"
+                            [attr.aria-label]="rowLabel() ? rowAction() + ' ' + rowLabel()!(row) : rowAction()" (click)="open.emit(row)">
+                            {{ rowAction() }}
+                          </button>
+                        } @else {
+                          <button type="button"
+                            class="flex h-8 w-8 items-center justify-center rounded-control text-cr-ink-muted transition-colors hover:bg-cr-tint hover:text-cr-blue"
+                            [attr.aria-label]="rowAction()" (click)="open.emit(row)">
+                            <app-icon name="chevron-right" [size]="16" />
+                          </button>
+                        }
                       </div>
                     </td>
                   }
@@ -301,6 +305,7 @@ export class DataTable {
   readonly minWidth = input(720);
   readonly skeletonCount = input(6);
   readonly rowAction = input<string | null>(null);
+  readonly textRowAction = input(false);
   readonly emptyIcon = input('shipments');
   readonly emptyTitle = input('Nothing here yet');
   readonly emptyBody = input('When there is data to show, it will appear here.');

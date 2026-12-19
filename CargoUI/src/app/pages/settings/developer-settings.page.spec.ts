@@ -4,12 +4,13 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
+import { NewRouteVehicle, RouteRateChange } from '../../../../../shared/quotations/route-rate-settings';
 import { routes } from '../../app.routes';
 import { PayrollService } from '../../services/hr/payroll.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { PricingService } from '../../services/pricing/pricing.service';
 import { PublishedPricingService, QuoteSource } from '../../services/pricing/published-pricing.service';
-import { RouteQuotationOptions, RouteQuotationRate, RouteQuotationService } from '../../services/pricing/route-quotation.service';
+import { RouteQuotationOptions, RouteQuotationService } from '../../services/pricing/route-quotation.service';
 import { ApiService } from '../../services/shared/api.service';
 import { DeveloperSettingsPage } from './developer-settings.page';
 
@@ -63,10 +64,14 @@ it('saves the quote fee directly from Settings for a pricing manager', async () 
       { id: 'large', name: '10 Wheeler', cbm: 54, quotation_per_km_cents: null },
     ],
   };
-  const saveRates = vi.fn((rates: RouteQuotationRate[]) => of({
-    ...options,
-    truck_sizes: options.truck_sizes.map((size) => ({ ...size, ...rates.find((rate) => rate.id === size.id) })),
-  }));
+  let savedOptions = options;
+  const saveRates = vi.fn((rates: RouteRateChange[], newVehicles: NewRouteVehicle[]) => {
+    savedOptions = { ...savedOptions, truck_sizes: [
+      ...savedOptions.truck_sizes.map((size) => ({ ...size, ...rates.find((rate) => rate.id === size.id) })),
+      ...newVehicles.map((vehicle) => ({ ...vehicle, id: 'van' })),
+    ] };
+    return of(savedOptions);
+  });
   const legacy = routes.find((route) => route.children)?.children?.find((route) => route.path === 'quotations');
   TestBed.configureTestingModule({ providers: [
     provideRouter([legacy!, { path: 'settings', component: DeveloperSettingsPage }]),
@@ -79,6 +84,7 @@ it('saves the quote fee directly from Settings for a pricing manager', async () 
     { provide: PublishedPricingService, useValue: {
       settings: () => of({ available: true, default_source: 'published' }), save: saveDefault,
     } },
+    { provide: ApiService, useValue: { get: () => of({ services: [], rates: [] }) } },
     { provide: RouteQuotationService, useValue: { options: () => of(options), saveRates } },
   ] });
   const harness = await RouterTestingHarness.create('/quotations?tab=settings');
@@ -88,7 +94,7 @@ it('saves the quote fee directly from Settings for a pricing manager', async () 
   expect(page.querySelector('app-invoice-email-settings')).toBeNull();
   fee.value = '175.5';
   fee.dispatchEvent(new Event('input'));
-  page.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  fee.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await harness.fixture.whenStable();
   expect(save).toHaveBeenCalledExactlyOnceWith({ additional_drop_cents: 17550 });
   expect(TestBed.inject(Router).url).toBe('/settings?category=billing-and-pricing');
@@ -101,13 +107,63 @@ it('saves the quote fee directly from Settings for a pricing manager', async () 
   await harness.fixture.whenStable();
   expect(saveDefault).toHaveBeenCalledExactlyOnceWith('distance');
 
-  const large = page.querySelector<HTMLInputElement>('input[name="large"]')!;
+  const rates = page.querySelector('app-route-quotation-settings')!;
+  const largePricing = [...rates.querySelectorAll('details')].find((details) => details.textContent?.includes('10 Wheeler'))!;
+  largePricing.open = true;
+  const mode = largePricing.querySelector<HTMLSelectElement>('select[formcontrolname="mode"]')!;
+  mode.value = 'distance';
+  mode.dispatchEvent(new Event('change'));
+  await harness.fixture.whenStable();
+  const large = largePricing.querySelector<HTMLInputElement>('input[formcontrolname="rate"]')!;
   large.value = '65.25';
   large.dispatchEvent(new Event('input'));
+  const freightNav = page.querySelector('nav[aria-label="Freight categories"]')!;
+  const category = (name: string) => [...freightNav.querySelectorAll('a')].find((link) => link.textContent?.trim() === name)!;
+  expect([...freightNav.querySelectorAll('a')].map((link) => link.textContent?.trim())).toEqual([
+    'Air freight', 'Land freight', 'Sea freight', 'Trucking',
+  ]);
+  category('Sea freight').click();
+  await harness.fixture.whenStable();
+  expect(rates.closest('[hidden]')).toBeTruthy();
+  expect(page.querySelector<HTMLAnchorElement>('[aria-label="Start quote for LCL · Door to door"]')?.getAttribute('href'))
+    .toBe('/quotations?pricing=published&service=lcl-door');
+  expect(page.querySelector('[aria-label="Start quote for Express cargo"]')).toBeNull();
+  category('Trucking').click();
+  await harness.fixture.whenStable();
+  expect(rates.closest('[hidden]')).toBeNull();
+  expect(large.value).toBe('65.25');
   large.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await harness.fixture.whenStable();
-  expect(saveRates).toHaveBeenCalledExactlyOnceWith([{ id: 'large', quotation_per_km_cents: 6525 }]);
+  expect(saveRates).toHaveBeenCalledExactlyOnceWith([{ id: 'large', quotation_pricing_mode: 'distance', quotation_per_km_cents: 6525 }], []);
   expect(page.textContent).toContain('Route quotation rates saved.');
+
+  const included = largePricing.querySelector<HTMLInputElement>('input[formcontrolname="includedKm"]')!;
+  const startingCharge = largePricing.querySelector<HTMLInputElement>('input[formcontrolname="distanceBase"]')!;
+  included.value = '5';
+  included.dispatchEvent(new Event('input'));
+  startingCharge.value = '1500';
+  startingCharge.dispatchEvent(new Event('input'));
+  rates.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await harness.fixture.whenStable();
+  expect(saveRates).toHaveBeenLastCalledWith([{
+    id: 'large', quotation_distance_tier: { included_metres: 5000, base_cents: 150000 },
+  }], []);
+
+  const add = [...rates.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Add vehicle type')!;
+  add.click();
+  await harness.fixture.whenStable();
+  for (const [field, value] of Object.entries({ name: 'Cargo Van', cbm: '5', includedKg: '5', weightBase: '1500', excessKgRate: '60' })) {
+    const input = rates.querySelector<HTMLInputElement>(`fieldset input[formcontrolname="${field}"]`)!;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  }
+  rates.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await harness.fixture.whenStable();
+  expect(saveRates).toHaveBeenLastCalledWith([], [{
+    name: 'Cargo Van', cbm: 5, quotation_pricing_mode: 'weight', quotation_per_km_cents: null,
+    quotation_weight_tier: { included_grams: 5000, base_cents: 150000, per_kg_cents: 6000 },
+  }]);
+  expect(rates.textContent).toContain('₱1,500.00 up to 5 kg · ₱60.00 per extra kg');
 });
 
 it('grants one Cash Flow edit and does not renew it when saving other portal access', async () => {

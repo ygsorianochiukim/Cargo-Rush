@@ -1,0 +1,733 @@
+[
+    {
+        "code": "A1",
+        "name": "Zone A1",
+        "min_km": 0,
+        "max_km": 41,
+        "position": 0,
+        "diesel_baseline_cents": 8500,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand new truck 17",
+                "base_cents": 379600,
+                "diesel_step_cents": 1400,
+                "driver_salary_cents": 50000,
+                "helper_salary_cents": 40000,
+                "allowance_cents": 15000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand new truck 28",
+                "base_cents": 550400,
+                "diesel_step_cents": 1400,
+                "driver_salary_cents": 60000,
+                "helper_salary_cents": 50000,
+                "allowance_cents": 20000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand new truck 54",
+                "base_cents": 1061500,
+                "diesel_step_cents": 1400,
+                "driver_salary_cents": 90000,
+                "helper_salary_cents": 70000,
+                "allowance_cents": 50000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "A2",
+        "name": "Zone A2",
+        "min_km": 1,
+        "max_km": 41,
+        "position": 1,
+        "diesel_baseline_cents": 8500,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17cbm",
+                "base_cents": 416700,
+                "diesel_step_cents": 1900,
+                "driver_salary_cents": 50000,
+                "helper_salary_cents": 40000,
+                "allowance_cents": 15000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28cbm",
+                "base_cents": 601100,
+                "diesel_step_cents": 1900,
+                "driver_salary_cents": 60000,
+                "helper_salary_cents": 50000,
+                "allowance_cents": 20000,
+                "position": 1
+            },
+            {
+                "category": "recon-truck",
+                "size": "10-wheeler",
+                "label": "Brand New 54cbm",
+                "base_cents": 1159300,
+                "diesel_step_cents": 1900,
+                "driver_salary_cents": 90000,
+                "helper_salary_cents": 70000,
+                "allowance_cents": 50000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "B",
+        "name": "Zone B",
+        "min_km": 41,
+        "max_km": 81,
+        "position": 2,
+        "diesel_baseline_cents": 8500,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 515900,
+                "diesel_step_cents": 2800,
+                "driver_salary_cents": 50000,
+                "helper_salary_cents": 40000,
+                "allowance_cents": 15000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 737700,
+                "diesel_step_cents": 2800,
+                "driver_salary_cents": 60000,
+                "helper_salary_cents": 50000,
+                "allowance_cents": 20000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 1422700,
+                "diesel_step_cents": 2800,
+                "driver_salary_cents": 90000,
+                "helper_salary_cents": 70000,
+                "allowance_cents": 50000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "C",
+        "name": "Zone C",
+        "min_km": 81,
+        "max_km": 121,
+        "position": 3,
+        "diesel_baseline_cents": 8500,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 672100,
+                "diesel_step_cents": 4200,
+                "driver_salary_cents": 60000,
+                "helper_salary_cents": 50000,
+                "allowance_cents": 20000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 960900,
+                "diesel_step_cents": 4200,
+                "driver_salary_cents": 75000,
+                "helper_salary_cents": 65000,
+                "allowance_cents": 40000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 1853100,
+                "diesel_step_cents": 4200,
+                "driver_salary_cents": 110000,
+                "helper_salary_cents": 90000,
+                "allowance_cents": 70000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "D",
+        "name": "Zone D",
+        "min_km": 121,
+        "max_km": 161,
+        "position": 4,
+        "diesel_baseline_cents": 8500,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 787100,
+                "diesel_step_cents": 5600,
+                "driver_salary_cents": 70000,
+                "helper_salary_cents": 55000,
+                "allowance_cents": 30000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 1144200,
+                "diesel_step_cents": 5600,
+                "driver_salary_cents": 80000,
+                "helper_salary_cents": 70000,
+                "allowance_cents": 50000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 2206600,
+                "diesel_step_cents": 5600,
+                "driver_salary_cents": 130000,
+                "helper_salary_cents": 100000,
+                "allowance_cents": 90000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "E1",
+        "name": "Zone E1",
+        "min_km": 161,
+        "max_km": 201,
+        "position": 5,
+        "diesel_baseline_cents": 8500,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 1139800,
+                "diesel_step_cents": 7000,
+                "driver_salary_cents": 80000,
+                "helper_salary_cents": 70000,
+                "allowance_cents": 40000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 1727000,
+                "diesel_step_cents": 7000,
+                "driver_salary_cents": 100000,
+                "helper_salary_cents": 85000,
+                "allowance_cents": 60000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 3330600,
+                "diesel_step_cents": 7000,
+                "driver_salary_cents": 150000,
+                "helper_salary_cents": 120000,
+                "allowance_cents": 100000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "E2",
+        "name": "Zone E2",
+        "min_km": 161,
+        "max_km": 201,
+        "position": 6,
+        "diesel_baseline_cents": 8500,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 1355100,
+                "diesel_step_cents": 7500,
+                "driver_salary_cents": 80000,
+                "helper_salary_cents": 70000,
+                "allowance_cents": 40000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 2068000,
+                "diesel_step_cents": 7500,
+                "driver_salary_cents": 100000,
+                "helper_salary_cents": 85000,
+                "allowance_cents": 60000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 3988200,
+                "diesel_step_cents": 7500,
+                "driver_salary_cents": 150000,
+                "helper_salary_cents": 120000,
+                "allowance_cents": 100000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "F",
+        "name": "Zone F",
+        "min_km": 201,
+        "max_km": 241,
+        "position": 7,
+        "diesel_baseline_cents": 4300,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 1199200,
+                "diesel_step_cents": 8400,
+                "driver_salary_cents": 90000,
+                "helper_salary_cents": 80000,
+                "allowance_cents": 50000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 2015100,
+                "diesel_step_cents": 8400,
+                "driver_salary_cents": 120000,
+                "helper_salary_cents": 95000,
+                "allowance_cents": 70000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 3886200,
+                "diesel_step_cents": 8400,
+                "driver_salary_cents": 160000,
+                "helper_salary_cents": 120000,
+                "allowance_cents": 100000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "G",
+        "name": "Zone G",
+        "min_km": 241,
+        "max_km": 281,
+        "position": 8,
+        "diesel_baseline_cents": 4300,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 1238400,
+                "diesel_step_cents": 9800,
+                "driver_salary_cents": 100000,
+                "helper_salary_cents": 85000,
+                "allowance_cents": 60000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 2079700,
+                "diesel_step_cents": 9800,
+                "driver_salary_cents": 130000,
+                "helper_salary_cents": 110000,
+                "allowance_cents": 90000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 4010800,
+                "diesel_step_cents": 9800,
+                "driver_salary_cents": 180000,
+                "helper_salary_cents": 130000,
+                "allowance_cents": 110000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "H",
+        "name": "Zone H",
+        "min_km": 281,
+        "max_km": 321,
+        "position": 9,
+        "diesel_baseline_cents": 4300,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 1409800,
+                "diesel_step_cents": 11200,
+                "driver_salary_cents": 110000,
+                "helper_salary_cents": 90000,
+                "allowance_cents": 70000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 2362000,
+                "diesel_step_cents": 11200,
+                "driver_salary_cents": 130000,
+                "helper_salary_cents": 110000,
+                "allowance_cents": 100000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 4555200,
+                "diesel_step_cents": 11200,
+                "driver_salary_cents": 130000,
+                "helper_salary_cents": 110000,
+                "allowance_cents": 110000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "I",
+        "name": "Zone I",
+        "min_km": 321,
+        "max_km": 361,
+        "position": 10,
+        "diesel_baseline_cents": 4300,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 1581100,
+                "diesel_step_cents": 12600,
+                "driver_salary_cents": 115000,
+                "helper_salary_cents": 95000,
+                "allowance_cents": 80000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 2644200,
+                "diesel_step_cents": 12600,
+                "driver_salary_cents": 150000,
+                "helper_salary_cents": 130000,
+                "allowance_cents": 100000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 5099500,
+                "diesel_step_cents": 12600,
+                "driver_salary_cents": 200000,
+                "helper_salary_cents": 150000,
+                "allowance_cents": 120000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "J",
+        "name": "Zone J",
+        "min_km": 361,
+        "max_km": 401,
+        "position": 11,
+        "diesel_baseline_cents": 4300,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 1752500,
+                "diesel_step_cents": 14000,
+                "driver_salary_cents": 120000,
+                "helper_salary_cents": 100000,
+                "allowance_cents": 90000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 2926500,
+                "diesel_step_cents": 14000,
+                "driver_salary_cents": 160000,
+                "helper_salary_cents": 140000,
+                "allowance_cents": 100000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 5643900,
+                "diesel_step_cents": 14000,
+                "driver_salary_cents": 210000,
+                "helper_salary_cents": 150000,
+                "allowance_cents": 120000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "K",
+        "name": "Zone K",
+        "min_km": 401,
+        "max_km": 441,
+        "position": 12,
+        "diesel_baseline_cents": 4300,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 1923900,
+                "diesel_step_cents": 15400,
+                "driver_salary_cents": 125000,
+                "helper_salary_cents": 105000,
+                "allowance_cents": 90000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 3208700,
+                "diesel_step_cents": 15400,
+                "driver_salary_cents": 170000,
+                "helper_salary_cents": 150000,
+                "allowance_cents": 100000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 6188200,
+                "diesel_step_cents": 15400,
+                "driver_salary_cents": 220000,
+                "helper_salary_cents": 160000,
+                "allowance_cents": 130000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "L",
+        "name": "Zone L",
+        "min_km": 441,
+        "max_km": 481,
+        "position": 13,
+        "diesel_baseline_cents": 4300,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 2095200,
+                "diesel_step_cents": 16800,
+                "driver_salary_cents": 130000,
+                "helper_salary_cents": 110000,
+                "allowance_cents": 100000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 24",
+                "base_cents": 3491000,
+                "diesel_step_cents": 16800,
+                "driver_salary_cents": 180000,
+                "helper_salary_cents": 160000,
+                "allowance_cents": 110000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 6732600,
+                "diesel_step_cents": 16800,
+                "driver_salary_cents": 230000,
+                "helper_salary_cents": 170000,
+                "allowance_cents": 130000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "M",
+        "name": "Zone M",
+        "min_km": 481,
+        "max_km": 521,
+        "position": 14,
+        "diesel_baseline_cents": 4300,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 2266600,
+                "diesel_step_cents": 18200,
+                "driver_salary_cents": 135000,
+                "helper_salary_cents": 115000,
+                "allowance_cents": 100000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 3773200,
+                "diesel_step_cents": 18200,
+                "driver_salary_cents": 190000,
+                "helper_salary_cents": 170000,
+                "allowance_cents": 110000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 7276800,
+                "diesel_step_cents": 18200,
+                "driver_salary_cents": 250000,
+                "helper_salary_cents": 180000,
+                "allowance_cents": 130000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "N",
+        "name": "Zone N",
+        "min_km": 521,
+        "max_km": 561,
+        "position": 15,
+        "diesel_baseline_cents": 4300,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 2438000,
+                "diesel_step_cents": 19600,
+                "driver_salary_cents": 150000,
+                "helper_salary_cents": 125000,
+                "allowance_cents": 100000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 4055500,
+                "diesel_step_cents": 19600,
+                "driver_salary_cents": 200000,
+                "helper_salary_cents": 180000,
+                "allowance_cents": 120000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 7821300,
+                "diesel_step_cents": 19600,
+                "driver_salary_cents": 260000,
+                "helper_salary_cents": 190000,
+                "allowance_cents": 140000,
+                "position": 2
+            }
+        ]
+    },
+    {
+        "code": "O",
+        "name": "Zone O",
+        "min_km": 561,
+        "max_km": 601,
+        "position": 16,
+        "diesel_baseline_cents": 4300,
+        "brackets": [
+            {
+                "category": "dry-goods",
+                "size": "small-truck",
+                "label": "Brand New 17",
+                "base_cents": 2609300,
+                "diesel_step_cents": 21000,
+                "driver_salary_cents": 150000,
+                "helper_salary_cents": 125000,
+                "allowance_cents": 100000,
+                "position": 0
+            },
+            {
+                "category": "dry-goods",
+                "size": "standard-truck",
+                "label": "Brand New 28",
+                "base_cents": 4337700,
+                "diesel_step_cents": 21000,
+                "driver_salary_cents": 200000,
+                "helper_salary_cents": 180000,
+                "allowance_cents": 120000,
+                "position": 1
+            },
+            {
+                "category": "dry-goods",
+                "size": "10-wheeler",
+                "label": "Brand New 54",
+                "base_cents": 8365500,
+                "diesel_step_cents": 21000,
+                "driver_salary_cents": 260000,
+                "helper_salary_cents": 190000,
+                "allowance_cents": 140000,
+                "position": 2
+            }
+        ]
+    }
+]
