@@ -73,8 +73,7 @@ class FreightDocuments
         $rates = $customer->rates()->bookable()->orderBy('label')->orderBy('id')->get();
         if ($rates->isEmpty()) {
             $rows = PricingZone::query()->active()->inBandOrder()->with('brackets')->get()
-                ->flatMap(fn (PricingZone $zone) => $zone->brackets->map(fn (PricingBracket $bracket) =>
-                    $this->cdiBandRow($zone, $bracket, $bracket->label)));
+                ->flatMap(fn (PricingZone $zone) => $zone->brackets->map(fn (PricingBracket $bracket) => $this->cdiBandRow($zone, $bracket, $bracket->label)));
             $fuel = ['mode' => 'live', 'price_per_litre_cents' => null];
         } else {
             $rows = $rates->filter(fn (CustomerRate $rate): bool => isset($rate->zone_rate['company_band']))

@@ -151,6 +151,7 @@ class WebsiteQuoteDocument
         $rate = $vatInclusive && $this->rates->chargesVat() ? $this->rates->vatRateBp() : 0;
         $subtotal = TaxService::roundDiv($charges * 10_000, 10_000 + $rate);
         $vat = $vatInclusive ? $charges - $subtotal : (int) $estimate['vat_cents'];
+
         return $this->render([
             'reference' => $reference,
             'title' => $estimate['mode'] === 'truck' ? 'Trucking Quotation' : 'Freight Quotation',

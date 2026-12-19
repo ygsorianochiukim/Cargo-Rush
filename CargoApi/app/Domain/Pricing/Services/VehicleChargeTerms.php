@@ -9,6 +9,7 @@ use App\Domain\Pricing\Models\TruckSize;
 final class VehicleChargeTerms
 {
     public array $fields = [];
+
     private array $percentages = [];
 
     // Retain existing published terms and company overrides only for matching vehicle classes.
@@ -21,14 +22,14 @@ final class VehicleChargeTerms
     ];
 
     private readonly ?string $legacy;
+
     private readonly bool $reefer;
 
     public function __construct(
         private readonly TruckSize $size,
         private readonly array $overrides,
         private readonly bool $provisional = false,
-    )
-    {
+    ) {
         $this->reefer = preg_match('/\b(?:reefer|refrigerated)\b/i', $size->name) === 1 && $size->wheels() !== 6;
         $this->legacy = match (true) {
             preg_match('/\bL[\s-]*300\b/i', $size->name) === 1 => 'l300',

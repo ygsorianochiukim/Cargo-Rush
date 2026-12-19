@@ -7,6 +7,7 @@ use App\Domain\Pricing\Models\PricingBracket;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Pricing\Models\TruckSize;
+use App\Domain\Pricing\Services\FreightChargeSchedule;
 use App\Domain\Vehicle\Models\Vehicle;
 use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\Http;
@@ -124,7 +125,7 @@ it('shows service charges before an estimate without exposing settings or unrela
         ->and(json_encode($common))->not->toContain('10 CBM', 'Waiting time and demurrage');
     foreach (['air', 'land', 'sea'] as $mode) {
         $groups = $this->postJson($url, ['mode' => $mode], $this->headers)->assertOk()->json('data');
-        expect($groups)->toBe(\App\Domain\Pricing\Services\FreightChargeSchedule::forMode($mode, $this->company));
+        expect($groups)->toBe(FreightChargeSchedule::forMode($mode, $this->company));
     }
 });
 

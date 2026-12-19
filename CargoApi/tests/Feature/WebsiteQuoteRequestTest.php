@@ -11,6 +11,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 it('composes the subject, caption and message without sharing customer data and delivers the saved PDF once', function (): void {
     $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
@@ -150,7 +151,7 @@ it('preserves the selected truck and inclusive route lines when staff open a web
     ]);
     $headers = ['Authorization' => 'Bearer website-test-secret'];
     $url = '/api/v1/marketing/webhooks/quote';
-    $truck = (string) Illuminate\Support\Str::ulid();
+    $truck = (string) Str::ulid();
     $request = [
         'quote_reference' => 'QUOTE-route', 'website_form' => 'quote',
         'quote_details' => [

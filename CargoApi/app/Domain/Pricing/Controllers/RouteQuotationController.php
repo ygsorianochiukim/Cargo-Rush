@@ -60,6 +60,7 @@ class RouteQuotationController extends ApiController
             'truck_size_id' => ['nullable', 'ulid'],
             'provisional_rates' => ['sometimes', 'boolean'],
         ]);
+
         return $this->payload(TruckingChargeTerms::schedule($company, $selection['truck_name'] ?? null,
             truckId: $selection['truck_size_id'] ?? null, provisional: $request->boolean('provisional_rates')));
     }
