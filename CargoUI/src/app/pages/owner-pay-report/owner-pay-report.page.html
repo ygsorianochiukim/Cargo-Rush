@@ -291,6 +291,7 @@
                       'customer',
                       'origin',
                       'destination',
+                      'zone',
                       'on',
                       'plate',
                       'price_cents',
@@ -307,6 +308,7 @@
                             <th class="cr-meta py-1.5">Delivered</th>
                             <th class="cr-meta py-1.5">Run</th>
                             <th class="cr-meta py-1.5">Customer · route</th>
+                            <th class="cr-meta w-20 px-2 py-1.5">Zone</th>
                             <th class="cr-meta py-1.5 text-right">Price</th>
                             <th class="cr-meta py-1.5 text-right">VAT out</th>
                             <th class="cr-meta py-1.5 text-right">Income</th>
@@ -337,6 +339,7 @@
                                   >{{ run.origin }} → {{ run.destination }}</span
                                 >
                               </td>
+                              <td class="px-2 py-1.5">{{ run.zone || '—' }}</td>
                               <td class="cr-num py-1.5 text-right">
                                 {{ fmt.pesos(run.price_cents) }}
                                 @if (run.vat_treatment_label) {
@@ -372,7 +375,7 @@
                         </tbody>
                         <tfoot>
                           <tr class="border-t-2 border-cr-ink/20">
-                            <td class="py-2 font-bold" colspan="5">
+                            <td class="py-2 font-bold" colspan="6">
                               {{ cutoff.runs_count }} {{ cutoff.runs_count === 1 ? 'run' : 'runs' }}
                             </td>
                             <td class="cr-num py-2 text-right font-bold">

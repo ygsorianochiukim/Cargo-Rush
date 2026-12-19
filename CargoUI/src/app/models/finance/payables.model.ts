@@ -89,6 +89,7 @@ export interface OwnerRun {
   on: string | null;
   origin: string | null;
   destination: string | null;
+  zone: string | null;
   customer: string | null;
   plate: string | null;
   price_cents: number;

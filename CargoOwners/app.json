@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/logo-mark.png",
     "userInterfaceStyle": "light",
-    "plugins": ["expo-notifications"],
+    "plugins": ["expo-notifications", "expo-secure-store"],
     "ios": { "supportsTablet": true, "bundleIdentifier": "com.cargorush.owners" },
     "android": { "package": "com.cargorush.owners" }
   }
