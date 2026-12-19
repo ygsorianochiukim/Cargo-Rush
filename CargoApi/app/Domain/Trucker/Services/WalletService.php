@@ -110,7 +110,7 @@ class WalletService
             trucker: $owner,
             kind: WalletEntryKind::Earning,
             magnitude: $share,
-            occurredOn: $at ?? now(),
+            occurredOn: ($trip->deliveryLog?->delivered_at ?? $at ?? now())->copy()->utc(),
             trip: $trip,
             source: BookingSource::CargoRush,
             grossCents: $gross,

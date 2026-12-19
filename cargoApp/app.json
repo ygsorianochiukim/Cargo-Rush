@@ -85,7 +85,9 @@
           "photosPermission": "Cargo Rush attaches a photo of the delivered load as proof of delivery.",
           "cameraPermission": "Cargo Rush uses the camera for delivery and odometer photos and to scan eMart product barcodes."
         }
-      ]
+      ],
+      "expo-image",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

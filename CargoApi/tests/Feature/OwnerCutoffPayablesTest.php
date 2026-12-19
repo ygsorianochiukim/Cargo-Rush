@@ -53,8 +53,8 @@ beforeEach(function (): void {
         'share_bp' => 1200, 'owner_trucker_id' => $this->owner->getKey(),
     ]);
 
-    $this->haul = function (int $priceCents, Carbon $on, ?Vehicle $vehicle = null, int $driverAllowance = 0, int $helperAllowance = 0): Trip {
-        $this->travelTo($on->copy()->setTime(14, 0));
+    $this->haul = function (int $priceCents, Carbon $on, ?Vehicle $vehicle = null, int $driverAllowance = 0, int $helperAllowance = 0, int $utcHour = 14): Trip {
+        $this->travelTo($on->copy()->setTime($utcHour, 0));
 
         $trip = Trip::create([
             'customer_id' => $this->customer->getKey(),
@@ -142,6 +142,40 @@ beforeEach(function (): void {
 
     $this->cutoff = fn (array $statement, string $start): array => collect($statement['owners'][0]['cutoffs'])
         ->firstWhere('start', $start);
+});
+
+it('groups new and existing unpaid owner runs by stored delivery day at the cutoff', function (): void {
+    $date = Carbon::parse('2026-12-15', 'UTC');
+    $early = ($this->haul)(100_000, $date, utcHour: 20);
+    $late = ($this->haul)(591_600, $date->copy()->addDay(), driverAllowance: 50_000, utcHour: 7);
+    $entry = WalletEntry::where('trip_id', $late->id)->where('kind', 'earning')->sole();
+    expect($entry->occurred_on->toDateString())->toBe('2026-12-16');
+
+    $entry->update(['occurred_on' => '2026-12-15']);
+    $log = $late->deliveryLog;
+    $log->update(['delivered_at' => $date->copy()->setTime(21, 0)]);
+    app(TripCostPostingService::class)->sync($log);
+    $log->update(['delivered_at' => $date->copy()->addDay()->setTime(7, 0)]);
+    $migration = require database_path('migrations/2026_12_19_000700_align_unsettled_owner_earnings_with_delivery_dates.php');
+    $migration->up();
+    $costMigration = require database_path('migrations/2026_12_19_000800_align_unpaid_owner_trip_costs_with_billing_cutoff.php');
+    $costMigration->up();
+    $costMigration->up();
+
+    $statement = $this->actingAs($this->admin)
+        ->getJson('/api/v1/finance/payables/owners?from=2026-12-06&to=2026-12-25&trucker='.$this->owner->id)
+        ->assertOk()->json('data');
+    $first = ($this->cutoff)($statement, '2026-12-06');
+    $second = ($this->cutoff)($statement, '2026-12-16');
+    expect(array_column($first['runs'], 'trip_id'))->toBe([$early->id])
+        ->and($second['end'])->toBe('2026-12-25')
+        ->and(array_column($second['runs'], 'trip_id'))->toBe([$late->id])
+        ->and($second['runs'][0]['on'])->toBe('2026-12-16')
+        ->and($second['runs'][0]['share_cents'])->toBe(520_608)
+        ->and($first['allowance_cents'])->toBe(0)
+        ->and($second['allowance_cents'])->toBe(50_000)
+        ->and(app(OwnerBillingStatement::class)->data($statement['owners'][0], $second)['rows']->sole()['run_net_cents'])
+        ->toBe($second['net_cents']);
 });
 
 it('shows signed-in truck owners only their own cutoffs and lets them download a statement', function (): void {
