@@ -1,0 +1,1 @@
+function r(t){return t.category??t.kind}function s(t){let o=new Map;for(let e of t){let n=r(e);o.set(n,(o.get(n)??0)+e.amount_cents)}return[...o].map(([e,n])=>({name:e,cents:n})).sort((e,n)=>n.cents-e.cents)}export{r as a,s as b};

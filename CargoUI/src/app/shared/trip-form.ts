@@ -1,13 +1,16 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   computed,
   effect,
   inject,
+  linkedSignal,
   signal,
   untracked,
   viewChild,
 } from '@angular/core';
+import { CdkDrag, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -72,7 +75,20 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
 @Component({
   selector: 'app-trip-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, Modal, Field, HelperPicker, SearchPicker, Icon, LocationField, ReactiveFormsModule, TripCostsPanel, TripHistory, TripAnalyzerPanel],
+  imports: [CdkDrag, CdkDragHandle, CdkDropList, MoneyInput, Modal, Field, HelperPicker, SearchPicker, Icon, LocationField, ReactiveFormsModule, TripCostsPanel, TripHistory, TripAnalyzerPanel],
+  styles: `
+    .stop-row.cdk-drag-preview {
+      background: var(--color-cr-surface);
+      border-radius: 8px;
+      box-shadow: 0 4px 16px #163d6526;
+      outline: 1px solid var(--color-cr-blue);
+    }
+    .stop-row.cdk-drag-placeholder { opacity: .25; background: var(--color-cr-tint); }
+    @media (prefers-reduced-motion: no-preference) {
+      .cdk-drop-list-dragging .stop-row:not(.cdk-drag-placeholder),
+      .stop-row.cdk-drag-animating { transition: transform 150ms ease-out; }
+    }
+  `,
   template: `
     <app-modal
       [(open)]="open"
@@ -258,22 +274,33 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             <input
               #storeSearchInput
               type="search"
+              role="combobox"
+              autocomplete="off"
+              aria-autocomplete="list"
+              [attr.aria-expanded]="showStoreResults()"
+              [attr.aria-controls]="showStoreResults() ? storeListId : null"
+              [attr.aria-activedescendant]="showStoreResults() && activeStore() >= 0 ? storeListId + '-' + activeStore() : null"
               [class]="inputClass"
               placeholder="Search by store number or name"
               [value]="storeSearch()"
               [disabled]="storePickerDisabled()"
               (input)="storeSearch.set(storeSearchInput.value)"
+              (keydown.arrowdown)="stepStore($event, 1)"
+              (keydown.arrowup)="stepStore($event, -1)"
+              (keydown.escape)="clearStoreSearch($event)"
               (keydown.enter)="selectMatchingStore($event)"
             />
           </app-field>
 
           @if (storeSearch().trim() && availableStores().length && stops().length < 50) {
             @if (matchingStores().length) {
-              <ul aria-label="Matching delivery stores"
+              <ul #storeResults [id]="storeListId" role="listbox" aria-label="Matching delivery stores"
                 class="mt-2 max-h-44 divide-y divide-cr-line overflow-y-auto rounded-control border border-cr-line">
-                @for (store of matchingStores(); track store.id) {
-                  <li>
-                    <button type="button" class="w-full px-3 py-2 text-left text-[13px] hover:bg-cr-tint focus-visible:bg-cr-tint"
+                @for (store of matchingStores(); track store.id; let i = $index) {
+                  <li role="presentation">
+                    <button type="button" role="option" tabindex="-1" [id]="storeListId + '-' + i"
+                      [attr.aria-selected]="activeStore() === i"
+                      class="w-full px-3 py-2 text-left text-[13px] hover:bg-cr-tint aria-selected:bg-cr-tint aria-selected:text-cr-blue aria-selected:shadow-[inset_3px_0_var(--color-cr-blue)]"
                       [disabled]="saving()" (click)="addStop(store.id); storeSearchInput.focus()">
                       <span class="font-semibold">{{ storeLabel(store) }}</span>
                       @if (store.address && store.address !== storeLabel(store)) {
@@ -291,10 +318,21 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           }
 
           @if (stops().length) {
-            <ol class="mt-3 divide-y divide-cr-line border-t border-cr-line">
-              @for (stop of stops(); track $index; let index = $index; let last = $last) {
-                <li class="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
-                  <div class="min-w-0 break-words">
+            <ol cdkDropList [cdkDropListDisabled]="saving() || stops().length < 2"
+              (cdkDropListDropped)="reorderStops($event.previousIndex, $event.currentIndex)"
+              class="mt-3 divide-y divide-cr-line border-t border-cr-line">
+              @for (stop of stops(); track stop; let index = $index; let last = $last) {
+                <li cdkDrag cdkDragLockAxis="y" class="stop-row flex items-center gap-2 py-2 text-[13px]">
+                  <span cdkDragHandle aria-hidden="true" title="Drag to reorder"
+                    class="grid size-8 shrink-0 touch-none cursor-grab place-items-center rounded-control text-cr-ink-muted hover:bg-cr-tint hover:text-cr-blue active:cursor-grabbing"
+                    [class.invisible]="saving() || stops().length < 2">
+                    <svg width="16" height="20" viewBox="0 0 16 20" fill="currentColor">
+                      <circle cx="5" cy="4" r="1.6"/><circle cx="11" cy="4" r="1.6"/>
+                      <circle cx="5" cy="10" r="1.6"/><circle cx="11" cy="10" r="1.6"/>
+                      <circle cx="5" cy="16" r="1.6"/><circle cx="11" cy="16" r="1.6"/>
+                    </svg>
+                  </span>
+                  <div class="min-w-0 flex-1 break-words">
                     <div class="font-semibold">{{ index + 1 }}. {{ storeLabel(stop) }}</div>
                     @if (stop.address) {
                       <div class="text-cr-ink-muted">{{ stop.address }}</div>
@@ -1011,6 +1049,9 @@ export class TripForm {
     { initialValue: null },
   );
   protected readonly storeSearch = signal('');
+  private static nextStoreList = 0;
+  protected readonly storeListId = 'delivery-stores-' + TripForm.nextStoreList++;
+  private readonly storeResults = viewChild<ElementRef<HTMLUListElement>>('storeResults');
   protected readonly availableStores = computed(() => {
     const stores = this.storeDirectory();
     return Array.isArray(stores) ? stores : [];
@@ -1026,6 +1067,10 @@ export class TripForm {
   protected readonly storePickerDisabled = computed(() =>
     !this.deliveryStoresEnabled() || this.saving() || !this.availableStores().length || this.stops().length >= 50,
   );
+  protected readonly showStoreResults = computed(() =>
+    !!this.storeSearch().trim() && !this.storePickerDisabled() && this.matchingStores().length > 0,
+  );
+  protected readonly activeStore = linkedSignal({ source: this.matchingStores, computation: () => -1 });
   protected readonly storePickerMessage = computed(() => {
     const directory = this.storeDirectory();
     if (directory === null) return 'Loading stores…';
@@ -1853,11 +1898,29 @@ export class TripForm {
     }]);
   }
 
+  protected stepStore(event: Event, direction: -1 | 1): void {
+    if (!this.showStoreResults()) return;
+    event.preventDefault();
+    const last = this.matchingStores().length - 1;
+    const current = this.activeStore();
+    const next = current < 0 && direction < 0 ? last : Math.max(0, Math.min(last, current + direction));
+    this.activeStore.set(next);
+    this.storeResults()?.nativeElement.children[next]?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  protected clearStoreSearch(event: Event): void {
+    if (!this.storeSearch()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.storeSearch.set('');
+  }
+
   protected selectMatchingStore(event: Event): void {
     event.preventDefault();
-    if (this.storeSearch().trim() && this.matchingStores().length === 1) {
-      this.addStop(this.matchingStores()[0].id);
-    }
+    if (!this.showStoreResults()) return;
+    const matches = this.matchingStores();
+    const store = matches[matches.length === 1 ? 0 : this.activeStore()];
+    if (store) this.addStop(store.id);
   }
 
   protected removeStop(index: number): void {
@@ -1865,10 +1928,13 @@ export class TripForm {
   }
 
   protected moveStop(index: number, direction: -1 | 1): void {
+    this.reorderStops(index, index + direction);
+  }
+
+  protected reorderStops(index: number, next: number): void {
     const stops = [...this.stops()];
-    const next = index + direction;
-    if (next < 0 || next >= stops.length) return;
-    [stops[index], stops[next]] = [stops[next], stops[index]];
+    if (this.saving() || index === next || next < 0 || next >= stops.length) return;
+    moveItemInArray(stops, index, next);
     this.setStops(stops);
   }
 
