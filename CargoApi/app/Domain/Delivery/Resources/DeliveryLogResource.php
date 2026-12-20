@@ -32,6 +32,8 @@ class DeliveryLogResource extends ApiResource
             'end_odometer_km' => $this->trip?->end_odometer_km,
             'end_odometer_from_photo' => $this->trip?->end_odometer_photo_path !== null,
             'fuel_litres' => $this->fuel_litres,
+            'toll_cents' => $this->trip?->toll_cents,
+            'toll_receipt_no' => $this->trip?->toll_receipt_no,
             'fuel_cost_cents' => $this->fuel_cost_cents,
             'fuel_paid_by_owner' => (bool) $this->fuel_paid_by_owner,
             'payment_source_id' => $this->payment_source_id,

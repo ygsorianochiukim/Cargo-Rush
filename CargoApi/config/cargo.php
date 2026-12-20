@@ -476,6 +476,7 @@ return [
             'statutory_payable' => env('PAYROLL_ACCOUNT_STATUTORY', '2200'),
             'withholding_payable' => env('PAYROLL_ACCOUNT_WITHHOLDING', '2160'),
             'cash' => env('PAYROLL_ACCOUNT_CASH', '1020'),
+            'cash_on_hand' => env('PAYROLL_ACCOUNT_CASH_ON_HAND', '1010'),
         ],
     ],
 

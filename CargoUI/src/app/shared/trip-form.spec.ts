@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { CdkDropList } from '@angular/cdk/drag-drop';
 import { provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -771,6 +773,52 @@ describe('trip draft vehicle changes', () => {
     trip['addStop']('bugo');
     expect(trip['destination']().place).toBe('BUGO HIGHWAY');
     trip['moveStop'](1, -1);
+    expect(trip['destination']().place).toBe('South Road');
+  });
+
+  it('scrolls to the keyboard selection and adds the highlighted store without submitting', async () => {
+    const fixture = mount(undefined, {}, undefined, true);
+    await fixture.whenStable();
+    const page = fixture.nativeElement as HTMLElement;
+    const input = page.querySelector<HTMLInputElement>('[placeholder="Search by store number or name"]')!;
+    const search = () => {
+      input.value = 'store';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const key = (key: string) => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+    };
+    search();
+    const results = page.querySelectorAll<HTMLElement>('[aria-label="Matching delivery stores"] li');
+    const scroll = vi.fn();
+    results[1].scrollIntoView = scroll;
+    key('ArrowDown');
+    key('ArrowDown');
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(input.getAttribute('aria-activedescendant')).toBe(results[1].firstElementChild!.id);
+    key('ArrowUp');
+    expect(results[0].firstElementChild!.getAttribute('aria-selected')).toBe('true');
+    key('Enter');
+    expect(fixture.componentInstance['stops']().map(stop => stop.store_id)).toEqual(['north']);
+    search();
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+    key('Escape');
+    expect(input.value).toBe('');
+    expect(fixture.componentInstance['open']()).toBe(true);
+  });
+
+  it('moves a dragged stop across repeated stores and updates the final destination', async () => {
+    const fixture = mount(undefined, {}, undefined, true);
+    await fixture.whenStable();
+    const trip = fixture.componentInstance;
+    for (const id of ['south', 'north', 'bugo', 'north']) trip['addStop'](id);
+    fixture.detectChanges();
+    const list = fixture.debugElement.query(By.directive(CdkDropList));
+    expect(list.nativeElement.querySelectorAll('.cdk-drag-handle')).toHaveLength(4);
+    list.triggerEventHandler('cdkDropListDropped', { previousIndex: 0, currentIndex: 3 });
+    expect(trip['stops']().map(stop => stop.store_id)).toEqual(['north', 'bugo', 'north', 'south']);
     expect(trip['destination']().place).toBe('South Road');
   });
 

@@ -45,11 +45,12 @@ import { TableView } from '../../shared/table-view';
 
 import { allPages } from '../../services/shared/all-pages';
 import { CrewSalaryRecords } from './crew-salary-records';
+import { CrewTripHistory } from './crew-trip-history';
 
 @Component({
   selector: 'app-payroll',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, TableView, Card, DataTable, Field, FilterBar, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, NgTemplateOutlet, RouterLink],
+  imports: [MoneyInput, TableView, Card, DataTable, Field, FilterBar, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, CrewTripHistory, NgTemplateOutlet, RouterLink],
   templateUrl: './payroll.page.html',
 })
 export class PayrollPage {
@@ -78,7 +79,7 @@ export class PayrollPage {
   );
   protected readonly showSalaryRecords = computed(() => this.isCrew() && this.crewView() === 'salaries');
   protected readonly showRunHistory = computed(() => this.isCrew() && this.crewView() === 'history');
-  protected readonly filterRunsByCutoff = signal(this.linkedRunId === null);
+  protected readonly filterRunsByCutoff = signal(this.linkedRunId === null || this.linkedCutoff !== null);
   protected readonly officeDraftOpen = signal(false);
   protected readonly officeDraftError = signal('');
   protected readonly canSetUpOfficePayroll = computed(() => this.identity.has('payroll.manage'));
@@ -97,6 +98,20 @@ export class PayrollPage {
 
   protected readonly runs = signal<PayRun[] | null>(null);
   protected readonly run = signal<PayRun | null>(null);
+  protected readonly crewLoans = computed(() => (this.visibleRun()?.lines ?? []).flatMap(line =>
+    line.crew_loan ? [{ id: line.id, name: line.name, loan: line.crew_loan }] : []));
+  protected readonly pendingTerms = computed(() => this.crewLoans().some(row => row.loan.request_status === 'pending'));
+
+  protected async requestTerms(run: PayRun, line: string, name: string): Promise<void> {
+    if (this.busy() || !run.can_edit || !this.identity.has('payroll.manage')) return;
+    if (await this.confirm.ask({
+      title: 'Send to Loans?',
+      body: `Include unpaid Mart charges for ${name} through today or the pay date, whichever comes first. Payroll approval will wait for repayment terms.`,
+      confirmLabel: 'Send to Loans', icon: 'badge',
+    })) {
+      this.act(this.payroll.requestCrewTerms(run.id, line), 'Sent to Loans for repayment terms.');
+    }
+  }
   protected readonly error = signal<string | null>(null);
   protected readonly loadingRun = signal(false);
   protected readonly runError = signal<{ id: string; employeeId: string | null; message: string } | null>(null);
@@ -106,12 +121,13 @@ export class PayrollPage {
   protected readonly pdfError = signal<string | null>(null);
 
   protected readonly view = signal<View>('simple');
-  protected readonly showZeroBasicPay = signal(true);
+  protected readonly showZeroBasicPay = signal(!this.isCrew());
   protected readonly crewRunRole = signal('all');
 
   protected readonly opened = signal<ReadonlySet<string>>(new Set<string>());
 
   protected readonly payslip = signal<PayRunLine | null>(null);
+  protected readonly tripRecord = signal<PayRunLine | null>(null);
 
   protected readonly month = signal<string>('');
   protected readonly periods = signal<PayPeriodOption[]>([]);
@@ -163,7 +179,7 @@ export class PayrollPage {
     const period = this.period();
     if (!this.filterRunsByCutoff()) return runs;
     if (runs === null || period === null) return null;
-    return runs.filter((run) => run.period_start <= period.end && run.period_end >= period.start);
+    return runs.filter((run) => run.period_start === period.start && run.period_end === period.end);
   });
 
   protected readonly visibleRun = computed(() => {
@@ -402,6 +418,10 @@ export class PayrollPage {
 
     if (period !== undefined) {
       this.payDate.set(period.release);
+      if (this.isCrew() && this.crewView() === 'runs' && this.filterRunsByCutoff()
+        && this.runs() !== null && !this.loadingRun() && !this.runError()) {
+        this.openCutoffRun();
+      }
     }
   }
 
@@ -437,8 +457,9 @@ export class PayrollPage {
     this.filterRunsByCutoff.set(true);
     this.crewView.set('runs');
     const run = this.cutoffRun();
-    if (run && run.id !== this.run()?.id) this.choose(run.id);
-    else this.payslip.set(null);
+    this.payslip.set(null);
+    if (run?.id !== this.run()?.id) this.run.set(null);
+    if (run && !this.run()) this.choose(run.id);
   }
 
   protected openRunHistory(): void {
@@ -492,9 +513,7 @@ export class PayrollPage {
         this.error.set(null);
 
         const current = this.run();
-        const first = this.linkedCutoff !== null && scope === 'crew'
-          ? runs.find((run) => run.period_start === this.linkedCutoff)
-          : runs[0];
+        const first = this.filterRunsByCutoff() ? this.cutoffRun() : runs[0];
 
         if (this.linkedRunId !== null) {
           const id = this.linkedRunId;
@@ -690,7 +709,7 @@ export class PayrollPage {
   }
 
   private martUtangExplanation(run: PayRun, line: PayRunLine): string {
-    if (line.mart_transferred_cents) return `${fmt.pesos(line.mart_transferred_cents)} transferred to a loan on approval.`;
+    if (line.mart_transferred_cents) return `${fmt.pesos(line.mart_transferred_cents)} transferred to a loan.`;
     if (line.debt_limit_exceeded) return 'Review the loan and cash advance deductions before approval. They already exceed 50% of take-home pay before debt deductions.';
     if (line.mart_pending_transfer_cents) return `${fmt.pesos(line.mart_pending_transfer_cents)} will transfer to a loan on approval. Repayments start next cutoff.`;
     if (run.mart_conversion_enabled) return 'The combined loan, cash advance, and Mart Utang deduction is limited to 50% of take-home pay before these deductions.';
@@ -766,11 +785,15 @@ export class PayrollPage {
   }
 
   protected async approve(run: PayRun): Promise<void> {
+    const loans = this.crewLoans().filter(entry => !entry.loan.issued_at_setup);
+    const repayment = loans.reduce((sum, entry) => sum + entry.loan.total_cents, 0);
+    const interest = loans.reduce((sum, entry) => sum + entry.loan.interest_cents, 0);
     const go = await this.confirm.ask({
       title: `Approve ${run.reference}?`,
       body:
         `${run.staff_count} ${run.staff_count === 1 ? 'payslip' : 'payslips'}, ` +
         `${fmt.pesos(run.net_cents)} of take-home pay. ` +
+        (loans.length ? `Approval creates ${loans.length} crew loan(s) with ${fmt.pesos(repayment)} due including ${fmt.pesos(interest)} interest. ` : '') +
         'Approving locks the run so payslips can go out, and nothing on it can be changed afterwards.',
       confirmLabel: 'Approve run',
       icon: 'badge',
@@ -785,18 +808,16 @@ export class PayrollPage {
     const go = await this.confirm.ask({
       title: `Record ${run.reference} as paid?`,
       body:
-        'This writes the run into the accounts: ' +
-        `${fmt.pesos(run.gross_cents)} as a wages cost, ` +
-        `${fmt.pesos(run.deductions_cents)} as owed to the funds and the BIR, and ` +
-        `${fmt.pesos(run.net_cents)} out of the bank. ` +
-        'An entry in the accounts cannot be edited afterwards, only reversed.',
+        `This deducts ${fmt.pesos(run.net_cents)} from Cash on Hand. ` +
+        `Gross pay is ${fmt.pesos(run.gross_cents)} less ${fmt.pesos(run.deductions_cents)} in deductions. ` +
+        'The posted entry can only be reversed.',
       confirmLabel: 'Record as paid',
       icon: 'wallet',
     });
 
     if (!go) return;
 
-    this.act(this.payroll.pay(run.id), `${run.reference} paid and written into the accounts.`);
+    this.act(this.payroll.pay(run.id, 'cash_on_hand'), `${run.reference} paid. ${fmt.pesos(run.net_cents)} deducted from Cash on Hand.`);
   }
 
   protected async remove(run: PayRun): Promise<void> {
@@ -976,11 +997,17 @@ export class PayrollPage {
     this.savingPdf.set(true);
     this.pdfError.set(null);
 
-    this.payroll.pdf(run.id, slip?.id).subscribe({
+    const role = !slip && run.scope === 'crew' ? this.crewRunRole() : undefined;
+    if (role && !this.displayedLines().some(line => line.basic_cents > 0)) {
+      this.savingPdf.set(false);
+      this.pdfError.set('No employees with positive basic pay in this group.');
+      return;
+    }
+    this.payroll.pdf(run.id, slip?.id, role).subscribe({
       next: (blob) => {
         const name = slip
           ? `payslip-${run.reference}-${slip.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`
-          : `payroll-${run.reference}.pdf`;
+          : `payroll-${run.reference}${role ? '-' + role : ''}.pdf`;
 
         deliverFile(mode, blob, name);
         this.savingPdf.set(false);

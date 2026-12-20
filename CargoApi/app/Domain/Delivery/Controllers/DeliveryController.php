@@ -12,6 +12,7 @@ use App\Domain\Delivery\Resources\DeliveryFuelEntryResource;
 use App\Domain\Delivery\Resources\DeliveryLogResource;
 use App\Domain\Delivery\Services\DeliveryFuelService;
 use App\Domain\Delivery\Services\DeliveryService;
+use App\Domain\Delivery\Services\TripCostPostingService;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Controllers\ApiController;
@@ -72,6 +73,17 @@ class DeliveryController extends ApiController
         $this->assertTheirs($request, $delivery);
 
         return $this->item(new DeliveryLogResource($fuel->save($delivery, $request->entry(), $entry)));
+    }
+
+    public function toll(Request $request, DeliveryLog $delivery, TripCostPostingService $costs): JsonResponse
+    {
+        $this->assertTheirs($request, $delivery);
+        $data = $request->validate([
+            'toll_cents' => ['present', 'nullable', 'integer', 'min:0', 'max:100000000'],
+            'toll_receipt_no' => ['nullable', 'string', 'max:60'],
+        ]);
+
+        return $this->item(new DeliveryLogResource($costs->updateToll($delivery, $data)));
     }
 
     public function odometer(Request $request, DeliveryLog $delivery): JsonResponse

@@ -7,7 +7,7 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import { MoneyInput } from '../../shared/money-input';
 import { CrewCutoffDeduction, PayPeriodOption } from '../../models/hr/payroll.model';
 import { CrewPayReportService } from '../../services/hr/crew-pay-report.service';
-import { CashAdvanceEmployee, PayrollService } from '../../services/hr/payroll.service';
+import { CashAdvanceEmployee, PayrollLoanRequest, PayrollService } from '../../services/hr/payroll.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { cutoffRange } from '../../shared/billing-cutoff';
 import { Card } from '../../shared/card';
@@ -128,6 +128,46 @@ export class CrewDeductionsPage {
   protected readonly success = signal('');
   private readonly periodReload = signal(0);
   private readonly rowReload = signal(0);
+  protected readonly requests = toSignal(toObservable(this.rowReload).pipe(
+    switchMap(() => this.isCashAdvance ? of([]) : this.payroll.loanRequests().pipe(catchError(() => of(null)))),
+  ));
+  protected readonly terms = signal<Record<string, number>>({});
+
+  protected remaining(row: PayrollLoanRequest): number {
+    return row.installments.reduce((sum, installment) => sum + installment.remaining_cents, 0);
+  }
+
+  protected outstanding(row: CrewCutoffDeduction): number {
+    return Math.max(0, row.amount_cents - Number(row.committed_cents ?? 0) - (row.converted_cents ?? 0));
+  }
+
+  protected chooseTerm(id: string, term: number): void {
+    this.terms.update(values => ({ ...values, [id]: term }));
+  }
+
+  protected interest(principal: number, term: number): number {
+    return Math.round(principal * 3 * term / 100);
+  }
+
+  protected saveTerms(row: PayrollLoanRequest, term: number): void {
+    if (this.saving() || !this.canManage()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.payroll.requestCrewTerms(row.run_id, row.id, { term, principal_cents: row.principal_cents })
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.success.set(`Loan issued for ${row.name}. The original balances were transferred to the loan.`);
+          this.retryRecords();
+        },
+        error: response => {
+          this.saving.set(false);
+          this.error.set(response.error?.message ?? 'Could not save repayment terms.');
+          this.retryRecords();
+        },
+      });
+  }
   private readonly rosterReload = signal(0);
 
   protected readonly periods = toSignal(toObservable(computed(() => ({

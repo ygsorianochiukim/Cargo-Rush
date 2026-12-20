@@ -17,11 +17,12 @@ class PayrollDebtRecovery
     /** @param list<string> $employeeIds */
     public function due(PayRun $run, array $employeeIds): Collection
     {
-        $settled = fn ($query) => $query->whereHas('line.payRun', fn ($payroll) => $payroll
-            ->whereIn('status', [PayRun::APPROVED, PayRun::PAID]));
+        $settled = fn ($query) => $query->committed();
         $deductions = CrewCutoffDeduction::query()->whereIn('employee_id', $employeeIds)
+            ->when(! $run->isCrewRun(), fn ($query) => $query->whereNull('source_line_id'))
             ->whereDate('period_end', '<=', $run->period_end->toDateString())
             ->where(fn ($query) => $query->where(fn ($loan) => $loan->where('kind', 'loan')->whereNotNull('loan_term'))
+                ->orWhere(fn ($entry) => $entry->whereIn('kind', ['loan', 'other'])->where('apply_to_payroll', true))
                 ->orWhere(fn ($advance) => $advance->where('kind', 'cash_advance')->where(fn ($eligible) => $eligible
                     ->where('payroll_scope', PayrollScope::Office->value)->orWhere('apply_to_payroll', true))))
             ->withSum(['payrollComponents as collected_cents' => $settled], 'amount_cents')
@@ -33,29 +34,41 @@ class PayrollDebtRecovery
         }
 
         $legacySettled = $this->legacySettled($deductions, $run);
+        // Converted principal is owed on its replacement schedule only.
+        foreach ($deductions as $row) {
+            $row->collected_cents = (int) $row->collected_cents + $row->converted_cents;
+        }
 
         return $deductions->reject(fn (CrewCutoffDeduction $row): bool => isset($legacySettled[$row->id])
             || $row->amount_cents <= (int) $row->collected_cents)->groupBy('employee_id');
     }
 
-    public function apply(PayRunLine $line, Collection $due): void
+    /** @return array<string, int> Unpaid original principal eligible for conversion. */
+    public function apply(PayRunLine $line, Collection $due): array
     {
         $existing = $line->components->filter(fn (PayRunLineComponent $row): bool => $row->isScheduledDebt());
         $line->component_deductions_cents -= (int) $existing->sum('amount_cents');
         $room = $line->debtDeductionLimitCents(0);
         $pending = 0;
         $components = [];
+        $sources = [];
 
         foreach ($due as $row) {
             $outstanding = $row->amount_cents - (int) $row->collected_cents;
             $payment = min($outstanding, $room);
             $room -= $payment;
             $pending += $outstanding - $payment;
+            $interest = max(0, (int) $row->loan_interest_cents - (int) $row->collected_interest_cents);
+            // Interest is collected first. Never refinance interest or a converted installment.
+            $principal = $outstanding - max($payment, $interest);
+            if ($principal > 0 && ! $row->source_line_id && ! $row->mart_loan_transition_id && ! $row->converted_by_line_id
+                && $row->payroll_scope === PayrollScope::Crew->value) {
+                $sources[$row->id] = $principal;
+            }
             if ($payment === 0) {
                 continue;
             }
 
-            $interest = max(0, (int) $row->loan_interest_cents - (int) $row->collected_interest_cents);
             $components[] = [
                 'name' => $row->payrollLabel(),
                 'kind' => PayComponentKind::Deduction->value,
@@ -73,6 +86,8 @@ class PayrollDebtRecovery
         $line->component_deductions_cents += (int) $allocated->sum('amount_cents');
         $line->debt_carried_forward_cents = $pending;
         $line->setRelation('components', $line->components->diff($existing)->merge($allocated));
+
+        return $sources;
     }
 
     private function legacySettled(Collection $deductions, PayRun $run): array

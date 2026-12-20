@@ -28,6 +28,12 @@ export class DeliveryService {
       : this.api.patch<DeliveryLog>(`${path}/${entry.id ?? 'legacy'}`, payload);
   }
 
+  saveToll(id: string, cents: number | null, receipt: string | null): Observable<DeliveryLog> {
+    return this.api.patch<DeliveryLog>(`delivery-logs/${id}/toll`, {
+      toll_cents: cents, toll_receipt_no: receipt,
+    });
+  }
+
   recordOdometer(id: string, reading: number | null): Observable<DeliveryLog> {
     return this.api.patch<DeliveryLog>(`delivery-logs/${id}/odometer`, { end_odometer_km: reading });
   }

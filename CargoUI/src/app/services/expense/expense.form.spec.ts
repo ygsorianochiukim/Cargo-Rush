@@ -20,10 +20,19 @@ it('uses the three Cash Flow balances for Paid with without sending a wallet ID'
     { value: 'cash_on_hand', label: 'Cash on hand' },
     { value: 'savings', label: 'Savings' },
     { value: 'checking', label: 'Checking' },
+    { value: 'credit_card', label: 'Charge to credit card' },
   ]);
   const form = spec.toForm!({ status: 'pending', cash_flow_payment_source: 'savings', amount_cents: 5000000 } as Expense);
   expect(form[field.key]).toBe('savings');
   expect(spec.toPayload(form)).toMatchObject({ status: 'pending', cash_flow_payment_source: 'savings' });
   expect(spec.toPayload(form)).not.toHaveProperty('payment_source_id');
   expect(spec.toPayload({ ...form, [field.key]: '' })).toMatchObject({ cash_flow_payment_source: null });
+
+  const card = spec.toForm!({
+    status: 'active', is_credit_card_charge: true, cash_flow_payment_source: 'checking', amount_cents: 45_000,
+  } as Expense);
+  expect(card[field.key]).toBe('credit_card');
+  expect(spec.toPayload(card)).toMatchObject({ is_credit_card_charge: true });
+  expect(spec.toPayload(card)).not.toHaveProperty('cash_flow_payment_source');
+  expect(spec.toPayload(card)).not.toHaveProperty('status');
 });

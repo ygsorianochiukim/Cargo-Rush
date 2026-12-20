@@ -61,6 +61,15 @@ it('builds an office run and a crew run every seeded person appears on', functio
         ->and($lines['Jun Santos']['basic_cents'])->toBe(750_000)
         ->and($lines['Jun Santos']['trips'])->toBe(5)
         ->and($lines['Jun Santos']['sheet_days'])->toBe(5);
+
+    $history = fn (array $line) => $this->getJson('/api/v1/payroll/lines/'.$line['id'].'/trip-history');
+    $history($staff['Elena Bautista'])->assertNotFound();
+    foreach ($lines as $line) {
+        $history($line)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $line['id'])
+            ->assertJsonPath('data.0.reference', $crew['reference'])
+            ->assertJsonPath('data.0.trips', $line['trip_details']);
+    }
 });
 
 it('can be run twice without doubling the roster', function (): void {

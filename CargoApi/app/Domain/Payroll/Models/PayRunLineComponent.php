@@ -6,6 +6,7 @@ namespace App\Domain\Payroll\Models;
 
 use App\Domain\Shared\Enums\PayComponentKind;
 use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,6 +29,13 @@ class PayRunLineComponent extends Model
             'added_by_hand' => 'boolean',
             'loan_interest_cents' => 'integer',
         ];
+    }
+
+    public function scopeCommitted(Builder $query): Builder
+    {
+        return $query->whereHas('line', fn ($line) => $line->where(fn ($q) => $q
+            ->whereHas('payRun', fn ($run) => $run->whereIn('status', [PayRun::APPROVED, PayRun::PAID]))
+            ->orWhere('crew_loan->issued_at_setup', true)));
     }
 
     public function line(): BelongsTo

@@ -14,10 +14,13 @@ import { Modal } from '../../shared/modal';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CashFlowSourceField, Modal],
   template: `
-    <app-modal [open]="true" title="Settle expense" [subtitle]="expense().payee ?? expense().category_name ?? undefined"
+    <app-modal [open]="true" [title]="expense().is_credit_card_charge ? 'Pay credit card charge' : 'Settle expense'" [subtitle]="expense().payee ?? expense().category_name ?? undefined"
       icon="wallet" size="sm" [locked]="busy()" (closed)="closed.emit()">
       <p class="mb-4 text-lg font-semibold">{{ fmt.pesos(expense().amount_cents) }}</p>
       <app-cash-flow-source-field [(source)]="source" [disabled]="busy()" />
+      @if (expense().category_key === 'truck-rental') {
+        <p class="mt-3 text-xs text-cr-ink-muted">Downloads the SOA.</p>
+      }
       @if (error(); as message) {
         <p class="mt-3 text-sm text-cr-red" role="alert">{{ message }}</p>
       }
@@ -33,7 +36,7 @@ import { Modal } from '../../shared/modal';
 export class ExpenseSettleDialog {
   private readonly expenses = inject(ExpenseService);
   readonly expense = input.required<Expense>();
-  readonly settled = output<void>();
+  readonly settled = output<string | null>();
   readonly closed = output<void>();
 
   protected readonly fmt = fmt;
@@ -48,7 +51,7 @@ export class ExpenseSettleDialog {
     this.busy.set(true);
     this.error.set(null);
     this.expenses.settle(this.expense().id, source).pipe(finalize(() => this.busy.set(false))).subscribe({
-      next: () => this.settled.emit(),
+      next: paid => this.settled.emit(this.expense().category_key === 'truck-rental' ? paid.cash_flow_payment_id ?? null : null),
       error: (error: HttpErrorResponse) => this.error.set(error.error?.message ?? 'Could not settle this expense.'),
     });
   }

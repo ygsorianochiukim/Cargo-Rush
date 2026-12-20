@@ -191,6 +191,14 @@
 
     @if (visibleRun() !== null) {
     <div class="ml-auto flex items-center gap-2">
+      @if (isCrew() && !payslip()) {
+        <select aria-label="Payroll PDF group" class="h-10 rounded-control border border-cr-line bg-cr-surface px-2 text-sm"
+          [value]="crewRunRole()" (change)="crewRunRole.set($any($event.target).value)">
+          <option value="all">All crew</option>
+          <option value="driver">Drivers only</option>
+          <option value="helper">Helpers only</option>
+        </select>
+      }
       <button
         type="button"
         class="flex h-10 items-center gap-1.5 rounded-control px-4 text-[14px] font-semibold text-cr-blue ring-1 ring-cr-line transition-colors hover:bg-cr-tint"
@@ -205,7 +213,7 @@
         type="button"
         class="flex h-10 items-center gap-1.5 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
         [disabled]="savingPdf() || visibleRun() === null"
-        [title]="visibleRun() === null ? 'Pick a run first' : payslip() ? 'This payslip' : 'The whole run'"
+        [title]="payslip() ? 'This payslip' : isCrew() ? 'Selected crew group' : 'The whole run'"
         (click)="savePdf()"
       >
         <app-icon name="billing" [size]="16" />
@@ -273,6 +281,16 @@
   }
 </div>
 }
+
+<ng-template #tripCount let-person>
+  @if (isCrew() && person.employee_id) {
+    @let count = trips(person).length;
+    <button type="button" class="cr-no-print ml-2 font-semibold text-cr-blue hover:underline"
+      [attr.aria-label]="'Trip records for ' + person.name" (click)="tripRecord.set(person)">
+      {{ count }} {{ count === 1 ? 'trip' : 'trips' }}
+    </button>
+  }
+</ng-template>
 
 <ng-template #payrollCutoffPicker let-history="history">
       <nav aria-label="Payroll cutoff" [title]="cutoffHint()"
@@ -401,6 +419,9 @@
     } @else if (runError(); as failure) {
       <app-error-state [message]="failure.message" (retry)="choose(failure.id, failure.employeeId)" />
     } @else if (visibleRun(); as current) {
+      @if (tripRecord(); as person) {
+        <app-crew-trip-history [line]="person" (closed)="tripRecord.set(null)" />
+      }
       @if (payslip(); as slip) {
         <article class="cr-sheet rounded-card bg-cr-surface p-8 shadow-card ring-1 ring-cr-line/60">
           <div class="cr-no-print mb-4 flex flex-wrap items-center gap-2">
@@ -676,7 +697,7 @@
                   <button
                     type="button"
                     class="flex h-9 items-center gap-1.5 rounded-control bg-cr-blue px-3 text-[13px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
-                    [disabled]="busy()"
+                    [disabled]="busy() || pendingTerms()"
                     (click)="approve(current)"
                   >
                     <app-icon name="badge" [size]="16" />
@@ -710,6 +731,57 @@
               <p class="cr-no-print mt-3 text-[12px] text-cr-ink-muted">
                 Refresh Mart Utang after adding charges dated on or before this cutoff.
               </p>
+            }
+
+            @if (current.scope === 'crew' && (crewLoans().length || (current.can_edit && current.crew_loan_term))) {
+              <section class="mt-4 rounded-control border border-cr-line p-4 text-sm" aria-label="Crew loan schedule">
+                <h3 class="font-semibold">{{ current.can_edit ? 'Crew loans' : 'Crew loans issued' }} · {{ crewLoans().length }}</h3>
+                <p class="mt-1 text-xs text-cr-ink-muted">
+                  This schedule covers all crew on the run. Half of take-home pay before debt is protected.
+                  Repayments start next cutoff at 3% flat interest per cutoff.
+                  @if (current.can_edit) { Review before approval. Employees without earnings carry their balances forward. }
+                </p>
+                @if (crewLoans().length) {
+                  <div class="mt-3 overflow-x-auto">
+                    <table class="w-full text-right text-[13px] tabular-nums">
+                      <thead class="bg-cr-tint"><tr>
+                        <th class="p-2 text-left">Employee</th><th class="p-2">Principal</th>
+                        <th class="p-2">Interest</th><th class="p-2">Total due</th><th class="p-2">Payments by cutoff</th>
+                      </tr></thead>
+                      <tbody class="divide-y divide-cr-line">
+                        @for (entry of crewLoans(); track entry.id) {
+                          <tr>
+                            <th class="p-2 text-left font-medium">{{ entry.name }}
+                              @if (entry.loan.mart_cents) {
+                                <div class="text-xs text-cr-ink-muted">Includes {{ fmt.pesos(entry.loan.mart_cents) }} Mart</div>
+                              }
+                              @if (entry.loan.issued_at_setup) {
+                                <a routerLink="/payroll/loans" class="block text-xs font-semibold text-cr-success">Loan issued · Payslip locked</a>
+                              }
+                              @if (current.can_edit && !entry.loan.request_status) {
+                                <button type="button" class="block text-cr-blue font-semibold" [disabled]="busy()"
+                                  (click)="requestTerms(current, entry.id, entry.name)">Include Mart and send to Loans</button>
+                              }
+                            </th>
+                            <td class="p-2">{{ fmt.pesos(entry.loan.principal_cents) }}</td>
+                            @if (entry.loan.request_status === 'pending') {
+                              <td colspan="3" class="p-2"><a routerLink="/payroll/loans" class="text-cr-blue font-semibold">Set terms in Loans before approval →</a></td>
+                            } @else {
+                            <td class="p-2">{{ fmt.pesos(entry.loan.interest_cents) }}</td>
+                            <td class="p-2 font-semibold">{{ fmt.pesos(entry.loan.total_cents) }}</td>
+                            <td class="p-2">
+                              @for (payment of entry.loan.payments; track $index) {
+                                <span class="inline-block whitespace-nowrap">{{ $index + 1 }}. {{ fmt.pesos(payment.amount_cents) }}{{ $last ? '' : ' · ' }}</span>
+                              }
+                            </td>
+                            }
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                }
+              </section>
             }
 
             @if (!isCrew() && nextStep(); as next) {
@@ -807,9 +879,13 @@
               class="mt-4 grid grid-cols-2 gap-4 border-t border-cr-ink/10 pt-4 sm:grid-cols-4"
             >
               <div>
-                <p class="cr-meta">{{ isCrew() ? 'Crew on run' : 'People on run' }}</p>
+                <p class="cr-meta">{{ isCrew() ? 'Crew shown' : 'People on run' }}</p>
                 <p class="cr-num mt-1 text-[22px] leading-none font-semibold">
-                  {{ current.staff_count }}
+                  @if (isCrew()) {
+                    {{ displayedLines().length }} <span class="text-sm font-normal text-cr-ink-muted">of {{ current.staff_count }} on run</span>
+                  } @else {
+                    {{ current.staff_count }}
+                  }
                 </p>
               </div>
               <div>
@@ -926,6 +1002,7 @@
                             @if (line.employee_no) {
                               <span class="cr-num"> · {{ line.employee_no }}</span>
                             }
+                            <ng-container *ngTemplateOutlet="tripCount; context: { $implicit: line }" />
                           </p>
                           @if (!line.crew && line.zero_explanation && !isOpen(line.id)) {
                             <p class="mt-1 text-[12px] text-cr-ink-muted">No basic pay for this cutoff</p>
@@ -1316,6 +1393,7 @@
                               @if (line.employee_no) {
                                 <span class="cr-num"> · {{ line.employee_no }}</span>
                               }
+                              <ng-container *ngTemplateOutlet="tripCount; context: { $implicit: line }" />
                             </span>
                           </td>
                           <td class="cr-num py-2 text-right">{{ fmt.pesos(line.basic_cents) }}</td>

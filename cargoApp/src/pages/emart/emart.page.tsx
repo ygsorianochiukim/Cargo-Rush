@@ -50,6 +50,7 @@ interface Overview {
   checkout_enabled: boolean;
   authorization_text: string;
   mart_loan_term?: number | null;
+  crew_loan_term?: number | null;
   receipts: Receipt[];
 }
 
@@ -421,7 +422,9 @@ export function EmartPage() {
           <SkeletonRows count={1} />
         ) : null}
         <Text style={styles.note}>
-          {data?.mart_loan_term
+          {data?.crew_loan_term
+            ? `Crew payroll protects half of take-home pay before debt. With earnings, the remaining Mart balance joins other eligible principal in one loan at 3% flat interest per cutoff for up to ${data.crew_loan_term} cutoffs. Repayments start next cutoff.`
+            : data?.mart_loan_term
             ? 'If loans, cash advances, and Mart Utang exceed half of take-home pay before those deductions, the full Mart balance transfers to a loan. Repayments start next cutoff.'
             : 'Payroll can take up to half of each cutoff’s pay after other deductions. The rest carries forward.'}
         </Text>

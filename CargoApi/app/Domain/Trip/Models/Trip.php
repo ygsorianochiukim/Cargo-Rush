@@ -290,6 +290,12 @@ class Trip extends Model
 
     protected static function booted(): void
     {
+        static::updating(function (self $trip): void {
+            if ($trip->isDirty('toll_cents') && ! $trip->toll_cents) {
+                $trip->toll_receipt_no = null;
+            }
+        });
+
         static::creating(function (self $trip): void {
             if ($trip->reference === null) {
                 $trip->reference_seq = static::nextSeries();

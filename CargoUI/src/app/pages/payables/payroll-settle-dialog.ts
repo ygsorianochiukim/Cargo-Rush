@@ -132,6 +132,10 @@ export class PayrollSettleDialog {
     this.preview(this.today);
   }
 
+  ngOnInit(): void {
+    if (!this.remittance()) this.fundingSource.set('cash_on_hand');
+  }
+
   protected setDate(value: string): void {
     const year = this.on().slice(0, 4);
 

@@ -18,6 +18,8 @@ export interface DeliveryLog extends Timestamped {
   pod_ref: string | null;
   receiver_name: string | null;
   fuel_litres: number | null;
+  toll_cents?: number | null;
+  toll_receipt_no?: string | null;
   fuel_cost_cents: number | null;
   fuel_paid_by_owner?: boolean;
   payment_source_id: string | null;

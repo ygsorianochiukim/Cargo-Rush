@@ -65,6 +65,27 @@ it('takes a toll on a trip, and leaves it out when none is given', function (): 
     ($this->trip)()->assertCreated()->assertJsonPath('data.toll_cents', null);
 });
 
+it('updates a delivery toll and optional receipt without duplicating the expense', function (): void {
+    $id = ($this->trip)()->assertCreated()->json('data.id');
+    $log = DeliveryLog::where('trip_id', $id)->sole();
+    $url = "/api/v1/delivery-logs/{$log->id}/toll";
+    $this->patchJson($url, ['toll_cents' => 12550])->assertOk()
+        ->assertJsonPath('data.toll_cents', 12550)->assertJsonPath('data.toll_receipt_no', null);
+    $expense = Expense::where('trip_id', $id)->sole();
+    $this->patchJson($url, ['toll_cents' => 15000, 'toll_receipt_no' => '000123'])->assertOk()
+        ->assertJsonPath('data.toll_receipt_no', '000123');
+    expect($expense->refresh()->reference)->toBe('000123')
+        ->and(($this->tolls)()->pluck('amount_cents')->all())->toBe([15000])
+        ->and(($this->tollAccount)())->toBe(15000);
+    $this->getJson('/api/v1/delivery-logs')->assertOk()->assertJsonFragment(['toll_receipt_no' => '000123', 'toll_cents' => 15000]);
+    $this->patchJson($url, ['toll_cents' => -1])->assertJsonValidationErrors('toll_cents');
+    $this->patchJson($url, ['toll_cents' => 1, 'toll_receipt_no' => str_repeat('a', 61)])->assertJsonValidationErrors('toll_receipt_no');
+    $this->patchJson($url, ['toll_cents' => 15000, 'toll_receipt_no' => null])->assertOk();
+    expect($expense->refresh()->reference)->toBe($log->trip->reference);
+    $this->patchJson($url, ['toll_cents' => null])->assertOk()->assertJsonPath('data.toll_cents', null);
+    expect(($this->tolls)())->toHaveCount(0)->and(($this->tollAccount)())->toBe(0);
+});
+
 it('refuses a negative toll', function (): void {
     ($this->trip)(['toll_cents' => -1])->assertUnprocessable()->assertJsonValidationErrors('toll_cents');
 });

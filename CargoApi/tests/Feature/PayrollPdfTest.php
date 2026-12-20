@@ -6,7 +6,7 @@ use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Resources\PayRunResource;
 use App\Domain\Payroll\Services\PayrollService;
-use App\Domain\Printing\Printables\PayrollRegisterPrintable;
+use App\Domain\Printing\Printables\CrewPayrollPrintable;
 use App\Domain\Printing\Printables\PayslipPrintable;
 use App\Domain\Printing\Services\PrintableRegistry;
 use App\Domain\Printing\Services\PrintRenderer;
@@ -70,7 +70,7 @@ it('downloads one person\'s payslip', function (): void {
         ->and(substr((string) $response->getContent(), 0, 5))->toBe('%PDF-');
 });
 
-it('prints recorded trips for the selected crew member and the full crew register', function (): void {
+it('keeps trips on individual payslips and prints only selected employees and pay values in crew registers', function (): void {
     $crew = [];
     foreach (['driver' => 'Marco Villanueva', 'helper' => 'Pedro Santos'] as $role => $name) {
         $crew[$role] = $this->postJson('/api/v1/drivers', [
@@ -108,12 +108,36 @@ it('prints recorded trips for the selected crew member and the full crew registe
     expect($slipHtml)->toContain('Trip records this cutoff', 'Sep 3, 2026', 'CREW-TRIP-001', 'Davao City to Tagum City', 'NCR 4412', 'Helper', '₱650.00')
         ->not->toContain('Marco Villanueva');
 
-    $register = app(PayrollRegisterPrintable::class);
-    $registerHtml = html_entity_decode($renderer->document($register, $register->data($run))->getDomPDF()->outputHtml());
-    expect($registerHtml)->toContain('Trip records this cutoff', 'Marco Villanueva', 'Pedro Santos', '₱650.00')
-        ->and(substr_count($registerHtml, 'CREW-TRIP-001'))->toBe(2);
+    $register = app(CrewPayrollPrintable::class);
+    foreach (['all' => '₱1,650.00', 'driver' => '₱1,000.00', 'helper' => '₱650.00'] as $role => $total) {
+        $sheet = $register->data([...$run, 'selected_role' => $role]);
+        $html = html_entity_decode($renderer->document($register, $sheet)->getDomPDF()->outputHtml());
+        expect($html)->not->toContain('CREW-TRIP-001', 'Trip records this cutoff')
+            ->and(substr_count($html, 'Marco Villanueva'))->toBe($role === 'helper' ? 0 : 1)
+            ->and(substr_count($html, 'Pedro Santos'))->toBe($role === 'driver' ? 0 : 1)
+            ->and($sheet['pages'][0]['tables']['register']['foot'][0]['gross'])->toBe($total);
+        $this->get("/api/v1/payroll/{$run['id']}/document.pdf?role={$role}")->assertOk();
+    }
+    $this->getJson("/api/v1/payroll/{$run['id']}/document.pdf?role=invalid")->assertUnprocessable();
     $this->get("/api/v1/payroll/{$run['id']}/document.pdf?line={$line['id']}")->assertOk();
     $this->get("/api/v1/payroll/{$run['id']}/document.pdf")->assertOk();
+
+    // Keep the employee and their trip on the actual run, but omit both from the register.
+    $stored = app(PayrollService::class)->find($run['id']);
+    $stored->lines()->whereKey($line['id'])->update(['basic_cents' => 0]);
+    $this->mock(PrintRenderer::class)->shouldReceive('download')->once()
+        ->andReturnUsing(function ($printable, $data) {
+            $page = $data['pages'][0];
+            expect($page['values']['run.staff_count'])->toBe('1')
+                ->and($page['values']['run.gross'])->toBe('₱1,000.00')
+                ->and($page['tables']['register']['rows'])->toHaveCount(1)
+                ->and($page['tables'])->not->toHaveKey('trip_records')
+                ->and($page['tables']['register']['rows'][0]['employee'])->toBe('Marco Villanueva');
+
+            return response('register');
+        });
+    $this->get("/api/v1/payroll/{$run['id']}/document.pdf")->assertOk();
+    expect($stored->lines()->count())->toBe(2);
 });
 
 it('refuses a payslip for somebody not on the run', function (): void {

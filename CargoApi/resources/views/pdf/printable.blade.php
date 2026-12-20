@@ -35,6 +35,7 @@
         table.grid th { font-weight: normal; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7a8c; padding: 1.4mm 1.5mm 1.4mm 0; }
         table.grid td { border-bottom: 0.2mm solid #eef1f4; padding: 1.6mm 1.5mm 1.6mm 0; vertical-align: top; }
         table.grid.trip-records td { padding-top: 1mm; padding-bottom: 1mm; }
+        .crew-payroll-summary table.grid td { padding-top: 0.55mm; padding-bottom: 0.55mm; line-height: 1.1; }
         .trip-ticket table.grid th { padding-top: 1mm; padding-bottom: 1mm; }
         .trip-ticket table.grid td { padding-top: 0.85mm; padding-bottom: 0.85mm; }
         table.grid tr.foot td { border-bottom: 0; border-top: 0.3mm solid #dfe4ea; font-weight: bold; }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Tenancy\Models\Company;
@@ -27,7 +28,7 @@ class OwnerAccountsSeeder extends Seeder
                 $created = 0;
                 $updated = 0;
                 foreach ($owners as $owner) {
-                    $user = $accounts->backfill($owner);
+                    $user = $this->provision($accounts, $owner, $company);
                     if ($user?->wasRecentlyCreated) {
                         $created++;
                     } elseif ($user !== null) {
@@ -38,5 +39,10 @@ class OwnerAccountsSeeder extends Seeder
                 $this->command?->info("Created {$created} owner logins and added {$updated} usernames in {$company->code}.");
             });
         });
+    }
+
+    protected function provision(OwnerAccounts $accounts, Trucker $owner, Company $company): ?User
+    {
+        return $accounts->backfill($owner);
     }
 }

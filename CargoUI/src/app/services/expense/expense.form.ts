@@ -7,11 +7,14 @@ import { SupplierService } from '../supplier/supplier.service';
 import { TripService } from '../trip/trip.service';
 import { ExpenseService } from './expense.service';
 
-const balances: { value: CashFlowSource; label: string }[] = [
+const paymentOptions: { value: CashFlowSource | 'credit_card'; label: string }[] = [
   { value: 'cash_on_hand', label: 'Cash on hand' },
   { value: 'savings', label: 'Savings' },
   { value: 'checking', label: 'Checking' },
+  { value: 'credit_card', label: 'Charge to credit card' },
 ];
+
+const chargedToCard = (values: Record<string, unknown>) => values['cash_flow_payment_source'] === 'credit_card';
 
 export function expenseSpec(): RecordSpec<Expense> {
   const expenses = inject(ExpenseService);
@@ -58,8 +61,10 @@ export function expenseSpec(): RecordSpec<Expense> {
         key: 'cash_flow_payment_source',
         label: 'Paid with',
         kind: 'select',
-        options: () => balances,
-        hint: (values) => values['status'] === 'pending'
+        options: () => paymentOptions,
+        hint: (values) => chargedToCard(values)
+          ? 'Credit card charges are settled in Payables.'
+          : values['status'] === 'pending'
           ? 'The balance is deducted when the expense is paid.'
           : values['cash_flow_payment_source'] && values['status'] !== 'cancelled'
             ? 'Saving an active expense deducts it from this balance.'
@@ -72,6 +77,7 @@ export function expenseSpec(): RecordSpec<Expense> {
         required: true,
         blank: 'on_receipt',
         options: () => PAY_SCHEDULES,
+        showWhen: (values) => !chargedToCard(values),
       },
       {
         key: 'is_vatable',
@@ -98,6 +104,7 @@ export function expenseSpec(): RecordSpec<Expense> {
         label: 'Status',
         kind: 'select',
         options: statusOptions(['active', 'pending', 'cancelled']),
+        showWhen: (values) => !chargedToCard(values),
       },
       { key: 'note', label: 'Note', kind: 'textarea', wide: true },
     ],
@@ -113,7 +120,7 @@ export function expenseSpec(): RecordSpec<Expense> {
         category_id: record.category_id,
         amount: record.amount_cents / 100,
         date: record.date,
-        cash_flow_payment_source: record.cash_flow_payment_source ?? '',
+        cash_flow_payment_source: record.is_credit_card_charge ? 'credit_card' : record.cash_flow_payment_source ?? '',
         pay_schedule: record.pay_schedule,
         is_vatable: record.is_vatable,
         supplier_id: record.supplier_id ?? '',
@@ -130,14 +137,19 @@ export function expenseSpec(): RecordSpec<Expense> {
       amount_cents: Math.round(Number(values['amount'] ?? 0) * 100),
       currency: 'PHP',
       date: values['date'],
-      cash_flow_payment_source: values['cash_flow_payment_source'] || null,
-      pay_schedule: values['pay_schedule'] || 'on_receipt',
+      ...(chargedToCard(values)
+        ? { is_credit_card_charge: true }
+        : {
+            is_credit_card_charge: false,
+            cash_flow_payment_source: values['cash_flow_payment_source'] || null,
+            pay_schedule: values['pay_schedule'] || 'on_receipt',
+            status: values['status'] || 'active',
+          }),
       is_vatable: values['is_vatable'] === true,
       supplier_id: values['supplier_id'] || null,
       payee: values['payee'] || null,
       reference: values['reference'] || null,
       trip_id: values['trip_id'] || null,
-      status: values['status'] || 'active',
       note: values['note'] || null,
     }),
 

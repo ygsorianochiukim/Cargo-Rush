@@ -182,6 +182,27 @@ describe('who goes on which run', function (): void {
             ->and(collect($crewRows)->firstWhere('employee_id', $employee['id'])['basic_cents'])->toBe(50_000);
     });
 
+    it('uses recorded trip salaries for crew without contracts on new and rebuilt drafts', function (): void {
+        $driver = ($this->crew)('Unrated Driver', rateCents: null);
+        $helper = ($this->crew)('Unrated Helper', role: 'helper', rateCents: null);
+        Employee::whereKey([$driver['employee_id'], $helper['employee_id']])->update(['hired_on' => '2026-09-01']);
+        ($this->haul)('2026-09-02', $driver['id'], [$helper['id']]);
+        $trip = ($this->haul)('2026-09-03', $driver['id'], [$helper['id']]);
+        $trip->forceFill(['driver_salary_cents' => 120_000, 'helper_salary_cents' => 45_001])->save();
+        $run = ($this->open)('crew')->assertCreated()->json('data');
+        $rebuilt = $this->postJson("/api/v1/payroll/{$run['id']}/rebuild")->assertOk()->json('data');
+        foreach ([$run, $rebuilt] as $draft) {
+            $lines = collect($draft['lines'])->keyBy('employee_id');
+            expect($lines[$driver['employee_id']]['basic_cents'])->toBe(120_000)
+                ->and($lines[$helper['employee_id']]['basic_cents'])->toBe(45_001)
+                ->and($lines->sum('trips'))->toBe(2);
+        }
+        $rows = collect($this->getJson('/api/v1/payroll/crew-report/salaries?from=2026-09-01&to=2026-09-15')
+            ->assertOk()->json('data'))->keyBy('employee_id');
+        expect($rows[$driver['employee_id']]['trip_pay_cents'])->toBe(120_000)
+            ->and($rows[$helper['employee_id']]['trip_pay_cents'])->toBe(45_001);
+    });
+
     it('includes active company crew when they have no rate or no trips', function (): void {
         $unrated = ($this->crew)('No Rate', rateCents: null);
         $helper = ($this->crew)('Crew Helper', role: 'helper', rateCents: null);

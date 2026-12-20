@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   changePassword, CutoffSelection, getGps, getPushDevice, getTrips, GpsUnit, OwnerApiError, OwnerStatement, OwnerTrip,
   savePushDevice, TripView,
@@ -308,14 +308,34 @@ function PasswordSettings({ token, accessError }: { token: string; accessError: 
   );
 }
 
-export function PasswordField({ label, value, update, current }: {
+export function PasswordField({ label, value, update, current, onSubmit }: {
   label: string; value: string; update: (value: string) => void; current?: boolean;
+  onSubmit?: () => void;
 }) {
-  return <>
+  const [visible, setVisible] = useState(false);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    const listener = AppState.addEventListener('change', state => {
+      if (state !== 'active') setVisible(false);
+    });
+    return () => listener.remove();
+  }, [visible]);
+
+  const action = visible ? 'Hide' : 'Show';
+  return <View style={styles.field}>
     <Text style={styles.strong}>{label}</Text>
-    <TextInput accessibilityLabel={label} style={styles.input} value={value} onChangeText={update}
-      autoCapitalize="none" autoComplete={current ? 'current-password' : 'new-password'} secureTextEntry />
-  </>;
+    <View style={[styles.inputFrame, focused && styles.focused]}>
+      <TextInput accessibilityLabel={label} style={styles.input} value={value} onChangeText={update}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        autoCapitalize="none" autoCorrect={false} autoComplete={current ? 'current-password' : 'new-password'}
+        secureTextEntry={!visible} onSubmitEditing={onSubmit} />
+      <Pressable accessibilityRole="button" accessibilityLabel={`${action} ${label.toLowerCase()}`}
+        onPress={() => setVisible(shown => !shown)} style={styles.toggle}>
+        {({ pressed }) => <Text style={[styles.toggleLabel, visible && styles.revealed, pressed && styles.dim]}>{action}</Text>}
+      </Pressable>
+    </View>
+  </View>;
 }
 
 export const colors = { surface: '#ffffff', page: '#f1f5fa', text: '#16263c', muted: '#4f6076', blue: '#174d88', line: '#dbe4ef' };
@@ -331,7 +351,13 @@ export const styles = StyleSheet.create({
   muted: { color: colors.muted, fontSize: 14 },
   tag: { color: colors.blue, fontSize: 12, fontWeight: '600', backgroundColor: '#eaf2fc', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
   error: { color: '#842334', backgroundColor: '#fcebf0', borderRadius: 8, padding: 12 },
-  input: { minHeight: 46, paddingHorizontal: 10, borderWidth: 1, borderColor: '#a7b8cc', borderRadius: 8, color: colors.text, fontSize: 16 },
+  field: { gap: 7 },
+  inputFrame: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#b8c8dc', borderRadius: 12, backgroundColor: '#f8fafd' },
+  focused: { borderColor: colors.blue, backgroundColor: colors.surface },
+  input: { flex: 1, minHeight: 50, paddingHorizontal: 14, color: colors.text, fontSize: 16 },
+  toggle: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 9 },
+  toggleLabel: { minWidth: 60, textAlign: 'center', fontSize: 14, fontWeight: '600', color: colors.blue, backgroundColor: '#e5effb', borderRadius: 9, padding: 7 },
+  revealed: { backgroundColor: colors.blue, color: colors.surface },
   button: { minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, paddingHorizontal: 12, backgroundColor: colors.blue },
   secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
   buttonLabel: { color: colors.surface, fontWeight: '700', fontSize: 14 },

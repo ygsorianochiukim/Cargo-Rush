@@ -12,6 +12,7 @@ use App\Domain\Payroll\Models\PayRunLineComponent;
 use App\Domain\Payroll\Resources\PayRunResource;
 use App\Domain\Payroll\Services\PayrollService;
 use App\Domain\Payroll\Support\PayPeriod;
+use App\Domain\Printing\Printables\CrewPayrollPrintable;
 use App\Domain\Printing\Printables\PayrollRegisterPrintable;
 use App\Domain\Printing\Printables\PayslipPrintable;
 use App\Domain\Printing\Services\PrintRenderer;
@@ -49,9 +50,19 @@ class PayrollController extends ApiController
 
     public function pdf(Request $request, PayRun $run, PrintRenderer $renderer): Response
     {
-        $data = (new PayRunResource($this->payroll->find($run->getKey())))->resolve($request);
-
         $lineId = $request->query('line');
+        $run = $this->payroll->find($run->getKey());
+        $data = (new PayRunResource($run))->resolve($request);
+
+        if ($lineId === null && $run->isCrewRun()) {
+            $role = $request->validate(['role' => ['sometimes', 'string', Rule::in(['all', 'driver', 'helper'])]])['role'] ?? 'all';
+            $register = app(CrewPayrollPrintable::class);
+            $sheet = $register->data([...$data, 'selected_role' => $role]);
+            abort_if(empty($sheet['pages'][0]['tables']['register']['rows']), 422, 'No paid employees in this group.');
+
+            return $renderer->download($register, $sheet, "payroll-{$data['reference']}-{$role}.pdf");
+        }
+
         $line = $lineId === null ? null : collect($data['lines'])->firstWhere('id', $lineId);
 
         abort_if($lineId !== null && $line === null, 404, 'That person is not on this run.');
@@ -146,6 +157,73 @@ class PayrollController extends ApiController
         );
 
         return $this->item(new PayRunResource($rebuilt));
+    }
+
+    public function crewTripHistory(PayRunLine $line): JsonResponse
+    {
+        abort_unless($line->employee_id && $line->payRun?->isCrewRun(), 404);
+
+        // Only the trips linked to this employee's payslip belong to that run.
+        $slips = PayRunLine::query()->where('employee_id', $line->employee_id)
+            ->whereHas('payRun', fn ($run) => $run->ofScope(PayrollScope::Crew))
+            ->with([
+                'payRun',
+                'employee' => fn ($employees) => $employees->withTrashed()->select('id', 'driver_id'),
+                'tripLinks.trip' => fn ($trips) => $trips->withTrashed()->select(
+                    'id', 'reference', 'origin', 'destination', 'scheduled_at', 'driver_id', 'vehicle_id'),
+                'tripLinks.trip.vehicle:id,plate',
+                'tripLinks.trip.deliveryLog:id,trip_id,delivered_at',
+            ])->get()->sortByDesc('payRun.period_end')->values();
+
+        return $this->payload($slips->map(static function (PayRunLine $slip): array {
+            $run = $slip->payRun;
+            $recorded = $slip->tripLinks->pluck('salary_cents')->reject(fn ($value) => $value === null);
+
+            return [
+                'id' => $slip->id, 'reference' => $run->reference, 'period' => $run->periodLabel(),
+                'status' => $run->status, 'basic_cents' => $slip->basic_cents,
+                'pay_basis_label' => $slip->pay_basis?->label(),
+                'recorded_cents' => $recorded->isEmpty() ? null : $recorded->sum(),
+                'trips' => PayRunResource::tripDetails($slip),
+            ];
+        })->all())->header('Cache-Control', 'private, no-store');
+    }
+
+    public function loanRequests(): JsonResponse
+    {
+        $rows = PayRunLine::query()->whereHas('payRun', fn ($query) => $query->where('scope', 'crew'))
+            ->whereIn('crew_loan->request_status', ['pending', 'configured'])
+            ->with(['payRun', 'installments' => fn ($query) => $query->orderBy('installment_number')
+                ->withSum(['payrollComponents as committed_cents' => fn ($q) => $q->committed()], 'amount_cents')])
+            ->latest('updated_at')->get()
+            ->map(fn (PayRunLine $line) => [
+                'id' => $line->id, 'name' => $line->name, 'run_id' => $line->pay_run_id,
+                'reference' => $line->payRun->reference, 'period' => $line->payRun->periodLabel(),
+                'principal_cents' => $line->crew_loan['principal_cents'], 'mart_cents' => $line->crew_loan['mart_cents'],
+                'mart_through' => $line->crew_loan['mart_through'],
+                'status' => $line->installments->isNotEmpty() ? 'issued' : $line->crew_loan['request_status'],
+                'total_cents' => $line->crew_loan['total_cents'],
+                'installments' => $line->installments->map(fn ($row) => [
+                    'end' => $row->period_end, 'amount_cents' => $row->amount_cents,
+                    'remaining_cents' => max(0, $row->amount_cents - (int) $row->committed_cents),
+                ]),
+            ]);
+
+        return response()->json(['data' => $rows]);
+    }
+
+    public function loanRequest(Request $request, PayRun $run, string $line): JsonResponse
+    {
+        $data = $request->validate([
+            'term' => ['sometimes', 'integer', 'min:1'],
+            'principal_cents' => ['required_with:term', 'integer', 'min:1'],
+        ]);
+
+        return $this->item(new PayRunResource($this->payroll->requestCrewTerms(
+            $run, $line, isset($data['term']) ? (int) $data['term'] : null,
+            isset($data['principal_cents']) ? (int) $data['principal_cents'] : null,
+            $request->user(),
+        )));
     }
 
     public function refreshStoreDeductions(PayRun $run): JsonResponse

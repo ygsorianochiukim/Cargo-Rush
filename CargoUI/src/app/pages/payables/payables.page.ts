@@ -25,14 +25,16 @@ import { cutoffState } from '../owner-pay-report/owner-pay';
 import { OwnerCutoffDialog, OwnerCutoffSelection } from './owner-cutoff-dialog';
 import { ExpenseSettleDialog } from './expense-settle-dialog';
 import { PayrollSettleDialog } from './payroll-settle-dialog';
+import { PayablesHistory } from './payables-history';
 import { SubcontractorRatesDialog } from './subcontractor-rates-dialog';
 
 const PAYABLE_TABS = [
   { key: 'rented', label: 'Rented trucks' },
   { key: 'subcontracted', label: 'Subcontracted trucks' },
-  { key: 'expenses', label: 'Other expenses' },
-  { key: 'scheduled', label: 'Scheduled payables' },
+  { key: 'expenses', label: 'Expenses' },
+  { key: 'scheduled', label: 'Scheduled' },
   { key: 'payroll', label: 'Payroll' },
+  { key: 'history', label: 'History' },
 ] as const;
 
 @Component({
@@ -47,6 +49,7 @@ const PAYABLE_TABS = [
     OwnerCutoffDialog,
     ExpenseSettleDialog,
     PayrollSettleDialog,
+    PayablesHistory,
     SubcontractorRatesDialog,
     RouterLink,
     ScheduledExpenses,
@@ -238,14 +241,22 @@ export class PayablesPage {
     this.reload();
   }
 
-  protected expenseSettled(): void {
+  protected expenseSettled(payment: string | null): void {
     this.expenseFor.set(null);
     this.reload();
+    if (payment) this.downloadSettlement(payment);
   }
 
-  protected ownerSettled(): void {
+  protected ownerSettled(payment: string | null): void {
     this.ownerFor.set(null);
     this.reload();
+    if (payment && this.tab() === 'rented') this.downloadSettlement(payment);
+  }
+
+  private downloadSettlement(payment: string): void {
+    this.finance.downloadSettlement(payment).subscribe({
+      error: () => this.failure.set('Payment recorded. Download the SOA from History.'),
+    });
   }
 
   protected reload(): void {

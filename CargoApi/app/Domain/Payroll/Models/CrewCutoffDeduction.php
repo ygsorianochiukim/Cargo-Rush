@@ -22,6 +22,7 @@ class CrewCutoffDeduction extends Model
     protected $fillable = [
         'employee_id', 'period_start', 'period_end', 'kind', 'amount_cents', 'note', 'recorded_by', 'payroll_scope',
         'loan_term', 'installment_number', 'loan_rate_bp', 'loan_interest_cents', 'apply_to_payroll', 'mart_loan_transition_id',
+        'source_line_id',
     ];
 
     protected $hidden = ['company_id'];
@@ -42,7 +43,13 @@ class CrewCutoffDeduction extends Model
             return 'Cash advance';
         }
 
+        if ($this->loan_term === null) {
+            return $this->kind === 'other' ? 'Other deduction' : 'Loan';
+        }
         $name = $this->mart_loan_transition_id === null ? 'Loan' : 'Mart loan';
+        if ($this->source_line_id !== null) {
+            $name = 'Crew balance loan';
+        }
 
         return "{$name} installment {$this->installment_number} of {$this->loan_term}";
     }
@@ -50,6 +57,7 @@ class CrewCutoffDeduction extends Model
     protected function casts(): array
     {
         return [
+            'converted_cents' => 'integer',
             'amount_cents' => 'integer', 'loan_term' => 'integer', 'installment_number' => 'integer',
             'loan_rate_bp' => 'integer', 'loan_interest_cents' => 'integer', 'apply_to_payroll' => 'boolean',
         ];

@@ -12,13 +12,27 @@ In the back office, open **Vehicles → Owners → Add owner** or **Truckers →
 
 ## Existing owner accounts
 
-After migrating the API database, run this from `CargoApi` to fill in app logins for existing owners in active companies.
+For local development, run this from `CargoApi` after migrating the database. For production, use the separate live seeder below.
 
 ```sh
 php artisan db:seed --class=OwnerAccountsSeeder
 ```
 
 Active owners who need an account receive a generated username and the temporary password `Cargorush@2026`. They choose a new password on first sign-in. Active owners with a linked trucker account receive a username if needed and can sign in with their current password and either their username or email. The back office lists usernames under **Vehicles → Owners**. You can rerun the seeder after importing more owners.
+
+### Live owner accounts
+
+After deploying and migrating the production API, run this manually as the deployment user. It covers active owners across **all active companies**. Deployments do not run it automatically.
+
+```sh
+cd /var/www/cargo-rush/production/current/CargoApi &&
+OWNER_CREDENTIALS_FILE="$HOME/owner-logins-$(date +%Y%m%d-%H%M%S).jsonl" \
+  php8.5 artisan db:seed --class=LiveOwnerAccountsSeeder --force
+```
+
+The seeder creates a new private file in your home directory and refuses to overwrite an existing file. Each line contains the company code, owner ID, name, username and a unique temporary password for one newly created login. Linked trucker accounts keep their passwords and receive missing usernames only. A rerun with no new accounts produces an empty file.
+
+Keep the file private. Verify each recipient and deliver only their own credentials through a secure channel. Owners must change their passwords at first sign-in. Delete the file after handoff. If a run fails, retain the partial file and rerun with a fresh filename. Check the usernames under **Vehicles → Owners** before distributing credentials from a partial run.
 
 ## Phone reminders
 

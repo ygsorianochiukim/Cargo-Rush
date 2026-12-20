@@ -1,0 +1,1 @@
+import{F as t,L as g,k as n,w as o}from"./chunk-6KEOYXHP.js";function m(a){return o(()=>a({page:1,per_page:100}).pipe(g(({data:e,meta:r})=>{let p=Number(r?.page??1),u=Number(r?.per_page??100),b=Number(r?.total??e.length);return e.length&&p*u<b?a({page:p+1,per_page:100}):n},1),t((e,r)=>{for(let p of r.data)e.push(p);return e},[])))}export{m as a};

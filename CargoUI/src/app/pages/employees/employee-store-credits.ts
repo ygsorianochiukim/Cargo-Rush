@@ -59,7 +59,10 @@ import { TableView } from '../../shared/table-view';
 
       @if ((state()?.balance_cents ?? 0) > 0) {
         <p class="mt-2 text-[12px] text-cr-ink-muted">
-          @if (state()?.mart_loan_term) {
+          @if (state()?.crew_loan_term; as term) {
+            Crew payroll protects half of take-home pay before debt. With earnings, the unpaid Mart balance joins
+            other eligible principal in one loan for up to {{ term }} cutoffs at 3% flat interest per cutoff.
+          } @else if (state()?.mart_loan_term) {
             If loans, cash advances, and Mart Utang together exceed 50% of take-home pay before those deductions,
             payroll approval transfers the full Mart balance to a loan starting next cutoff.
           } @else {
@@ -182,11 +185,18 @@ import { TableView } from '../../shared/table-view';
                       @if (row.note) { <span class="block text-xs text-cr-ink-muted">{{ row.note }}</span> }
                     </td>
                     <td class="py-2 pr-3">
-                      <span class="capitalize">{{ row.payroll_status ?? 'recorded' }}</span>
+                      @if (row.converted_cents && (row.collected_cents ?? 0) + row.converted_cents >= row.amount_cents) {
+                        <span class="font-semibold text-cr-success">Settled via loan</span>
+                      } @else {
+                        <span class="capitalize">{{ row.payroll_status ?? 'recorded' }}</span>
+                      }
                       @if (row.payroll_reference) { <span class="block text-xs text-cr-ink-muted">{{ row.payroll_reference }}</span> }
                     </td>
                     <td class="py-2 text-right whitespace-nowrap">
                       {{ fmt.pesos(row.amount_cents) }}
+                      @if (row.converted_cents) {
+                        <span class="block text-xs text-cr-ink-muted">{{ fmt.pesos(row.converted_cents) }} converted to a crew loan</span>
+                      }
                       @if (row.collected_cents && row.collected_cents < row.amount_cents) {
                         <span class="block text-xs text-cr-ink-muted">{{ fmt.pesos(row.collected_cents) }} deducted so far</span>
                       }
@@ -204,6 +214,9 @@ import { TableView } from '../../shared/table-view';
             @for (row of state()?.mart_loan_transitions ?? []; track row.id) {
               <article class="rounded-control border border-cr-line p-3 text-sm">
                 <p class="font-semibold">{{ fmt.pesos(row.principal_cents) }} transferred from Mart Utang to loan</p>
+                @if (row.combined_principal_cents) {
+                  <p>Combined crew loan principal {{ fmt.pesos(row.combined_principal_cents) }} · flat interest</p>
+                }
                 <p class="text-cr-ink-muted">{{ row.source_reference }} · cutoff {{ fmt.date(row.cutoff_end) }} · approved {{ fmt.dateTime(row.created_at) }}{{ row.recorded_by ? ' by ' + row.recorded_by : '' }}</p>
                 <dl class="mt-2 grid gap-2 sm:grid-cols-2">
                   <div><dt class="text-cr-ink-muted">Loan terms</dt><dd>{{ row.loan_term }} cutoffs at {{ row.loan_rate_bp / 100 }}% per cutoff</dd></div>
