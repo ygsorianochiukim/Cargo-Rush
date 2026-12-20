@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class ExpenseService extends CrudService
 {
@@ -38,7 +39,7 @@ class ExpenseService extends CrudService
     {
         return DB::transaction(function () use ($data, $userId): Expense {
             /** @var Expense $expense */
-            $expense = $this->expenses->create($data);
+            $expense = $this->expenses->create($this->withCreditCardTerms($data));
 
             if ($expense->recorded_by === null && $userId !== null) {
                 $expense->forceFill(['recorded_by' => $userId])->save();
@@ -56,12 +57,37 @@ class ExpenseService extends CrudService
             $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
             $previousAmount = $expense->amount_cents;
             $previousSource = $expense->cash_flow_payment_source;
-            $expense = $this->expenses->update($expense, $data);
+            $expense = $this->expenses->update($expense, $this->withCreditCardTerms($data, $expense));
             $this->syncCashFlowPayment($expense, $actorId,
                 $expense->amount_cents !== $previousAmount || $expense->cash_flow_payment_source !== $previousSource);
 
             return $this->attachToLedger($expense);
         }, 3);
+    }
+
+    private function withCreditCardTerms(ExpenseData $data, ?Expense $expense = null): ExpenseData
+    {
+        if (! ($data->is_credit_card_charge ?? $expense?->is_credit_card_charge)) {
+            return $data;
+        }
+
+        $attributes = $data->persistable();
+        if (! $expense?->is_credit_card_charge) {
+            $attributes['status'] = ($data->status === StatusValue::Cancelled ? StatusValue::Cancelled : StatusValue::Pending)->value;
+            $attributes['cash_flow_payment_source'] = null;
+            $attributes['payment_source_id'] = null;
+        } else {
+            if ($expense->status !== StatusValue::Active && $data->status === StatusValue::Active) {
+                throw ValidationException::withMessages(['status' => 'Settle this credit card charge in Payables.']);
+            }
+
+            unset($attributes['cash_flow_payment_source'], $attributes['payment_source_id']);
+            if (($data->status ?? $expense->status) !== StatusValue::Active) {
+                $attributes['cash_flow_payment_source'] = null;
+            }
+        }
+
+        return ExpenseData::fromArray($attributes);
     }
 
     public function settle(Expense $expense, string $source, int $actorId): Expense

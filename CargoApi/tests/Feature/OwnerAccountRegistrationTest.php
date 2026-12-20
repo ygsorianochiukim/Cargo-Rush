@@ -7,6 +7,7 @@ use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Services\OwnerAccounts;
+use Database\Seeders\LiveOwnerAccountsSeeder;
 use Database\Seeders\OwnerAccountsSeeder;
 use Illuminate\Support\Facades\Hash;
 
@@ -125,4 +126,43 @@ it('backfills active owners across companies and preserves their account details
     ])->assertCreated()->json('meta.token');
     $this->withToken($token)->getJson('/api/v1/owners/me/statement')->assertOk()
         ->assertJsonPath('data.username', 'areyes')->assertJsonPath('data.email', 'ana.owner@example.com');
+});
+
+it('exports unique first-login passwords only for new live owners and preserves accounts on rerun', function (): void {
+    $first = Trucker::factory()->approved()->create(['name' => 'Ana Reyes']);
+    $second = Trucker::factory()->approved()->create(['name' => 'Anna Reyes']);
+    $existing = User::factory()->create(['role' => Role::Trucker]);
+    $hash = $existing->password;
+    Trucker::factory()->approved()->create(['user_id' => $existing->id]);
+    $inactive = Trucker::factory()->create(['status' => StatusValue::Inactive]);
+    $path = sys_get_temp_dir().DIRECTORY_SEPARATOR.'owners-'.bin2hex(random_bytes(12));
+    $previous = getenv('OWNER_CREDENTIALS_FILE');
+    try {
+        putenv("OWNER_CREDENTIALS_FILE=$path");
+        $this->seed(LiveOwnerAccountsSeeder::class);
+        $rows = collect(file($path))->map(fn ($line) => json_decode($line, true, flags: JSON_THROW_ON_ERROR))->keyBy('owner_id');
+        expect($rows)->toHaveCount(2)
+            ->and($rows->pluck('temporary_password')->unique())->toHaveCount(2)
+            ->and($existing->refresh()->password)->toBe($hash)
+            ->and($existing->username)->not->toBeNull()
+            ->and($inactive->refresh()->user_id)->toBeNull();
+        putenv("OWNER_CREDENTIALS_FILE=$path.next");
+        $this->seed(LiveOwnerAccountsSeeder::class);
+        expect(file_get_contents($path.'.next'))->toBe('');
+        foreach ([$first, $second] as $owner) {
+            $row = $rows[$owner->id];
+            expect($owner->refresh()->user->username)->toBe($row['username'])
+                ->and($row['temporary_password'])->not->toBe(OwnerAccounts::DEFAULT_PASSWORD);
+            $this->postJson('/api/v1/owners/login', [
+                'login' => $row['username'], 'password' => $row['temporary_password'], 'device_name' => 'Live seeder test',
+            ])->assertConflict()->assertJsonPath('code', 'password_change_required');
+        }
+    } finally {
+        putenv($previous === false ? 'OWNER_CREDENTIALS_FILE' : "OWNER_CREDENTIALS_FILE=$previous");
+        foreach ([$path, $path.'.next'] as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+    }
 });

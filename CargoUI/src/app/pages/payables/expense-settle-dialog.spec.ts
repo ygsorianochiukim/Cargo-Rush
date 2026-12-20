@@ -5,6 +5,24 @@ import { expect, it, vi } from 'vitest';
 import { ExpenseService } from '../../services/expense/expense.service';
 import { ExpenseSettleDialog } from './expense-settle-dialog';
 
+it('passes the saved rental payment reference to the document download', () => {
+  const settle = vi.fn(() => of({ id: 'rent', cash_flow_payment_id: 'payment-1' }));
+  TestBed.configureTestingModule({ providers: [{ provide: ExpenseService, useValue: { settle } }] });
+  const fixture = TestBed.createComponent(ExpenseSettleDialog);
+  fixture.componentRef.setInput('expense', {
+    id: 'rent', category_key: 'truck-rental', amount_cents: 5000000, cash_flow_payment_source: 'cash_on_hand',
+  });
+  const saved = vi.fn();
+  fixture.componentInstance.settled.subscribe(saved);
+  fixture.detectChanges();
+  const page = fixture.nativeElement as HTMLElement;
+  expect(page.textContent).toContain('Downloads the SOA.');
+  expect(page.textContent).not.toContain('receipt');
+  expect(saved).not.toHaveBeenCalled();
+  Array.from(page.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Settle expense')!.click();
+  expect(saved).toHaveBeenCalledExactlyOnceWith('payment-1');
+});
+
 it('preselects the balance saved on the pending expense', () => {
   const settle = vi.fn(() => of({}));
   TestBed.configureTestingModule({ providers: [{ provide: ExpenseService, useValue: { settle } }] });

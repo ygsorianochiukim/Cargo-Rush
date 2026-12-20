@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, forkJoin, map, of, startWith, switchMap } from 'rxjs';
 
 import { MoneyInput } from '../../shared/money-input';
-import { CrewCutoffDeduction, CrewCutoffSalary, CrewCutoffTrip, CrewDeductionKind, CrewTripMember, PayPeriodOption, PayRun } from '../../models/hr/payroll.model';
+import { CrewCutoffDeduction, CrewCutoffSalary, CrewCutoffTrip, CrewDeductionKind, PayPeriodOption, PayRun } from '../../models/hr/payroll.model';
 import { CrewPayReportService } from '../../services/hr/crew-pay-report.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { PayrollService } from '../../services/hr/payroll.service';
@@ -16,8 +16,12 @@ import { Icon } from '../../shared/icon';
 import { Modal } from '../../shared/modal';
 import { EmptyState, ErrorState, SkeletonRows } from '../../shared/states';
 import { TableView } from '../../shared/table-view';
+import { printFile } from '../../shared/save-file';
+
+type Seat = 'driver' | 'helper';
 
 type CrewTripDetail = {
+  seat: Seat;
   trip: CrewCutoffTrip;
   salary: number | null;
   pay: number | null;
@@ -28,6 +32,7 @@ interface CrewCutoffTotal {
   id: string;
   name: string;
   role: string;
+  seats: Seat[];
   trips: CrewTripDetail[];
   salary: number | null;
   pay: number | null;
@@ -57,52 +62,32 @@ function martNote(person: CrewCutoffSalary): string | undefined {
 }
 
 function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], deductions: CrewCutoffDeduction[], run: PayRun | null): CrewCutoffTotal[] {
-  const payroll = new Map(salaries.map((person) => [person.driver_id, new Map(person.trips.map((trip) => [trip.id, trip]))]));
-  const people = new Map<string, CrewCutoffTotal>(salaries.map((person) => [
-    person.driver_id, {
-      id: person.driver_id, name: person.name, role: person.role_label, trips: [],
-      salary: null, pay: person.trip_pay_cents === null ? null : 0, employeeId: person.employee_id,
-      employeeNo: person.employee_no,
+  const tripIndex = new Map(trips.map(trip => [trip.id, trip]));
+  const byEmployee = new Map<string, CrewCutoffTotal>();
+  for (const person of salaries) {
+    if (!person.active_employee) continue;
+    const seats = new Set(person.crew_roles);
+    const details = person.trips.map(row => {
+      seats.add(row.seat);
+      return {
+        seat: row.seat, salary: row.salary_cents, pay: row.pay_cents, withheldReason: row.withheld_reason,
+        trip: { ...row, driver: tripIndex.get(row.id)?.driver ?? null, helpers: tripIndex.get(row.id)?.helpers ?? [] },
+      };
+    }).reverse();
+    byEmployee.set(person.employee_id, {
+      id: person.driver_id, name: person.name, role: seats.size > 1 ? 'Driver / Helper' : person.role_label,
+      seats: [...seats], trips: details, salary: person.recorded_cents, pay: person.trip_pay_cents,
+      employeeId: person.employee_id, employeeNo: person.employee_no,
       deductions: [], deducted: person.mart?.deduction_cents ?? 0,
       hasPayroll: false, scheduledDebt: person.scheduled_debt_due_cents ?? 0,
       storeDeduction: person.mart?.deduction_cents ?? 0, mart: person.mart, martNote: martNote(person),
-    },
-  ]));
-  const addTrip = (crew: CrewTripMember, trip: CrewCutoffTrip, seat: 'Driver' | 'Helper') => {
-    const reportTrip = payroll.get(crew.id)?.get(trip.id);
-    const person = people.get(crew.id) ?? {
-      id: crew.id, name: crew.name, role: seat, trips: [],
-      salary: null, pay: null, employeeId: null, deductions: [], deducted: 0, storeDeduction: 0,
-      hasPayroll: false, scheduledDebt: 0,
-    };
-    if (person.role !== seat) person.role = 'Driver / Helper';
-    person.trips.push({
-      trip, salary: crew.salary_cents, pay: reportTrip?.pay_cents ?? null,
-      withheldReason: reportTrip?.withheld_reason ?? null,
     });
-    if (crew.salary_cents !== null) person.salary = (person.salary ?? 0) + crew.salary_cents;
-    if (reportTrip?.pay_cents != null) person.pay = (person.pay ?? 0) + reportTrip.pay_cents;
-    people.set(crew.id, person);
-  };
-
-  for (const trip of trips) {
-    if (trip.driver) addTrip(trip.driver, trip, 'Driver');
-    for (const helper of trip.helpers) addTrip(helper, trip, 'Helper');
   }
-
-  const byEmployee = new Map([...people.values()].map((person) => [person.employeeId, person]));
   for (const deduction of deductions) {
-    const employee = deduction.employee;
-    const id = employee?.driver_id ?? deduction.employee_id;
-    const person = byEmployee.get(deduction.employee_id) ?? people.get(id) ?? {
-      id, name: employee ? `${employee.first_name} ${employee.last_name}`.trim() : 'Archived crew member',
-      role: 'Archived', trips: [], salary: null, pay: null, employeeId: deduction.employee_id,
-      deductions: [], deducted: 0, storeDeduction: 0, hasPayroll: false, scheduledDebt: 0,
-    };
-    byEmployee.set(deduction.employee_id, person);
+    const person = byEmployee.get(deduction.employee_id);
+    if (!person) continue;
     person.deductions.push(deduction);
     person.deducted += deduction.amount_cents;
-    people.set(person.id, person);
   }
 
   for (const line of run?.lines ?? []) {
@@ -120,7 +105,7 @@ function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], de
       person.deductions = line.components.filter((component) => component.scheduled_debt).map((component): CrewCutoffDeduction => ({
           id: component.id,
           employee_id: line.employee_id,
-          kind: component.name === 'Cash advance' ? 'cash_advance' : 'loan',
+          kind: component.name === 'Cash advance' ? 'cash_advance' : component.name === 'Other deduction' ? 'other' : 'loan',
           note: recorded.get(component.cutoff_deduction_id ?? '')?.note ?? component.name,
           amount_cents: component.amount_cents,
       }));
@@ -128,7 +113,8 @@ function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], de
     person.deducted = person.deductions.reduce((total, row) => total + row.amount_cents, person.storeDeduction);
   }
 
-  return [...people.values()].sort((first, second) => first.name.localeCompare(second.name));
+  // The salary report already orders by the employee's full surname, then first name.
+  return [...byEmployee.values()];
 }
 
 @Component({
@@ -137,7 +123,16 @@ function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], de
   imports: [MoneyInput, Card, EmptyState, ErrorState, FormsModule, Icon, Modal, RouterLink, SkeletonRows, TableView],
   templateUrl: './crew-trips.page.html',
   styles: `
+    .crew-register { display: none; }
     @media print {
+      .crew-register { display: block; font-size: 9pt; color: #15273c; }
+      .crew-register table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+      .crew-register tr { break-inside: avoid; }
+      .crew-register th, .crew-register td { padding: 6px 4px; text-align: right; border-bottom: 1px solid #ced6df; }
+      .crew-register tr > :first-child { text-align: left; }
+      .crew-register td { white-space: nowrap; }
+      .crew-register thead { display: table-header-group; }
+      .crew-register tfoot { display: table-row-group; font-weight: bold; }
       .crew-payslip {
         max-width: none !important;
         padding: 0 !important;
@@ -153,6 +148,16 @@ function summarizeCrew(trips: CrewCutoffTrip[], salaries: CrewCutoffSalary[], de
   `,
 })
 export class CrewTripsPage {
+  private readonly router = inject(Router);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  protected readonly printing = signal(false);
+  protected readonly printRole = signal<Seat | 'all'>('driver');
+  protected readonly preparing = signal(false);
+  protected readonly printError = signal('');
+  protected readonly draftPeriod = signal<PayPeriodOption | null>(null);
+  protected readonly payDate = signal('');
+  protected readonly creating = signal(false);
+  protected readonly draftError = signal('');
   private readonly payroll = inject(PayrollService);
   private readonly reports = inject(CrewPayReportService);
   private readonly identity = inject(IdentityService);
@@ -207,7 +212,6 @@ export class CrewTripsPage {
       deductions: this.reports.deductions(period.start, period.end),
       run: this.payroll.list({ scope: 'crew', from: period.start, to: period.end }).pipe(
         map((page) => page.data.find(({ period_start, period_end }) => period_start === period.start && period_end === period.end) ?? null),
-        catchError(() => of(null)),
       ),
     }).pipe(
       map(({ trips, salaries, deductions, run }) => ({
@@ -219,6 +223,96 @@ export class CrewTripsPage {
       startWith({ rows: null, run: null, failed: false }),
     ),
   )), { initialValue: { rows: null, run: null, failed: false } });
+
+  protected readonly showZero = signal(false);
+  protected readonly seat = signal<Seat>('driver');
+  protected readonly groups = computed(() => {
+    const people = this.tripsState().rows ?? [];
+    const rowsFor = (seat: Seat) => people.filter(person => person.seats.includes(seat)).map(person => {
+      const trips = person.trips.filter(detail => detail.seat === seat);
+      const salary = trips.reduce((sum, detail) => sum + (detail.salary ?? 0), 0);
+      const pay = person.pay === null ? null : trips.reduce((sum, detail) => sum + (detail.pay ?? 0), 0);
+      return { ...person, id: seat + '-' + person.id, role: seat === 'driver' ? 'Driver' : 'Helper',
+        trips, salary, pay, summary: person };
+    }).filter(row => this.showZero() || row.salary !== 0);
+    return [
+      { seat: 'driver' as const, label: 'Drivers', rows: rowsFor('driver') },
+      { seat: 'helper' as const, label: 'Helpers', rows: rowsFor('helper') },
+    ];
+  });
+  protected readonly group = computed(() => this.groups().find(group => group.seat === this.seat())!);
+
+  protected readonly register = computed(() => {
+    const [drivers, helpers] = this.groups().map(group =>
+      new Map(group.rows.map(row => [row.employeeId, row.salary])));
+    const rows = (this.tripsState().rows ?? []).filter(person => (person.salary ?? 0) > 0).map(person => {
+      const driver = drivers.get(person.employeeId) ?? 0;
+      const helper = helpers.get(person.employeeId) ?? 0;
+      return { person, amounts: [driver, helper, driver + helper] };
+    });
+    const headings = ['Driver salary', 'Helper salary', 'Recorded total'];
+    const totals = headings.map((_, i) => rows.reduce((sum, row) => sum + (row.amounts[i] ?? 0), 0));
+    return { rows, headings, totals };
+  });
+
+  protected printPayroll(): void {
+    const run = this.tripsState().run;
+    if (this.preparing()) return;
+    this.printError.set('');
+    if (run) {
+      this.preparing.set(true);
+      this.payroll.pdf(run.id, undefined, this.printRole()).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: blob => {
+          this.preparing.set(false);
+          printFile(blob);
+        },
+        error: error => {
+          this.preparing.set(false);
+          this.printError.set(error.status === 422 ? 'No employees with positive basic pay in this group.' : 'Could not prepare payroll. Try again.');
+        },
+      });
+      return;
+    }
+    if (!this.register().rows.length) return;
+    this.printing.set(true);
+    try {
+      this.changeDetector.detectChanges();
+      window.print();
+    } finally {
+      this.printing.set(false);
+    }
+  }
+
+  protected prepareRun(period: PayPeriodOption): void {
+    if (!this.canManage() || this.tripsState().run || !this.tripsState().rows) return;
+    this.payDate.set(period.release);
+    this.draftError.set('');
+    this.draftPeriod.set(period);
+  }
+
+  protected createRun(): void {
+    const period = this.draftPeriod();
+    if (!period || period !== this.period() || !this.payDate() || this.creating() || !this.canManage() || this.tripsState().run) return;
+    this.creating.set(true);
+    this.draftError.set('');
+    this.payroll.create({
+      scope: 'crew', period_start: period.start, period_end: period.end, pay_date: this.payDate(),
+    }).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next: run => {
+        this.creating.set(false);
+        this.draftPeriod.set(null);
+        this.retryTrips();
+        void this.router.navigate(['/payroll/crew/history'], {
+          queryParams: { view: 'runs', cutoff: period.start, month: this.month(), run: run.id },
+        });
+      },
+      error: response => {
+        this.creating.set(false);
+        this.draftError.set(response.error?.errors?.period_start?.[0] ?? response.error?.errors?.pay_date?.[0]
+          ?? response.error?.message ?? 'Could not create the payroll draft. Refresh the cutoff and try again.');
+      },
+    });
+  }
 
   protected chooseMonth(month: string, edge: 'first' | 'last' | null = null): void {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;

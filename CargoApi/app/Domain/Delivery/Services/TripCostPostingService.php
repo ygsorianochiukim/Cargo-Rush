@@ -26,6 +26,38 @@ class TripCostPostingService
         }
     }
 
+    public function updateToll(DeliveryLog $delivery, array $data): DeliveryLog
+    {
+        return DB::transaction(function () use ($delivery, $data): DeliveryLog {
+            $trip = $delivery->trip()->lockForUpdate()->firstOrFail();
+            $log = $trip->deliveryLog()->lockForUpdate()->findOrFail($delivery->id);
+            abort_unless($trip->status === StatusValue::Delivered && $log->status === StatusValue::Delivered, 422, 'Update the toll after delivery.');
+
+            $amount = (int) $data['toll_cents'];
+            $trip->toll_cents = $amount ?: null;
+            if (array_key_exists('toll_receipt_no', $data)) {
+                $trip->toll_receipt_no = $amount ? $data['toll_receipt_no'] : null;
+            }
+            $trip->save();
+
+            $expense = $log->posted_toll_expense_id
+                ? Expense::where('trip_id', $trip->id)->lockForUpdate()->find($log->posted_toll_expense_id)
+                : null;
+            if (! $amount || ! $this->postable($log, $trip)) {
+                $expense?->delete();
+                $log->posted_toll_expense_id = null;
+            } elseif ($expense) {
+                $expense->update(['amount_cents' => $amount, 'reference' => $trip->toll_receipt_no ?? $trip->reference]);
+            } else {
+                $truck = $this->finance->truckForVehicle($trip->vehicle_id, $trip->vehicle?->plate);
+                $log->posted_toll_expense_id = $this->chargeToll($trip, $truck->getKey(), $log->delivered_at, $amount)->getKey();
+            }
+            $log->saveQuietly();
+
+            return $log->setRelation('trip', $trip);
+        });
+    }
+
     public function syncCrewSalaries(Trip $trip): void
     {
         DB::transaction(function () use ($trip): void {
@@ -154,7 +186,7 @@ class TripCostPostingService
             'date' => $on->toDateString(),
             'amount_cents' => $toll,
             'currency' => 'PHP',
-            'reference' => $trip->reference,
+            'reference' => $trip->toll_receipt_no ?? $trip->reference,
             'note' => sprintf('Toll for trip %s', $trip->reference),
             'status' => StatusValue::Active->value,
         ]);

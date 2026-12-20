@@ -5,6 +5,7 @@ import { ApiService } from '../shared/api.service';
 import { CashFlowSource } from '../../models/finance/cash-flow-source.model';
 import {
   CrewCutoffDeduction,
+  CrewTripRecord,
   CutoffRequestStatus,
   EmployeePayComponent,
   EmployeePayComponentPayload,
@@ -24,6 +25,20 @@ import {
   StoreCreditState,
 } from '../../models/hr/payroll.model';
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
+
+export interface PayrollLoanRequest {
+  status: 'pending' | 'configured' | 'issued';
+  total_cents: number;
+  installments: { end: string; amount_cents: number; remaining_cents: number }[];
+  id: string;
+  run_id: string;
+  name: string;
+  reference: string;
+  period: string;
+  principal_cents: number;
+  mart_cents: number;
+  mart_through: string;
+}
 
 export interface PayrollQuery extends ListQuery {
   scope?: PayrollScope;
@@ -92,6 +107,18 @@ export class PayrollService {
     return this.api.post<PayRun>(`payroll/${id}/rebuild`, {});
   }
 
+  crewTripHistory(lineId: string): Observable<CrewTripRecord[]> {
+    return this.api.get<CrewTripRecord[]>(`payroll/lines/${lineId}/trip-history`);
+  }
+
+  loanRequests() {
+    return this.api.get<PayrollLoanRequest[]>('payroll/loans/requests');
+  }
+
+  requestCrewTerms(id: string, line: string, details?: { term: number; principal_cents: number }) {
+    return this.api.post<PayRun>(`payroll/${id}/lines/${line}/loan-request`, details ?? {});
+  }
+
   refreshStoreDeductions(id: string): Observable<PayRun> {
     return this.api.post<PayRun>(`payroll/${id}/refresh-store-deductions`, {});
   }
@@ -120,8 +147,8 @@ export class PayrollService {
     return this.api.post<PayRun>(`payroll/${id}/pay`, source ? { funding_source: source } : {});
   }
 
-  pdf(id: string, lineId?: string): Observable<Blob> {
-    const query = lineId ? `?line=${encodeURIComponent(lineId)}` : '';
+  pdf(id: string, lineId?: string, role?: string): Observable<Blob> {
+    const query = lineId ? `?line=${encodeURIComponent(lineId)}` : role ? `?role=${encodeURIComponent(role)}` : '';
 
     return this.api.blob(`payroll/${id}/document.pdf${query}`);
   }
@@ -247,6 +274,7 @@ export class StoreCreditService {
         rows: envelope.data,
         balance_cents: Number(envelope.meta?.['balance_cents'] ?? 0),
         mart_loan_term: envelope.meta?.['mart_loan_term'] as StoreCreditState['mart_loan_term'],
+        crew_loan_term: envelope.meta?.['crew_loan_term'] as StoreCreditState['crew_loan_term'],
         debt_transactions: envelope.meta?.['debt_transactions'] as StoreCreditState['debt_transactions'],
         mart_loan_transitions: envelope.meta?.['mart_loan_transitions'] as StoreCreditState['mart_loan_transitions'],
       })),

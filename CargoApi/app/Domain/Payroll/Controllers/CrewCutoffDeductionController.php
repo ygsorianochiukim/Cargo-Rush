@@ -82,7 +82,7 @@ class CrewCutoffDeductionController extends ApiController
         $deduction = match (true) {
             $data['kind'] === 'cash_advance' => $payroll->recordCashAdvance($employee, $period, $data),
             isset($term['loan_term']) => $payroll->scheduleCrewLoan($employee, $period, $data, (int) $term['loan_term'], isset($term['expected_rate_bp']) ? (int) $term['expected_rate_bp'] : null),
-            default => CrewCutoffDeduction::create($data),
+            default => $payroll->recordCrewDeduction($employee, $period, $data),
         };
 
         return $this->payload($deduction->toArray())->setStatusCode(201);
@@ -91,6 +91,7 @@ class CrewCutoffDeductionController extends ApiController
     private function deductions(PayPeriod $period, ?PayrollScope $scope = null, ?string $kind = null): JsonResponse
     {
         $deductions = CrewCutoffDeduction::query()
+            ->withSum(['payrollComponents as committed_cents' => fn ($query) => $query->committed()], 'amount_cents')
             ->with('employee:id,driver_id,first_name,last_name,position')
             ->when($scope !== null, fn ($query) => $query->where('payroll_scope', $scope->value))
             ->when($kind !== null, fn ($query) => $query->where('kind', $kind))

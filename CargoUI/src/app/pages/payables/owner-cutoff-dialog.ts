@@ -391,7 +391,7 @@ export class OwnerCutoffDialog {
 
   readonly line = input.required<OwnerCutoffSelection>();
 
-  readonly settled = output<void>();
+  readonly settled = output<string | null>();
   readonly closed = output<void>();
 
   protected readonly inputClass =
@@ -445,7 +445,7 @@ export class OwnerCutoffDialog {
             this.failure.set(
               'That cutoff is no longer on the statement. The list has been refreshed.',
             );
-            this.settled.emit();
+            this.settled.emit(null);
 
             return;
           }
@@ -478,9 +478,9 @@ export class OwnerCutoffDialog {
         ...(c.net_cents > 0 && source ? { funding_source: source } : {}),
       })
       .subscribe({
-        next: () => {
+        next: entry => {
           this.busy.set(false);
-          this.settled.emit();
+          this.settled.emit(entry.kind === 'payout' ? entry.id : null);
         },
         error: (error: HttpErrorResponse) => {
           this.busy.set(false);

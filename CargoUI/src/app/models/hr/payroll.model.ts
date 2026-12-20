@@ -106,6 +106,17 @@ export interface CrewPayReport {
   totals: { trips: number; withheld_trips: number; days: number; expected_cents: number; trip_salary_cents: number };
 }
 
+export interface CrewTripRecord {
+  pay_basis_label: string | null;
+  recorded_cents: number | null;
+  id: string;
+  reference: string;
+  period: string;
+  status: string;
+  basic_cents: number;
+  trips: PayslipTrip[];
+}
+
 export interface PayslipTrip {
   id: string;
   reference: string;
@@ -118,6 +129,8 @@ export interface PayslipTrip {
 }
 
 export interface CrewCutoffSalary {
+  active_employee?: boolean;
+  crew_roles?: ('driver' | 'helper')[];
   employee_id: string;
   driver_id: string;
   employee_no: string | null;
@@ -201,6 +214,13 @@ export interface PayRunLine {
   other_deductions_cents: number;
   store_deduction_cents: number;
   debt_carried_forward_cents?: number;
+  crew_loan?: {
+    request_status?: 'pending' | 'configured';
+    issued_at_setup?: boolean;
+    mart_through?: string;
+    principal_cents: number; mart_cents: number; interest_cents: number; total_cents: number;
+    term: number; rate_bp: number; payments: { amount_cents: number; interest_cents: number }[];
+  } | null;
   mart_pending_transfer_cents?: number;
   mart_transferred_cents?: number;
   debt_limit_exceeded?: boolean;
@@ -248,6 +268,7 @@ export interface StoreCreditEmployee {
 }
 
 export interface StoreCreditState {
+  crew_loan_term?: number | null;
   rows: StoreCredit[];
   balance_cents: number;
   mart_loan_term?: number | null;
@@ -265,9 +286,11 @@ export interface PayrollDebtTransaction {
   payroll_status: string | null;
   payroll_reference: string | null;
   collected_cents?: number;
+  converted_cents?: number;
 }
 
 export interface MartLoanTransition {
+  combined_principal_cents?: number | null;
   id: string;
   created_at: string;
   recorded_by: string | null;
@@ -347,6 +370,7 @@ export interface PayRun extends Timestamped {
   can_approve: boolean;
   can_pay: boolean;
   mart_conversion_enabled?: boolean;
+  crew_loan_term?: number | null;
 
   notes: string | null;
 
@@ -387,6 +411,7 @@ export interface CrewCutoffTrip {
 export type CrewDeductionKind = 'loan' | 'cash_advance' | 'other';
 
 export interface PayrollDeductionSettings {
+  crew_loan_term?: number | null;
   loan_max_cutoffs: number;
   loan_max_amount_cents: number;
   loan_rates: { term: number; rate_bp: number }[];
@@ -396,6 +421,8 @@ export interface PayrollDeductionSettings {
 }
 
 export interface CrewCutoffDeduction {
+  committed_cents?: number | null;
+  converted_cents?: number;
   id: string;
   employee_id: string;
   kind: CrewDeductionKind;

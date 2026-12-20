@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 use App\Domain\Billing\Models\Payment;
 use App\Domain\Customer\Models\Customer;
+use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Finance\Models\Expense;
 use App\Domain\Finance\Models\ExpenseCategory;
+use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Finance\Models\Truck;
+use App\Domain\Finance\Services\RentalSettlementPdf;
+use App\Domain\Fuel\Models\FuelRecord;
 use App\Domain\Identity\Models\User;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
+use App\Domain\Trip\Models\Trip;
 use App\Domain\Vehicle\Models\MaintenanceJob;
 use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\NavigationSeeder;
@@ -55,6 +60,72 @@ beforeEach(function (): void {
             'allocations' => [['invoice_id' => $invoice, 'amount_cents' => $amount]],
             ...$options,
         ]);
+});
+
+it('prints only the SOA for a valid settled rental', function (): void {
+    $this->company->forceFill(['code' => 'cargorush-trucking-services', 'logo_path' => null, 'tin' => '123-456-789'])->save();
+    $category = ExpenseCategory::create(['name' => 'Truck rent', 'key' => 'truck-rental']);
+    $vehicle = Vehicle::create(['plate' => 'ABC 123', 'model' => 'Hino', 'registration_no' => 'ABC 123', 'capacity_kg' => 4000]);
+    $truck = Truck::create(['label' => 'Rental truck', 'vehicle_id' => $vehicle->id]);
+    $trip = Trip::create([
+        'customer_id' => $this->supplier->id, 'vehicle_id' => $vehicle->id, 'origin' => 'Iponan',
+        'destination' => 'Iligan', 'cargo' => 'Rice', 'weight_kg' => 1000, 'status' => 'delivered',
+        'scheduled_at' => now(), 'price_cents' => 500000, 'currency' => 'PHP',
+    ]);
+    DeliveryLog::create(['trip_id' => $trip->id, 'delivered_at' => now(), 'fuel_cost_cents' => 427616]);
+    LedgerEntry::create(['truck_id' => $truck->id, 'date' => now()->toDateString(), 'fuel_cents' => 1478014]);
+    FuelRecord::create([
+        'vehicle_id' => $vehicle->id, 'litres' => 126.55, 'amount_cents' => 1050398,
+        'logged_at' => now(), 'status' => 'active', 'odometer_km' => 12000, 'receipt_no' => 'RENT-001',
+    ])->forceFill(['posted_truck_id' => $truck->id, 'posted_on' => now()->toDateString(), 'posted_cents' => 1050398])->save();
+    $fees = ExpenseCategory::create(['name' => 'Parking', 'key' => 'test-parking']);
+    Expense::create([
+        'category_id' => $fees->id, 'vehicle_id' => $vehicle->id, 'date' => now()->toDateString(),
+        'currency' => 'PHP', 'amount_cents' => 12500, 'status' => 'active',
+    ]);
+    $expense = Expense::create([
+        'truck_id' => $truck->id, 'vehicle_id' => $vehicle->id,
+        'category_id' => $category->id, 'date' => now()->toDateString(), 'payee' => 'Test Owner',
+        'currency' => 'PHP', 'amount_cents' => 5_000_000, 'status' => 'pending', 'reference' => 'RENT ABC 123',
+    ]);
+    $this->actingAs($this->admin);
+    $url = fn ($id) => "/api/v1/finance/payables/settlements/{$id}/documents.pdf";
+    $this->get($url($expense->id))->assertNotFound();
+    $payment = $this->postJson("/api/v1/expenses/{$expense->id}/settle", ['funding_source' => 'cash_on_hand'])
+        ->assertOk()->json('data.cash_flow_payment_id');
+    $data = app(RentalSettlementPdf::class)->data($payment);
+    expect(view('pdf.rental-settlement', $data)->render())->toContain('Statement of Account',
+        'Test Owner', 'PHP 50,000.00', 'RENT ABC 123', 'Cash on Hand', 'Trip reference', 'Operating expenses',
+        'TRIP BILLING', 'Plate no.', 'No. of drops', 'Zone', 'Remarks', 'Total expenses excluding rent',
+        'Driver salary', 'Helper salary', 'Fuel consumed (L)', 'Fuel cost', 'Allowance',
+        'Trip subtotal', 'PHP 4,276.16', 'Fuel Monitoring', 'PHP 10,503.98', 'PHP 14,905.14',
+        'Parking', 'PHP 125.00', 'Amount in words', 'Rental period', 'Due date', 'Approved by')
+        ->not->toContain('Store description', 'Acknowledgement Receipt', 'Received by', 'Pending clearance', 'data:image/png;base64,', 'TIN 123-456-789', $this->company->name);
+    expect($data['tripCosts'])->toBe(['Trip fuel' => 427616])
+        ->and($data['costs'])->toBe(['Fuel Monitoring' => 1050398, 'Parking' => 12500]);
+    $pdf = $this->get($url($payment))->assertOk()->assertHeader('content-type', 'application/pdf')->getContent();
+    expect(preg_match_all('~/Type\s*/Page\b~', $pdf))->toBe(1);
+    $month = now('Asia/Manila')->format('Y-m');
+    $this->getJson('/api/v1/finance/payables/history?month='.$month)->assertJsonFragment(['document_id' => $payment]);
+    $this->patchJson("/api/v1/expenses/{$expense->id}", ['status' => 'cancelled'])->assertOk();
+    $this->get($url($payment))->assertNotFound();
+});
+
+it('lists monthly supplier history once per payment with reversals and older unlinked payments', function (): void {
+    $this->travelTo(Carbon::parse('2026-12-20 04:00:00'));
+    $bill = ($this->bill)()->assertCreated()->json('data');
+    $payment = ($this->payOut)($bill['id'], 300_000, ['funding_source' => 'checking'])->assertCreated()->json('data.id');
+    ($this->payOut)($bill['id'], 100_000, ['reference' => 'TT-older'])->assertCreated();
+    $url = '/api/v1/finance/payables/history?month=';
+    $this->getJson($url.'2026-13')->assertUnprocessable();
+    $this->getJson($url.'2026-11')->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson($url.'2026-12')->assertOk()->assertJsonCount(2, 'data')
+        ->assertJsonFragment(['reference' => 'TT-older', 'source' => 'Not recorded'])
+        ->assertJsonFragment(['reference' => 'TT-90218', 'source' => 'Checking']);
+    $this->deleteJson("/api/v1/payments/{$payment}")->assertNoContent();
+    $rows = $this->getJson($url.'2026-12')->assertOk()->assertJsonCount(3, 'data')->json('data');
+    expect(collect($rows)->sum('amount_cents'))->toBe(100_000)
+        ->and(collect($rows)->firstWhere('status', 'Reversal')['amount_cents'])->toBe(-300_000);
 });
 
 it('deducts a supplier payment from only the selected balance and reverses it on deletion', function (string $source, string $column): void {

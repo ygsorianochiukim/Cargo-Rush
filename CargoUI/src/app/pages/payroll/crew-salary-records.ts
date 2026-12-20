@@ -26,7 +26,7 @@ export class CrewSalaryRecords {
 
   protected readonly opened = signal<string | null>(null);
   protected readonly role = signal('all');
-  protected readonly showZeroBasicPay = signal(true);
+  protected readonly showZeroBasicPay = signal(false);
   private readonly reload = signal(0);
   protected readonly records = toSignal(
     toObservable(computed(() => ({ period: this.period(), reload: this.reload() }))).pipe(
@@ -63,8 +63,8 @@ export class CrewSalaryRecords {
     return rows === null || role === 'all' ? rows : rows.filter((member) => member.role_label === role);
   });
 
-  private basicPay(member: CrewCutoffSalary): number | null {
-    return member.run === null ? member.trip_pay_cents : member.run.basic_cents ?? null;
+  private basicPay(member: CrewCutoffSalary): number {
+    return member.run?.basic_cents ?? member.trip_pay_cents ?? member.recorded_cents ?? 0;
   }
 
   protected retry(): void {

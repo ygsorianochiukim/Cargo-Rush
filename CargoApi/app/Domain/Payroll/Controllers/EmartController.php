@@ -31,6 +31,7 @@ class EmartController extends ApiController
             'checkout_enabled' => EmartCheckout::enabled($employee->company_id),
             'authorization_text' => EmartCheckout::authorization($employee),
             'mart_loan_term' => PayrollDeductionSettings::for($employee->company)['mart_loan_term'],
+            'crew_loan_term' => $employee->driver_id ? PayrollDeductionSettings::for($employee->company)['crew_loan_term'] : null,
             'balance_cents' => $ledger->balanceFor($employee->getKey()),
             'receipts' => $receipts->through($this->receipt(...))->items(),
         ], ['page' => $receipts->currentPage(), 'last_page' => $receipts->lastPage()]);

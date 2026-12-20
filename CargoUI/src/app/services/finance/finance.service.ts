@@ -1,6 +1,7 @@
 import { HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, tap } from 'rxjs';
+import { saveDownload } from '../../shared/save-file';
 
 import { BudgetDecision, BudgetFundingSource, BudgetRequisition, BudgetRequisitionPayload } from '../../models/finance/budget-requisition.model';
 import {
@@ -8,6 +9,7 @@ import {
   OwnerStatement,
   OwnerTransaction,
   Payables,
+  PayableHistoryRow,
   SubcontractorRate,
   TruckPayablesCutoff,
 } from '../../models/finance/payables.model';
@@ -103,6 +105,19 @@ export class FinanceService {
 
   profitability(range?: { from: string; to: string }): Observable<PeriodRollup> {
     return this.api.get<PeriodRollup>('finance/profitability', range);
+  }
+
+  downloadSettlement(id: string): Observable<HttpResponse<Blob>> {
+    return this.api.blobResponse(`finance/payables/settlements/${id}/documents.pdf`).pipe(
+      tap(response => {
+        if (!response.body?.size) throw new Error('Settlement PDF is empty.');
+        saveDownload(response, `SOA-${id}.pdf`);
+      }),
+    );
+  }
+
+  payablesHistory(month: string): Observable<PayableHistoryRow[]> {
+    return this.api.get<PayableHistoryRow[]>('finance/payables/history', { month });
   }
 
   payables(): Observable<Payables> {

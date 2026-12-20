@@ -28,6 +28,7 @@ class Expense extends Model
         'category_id', 'truck_id', 'trip_id', 'vehicle_id', 'driver_id', 'supplier_id', 'asset_id',
         'payment_source_id', 'cash_flow_payment_source', 'pay_schedule', 'ledger_entry_id', 'date', 'amount_cents', 'currency', 'is_vatable',
         'payee', 'reference', 'note', 'status', 'recorded_by', 'scheduled_expense_id', 'scheduled_due_on', 'rent_period',
+        'is_credit_card_charge',
     ];
 
     protected function casts(): array
@@ -37,6 +38,7 @@ class Expense extends Model
             'scheduled_due_on' => 'date',
             'amount_cents' => 'integer',
             'is_vatable' => 'boolean',
+            'is_credit_card_charge' => 'boolean',
             'pay_schedule' => PaySchedule::class,
             'status' => StatusValue::class,
         ];
@@ -55,12 +57,20 @@ class Expense extends Model
 
     public function paidWith(): ?string
     {
-        return match ($this->cash_flow_payment_source) {
+        $source = match ($this->cash_flow_payment_source) {
             'cash_on_hand' => 'Cash on hand',
             'savings' => 'Savings',
             'checking' => 'Checking',
             default => $this->paymentSource?->label(),
         };
+
+        if ($this->is_credit_card_charge) {
+            return $this->status === StatusValue::Active && $source !== null
+                ? 'Credit card · settled from '.$source
+                : 'Credit card';
+        }
+
+        return $source;
     }
 
     public function paymentSource(): BelongsTo

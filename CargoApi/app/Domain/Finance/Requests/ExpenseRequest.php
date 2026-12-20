@@ -22,6 +22,7 @@ class ExpenseRequest extends ApiFormRequest
             'category_id' => [$required, 'string', 'exists:expense_categories,id'],
             'trip_id' => ['nullable', 'string', 'exists:trips,id'],
             'supplier_id' => ['nullable', 'string', 'exists:suppliers,id'],
+            'is_credit_card_charge' => ['sometimes', 'boolean'],
             'cash_flow_payment_source' => [
                 'nullable', 'string', 'prohibits:payment_source_id', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES)),
             ],

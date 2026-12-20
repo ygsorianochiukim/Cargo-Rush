@@ -25,13 +25,20 @@ class PayRunResource extends ApiResource
     public function toArray(Request $request): array
     {
         $lines = $this->lines ?? collect();
+        if ($this->isCrewRun() && $lines->first()?->relationLoaded('employee')) {
+            $lines = $lines->sortBy(fn (PayRunLine $line) => mb_strtolower(
+                ($line->employee?->last_name ?? $line->name).' '.$line->name
+            ))->values();
+        }
         $schedule = app(PayrollService::class)->schedule();
         $hiredOut = $this->hiredOut($lines);
         $employeeIds = $lines->first()?->relationLoaded('employee')
             ? $lines->pluck('employee_id')->filter()->all()
             : [];
         $store = app(StoreCreditService::class);
-        $martConversion = PayrollDeductionSettings::for(app(Tenant::class)->company())['mart_loan_term'] !== null;
+        $settings = PayrollDeductionSettings::for(app(Tenant::class)->company());
+        $crewTerm = $this->isCrewRun() ? $settings['crew_loan_term'] : null;
+        $martConversion = ! $crewTerm && $settings['mart_loan_term'] !== null;
         $storeOutstanding = $store->balances($employeeIds);
         $storeBalances = $this->isDraft()
             ? $store->available(
@@ -88,6 +95,7 @@ class PayRunResource extends ApiResource
             'can_approve' => $this->isDraft(),
             'can_pay' => $this->isApproved(),
             'mart_conversion_enabled' => $martConversion,
+            'crew_loan_term' => $crewTerm,
 
             'notes' => $this->notes,
 
@@ -105,7 +113,7 @@ class PayRunResource extends ApiResource
                 'days_worked' => $line->days_worked,
                 'sheet_days' => $line->sheet_days,
                 'trips' => $line->trips,
-                'trip_details' => $this->tripDetails($line),
+                'trip_details' => self::tripDetails($line),
                 'hired_out' => $hiredOut[$this->driverIdOf($line) ?? ''] ?? [],
 
                 'basic_cents' => $line->basic_cents,
@@ -149,15 +157,16 @@ class PayRunResource extends ApiResource
                 'other_deductions_cents' => $line->other_deductions_cents,
                 'store_deduction_cents' => $line->store_deduction_cents,
                 'debt_carried_forward_cents' => $line->debt_carried_forward_cents,
+                'crew_loan' => $line->crew_loan ? array_diff_key($line->crew_loan, ['sources' => true]) : null,
                 'store_outstanding_cents' => $storeOutstanding[$line->employee_id] ?? null,
                 'debt_limit_exceeded' => $martConversion && $this->isDraft()
                     && $line->scheduledDebtCents() > $line->debtDeductionLimitCents($line->scheduledDebtCents()),
                 'mart_pending_transfer_cents' => $martConversion && isset($storeBalances[$line->employee_id])
-                    ? $line->pendingMartTransferCents($storeBalances[$line->employee_id]) : 0,
+                    ? $line->pendingMartTransferCents($storeBalances[$line->employee_id]) : ($this->isDraft() && ! $line->issuedAtSetup() ? ($line->crew_loan['mart_cents'] ?? 0) : 0),
                 'mart_transferred_cents' => $line->relationLoaded('martLoanTransition') ? ($line->martLoanTransition?->principal_cents ?? 0) : 0,
                 'store_carry_forward_cents' => isset($storeBalances[$line->employee_id])
                     ? max(0, $storeBalances[$line->employee_id] - $line->store_deduction_cents
-                        - ($martConversion ? $line->pendingMartTransferCents($storeBalances[$line->employee_id]) : 0))
+                        - ($martConversion ? $line->pendingMartTransferCents($storeBalances[$line->employee_id]) : ($line->crew_loan['mart_cents'] ?? 0)))
                     : null,
                 'deduction_note' => $line->deduction_note,
 
@@ -173,7 +182,7 @@ class PayRunResource extends ApiResource
     }
 
     /** @return list<array<string, mixed>>|null */
-    private function tripDetails(PayRunLine $line): ?array
+    public static function tripDetails(PayRunLine $line): ?array
     {
         if (! $line->relationLoaded('tripLinks')) {
             return null;

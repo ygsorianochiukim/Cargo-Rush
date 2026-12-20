@@ -55,6 +55,7 @@ class StoreCreditController extends ApiController
             meta: [
                 'balance_cents' => $this->store->balanceFor($employee->getKey()),
                 'mart_loan_term' => PayrollDeductionSettings::for($employee->company)['mart_loan_term'],
+                'crew_loan_term' => $employee->driver_id ? PayrollDeductionSettings::for($employee->company)['crew_loan_term'] : null,
                 'debt_transactions' => CrewCutoffDeduction::query()->where('employee_id', $employee->id)
                     ->whereIn('kind', ['loan', 'cash_advance'])
                     ->with('payrollComponents.line.payRun:id,reference,status,period_end')
@@ -70,7 +71,8 @@ class StoreCreditController extends ApiController
     {
         $run = $row->payrollComponents->map(fn (PayRunLineComponent $component) => $component->line?->payRun)
             ->filter()->sortByDesc('period_end')->first();
-        $collected = $row->payrollComponents->filter(fn (PayRunLineComponent $component): bool => in_array($component->line?->payRun?->status, ['approved', 'paid'], true))->sum('amount_cents');
+        $collected = $row->payrollComponents->filter(fn (PayRunLineComponent $component): bool => $component->line?->issuedAtSetup()
+            || in_array($component->line?->payRun?->status, ['approved', 'paid'], true))->sum('amount_cents');
 
         return [
             'id' => $row->id,
@@ -82,6 +84,7 @@ class StoreCreditController extends ApiController
             'payroll_status' => $run?->status,
             'payroll_reference' => $run?->reference,
             'collected_cents' => (int) $collected,
+            'converted_cents' => $row->converted_cents,
         ];
     }
 
@@ -96,6 +99,7 @@ class StoreCreditController extends ApiController
             'source_reference' => $run->reference,
             'cutoff_end' => $run->period_end->toDateString(),
             'principal_cents' => $row->principal_cents,
+            'combined_principal_cents' => $row->payRunLine->crew_loan['principal_cents'] ?? null,
             'deduction_limit_cents' => $row->deduction_limit_cents,
             'scheduled_debt_cents' => $row->scheduled_debt_cents,
             'loan_term' => $row->loan_term,
