@@ -11,6 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 
+import { CdkScrollable } from '@angular/cdk/scrolling';
 import { Icon } from './icon';
 
 export type ModalSize = 'sm' | 'md' | 'lg';
@@ -20,7 +21,7 @@ const WIDTHS: Record<ModalSize, number> = { sm: 420, md: 560, lg: 820 };
 @Component({
   selector: 'app-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [Icon, CdkScrollable],
   template: `
     @if (open()) {
       <div class="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
@@ -66,7 +67,7 @@ const WIDTHS: Record<ModalSize, number> = { sm: 420, md: 560, lg: 820 };
             </button>
           </header>
 
-          <div class="cr-scroll min-h-0 flex-1 px-5 py-4">
+          <div cdkScrollable class="cr-scroll min-h-0 flex-1 px-5 py-4">
             <ng-content />
           </div>
 

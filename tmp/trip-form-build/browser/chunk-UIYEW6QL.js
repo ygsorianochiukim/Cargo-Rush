@@ -1,0 +1,1 @@
+import{Ac as t}from"./chunk-6KEOYXHP.js";function o(){return document.querySelector('meta[name="cargo-marketing-origin"]')?.content||(t.production?"":"http://localhost:4201")}function e(){return document.querySelector('meta[name="cargo-quotations-origin"]')?.content||(t.production?"":"http://localhost:4204")}export{o as a,e as b};
