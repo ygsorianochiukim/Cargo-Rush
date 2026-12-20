@@ -11,6 +11,7 @@ use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Services\FinanceService;
 use App\Domain\Finance\Services\PayrollCostService;
 use App\Domain\Hr\Models\Employee;
+use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Vehicle\Models\Vehicle;
@@ -449,8 +450,8 @@ it('reports active employment and both assigned crew positions independently of 
     $dual = ($this->crew)('Dual Crew');
     $inactive = ($this->crew)('Former Crew');
     Employee::findOrFail($dual['employee_id'])->update([
-        'position_id' => \App\Domain\Identity\Models\Position::where('key', 'driver')->sole()->id,
-        'additional_position_ids' => [\App\Domain\Identity\Models\Position::where('key', 'helper')->sole()->id],
+        'position_id' => Position::where('key', 'driver')->sole()->id,
+        'additional_position_ids' => [Position::where('key', 'helper')->sole()->id],
     ]);
     Employee::findOrFail($inactive['employee_id'])->update(['status' => 'inactive']);
     $rows = collect($this->getJson('/api/v1/payroll/crew-report/salaries?from=2026-09-01&to=2026-09-15')

@@ -147,7 +147,25 @@ import { allPages } from '../../services/shared/all-pages';
         </section>
       }
 
-      @if (canRecordOdometer() && editing()?.status === 'delivered') {
+      @if (canManageTrip() && editing()?.status === 'delivered') {
+        <form [formGroup]="toll" (ngSubmit)="saveToll()" class="mt-4 space-y-3 border-t border-cr-line pt-4">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <app-field label="Toll (PHP)" [error]="toll.controls.amount.invalid ? 'Enter an amount from 0 to 1,000,000.' : null">
+              <input type="text" moneyInput min="0" max="1000000" step="0.01" placeholder="0.00"
+                formControlName="amount" [class]="inputClass + ' cr-num'" />
+            </app-field>
+            <app-field label="Receipt number (optional)">
+              <input type="text" formControlName="receipt" maxlength="60" [class]="inputClass" />
+            </app-field>
+          </div>
+          <button type="submit" [disabled]="saving() || toll.invalid || toll.pristine"
+            class="rounded-control border border-cr-line px-3 py-1.5 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50">
+            {{ editing()?.toll_cents && !toll.controls.amount.value ? 'Remove toll' : 'Save toll' }}
+          </button>
+          @if (tollSaved() && toll.pristine) {
+            <span class="ml-2 text-[13px] text-cr-ink-muted" role="status">Toll updated.</span>
+          }
+        </form>
         <div class="mt-4 space-y-2">
           @if (editing()?.end_odometer_from_photo) {
             <p class="text-[13px] text-cr-ink-muted">After-trip odometer recorded from the driver’s photo.</p>
@@ -198,7 +216,12 @@ export class DeliveryLogsPage {
   protected readonly filter = signal<StatusValue | 'all'>('all');
 
   protected readonly canEncode = computed(() => this.identity.can('delivery.write'));
-  protected readonly canRecordOdometer = computed(() => this.identity.can('trips.manage'));
+  protected readonly canManageTrip = computed(() => this.identity.can('trips.manage'));
+  protected readonly tollSaved = signal(false);
+  protected readonly toll = this.fb.nonNullable.group({
+    amount: this.fb.control<number | null>(null, [Validators.min(0), Validators.max(1_000_000)]),
+    receipt: ['', Validators.maxLength(60)],
+  });
 
   protected readonly fuelOpen = signal(false);
   protected readonly editing = signal<DeliveryLog | null>(null);
@@ -279,6 +302,8 @@ export class DeliveryLogsPage {
     { label: 'After-trip odometer', kind: 'num', value: (l) => l.end_odometer_km == null ? null : fmt.km(l.end_odometer_km) },
     { label: 'Fuel used', kind: 'num', value: (l) => (l.fuel_litres === null ? '—' : `${l.fuel_litres} L`) },
     { label: 'Fuel payment', value: (l) => l.fuel_paid_by_owner ? 'Owner-paid fuel recorded' : null },
+    { label: 'Toll', kind: 'num', value: (l) => l.toll_cents ? fmt.pesos(l.toll_cents) : null,
+      sub: (l) => l.toll_receipt_no ?? '' },
     { label: 'Status', kind: 'status', status: (l) => l.status },
   ];
 
@@ -286,9 +311,11 @@ export class DeliveryLogsPage {
     this.editing.set(log);
     this.closeEntry();
     this.failure.set(
-      log.status === 'delivered' ? null : 'Record fuel and the ending odometer after delivery.',
+      log.status === 'delivered' ? null : 'Record fuel, toll and the ending odometer after delivery.',
     );
     this.odometer.reset(log.end_odometer_km ?? null);
+    this.resetToll(log);
+    this.tollSaved.set(false);
     this.odometerSaved.set(false);
     this.fuelSaved.set(false);
     this.loadFuelHistory(log);
@@ -335,9 +362,39 @@ export class DeliveryLogsPage {
     return name === 'litres' ? 'Enter 0 to 5,000 litres.' : 'Enter an amount from 0 to 1,000,000.';
   }
 
+  private resetToll(log: DeliveryLog): void {
+    this.toll.reset({ amount: log.toll_cents == null ? null : log.toll_cents / 100, receipt: log.toll_receipt_no ?? '' });
+  }
+
+  protected saveToll(): void {
+    const log = this.editing();
+    if (log?.status !== 'delivered' || !this.canManageTrip() || this.saving() || this.toll.invalid || this.toll.pristine) return;
+    const { amount, receipt } = this.toll.getRawValue();
+    const cents = Math.round((amount ?? 0) * 100);
+    if (!cents && receipt.trim() && !log.toll_cents) {
+      this.failure.set('Enter a toll amount for this receipt.');
+      return;
+    }
+    this.failure.set(null);
+    this.saving.set(true);
+    this.deliveryApi.saveToll(log.id, cents || null, cents ? receipt.trim() || null : null).subscribe({
+      next: (saved) => {
+        this.all.update((rows) => rows?.map((row) => row.id === saved.id ? saved : row) ?? null);
+        this.editing.set(saved);
+        this.resetToll(saved);
+        this.tollSaved.set(true);
+        this.saving.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.failure.set(error.error?.message ?? 'Could not save the toll.');
+        this.saving.set(false);
+      },
+    });
+  }
+
   protected saveOdometer(): void {
     const log = this.editing();
-    if (!log || !this.canRecordOdometer() || log.end_odometer_from_photo ||
+    if (!log || !this.canManageTrip() || log.end_odometer_from_photo ||
         log.status !== 'delivered' || this.odometer.invalid || this.saving()) return;
 
     this.saving.set(true);

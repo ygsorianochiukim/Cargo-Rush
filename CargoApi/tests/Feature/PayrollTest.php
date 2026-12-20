@@ -16,6 +16,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\PositionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->seed(NavigationSeeder::class);
@@ -643,7 +644,7 @@ describe('paying puts it in the books', function (): void {
         ($this->settle)()->assertOk();
         ($this->settle)()->assertStatus(422);
 
-        expect(\Illuminate\Support\Facades\DB::table('company_cash_flow_movements')
+        expect(DB::table('company_cash_flow_movements')
             ->where('kind', 'payroll_payment')->where('reference', $this->run['id'])->count())->toBe(1);
 
         expect(JournalEntry::query()->where('source', 'payroll')->count())->toBe(1);

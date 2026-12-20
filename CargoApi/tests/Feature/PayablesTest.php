@@ -9,6 +9,7 @@ use App\Domain\Finance\Models\Expense;
 use App\Domain\Finance\Models\ExpenseCategory;
 use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Finance\Models\Truck;
+use App\Domain\Finance\Services\RentalSettlementPdf;
 use App\Domain\Fuel\Models\FuelRecord;
 use App\Domain\Identity\Models\User;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
@@ -92,7 +93,7 @@ it('prints only the SOA for a valid settled rental', function (): void {
     $this->get($url($expense->id))->assertNotFound();
     $payment = $this->postJson("/api/v1/expenses/{$expense->id}/settle", ['funding_source' => 'cash_on_hand'])
         ->assertOk()->json('data.cash_flow_payment_id');
-    $data = app(\App\Domain\Finance\Services\RentalSettlementPdf::class)->data($payment);
+    $data = app(RentalSettlementPdf::class)->data($payment);
     expect(view('pdf.rental-settlement', $data)->render())->toContain('Statement of Account',
         'Test Owner', 'PHP 50,000.00', 'RENT ABC 123', 'Cash on Hand', 'Trip reference', 'Operating expenses',
         'TRIP BILLING', 'Plate no.', 'No. of drops', 'Zone', 'Remarks', 'Total expenses excluding rent',

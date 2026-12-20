@@ -9,6 +9,7 @@ use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Jobs\SendOwnerDocument;
 use App\Domain\Finance\Mail\OwnerDocument;
 use App\Domain\Finance\Services\OwnerBillingStatement;
+use App\Domain\Finance\Services\RentalSettlementPdf;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Support\PayrollCalendar;
 use App\Domain\Pricing\Models\PricingZone;
@@ -291,7 +292,7 @@ describe('what the owner is due', function (): void {
     it('charges the net owner payout to the selected balance only once', function (): void {
         ($this->haul)(500_000, $this->closed->start->copy()->addDays(2));
         $payout = ($this->settle)(['funding_source' => 'checking'])->assertCreated()->json('data.id');
-        $data = app(\App\Domain\Finance\Services\RentalSettlementPdf::class)->data($payout);
+        $data = app(RentalSettlementPdf::class)->data($payout);
         expect(view('pdf.rental-settlement', $data)->render())->toContain('Pending clearance', 'PHP 4,400.00', 'Owner share');
         $this->get("/api/v1/finance/payables/settlements/{$payout}/documents.pdf")->assertOk()
             ->assertHeader('content-type', 'application/pdf');

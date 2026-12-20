@@ -6,8 +6,8 @@ namespace App\Domain\Payroll\Models;
 
 use App\Domain\Shared\Enums\PayComponentKind;
 use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
-use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 

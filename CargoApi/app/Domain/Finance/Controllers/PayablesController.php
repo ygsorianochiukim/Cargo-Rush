@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Finance\Controllers;
 
-use App\Domain\Finance\Services\PayablesService;
 use App\Domain\Finance\Services\PayablesHistory;
+use App\Domain\Finance\Services\PayablesService;
 use App\Domain\Finance\Services\RentalSettlementPdf;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Vehicle\Models\Vehicle;

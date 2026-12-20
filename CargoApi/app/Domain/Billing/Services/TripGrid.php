@@ -18,6 +18,7 @@ final class TripGrid
             ->flatMap(fn (Trip $trip) => $trip->delivery_stops ?? [])
             ->filter(fn (array $stop): bool => ($stop['store_number'] ?? '') === '')
             ->pluck('store_id')->filter()->unique()->values();
+
         return $unlabelledStores->isEmpty() ? collect() : DeliveryStore::query()
             ->whereKey($unlabelledStores->all())->whereNotNull('store_number')->pluck('store_number', 'id');
     }

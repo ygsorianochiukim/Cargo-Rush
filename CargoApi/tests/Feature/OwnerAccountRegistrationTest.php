@@ -7,6 +7,7 @@ use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Services\OwnerAccounts;
+use Database\Seeders\LiveOwnerAccountsSeeder;
 use Database\Seeders\OwnerAccountsSeeder;
 use Illuminate\Support\Facades\Hash;
 
@@ -138,7 +139,7 @@ it('exports unique first-login passwords only for new live owners and preserves 
     $previous = getenv('OWNER_CREDENTIALS_FILE');
     try {
         putenv("OWNER_CREDENTIALS_FILE=$path");
-        $this->seed(\Database\Seeders\LiveOwnerAccountsSeeder::class);
+        $this->seed(LiveOwnerAccountsSeeder::class);
         $rows = collect(file($path))->map(fn ($line) => json_decode($line, true, flags: JSON_THROW_ON_ERROR))->keyBy('owner_id');
         expect($rows)->toHaveCount(2)
             ->and($rows->pluck('temporary_password')->unique())->toHaveCount(2)
@@ -146,7 +147,7 @@ it('exports unique first-login passwords only for new live owners and preserves 
             ->and($existing->username)->not->toBeNull()
             ->and($inactive->refresh()->user_id)->toBeNull();
         putenv("OWNER_CREDENTIALS_FILE=$path.next");
-        $this->seed(\Database\Seeders\LiveOwnerAccountsSeeder::class);
+        $this->seed(LiveOwnerAccountsSeeder::class);
         expect(file_get_contents($path.'.next'))->toBe('');
         foreach ([$first, $second] as $owner) {
             $row = $rows[$owner->id];

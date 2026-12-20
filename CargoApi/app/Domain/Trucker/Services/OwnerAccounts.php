@@ -96,8 +96,7 @@ class OwnerAccounts
     private function createLogin(
         string $name, string $username, string $email, ?string $companyId = null,
         #[\SensitiveParameter] string $temporaryPassword = self::DEFAULT_PASSWORD,
-    ): User
-    {
+    ): User {
         $user = new User([
             'name' => $name, 'email' => $email,
             'password' => $temporaryPassword, 'role' => Role::Trucker,
