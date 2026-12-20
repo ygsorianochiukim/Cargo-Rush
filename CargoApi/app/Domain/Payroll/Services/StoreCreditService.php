@@ -93,6 +93,7 @@ class StoreCreditService
             $reserved = PayRunLine::query()
                 ->whereIn('employee_id', $employeeIds)
                 ->where('store_deduction_cents', '>', 0)
+                ->whereNull('crew_loan->issued_at_setup')
                 ->whereHas('payRun', fn ($run) => $run
                     ->where('status', PayRun::DRAFT)
                     ->when($runId !== null, fn ($query) => $query->whereKeyNot($runId)))

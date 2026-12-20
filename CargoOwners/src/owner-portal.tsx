@@ -62,6 +62,7 @@ export function App() {
 function OwnerPortal() {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
   const [identifier, setIdentifier] = useState('');
+  const [usernameFocused, setUsernameFocused] = useState(false);
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -218,22 +219,27 @@ function OwnerPortal() {
           {screen.kind === 'loading' && <ActivityIndicator accessibilityLabel="Loading your owner account" color={colors.blue} />}
 
           {screen.kind === 'login' && (
-            <View style={ui.panel}>
-              <Text accessibilityRole="header" style={ui.title}>Truck owner sign-in</Text>
-              <Text style={ui.muted}>Sign in with your linked Cargo Rush account.</Text>
-              <Text style={ui.strong}>Username or email</Text>
-              <TextInput accessibilityLabel="Username or email" style={ui.input} value={identifier} onChangeText={setIdentifier}
-                autoCapitalize="none" autoCorrect={false} autoComplete="username" keyboardType="email-address" />
-              <Text style={ui.strong}>Password</Text>
-              <TextInput accessibilityLabel="Password" style={ui.input} value={password} onChangeText={setPassword}
-                autoCapitalize="none" autoComplete="current-password" secureTextEntry onSubmitEditing={login} />
+            <View style={[ui.panel, styles.authCard]}>
+              <View style={ui.field}>
+                <Text accessibilityRole="header" style={ui.title}>Welcome back</Text>
+                <Text style={ui.muted}>Sign in to view your trips and earnings.</Text>
+              </View>
+              <View style={ui.field}>
+                <Text style={ui.strong}>Username or email</Text>
+                <View style={[ui.inputFrame, usernameFocused && ui.focused]}>
+                  <TextInput accessibilityLabel="Username or email" style={ui.input} value={identifier} onChangeText={setIdentifier}
+                    onFocus={() => setUsernameFocused(true)} onBlur={() => setUsernameFocused(false)}
+                    autoCapitalize="none" autoCorrect={false} autoComplete="username" keyboardType="email-address" />
+                </View>
+              </View>
+              <PasswordField label="Password" value={password} update={setPassword} current onSubmit={login} />
               <Button label={busy ? 'Signing in…' : 'Sign in'} onPress={login}
                 disabled={locked || !identifier.trim() || !password} />
             </View>
           )}
 
           {screen.kind === 'password-change' && (
-            <View style={ui.panel}>
+            <View style={[ui.panel, styles.authCard]}>
               <Text accessibilityRole="header" style={ui.title}>Choose a new password</Text>
               <Text style={ui.muted}>Change your temporary password to finish signing in as {identifier.trim()}.</Text>
               <PasswordField label="New password" value={newPassword} update={setNewPassword} />
@@ -357,6 +363,8 @@ const styles = StyleSheet.create({
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
   mark: { width: 38, height: 38, resizeMode: 'contain' },
+  authCard: { width: '100%', maxWidth: 440, alignSelf: 'center', marginTop: 16, padding: 22, gap: 18, borderRadius: 20,
+    boxShadow: '0 6px 20px rgba(22, 38, 60, 0.06)' },
   content: { width: '100%', maxWidth: 740, alignSelf: 'center', padding: 18, paddingBottom: 36, gap: 14 },
   overview: { gap: 5, paddingVertical: 4 },
   balance: { backgroundColor: '#e5effa', borderRadius: 12, padding: 14, marginTop: 7, gap: 3 },

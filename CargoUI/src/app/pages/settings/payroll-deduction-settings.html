@@ -47,6 +47,21 @@
         </label>
       </fieldset>
     </app-card>
+    <app-card heading="Crew payroll loans" icon="wallet" class="@min-[50rem]:col-span-2">
+      <fieldset [disabled]="saving()" class="grid gap-2">
+        <label class="grid gap-1 text-sm font-semibold">
+          Repayment term in cutoffs
+          <input [class]="input" type="number" min="1" [max]="value.loan_max_cutoffs" step="1" name="crewLoanTerm"
+            placeholder="Disabled" [ngModel]="value.crew_loan_term ?? null" (ngModelChange)="set('crew_loan_term', $event)" />
+        </label>
+        <p class="text-sm text-cr-ink-muted">
+          Set a term to protect half of take-home pay before crew debt. New advances and cutoff deductions apply automatically.
+          Approval combines eligible unpaid principal and Mart balances into one loan at 3% flat interest per cutoff.
+          Three cutoffs add 9% total interest. Repayment starts next cutoff. No new loan is created without earnings.
+          This overrides Mart conversion for crew. Leave blank to disable it.
+        </p>
+      </fieldset>
+    </app-card>
     <app-card heading="Mart Utang conversion" icon="tag" class="@min-[50rem]:col-span-2">
       <fieldset [disabled]="saving()" class="grid gap-2">
         <label class="grid gap-1 text-sm font-semibold">

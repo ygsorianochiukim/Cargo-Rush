@@ -35,6 +35,9 @@ class EmartCheckout
     public static function authorization(Employee $employee): string
     {
         $settings = PayrollDeductionSettings::for($employee->company);
+        if ($employee->driver_id && $settings['crew_loan_term']) {
+            return "I authorize deductions for this eMart purchase. Crew payroll protects half of take-home pay before debt. With earnings, unpaid eligible principal and Mart balances are combined at 3% flat interest per cutoff for up to {$settings['crew_loan_term']} cutoffs, starting next cutoff.";
+        }
         $term = $settings['mart_loan_term'];
         if ($term === null) {
             return self::AUTHORIZATION;

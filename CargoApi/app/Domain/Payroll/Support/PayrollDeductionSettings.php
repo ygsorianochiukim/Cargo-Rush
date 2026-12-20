@@ -22,6 +22,7 @@ final class PayrollDeductionSettings
             'cash_advance_max_amount_cents' => self::MAX_AMOUNT_CENTS,
             'apply_crew_cash_advances' => false,
             'mart_loan_term' => null,
+            'crew_loan_term' => null,
             ...($company?->payroll_deduction_settings ?? []),
         ];
     }

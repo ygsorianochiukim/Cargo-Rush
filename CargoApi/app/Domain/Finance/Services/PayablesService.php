@@ -344,7 +344,8 @@ class PayablesService
                 'name' => $expense->vehicle?->plate ?? 'Rented truck',
                 'currency' => $expense->currency,
                 'recorded_on' => $expense->date?->toDateString(),
-                'detail' => trim(($expense->payee ?? 'Owner not recorded').' · '.($expense->note ?? '')),
+                'detail' => ($expense->is_credit_card_charge ? 'Credit card charge · ' : '')
+                    .trim(($expense->payee ?? 'Owner not recorded').' · '.($expense->note ?? '')),
                 'amount_cents' => (int) $expense->amount_cents,
                 'in_flight_cents' => 0,
                 'due_on' => ($expense->scheduled_due_on ?? $expense->date)?->toDateString(),
@@ -424,7 +425,8 @@ class PayablesService
                 'name' => $expense->payee ?? $expense->category?->name ?? 'Expense',
                 'currency' => $expense->currency,
                 'recorded_on' => $expense->date?->toDateString(),
-                'detail' => $expense->note ?? $expense->category?->name ?? '',
+                'detail' => ($expense->is_credit_card_charge ? 'Credit card charge · ' : '')
+                    .($expense->note ?? $expense->category?->name ?? ''),
                 'scheduled' => $expense->scheduled_expense_id !== null,
                 'amount_cents' => (int) $expense->amount_cents,
                 'in_flight_cents' => 0,

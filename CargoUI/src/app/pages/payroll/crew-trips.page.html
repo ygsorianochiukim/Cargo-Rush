@@ -49,6 +49,9 @@
             <td class="px-2 py-2">{{ fmt.date(detail.trip.on + 'T00:00:00') }}</td>
             <th scope="row" class="px-2 py-2 font-semibold">
               {{ detail.trip.reference }}
+              @if (slip.person.seats.length > 1) {
+                <span class="block font-normal">{{ detail.seat === 'driver' ? 'Driver' : 'Helper' }}</span>
+              }
               @if (detail.trip.plate) { <span class="block font-normal">{{ detail.trip.plate }}</span> }
             </th>
             <td class="px-2 py-2">{{ detail.trip.origin || '—' }} → {{ detail.trip.destination || '—' }}</td>
@@ -117,7 +120,41 @@
     </dl>
   </article>
 }
-<div [hidden]="summary() !== null">
+@if (printing() && period(); as selected) {
+  @let sheet = register();
+  <article class="crew-register" aria-label="Crew payroll register">
+    <header class="mb-4 flex items-end justify-between gap-4 border-b-2 border-cr-blue pb-3">
+      <div>
+        <p class="text-xs font-bold uppercase tracking-wide text-cr-blue">Cargo Rush</p>
+        <h1 class="text-xl font-semibold">Crew payroll preview</h1>
+        <p>{{ cutoffRange(selected.start, selected.end) }}</p>
+      </div>
+      <div class="text-right">
+        <p>Scheduled pay date {{ fmt.date(selected.release) }}</p>
+        <p>{{ sheet.rows.length }} active crew members</p>
+      </div>
+    </header>
+    <table aria-label="Crew payroll amounts">
+      <thead><tr><th scope="col">Employee</th><th scope="col">Trips</th>
+        @for (heading of sheet.headings; track heading) { <th scope="col">{{ heading }}</th> }
+      </tr></thead>
+      <tbody>
+        @for (row of sheet.rows; track row.person.employeeId) {
+          <tr>
+            <th scope="row" class="font-medium">{{ row.person.name }}</th>
+            <td>{{ row.person.trips.length }}</td>
+            @for (amount of row.amounts; track $index) { <td>{{ amount == null ? '—' : fmt.pesos(amount) }}</td> }
+          </tr>
+        }
+      </tbody>
+      <tfoot><tr><th scope="row" colspan="2">Total shown</th>
+        @for (total of sheet.totals; track $index) { <td>{{ fmt.pesos(total) }}</td> }
+      </tr></tfoot>
+    </table>
+    <p class="mt-3">Recorded trip salaries only. Create a draft to calculate deductions and net pay.</p>
+  </article>
+}
+<div [hidden]="summary() !== null" [class.cr-no-print]="printing()">
 <app-card heading="Crew totals by cutoff" icon="route" [padded]="false">
   <div class="flex flex-wrap items-center gap-3 border-b border-cr-line bg-cr-tint/35 px-4 py-3">
     @let cutoff = period();
@@ -151,18 +188,37 @@
       <input type="month" [value]="month()" [class]="inputClass"
         (change)="chooseMonth($any($event.target).value)" />
     </label>
-    @if (cutoff) {
-      <a routerLink="/payroll/crew/history"
-        [queryParams]="{ view: 'runs', cutoff: cutoff.start, month: month(), run: tripsState().run?.id }"
-        class="ml-auto self-center text-sm font-semibold text-cr-blue hover:underline">
-        {{ tripsState().run ? 'Open payroll run' : 'Review payroll cutoff' }}
-      </a>
-    }
-    <a routerLink="/crew-pay-report" class="self-center text-sm font-semibold text-cr-blue hover:underline">
-      Crew pay history
-    </a>
+    <div class="ml-auto flex flex-wrap items-center gap-2 text-sm font-semibold">
+      <a routerLink="/crew-pay-report" class="px-2 text-cr-blue hover:underline">Crew pay history</a>
+      @if (cutoff) {
+        @if (tripsState().run) {
+          <select aria-label="Payroll PDF group" [class]="inputClass" [ngModel]="printRole()" (ngModelChange)="printRole.set($event); printError.set('')">
+            <option value="all">All crew</option>
+            <option value="driver">Drivers only</option>
+            <option value="helper">Helpers only</option>
+          </select>
+        }
+        <button type="button" (click)="printPayroll()" [disabled]="preparing() || (!tripsState().run && !register().rows.length)"
+          class="inline-flex h-10 items-center gap-2 rounded-control border border-cr-line bg-cr-surface px-3 text-cr-blue hover:bg-cr-tint disabled:opacity-50">
+          <app-icon name="printer" [size]="16" /> {{ preparing() ? 'Preparing…' : tripsState().run ? 'Print payroll' : 'Print preview' }}
+        </button>
+        @if (tripsState().run; as run) {
+          <a routerLink="/payroll/crew/history"
+            [queryParams]="{ view: 'runs', cutoff: cutoff.start, month: month(), run: run.id }"
+            class="inline-flex h-10 items-center gap-2 rounded-control bg-cr-blue px-4 text-cr-surface hover:bg-cr-blue-hover">
+            <app-icon name="wallet" [size]="16" /> Open payroll run
+          </a>
+        } @else if (canManage()) {
+          <button type="button" (click)="prepareRun(cutoff)" [disabled]="!tripsState().rows?.length || creating()"
+            class="inline-flex h-10 items-center gap-2 rounded-control bg-cr-blue px-4 text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50">
+            <app-icon name="wallet" [size]="16" /> Payroll run
+          </button>
+        }
+      }
+    </div>
   </div>
 
+  @if (printError()) { <p role="alert" class="px-4 pt-3 text-sm text-cr-red">{{ printError() }}</p> }
   @if (periodsState().failed) {
     <div class="p-4"><app-error-state message="Could not load payroll cutoffs." (retry)="retryPeriods()" /></div>
   } @else if (tripsState().failed) {
@@ -171,10 +227,27 @@
     @if (people.length === 0) {
       <div class="p-4"><app-empty-state icon="route" title="No crew records in this cutoff" /></div>
     } @else {
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 pt-4">
+        <div class="inline-flex gap-1 rounded-control bg-cr-tint p-1" role="group" aria-label="Crew role">
+          @for (option of groups(); track option.seat) {
+            <button type="button" [attr.aria-pressed]="seat() === option.seat" (click)="seat.set(option.seat); printRole.set(option.seat); printError.set('')"
+              class="inline-flex items-center gap-2 rounded-control px-3 py-2 text-sm font-semibold text-cr-blue aria-pressed:bg-cr-blue aria-pressed:text-cr-surface">
+              {{ option.label }} <span class="cr-num text-xs">{{ option.rows.length }}</span>
+            </button>
+          }
+        </div>
+        <label class="inline-flex cursor-pointer items-center gap-2 text-sm font-medium">
+          <input type="checkbox" class="size-4 accent-cr-blue" [ngModel]="showZero()" (ngModelChange)="showZero.set($event)" />
+          Include zero recorded salary
+        </label>
+      </div>
       <p class="px-4 pt-3 text-xs text-cr-ink-muted">
-        Trip pay uses recorded amounts or contract rates. Loan, advance, and Mart deductions appear once payroll is prepared for the cutoff.
+        Trips, recorded salary and trip pay are shown by role. Deductions, net pay and summaries cover both roles for the cutoff.
       </p>
-      <app-table-view #crewTable [rows]="people" label="Search drivers or helpers"
+      @if (!group().rows.length) {
+        <p class="p-6 text-center text-sm text-cr-ink-muted">No {{ seat() === 'driver' ? 'drivers' : 'helpers' }} {{ showZero() ? 'in this cutoff.' : 'with nonzero recorded salary.' }}</p>
+      } @else {
+      <app-table-view #crewTable [rows]="group().rows" [label]="seat() === 'driver' ? 'Search drivers' : 'Search helpers'"
         [fields]="['name', 'role', 'salary', 'pay']">
         <div class="overflow-x-auto">
           <table class="w-full min-w-[780px] text-left text-[13px]" aria-label="Crew totals by payroll cutoff">
@@ -213,9 +286,9 @@
                       <span class="block text-xs text-cr-ink-muted">{{ fmt.pesos(amount) }} carried forward</span>
                     }
                   </td>
-                  <td class="cr-num px-4 py-3 text-right font-semibold">{{ !person.hasPayroll || person.pay === null ? '—' : fmt.pesos(person.pay - person.deducted) }}</td>
+                  <td class="cr-num px-4 py-3 text-right font-semibold">{{ !person.hasPayroll || person.summary.pay === null ? '—' : fmt.pesos(person.summary.pay - person.deducted) }}</td>
                   <td class="px-4 py-3 text-right">
-                    <button type="button" (click)="viewSummary(person)" [attr.aria-label]="'View summary for ' + person.name"
+                    <button type="button" (click)="viewSummary(person.summary)" [attr.aria-label]="'View summary for ' + person.name"
                       class="rounded-control border border-cr-line px-2 py-1 text-xs font-semibold whitespace-nowrap text-cr-blue hover:bg-cr-tint">
                       View summary
                     </button>
@@ -304,11 +377,33 @@
           </table>
         </div>
       </app-table-view>
+      }
     }
   } @else {
     <div class="p-4"><app-skeleton-rows /></div>
   }
 </app-card>
+
+<app-modal title="Create crew payroll draft" [open]="draftPeriod() !== null" [locked]="creating()"
+  (openChange)="!$event && draftPeriod.set(null)">
+  @if (draftPeriod(); as draft) {
+    <form class="grid gap-4 p-5 text-sm" (ngSubmit)="createRun()">
+      <p class="font-semibold">{{ cutoffRange(draft.start, draft.end) }}</p>
+      <p>The draft covers all eligible drivers and helpers for this cutoff, regardless of the current filters.
+        You can review pay and deductions before approval.</p>
+      <label class="grid gap-1 font-medium">Pay date
+        <input type="date" name="payDate" required [class]="inputClass" [readOnly]="creating() || draft.fixed_pay_date === true"
+          [ngModel]="payDate()" (ngModelChange)="payDate.set($event)" />
+      </label>
+      @if (draftError(); as message) { <p role="alert" class="text-cr-red">{{ message }}</p> }
+      <div class="flex justify-end gap-2">
+        <button type="button" class="rounded-control border border-cr-line px-4 py-2" [disabled]="creating()" (click)="draftPeriod.set(null)">Cancel</button>
+        <button type="submit" class="rounded-control bg-cr-blue px-4 py-2 font-semibold text-cr-surface disabled:opacity-50"
+          [disabled]="creating() || !payDate()">{{ creating() ? 'Creating…' : 'Create draft' }}</button>
+      </div>
+    </form>
+  }
+</app-modal>
 
 <app-modal title="Add deduction" [open]="deductionPerson() !== null" [locked]="savingDeduction()"
   (openChange)="!$event && deductionPerson.set(null)">

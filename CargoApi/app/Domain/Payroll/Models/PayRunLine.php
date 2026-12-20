@@ -38,6 +38,7 @@ class PayRunLine extends Model
         return [
             'pay_basis' => PayBasis::class,
             'crew' => 'boolean',
+            'crew_loan' => 'array',
             'days_worked' => 'integer',
             'sheet_days' => 'integer',
             'trips' => 'integer',
@@ -67,6 +68,16 @@ class PayRunLine extends Model
             'deductions_cents' => 'integer',
             'net_cents' => 'integer',
         ];
+    }
+
+    public function issuedAtSetup(): bool
+    {
+        return (bool) ($this->crew_loan['issued_at_setup'] ?? false);
+    }
+
+    public function installments(): HasMany
+    {
+        return $this->hasMany(CrewCutoffDeduction::class, 'source_line_id');
     }
 
     public function payRun(): BelongsTo

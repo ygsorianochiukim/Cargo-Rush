@@ -581,7 +581,23 @@ describe('paying puts it in the books', function (): void {
         expect($lines->where('account_code', '5200')->pluck('debit_cents')->all())->toBe([1_500_000, 199_000])
             ->and($lines->where('account_code', '2200')->pluck('credit_cents')->all())->toBe([122_500, 199_000])
             ->and($byCode['2160']['credit_cents'])->toBe(50_370)
-            ->and($byCode['1020']['credit_cents'])->toBe(1_327_130);
+            ->and($byCode['1010']['credit_cents'])->toBe(1_327_130);
+        $this->assertDatabaseHas('company_cash_flow_movements', [
+            'kind' => 'payroll_payment', 'reference' => $paid['id'],
+            'cash_on_hand_cents' => -1_327_130, 'checking_balance_cents' => 0, 'savings_balance_cents' => 0,
+        ]);
+    });
+
+    it('honours a bank payment selected in Payables', function (): void {
+        $paid = $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$this->run['id']}/pay", [
+            'funding_source' => 'checking',
+        ])->assertOk()->json('data');
+        $lines = JournalEntry::findOrFail($paid['journal_entry_id'])->lines->keyBy('account.code');
+        expect((int) $lines['1020']->credit_cents)->toBe($paid['net_cents']);
+        $this->assertDatabaseHas('company_cash_flow_movements', [
+            'kind' => 'payroll_payment', 'reference' => $paid['id'],
+            'cash_on_hand_cents' => 0, 'checking_balance_cents' => -$paid['net_cents'],
+        ]);
     });
 
     it('leaves the trial balance balanced', function (): void {
@@ -620,12 +636,15 @@ describe('paying puts it in the books', function (): void {
         )->keyBy('account_code');
 
         expect($lines['2100']['credit_cents'])->toBe(40_000)
-            ->and($lines['1020']['credit_cents'])->toBe(1_287_130);
+            ->and($lines['1010']['credit_cents'])->toBe(1_287_130);
     });
 
     it('cannot be paid twice', function (): void {
         ($this->settle)()->assertOk();
         ($this->settle)()->assertStatus(422);
+
+        expect(\Illuminate\Support\Facades\DB::table('company_cash_flow_movements')
+            ->where('kind', 'payroll_payment')->where('reference', $this->run['id'])->count())->toBe(1);
 
         expect(JournalEntry::query()->where('source', 'payroll')->count())->toBe(1);
     });

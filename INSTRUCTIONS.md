@@ -274,8 +274,23 @@ Choose the cutoff for the deduction. In **Loans**, select a company driver or he
 Use **Mart Utang** to look up an employee’s outstanding store balance and view their purchases,
 payments, eMart receipts, and deductions already taken through payroll.
 In an office or crew payroll draft, use **Refresh Mart Utang** to pick up charges dated on or
-before the cutoff. Payroll deducts up to half of pay after the other deductions and carries the
-unpaid balance forward.
+before the cutoff. Payroll reserves half of take-home pay after statutory and other non-debt deductions.
+Scheduled debt uses the available half first, then Mart purchases use any room left.
+
+**Crew payroll loans.** In the developer payroll deduction settings, enter a repayment term under
+**Crew payroll loans** to enable conversion. Leave it blank to use the company's existing rules.
+When enabled, new crew advances and entries made through **Add deduction** apply to payroll.
+Earlier reference-only entries stay unchanged.
+
+Use **Refresh Mart Utang** and check **Proposed crew loans** before approval. This section covers
+everyone on the run, even when the list below is filtered. Approval combines each employee's unpaid
+eligible principal and remaining Mart balance into one loan. Installments start next cutoff.
+With no earnings, the balance carries forward. Unpaid interest and installments from a prior
+conversion also carry forward without another interest charge.
+
+With ₱10,000 available before debt and ₱12,000 due, payroll deducts ₱5,000 and protects ₱5,000.
+For three cutoffs, 3% flat interest per cutoff adds ₱630 to the ₱7,000 loan. The payments are
+₱2,543.33, ₱2,543.33 and ₱2,543.34.
 
 **A driver holding a hired truck is not paid here for those days.** The system keeps a record of
 who was assigned to each truck and from when. While a company driver is the assigned driver of a

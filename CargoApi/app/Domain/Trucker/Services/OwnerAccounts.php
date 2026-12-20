@@ -36,9 +36,9 @@ class OwnerAccounts
         });
     }
 
-    public function backfill(Trucker $record): ?User
+    public function backfill(Trucker $record, #[\SensitiveParameter] string $temporaryPassword = self::DEFAULT_PASSWORD): ?User
     {
-        return $this->claimUsername($record->name, function (string $username, string $email) use ($record): ?User {
+        return $this->claimUsername($record->name, function (string $username, string $email) use ($record, $temporaryPassword): ?User {
             $owner = Trucker::query()->where('company_id', $record->company_id)
                 ->whereKey($record->id)->lockForUpdate()->first();
             if (! $owner?->isVetted()) {
@@ -46,7 +46,7 @@ class OwnerAccounts
             }
 
             if ($owner->user_id === null) {
-                $user = $this->createLogin($owner->name, $username, $email, $owner->company_id);
+                $user = $this->createLogin($owner->name, $username, $email, $owner->company_id, $temporaryPassword);
                 $owner->update(['user_id' => $user->id]);
 
                 return $user;
@@ -93,11 +93,14 @@ class OwnerAccounts
         }
     }
 
-    private function createLogin(string $name, string $username, string $email, ?string $companyId = null): User
+    private function createLogin(
+        string $name, string $username, string $email, ?string $companyId = null,
+        #[\SensitiveParameter] string $temporaryPassword = self::DEFAULT_PASSWORD,
+    ): User
     {
         $user = new User([
             'name' => $name, 'email' => $email,
-            'password' => self::DEFAULT_PASSWORD, 'role' => Role::Trucker,
+            'password' => $temporaryPassword, 'role' => Role::Trucker,
         ]);
         $user->forceFill(['company_id' => $companyId, 'username' => $username, 'must_change_password' => true])->save();
 

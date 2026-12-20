@@ -167,6 +167,15 @@ it('filters the salary table by crew role and browses across payroll months', as
   const runs: PayRun[] = [];
   const list = vi.fn(() => of({ data: runs }));
   const find = vi.fn((id: string) => of(runs.find((run) => run.id === id)!));
+  const trip = { id: 'trip1', reference: 'CTS-101', on: '2026-11-10', seat: 'helper' as const,
+    plate: 'ABC 123', origin: 'Depot', destination: 'Port', salary_cents: 50_000 };
+  const crewTripHistory = vi.fn(() => of([
+    { id: 'older', reference: 'CP-9', period: 'October', status: 'paid', basic_cents: 90_000,
+      pay_basis_label: 'Monthly salary', recorded_cents: 80_000,
+      trips: [{ ...trip, id: 'trip2', reference: 'CTS-102', seat: 'driver', salary_cents: 80_000 }] },
+    { id: 'with-pay', reference: 'CP-10', period: 'November', status: 'draft', basic_cents: 50_000, trips: [trip] },
+  ]));
+  const pdf = vi.fn(() => throwError(() => ({ status: 503 })));
 
   TestBed.configureTestingModule({
     providers: [
@@ -174,7 +183,7 @@ it('filters the salary table by crew role and browses across payroll months', as
         { path: 'payroll/crew', component: PayrollPage, data: { scope: 'crew' } },
         { path: 'crew-pay-report', component: CrewHistoryRoute },
       ]),
-      { provide: PayrollService, useValue: { periods, find, list } },
+      { provide: PayrollService, useValue: { periods, find, list, pdf, crewTripHistory } },
       { provide: CrewPayReportService, useValue: { salaries } },
       { provide: PayComponentService, useValue: { list: () => of({ data: [] }) } },
       { provide: CompanyService, useValue: {} },
@@ -187,12 +196,10 @@ it('filters the salary table by crew role and browses across payroll months', as
   await harness.navigateByUrl('/payroll/crew', PayrollPage);
   const view = harness.routeNativeElement!;
   const historyFor = (name: string) => view.querySelector(`[aria-label="Pay history for ${name}"]`);
-  expect(historyFor('Marco')).not.toBeNull();
+  expect(historyFor('Marco')).toBeNull();
   const zeroCheckbox = (element: HTMLElement) => [...element.querySelectorAll('label')]
     .find((label) => label.textContent?.trim() === 'Show ₱0 basic pay')!.querySelector('input')!;
-  zeroCheckbox(view).click();
-  harness.detectChanges();
-  expect(historyFor('Marco')).toBeNull();
+  expect(zeroCheckbox(view).checked).toBe(false);
   expect(historyFor('Pedro')).not.toBeNull();
   zeroCheckbox(view).click();
   harness.detectChanges();
@@ -219,6 +226,7 @@ it('filters the salary table by crew role and browses across payroll months', as
   runs.push(...[
     { id: 'nov-run', reference: 'CP-2026-0010', period_start: '2026-11-06', period_end: '2026-11-15' },
     { id: 'dec-run', reference: 'CP-2026-0011', period_start: '2026-11-26', period_end: '2026-12-05' },
+    { id: 'overlap', reference: 'CP-2026-0012', period_start: '2026-11-05', period_end: '2026-11-06' },
   ].map((entry): PayRun => ({
     ...entry, period_label: entry.period_start + ' to ' + entry.period_end, pay_date: entry.period_end,
     staff_count: 2, gross_cents: 200000, deductions_cents: 5000, net_cents: 195000, currency: 'PHP',
@@ -247,6 +255,11 @@ it('filters the salary table by crew role and browses across payroll months', as
   runs[0].lines.push({
     ...runs[0].lines[0], id: 'with-pay', employee_id: 'helper', employee_no: 'EMP-0008',
     name: 'Crew Helper', position: 'Delivery Assistant', crew_role: 'helper',
+    trip_details: [trip], trips: 1,
+    crew_loan: {
+      principal_cents: 700_000, mart_cents: 600_000, interest_cents: 63_000, total_cents: 763_000, rate_bp: 300, term: 3,
+      payments: [254_333, 254_333, 254_334].map(amount_cents => ({ amount_cents, interest_cents: 21_000 })),
+    },
     basic_cents: 50_000, gross_cents: 50_000, net_cents: 50_000,
   });
   await harness.navigateByUrl('/crew-pay-report', CrewHistoryRoute);
@@ -257,13 +270,6 @@ it('filters the salary table by crew role and browses across payroll months', as
   expect(cutoffSelect().selectedOptions.item(0)?.textContent).toContain('2026-11-16');
   expect(prepared.textContent).toContain('Create draft');
   expect(prepared.querySelector('app-data-table')).toBeNull();
-
-  const tab = (name: string) => [...prepared.querySelectorAll<HTMLButtonElement>('[aria-label="Crew Payroll views"] button')]
-    .find((button) => button.textContent?.trim() === name)!;
-  tab('Run history').click();
-  harness.detectChanges();
-  expect(tab('Run history').getAttribute('aria-pressed')).toBe('true');
-  expect(prepared.textContent).not.toContain('Create draft');
   const selectCutoff = (value: string) => {
     const select = cutoffSelect();
     select.value = value;
@@ -271,13 +277,52 @@ it('filters the salary table by crew role and browses across payroll months', as
     harness.detectChanges();
   };
   selectCutoff('1');
+  expect(find).toHaveBeenLastCalledWith('nov-run');
+  const schedule = prepared.querySelector('[aria-label="Crew loan schedule"]')!;
+  expect(schedule.textContent).toContain('₱7,630.00');
+  expect(schedule.textContent).toContain('₱2,543.34');
+  const count = prepared.querySelector<HTMLButtonElement>('[aria-label="Trip records for Crew Helper"]')!;
+  expect(count.textContent).toContain('1 trip');
+  count.click();
+  harness.detectChanges();
+  await harness.fixture.whenStable();
+  expect(crewTripHistory).toHaveBeenCalledWith('with-pay');
+  const dialog = prepared.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain('CTS-101');
+  expect(dialog.textContent).not.toContain('CTS-102');
+  const tripCutoff = dialog.querySelector<HTMLSelectElement>('[aria-label="Trip record cutoff"]')!;
+  tripCutoff.value = 'older';
+  tripCutoff.dispatchEvent(new Event('change'));
+  harness.detectChanges();
+  expect(dialog.textContent).toContain('CTS-102');
+  expect(dialog.textContent).toContain('₱800.00');
+  expect(dialog.textContent).toContain('Monthly salary');
+  expect(dialog.textContent).toContain('₱900.00');
+  expect(dialog.textContent).not.toContain('CTS-101');
+  dialog.querySelector<HTMLButtonElement>('[aria-label="Close dialog"]')!.click();
+  harness.detectChanges();
+  expect(prepared.textContent).toContain('Crew Helper');
+  expect(prepared.textContent).not.toContain('Crew Driver');
+  selectCutoff('2');
+  expect(prepared.textContent).not.toContain('Crew Helper');
+  expect(prepared.textContent).toContain('Create draft');
+
+  const tab = (name: string) => [...prepared.querySelectorAll<HTMLButtonElement>('[aria-label="Crew Payroll views"] button')]
+    .find((button) => button.textContent?.trim() === name)!;
+  tab('Run history').click();
+  harness.detectChanges();
+  expect(tab('Run history').getAttribute('aria-pressed')).toBe('true');
+  expect(prepared.textContent).not.toContain('Create draft');
+  selectCutoff('1');
   const table = prepared.querySelector('app-data-table')!;
   expect(table.textContent).toContain('CP-2026-0010');
   expect(table.textContent).not.toContain('CP-2026-0011');
+  expect(table.textContent).not.toContain('CP-2026-0012');
   expect(table.querySelector('[aria-label="Filter by Pay date"]')).not.toBeNull();
   selectCutoff('all');
   expect(table.textContent).toContain('CP-2026-0010');
   expect(table.textContent).toContain('CP-2026-0011');
+  expect(table.textContent).toContain('CP-2026-0012');
   table.querySelector<HTMLButtonElement>('[aria-label="View pay run"]')!.click();
   harness.detectChanges();
   expect(find).toHaveBeenLastCalledWith('nov-run');
@@ -295,8 +340,7 @@ it('filters the salary table by crew role and browses across payroll months', as
       .find((button) => button.textContent?.trim() === label)!.click();
     harness.detectChanges();
   };
-  zeroCheckbox(prepared).click();
-  harness.detectChanges();
+  expect(zeroCheckbox(prepared).checked).toBe(false);
   expect(prepared.textContent).not.toContain('Crew Driver');
   expect(prepared.textContent).toContain('Crew Helper');
   selectRole('Drivers');
@@ -304,13 +348,19 @@ it('filters the salary table by crew role and browses across payroll months', as
   zeroCheckbox(prepared).click();
   harness.detectChanges();
   expect(prepared.textContent).toContain('Crew Driver');
-  expect(prepared.textContent).not.toContain('Crew Helper');
+  expect(prepared.querySelector('app-table-view')?.textContent).not.toContain('Crew Helper');
+  expect(prepared.querySelector('[aria-label="Crew loan schedule"]')?.textContent).toContain('Crew Helper');
   selectRole('Helpers');
+  const exportButton = (name: string) => [...prepared.querySelectorAll('button')].find(button => button.textContent?.trim() === name)!;
+  exportButton('Save as PDF').click();
+  expect(pdf).toHaveBeenLastCalledWith('nov-run', undefined, 'helper');
   tabView('Full register');
-  expect(prepared.querySelector('tbody')?.textContent).toContain('Crew Helper');
-  expect(prepared.querySelector('tbody')?.textContent).not.toContain('Crew Driver');
+  expect(prepared.querySelector('app-table-view tbody')?.textContent).toContain('Crew Helper');
+  expect(prepared.querySelector('app-table-view tbody')?.textContent).not.toContain('Crew Driver');
   tabView('By crew member');
   selectRole('All crew');
+  exportButton('Print').click();
+  expect(pdf).toHaveBeenLastCalledWith('nov-run', undefined, 'all');
 
   const person = prepared.querySelector('.cr-person')!;
   expect(person.textContent).toContain('Mart Utang outstanding ₱3,222.00');

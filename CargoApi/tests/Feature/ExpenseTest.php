@@ -74,6 +74,48 @@ it('posts active expenses on creation and rolls back invalid cash flow payments'
     $this->assertDatabaseHas('company_cash_flow_movements', ['kind' => 'expense_payment', 'savings_balance_cents' => -45_000]);
 });
 
+it('keeps credit card charges in payables until a balance is selected at settlement', function (): void {
+    $opening = [
+        'company_id' => $this->company->id, 'cash_on_hand_cents' => 100_000,
+        'checking_balance_cents' => 200_000, 'savings_balance_cents' => 300_000,
+    ];
+    DB::table('company_cash_flow_accounts')->insert($opening);
+
+    $id = ($this->file)(['is_credit_card_charge' => true, 'status' => 'active', 'cash_flow_payment_source' => 'cash_on_hand'])
+        ->assertCreated()->assertJsonPath('data.status', 'pending')
+        ->assertJsonPath('data.payment_source_label', 'Credit card')
+        ->assertJsonPath('data.cash_flow_payment_source', null)->json('data.id');
+    $url = "/api/v1/expenses/{$id}";
+    $this->assertDatabaseHas('company_cash_flow_accounts', $opening);
+    $this->assertDatabaseCount('company_cash_flow_movements', 0);
+    $this->getJson('/api/v1/finance/payables')->assertOk()->assertJsonFragment([
+        'id' => $id, 'detail' => 'Credit card charge · Food', 'settle_at' => '/expenses',
+    ]);
+
+    $this->patchJson($url, ['status' => 'active', 'cash_flow_payment_source' => 'cash_on_hand'])
+        ->assertUnprocessable()->assertJsonValidationErrors('status');
+    $this->postJson($url.'/settle', ['funding_source' => 'checking'])->assertOk()
+        ->assertJsonPath('data.status', 'active')->assertJsonPath('data.is_credit_card_charge', true)
+        ->assertJsonPath('data.payment_source_label', 'Credit card · settled from Checking');
+    $this->patchJson($url, ['is_credit_card_charge' => true, 'note' => 'Card statement'])
+        ->assertOk()->assertJsonPath('data.cash_flow_payment_source', 'checking');
+    $this->postJson($url.'/settle', ['funding_source' => 'savings'])->assertConflict();
+    $this->assertDatabaseCount('company_cash_flow_movements', 1);
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$opening, 'checking_balance_cents' => 155_000]);
+    $this->getJson('/api/v1/finance/payables')->assertOk()->assertJsonMissing(['id' => $id]);
+});
+
+it('returns a cash debit when an expense is corrected to a credit card charge', function (): void {
+    $opening = ['company_id' => $this->company->id, 'cash_on_hand_cents' => 100_000];
+    DB::table('company_cash_flow_accounts')->insert($opening);
+    $id = ($this->file)(['cash_flow_payment_source' => 'cash_on_hand'])->assertCreated()->json('data.id');
+    $this->assertDatabaseHas('company_cash_flow_accounts', [...$opening, 'cash_on_hand_cents' => 55_000]);
+
+    $this->patchJson("/api/v1/expenses/{$id}", ['is_credit_card_charge' => true])->assertOk()
+        ->assertJsonPath('data.status', 'pending')->assertJsonPath('data.cash_flow_payment_source', null);
+    $this->assertDatabaseHas('company_cash_flow_accounts', $opening);
+});
+
 describe('filing an expense', function (): void {
     it('records it against a category and who it was bought from', function (): void {
         $supplier = Supplier::factory()->create(['name' => 'Aling Nena Carinderia']);

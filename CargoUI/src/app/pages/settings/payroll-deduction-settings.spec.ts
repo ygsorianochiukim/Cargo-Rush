@@ -29,13 +29,14 @@ it('saves a percentage for the selected term and the crew cash advance policy', 
   setNumber('term0', '4');
   setNumber('rate0', '2.5');
   setNumber('advanceLimit', '1250');
+  setNumber('crewLoanTerm', '3');
   page.querySelector<HTMLInputElement>('input[name="applyCrewAdvances"]')!.click();
   await fixture.whenStable();
   page.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
   await fixture.whenStable();
 
   expect(save).toHaveBeenCalledExactlyOnceWith({
-    ...settings, cash_advance_max_amount_cents: 125_000, apply_crew_cash_advances: true,
+    ...settings, cash_advance_max_amount_cents: 125_000, apply_crew_cash_advances: true, crew_loan_term: 3,
     loan_rates: [{ term: 4, rate_bp: 250 }],
   });
   expect(page.querySelector('[role="status"]')?.textContent).toContain('Payroll deduction settings saved.');

@@ -6,6 +6,7 @@ namespace App\Domain\Payroll\Services;
 
 use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Hr\Models\Employee;
+use App\Domain\Identity\Models\Position;
 use App\Domain\Payroll\Models\PayRun;
 use App\Domain\Payroll\Models\PayRunLine;
 use App\Domain\Payroll\Models\PayRunLineTrip;
@@ -62,7 +63,7 @@ class CrewPayReportService
 
         return $people->map(function (Employee $employee) use ($sheet, $holding, $closed): array {
             $contract = $employee->contractOn($closed->end, PayrollScope::Crew);
-            $basis = $contract?->pay_basis ?? PayBasis::Monthly;
+            $basis = $contract?->pay_basis ?? PayBasis::PerTrip;
             $held = $holding->get($employee->driver_id);
             $worked = $sheet[$employee->getKey()] ?? ['trips' => 0, 'days' => 0];
 
@@ -145,6 +146,9 @@ class CrewPayReportService
             return [];
         }
 
+        $positions = Position::query()->whereKey($people->flatMap(
+            fn (Employee $employee) => [$employee->position_id, ...($employee->additional_position_ids ?? [])],
+        )->filter()->unique()->values()->all())->get()->keyBy('id');
         $driverIds = $people->pluck('driver_id')->all();
         $trips = $this->tripsFor($people->modelKeys(), $driverIds, $period->start, $period->end, includeHelpers: ! $driversOnly);
         $paid = $this->settledTrips($people->modelKeys(), $trips->modelKeys());
@@ -166,7 +170,8 @@ class CrewPayReportService
         }
         $byId = $trips->keyBy('id')->toBase();
         $spans = $this->hiredOut->spansFor($driverIds, $period->start, $period->end);
-        $martConversion = PayrollDeductionSettings::for($this->tenant->company())['mart_loan_term'] !== null;
+        $settings = PayrollDeductionSettings::for($this->tenant->company());
+        $martConversion = ! $settings['crew_loan_term'] && $settings['mart_loan_term'] !== null;
         $run = $this->crewRunQuery($period->start, $period->end)
             ->whereDate('period_start', $period->start->toDateString())
             ->whereDate('period_end', $period->end->toDateString())
@@ -182,11 +187,11 @@ class CrewPayReportService
         $outstanding = $this->storeCredit->balances($people->modelKeys());
         $cutoffBalances = $this->storeCredit->available($people->modelKeys(), $period->end->toDateString(), reservations: false);
 
-        return $people->map(function (Employee $employee) use ($period, $byCrew, $paid, $history, $byId, $spans, $run, $lines, $driversOnly, $outstanding, $cutoffBalances, $martConversion, $scheduledDebt): ?array {
+        return $people->map(function (Employee $employee) use ($positions, $period, $byCrew, $paid, $history, $byId, $spans, $run, $lines, $driversOnly, $outstanding, $cutoffBalances, $martConversion, $scheduledDebt): ?array {
             $driverId = $employee->driver_id;
             $linked = $paid[$employee->getKey()] ?? [];
             $contract = $employee->contractOn($period->end, PayrollScope::Crew);
-            $basis = $contract?->pay_basis ?? PayBasis::Monthly;
+            $basis = $contract?->pay_basis ?? PayBasis::PerTrip;
             $rate = (int) ($contract?->amount_cents ?? 0);
             $linkedTrips = $history->get($employee->getKey(), collect());
             $rows = collect($byCrew[$driverId] ?? [])->concat($byId->only($linkedTrips->keys()->all()))->unique('id')
@@ -200,9 +205,14 @@ class CrewPayReportService
                 return null;
             }
 
+            $roles = $positions->only([$employee->position_id, ...($employee->additional_position_ids ?? [])])
+                ->toBase()->map(fn (Position $position) => $position->crewRole()?->value)->filter()->unique()->values();
+
             return [
                 'employee_id' => $employee->getKey(),
                 'driver_id' => $driverId,
+                'active_employee' => $employee->isActive() && ! $employee->trashed() && ! $employee->driver->trashed(),
+                'crew_roles' => $roles->isEmpty() ? [$employee->driver->role->value] : $roles->all(),
                 'employee_no' => $employee->employee_no,
                 'name' => trim($employee->first_name.' '.$employee->last_name),
                 'role_label' => $employee->driver->role?->label() ?? 'Driver',
@@ -218,7 +228,7 @@ class CrewPayReportService
                     'later_balance_cents' => max(0, ($outstanding[$employee->id] ?? 0) - $cutoffBalance),
                     'deduction_cents' => $line?->store_deduction_cents ?? 0,
                     'pending_transfer_cents' => $martConversion && $run?->isDraft()
-                        ? ($line?->pendingMartTransferCents($cutoffBalance) ?? 0) : 0,
+                        ? ($line?->pendingMartTransferCents($cutoffBalance) ?? 0) : ($run?->isDraft() && ! $line?->issuedAtSetup() ? ($line?->crew_loan['mart_cents'] ?? 0) : 0),
                     'transferred_cents' => $line?->martLoanTransition?->principal_cents ?? 0,
                 ],
                 'run' => $line === null ? null : [
@@ -258,7 +268,7 @@ class CrewPayReportService
 
         foreach ($periods as $period) {
             $contract = $employee->contractOn($period->end, PayrollScope::Crew);
-            $basis = $contract?->pay_basis ?? PayBasis::Monthly;
+            $basis = $contract?->pay_basis ?? PayBasis::PerTrip;
             $rate = (int) ($contract?->amount_cents ?? 0);
 
             $inside = static fn (Carbon $day): bool => $day->between($period->start->copy()->startOfDay(), $period->end->copy()->endOfDay());
@@ -329,8 +339,8 @@ class CrewPayReportService
                 'employee_no' => $employee->employee_no,
                 'name' => trim($employee->first_name.' '.$employee->last_name),
                 'role_label' => $employee->driver?->role?->label() ?? 'Driver',
-                'pay_basis' => ($contract?->pay_basis ?? PayBasis::Monthly)->value,
-                'pay_basis_label' => ($contract?->pay_basis ?? PayBasis::Monthly)->label(),
+                'pay_basis' => ($contract?->pay_basis ?? PayBasis::PerTrip)->value,
+                'pay_basis_label' => ($contract?->pay_basis ?? PayBasis::PerTrip)->label(),
                 'rate_cents' => (int) ($contract?->amount_cents ?? 0),
             ],
             'from' => $start->toDateString(),

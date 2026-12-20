@@ -15,6 +15,7 @@ it.each([
 ])('shows only %s entries and records the amount for the selected cutoff', async (path, kind, visible, hidden) => {
   const write = vi.fn(() => of({}));
   const writeAdvance = vi.fn(() => of({}));
+  const issue = vi.fn(() => of({}));
   const deductions = vi.fn(() => of([
     {
       id: 'advance', kind: 'cash_advance', note: 'Advance record', amount_cents: 1025,
@@ -40,6 +41,12 @@ it.each([
       ]),
       cashAdvances: deductions,
       loans: deductions,
+      loanRequests: () => of([{
+        id: 'line', run_id: 'run', name: 'Sample Helper', reference: 'CP-1', principal_cents: 30000,
+        mart_cents: 1000, status: issue.mock.calls.length ? 'issued' : 'pending', total_cents: 30900,
+        installments: [{ end: '2026-09-30', amount_cents: 30900, remaining_cents: 30900 }],
+      }]),
+      requestCrewTerms: issue,
       recordCashAdvance: writeAdvance,
     } },
     { provide: CrewPayReportService, useValue: {
@@ -96,4 +103,16 @@ it.each([
   }
   expect(deductions).toHaveBeenLastCalledWith('2026-09-01', '2026-09-15');
   expect(amount.value).toBe('');
+  if (!isAdvance) {
+    const cutoffs = element.querySelector<HTMLInputElement>('input[type="number"]:not([name])')!;
+    cutoffs.value = '1';
+    cutoffs.dispatchEvent(new Event('input'));
+    await harness.fixture.whenStable();
+    Array.from(element.querySelectorAll('button')).find(button => button.textContent.includes('issue loan'))!.click();
+    await harness.fixture.whenStable();
+    expect(issue).toHaveBeenCalledExactlyOnceWith('run', 'line', { term: 1, principal_cents: 30000 });
+    expect(element.textContent).toContain('Sample Helper');
+    expect(element.textContent).toContain('Active');
+    expect(element.textContent).toContain('2026-09-30');
+  }
 });

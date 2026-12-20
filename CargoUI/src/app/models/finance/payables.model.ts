@@ -1,5 +1,18 @@
 import { CashFlowSource } from './cash-flow-source.model';
 
+export interface PayableHistoryRow {
+  document_id?: string | null;
+  id: string;
+  date: string;
+  category: string;
+  reference: string;
+  detail: string | null;
+  source: string;
+  status: 'Paid' | 'Reversal' | 'In transit';
+  amount_cents: number;
+  currency: string;
+}
+
 export interface Payables {
   total_cents: number;
 

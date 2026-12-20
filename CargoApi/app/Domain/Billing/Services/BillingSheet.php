@@ -7,7 +7,6 @@ namespace App\Domain\Billing\Services;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Tenancy\Support\Tenant;
-use App\Domain\Trip\Models\DeliveryStore;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as Document;
 use Illuminate\Database\Eloquent\Collection;
@@ -18,7 +17,7 @@ class BillingSheet
 {
     private const SHEET_DEDUCTION_PERCENT = 2;
 
-    public function __construct(private readonly PricingService $pricing, private readonly TaxService $tax) {}
+    public function __construct(private readonly TripGrid $grid, private readonly TaxService $tax) {}
 
     /** @param Collection<int, Invoice> $invoices */
     public function download(Collection $invoices): Response
@@ -54,12 +53,7 @@ class BillingSheet
             'trip.pricingZone:id,code', 'trip.truckSize:id,cbm',
         ]);
 
-        $unlabelledStores = $invoices->filter(fn (Invoice $invoice): bool => ($invoice->trip?->trip_type ?? 'normal') === 'normal')
-            ->flatMap(fn (Invoice $invoice) => $invoice->trip?->delivery_stops ?? [])
-            ->filter(fn (array $stop): bool => ($stop['store_number'] ?? '') === '')
-            ->pluck('store_id')->filter()->unique()->values();
-        $storeNumbers = $unlabelledStores->isEmpty() ? collect() : DeliveryStore::query()
-            ->whereKey($unlabelledStores->all())->whereNotNull('store_number')->pluck('store_number', 'id');
+        $storeNumbers = $this->grid->storeNumbers($invoices->pluck('trip')->filter());
 
         $sections = $invoices->map(function (Invoice $invoice) use ($storeNumbers): array {
             $trip = $invoice->trip;
@@ -68,13 +62,6 @@ class BillingSheet
 
             $date = $trip->deliveryLog?->delivered_at ?? $trip->scheduled_at;
             $date = $date->copy()->setTimezone(BillingCutoff::TIMEZONE)->toDateString();
-            $type = match ($trip->trip_type) {
-                'stock_transfer' => 'Stock transfer',
-                'special' => 'Special trip',
-                default => null,
-            };
-            $cbm = $trip->truckSize?->cbm ?? $trip->truckerVehicle?->size?->cbm ?? $trip->vehicle?->size?->cbm
-                ?? ($trip->trip_type === 'stock_transfer' ? 28 : $this->pricing->cardCbm());
             $pending = $invoice->tripBillingStatus() === 'pending';
 
             return [
@@ -84,26 +71,8 @@ class BillingSheet
                 'invoice' => $invoice,
                 'date' => $date,
                 'billed_date' => $invoice->billed_at?->copy()->setTimezone(BillingCutoff::TIMEZONE)->toDateString(),
-                'plate' => $trip->truckerVehicle?->plate ?? $trip->vehicle?->plate,
-                'destination' => match ($trip->trip_type) {
-                    'stock_transfer' => 'STOCK TRANSFER',
-                    'special' => mb_strtoupper(implode(' - ', array_filter([$trip->destination, $trip->warehouse_name], filled(...)))),
-                    default => $trip->destination,
-                },
-                'store_description' => match ($trip->trip_type) {
-                    'stock_transfer' => mb_strtoupper(implode(' TO ', array_filter([$trip->origin, $trip->destination], filled(...)))),
-                    'special' => 'SPECIAL TRIP',
-                    default => null,
-                },
-                'stores' => array_map(static fn (array $stop): string => ($stop['store_number'] ?? '') !== ''
-                    ? $stop['store_number']
-                    : ($storeNumbers->get($stop['store_id'] ?? '') ?? $stop['name']), $type === null ? ($trip->delivery_stops ?? []) : []),
+                ...$this->grid->row($trip, $storeNumbers),
                 'rate_cents' => $invoice->net_amount_cents ?? ($invoice->amount_cents - $invoice->vat_cents),
-                'zone' => $trip->trip_type === 'stock_transfer' ? null : $trip->pricingZone?->code,
-                'size' => "{$cbm} CBM",
-                'reference' => $trip->reference,
-                'fuel_paid_by_owner' => (bool) $trip->deliveryLog?->fuel_paid_by_owner,
-                'type' => $type,
             ];
         })->sortBy([['date', 'asc'], ['reference', 'asc']])->groupBy('key')->values()
             ->map(function ($rows): array {

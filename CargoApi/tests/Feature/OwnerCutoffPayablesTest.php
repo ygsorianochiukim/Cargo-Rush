@@ -291,6 +291,10 @@ describe('what the owner is due', function (): void {
     it('charges the net owner payout to the selected balance only once', function (): void {
         ($this->haul)(500_000, $this->closed->start->copy()->addDays(2));
         $payout = ($this->settle)(['funding_source' => 'checking'])->assertCreated()->json('data.id');
+        $data = app(\App\Domain\Finance\Services\RentalSettlementPdf::class)->data($payout);
+        expect(view('pdf.rental-settlement', $data)->render())->toContain('Pending clearance', 'PHP 4,400.00', 'Owner share');
+        $this->get("/api/v1/finance/payables/settlements/{$payout}/documents.pdf")->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
         ($this->settle)(['funding_source' => 'savings'])->assertUnprocessable();
 
         $this->assertDatabaseHas('company_cash_flow_movements', [

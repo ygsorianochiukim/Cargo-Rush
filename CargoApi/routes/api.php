@@ -912,6 +912,8 @@ Route::prefix('v1')->group(function (): void {
                  * what the week costs without being able to pay any of it.
                  */
                 Route::get('payables', PayablesController::class);
+                Route::get('payables/history', [PayablesController::class, 'history']);
+                Route::get('payables/settlements/{settlementKey}/documents.pdf', [PayablesController::class, 'documents']);
                 Route::get('payables/trucks', [PayablesController::class, 'trucks']);
                 Route::get('payables/subcontractor-rates', [PayablesController::class, 'subcontractorRates']);
 
@@ -1007,6 +1009,8 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('crew-report/{employee}', [CrewPayReportController::class, 'show'])->withTrashed();
                 Route::get('cash-advances', [CrewCutoffDeductionController::class, 'cashAdvances']);
                 Route::get('loans', [CrewCutoffDeductionController::class, 'loans']);
+                Route::get('loans/requests', [PayrollController::class, 'loanRequests']);
+                Route::get('lines/{line}/trip-history', [PayrollController::class, 'crewTripHistory']);
                 Route::get('cash-advances/employees', [CrewCutoffDeductionController::class, 'employees']);
                 Route::get('deduction-settings', [PayrollDeductionSettingsController::class, 'show']);
 
@@ -1032,6 +1036,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::post('cutoff-requests', [PayrollCutoffRequestController::class, 'store']);
                 Route::post('crew-report/{employee}/deductions', [CrewCutoffDeductionController::class, 'store']);
                 Route::post('cash-advances/{employee}', [CrewCutoffDeductionController::class, 'storeCashAdvance']);
+                Route::post('{run}/lines/{line}/loan-request', [PayrollController::class, 'loanRequest']);
                 Route::post('store-credits/employees/{employee}', [StoreCreditController::class, 'store']);
                 Route::delete('store-credits/{storeCredit}', [StoreCreditController::class, 'destroy']);
                 Route::delete('cutoff-requests/{request}', [PayrollCutoffRequestController::class, 'withdraw']);
