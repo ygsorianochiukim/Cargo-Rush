@@ -1,0 +1,68 @@
+﻿<main class="h-dvh overflow-y-auto bg-cr-tint px-5">
+  <div class="mx-auto flex min-h-full max-w-4xl flex-col py-7">
+    <header class="mb-7 flex items-center justify-between gap-3">
+      <app-wordmark [size]="18" [tagline]="false" />
+      <a routerLink="/login" class="text-sm font-semibold text-cr-blue hover:underline">Sign in</a>
+    </header>
+
+    <section class="my-auto grid overflow-hidden rounded-panel bg-cr-surface shadow-panel md:grid-cols-[1.25fr_1fr]">
+      <div class="p-6 sm:p-10 lg:p-12">
+        <p class="text-xs font-bold tracking-widest text-cr-blue uppercase">Android app</p>
+        <h1 class="mt-4 text-4xl leading-tight font-bold tracking-tight lg:text-5xl">Cargo Rush<br />Owners</h1>
+        <p class="mt-4 leading-relaxed text-cr-ink-muted">
+          Track your trucks, review completed trips and download billing statements on your phone.
+        </p>
+        <div class="mt-8" aria-live="polite">
+          @if (release(); as app) {
+            <div class="flex flex-wrap items-center gap-5">
+              <a [href]="app.url" class="inline-flex items-center gap-2 rounded-control bg-cr-blue px-5 py-3 font-semibold text-white hover:bg-cr-blue-hover">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+                </svg>
+                Download APK
+              </a>
+              <button type="button" (click)="copy(app.url)" class="cursor-pointer text-sm font-semibold text-cr-blue hover:underline">
+                {{ copyStatus() }}
+              </button>
+            </div>
+            @if (copyStatus() === 'Select link below') {
+              <p class="mt-3 text-sm break-all select-all">{{ app.url }}</p>
+            }
+            @if (app.version) {
+              <p class="mt-3 text-xs text-cr-ink-muted">Version {{ app.version }}</p>
+            }
+            <p class="mt-6 border-t border-cr-line pt-5 text-sm leading-relaxed">Open the downloaded APK on your Android phone, tap <strong>Install</strong>, then sign in with your owner account.</p>
+          } @else {
+            <p class="border-l-3 border-cr-blue pl-4 text-sm leading-relaxed">{{ status() }}</p>
+            @if (failed()) {
+              <button type="button" (click)="load()" class="mt-3 cursor-pointer font-semibold text-cr-blue hover:underline">Try again</button>
+            }
+          }
+        </div>
+      </div>
+
+      <div class="relative grid min-h-44 place-items-center overflow-hidden bg-cr-blue p-6 text-cr-tint">
+        <svg aria-hidden="true" class="absolute h-full w-full" viewBox="0 0 360 440" preserveAspectRatio="xMidYMid slice" fill="none" stroke="currentColor">
+          <g opacity=".12" stroke-width="6" transform="rotate(-24 180 220)">
+            <path d="M-100 50H480M-100 136H480M-100 290H480M-100 380H480M50-80V530M150-80V530M280-80V530M355-80V530"/>
+            <path stroke-width="15" d="M-50 470L150 270V50L290-90"/>
+          </g>
+          <path stroke-width="3" stroke-dasharray="6 6" d="M-10 260H20Q36 260 36 244V200H307V100Q307 84 323 84H370"/>
+          <g fill="white" stroke-width="4"><circle cx="36" cy="233" r="7"/><circle cx="307" cy="116" r="7"/></g>
+        </svg>
+        @if (release(); as app) {
+          <figure class="relative w-full max-w-60 text-center text-white">
+            <img class="aspect-square w-full rounded-card bg-white shadow-xl" [src]="app.qr" alt="QR code for the Cargo Rush Owners Android APK" />
+            <figcaption class="mt-5 text-lg font-semibold">Scan to download</figcaption>
+            <p class="mt-1 text-sm text-cr-tint">Use your Android phone’s camera.</p>
+          </figure>
+        } @else {
+          <div class="relative grid size-28 place-items-center rounded-[26%] bg-white shadow-xl md:size-36">
+            <app-wordmark variant="mark" [size]="42" />
+          </div>
+        }
+      </div>
+    </section>
+    <div class="h-8"></div>
+  </div>
+</main>

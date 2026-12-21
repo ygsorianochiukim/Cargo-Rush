@@ -7,6 +7,11 @@ import { IdentityService } from './services/identity/identity.service';
 
 export const routes: Routes = [
   {
+    path: 'install',
+    title: 'Install Cargo Rush Owners',
+    loadComponent: () => import('./pages/install/install.page').then((m) => m.InstallPage),
+  },
+  {
     path: 'login',
     title: 'Sign in · Cargo Rush',
     canActivate: [guestGuard],
