@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Trip } from '@/models/trip/trip.model';
@@ -10,7 +9,6 @@ import {
   Card,
   EmptyState,
   ErrorState,
-  PrimaryButton,
   SkeletonRows,
   StatusPill,
 } from '@/components/ui/primitives';
@@ -18,7 +16,6 @@ import { TONE_COLORS } from '@/constants/status';
 import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
 import { fmt } from '@/constants/format';
 import { useApi } from '@/hooks/use-api';
-import { useMe } from '@/hooks/use-me';
 
 /**
  * The customer's home screen — what `cargoApp` opens on when the account
@@ -35,17 +32,9 @@ import { useMe } from '@/hooks/use-me';
  * with rows hidden.
  */
 export function CustomerHomePage() {
-  const me = useMe();
   const summary = useApi(portalService.summary);
   const requests = useApi(portalService.requests);
   const notifications = useApi(() => notificationService.list(5));
-
-  const greeting = () => {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 18) return 'Good afternoon';
-    return 'Good evening';
-  };
 
   const waiting = summary.data?.awaiting_confirmation ?? 0;
   const moving = (summary.data?.scheduled ?? 0) + (summary.data?.in_transit ?? 0);
@@ -57,7 +46,7 @@ export function CustomerHomePage() {
         ? `${waiting} request${waiting === 1 ? '' : 's'} waiting on confirmation.`
         : moving > 0
           ? `${moving} deliver${moving === 1 ? 'y' : 'ies'} booked and on the way.`
-          : 'Nothing booked right now — ask for a pickup below.';
+          : 'No deliveries booked yet.';
 
   /**
    * The three most recent loads still in play.
@@ -75,17 +64,8 @@ export function CustomerHomePage() {
     .slice(0, 3);
 
   return (
-    <Screen title="Cargo Rush" brand>
-      <View style={styles.intro}>
-        <Text style={styles.greeting}>
-          {greeting()}
-          {me.data ? `, ${me.data.name.split(' ')[0]}` : ''}
-        </Text>
-        <Text style={styles.introSub}>{me.data?.customer_name ?? ''}</Text>
-        <Text style={styles.introSummary}>{headline}</Text>
-      </View>
-
-      <PrimaryButton label="Request a pickup" icon="plus" onPress={() => router.push('/request')} />
+    <Screen title="Deliveries" brand>
+      <Text style={styles.introSummary}>{headline}</Text>
 
       {/* Anything the office raised against this account. */}
       {(notifications.data ?? []).map((notification) => (
@@ -238,9 +218,6 @@ function Count({ label, value }: { label: string; value: number }) {
 }
 
 const styles = StyleSheet.create({
-  intro: { gap: 4, paddingHorizontal: Spacing.half },
-  greeting: { fontSize: 24, fontWeight: '700', color: Brand.ink, letterSpacing: -0.3 },
-  introSub: { fontSize: 13, fontWeight: '500', color: Brand.inkMuted },
   introSummary: { marginTop: 4, fontSize: 14, lineHeight: 20, color: Brand.ink },
 
   notice: {

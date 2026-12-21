@@ -1,9 +1,12 @@
 import { TabList, TabSlot, TabTrigger, TabTriggerSlotProps, Tabs } from 'expo-router/ui';
+import { usePathname } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { Ref, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, isIconName } from '@/components/ui/icon';
+import { MobileTabs, tabTone } from '@/layout/mobile-tabs';
 import { Brand, Hit, Radius, Spacing, TabBarHeight } from '@/constants/theme';
 import { NavItem } from '@/models/identity/identity.model';
 import { trackingService } from '@/services/gps/tracking.service';
@@ -96,6 +99,7 @@ const CREW_TABS: TabDef[] = [
 ];
 
 export function AppLayout() {
+  const path = usePathname();
   const insets = useSafeAreaInsets();
   const { me } = useSession();
 
@@ -148,26 +152,30 @@ export function AppLayout() {
     return () => { active = false; };
   }, [me?.id]);
 
+  const visibleTabs = tabs.filter(tab => !tab.hidden);
   return (
-    <Tabs key={tabs.map((tab) => tab.name).join(',')} style={styles.root}>
-      <TabSlot style={styles.slot} />
-      <TabList asChild>
-        {/* Slot children must receive a single flattened style object, not an array. */}
-        <View
-          style={StyleSheet.flatten([
-            styles.bar,
-            { minHeight: TabBarHeight + insets.bottom, paddingBottom: Spacing.two + insets.bottom },
-          ])}>
-          {tabs.map((tab) => (
-            <TabTrigger key={tab.name} name={tab.name} href={tab.href as never} asChild>
-              {tab.hidden ? <View style={styles.hidden} /> : (
-                <TabButton label={tab.label} icon={tab.icon} badge={tab.badge ?? undefined} />
-              )}
-            </TabTrigger>
-          ))}
-        </View>
-      </TabList>
-    </Tabs>
+    <MobileTabs.Provider value={visibleTabs}>
+      <StatusBar style={path === '/' || tabTone(path.slice(1), visibleTabs).darkText ? 'dark' : 'light'} />
+      <Tabs key={tabs.map((tab) => tab.name).join(',')} style={styles.root}>
+        <TabSlot style={styles.slot} />
+        <TabList asChild>
+          {/* Slot children must receive a single flattened style object, not an array. */}
+          <View
+            style={StyleSheet.flatten([
+              styles.bar,
+              { minHeight: TabBarHeight + insets.bottom, paddingBottom: Spacing.two + insets.bottom },
+            ])}>
+            {tabs.map((tab) => (
+              <TabTrigger key={tab.name} name={tab.name} href={tab.href as never} asChild>
+                {tab.hidden ? <View style={styles.hidden} /> : (
+                  <TabButton label={tab.label} icon={tab.icon} badge={tab.badge ?? undefined} />
+                )}
+              </TabTrigger>
+            ))}
+          </View>
+        </TabList>
+      </Tabs>
+    </MobileTabs.Provider>
   );
 }
 
@@ -193,7 +201,7 @@ function TabButton({ label, icon, badge, isFocused, ...props }: TabButtonProps) 
         pressed && styles.pressed,
       ])}>
       <View style={styles.iconWrap}>
-        <Icon name={icon} size={20} color={color} />
+        <Icon name={icon} size={22} color={color} />
         {badge ? (
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{badge > 9 ? '9+' : badge}</Text>
@@ -212,6 +220,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   slot: { flex: 1, minHeight: 0 },
   bar: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'stretch',
     gap: Spacing.one,
@@ -227,12 +236,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.half,
-    minHeight: Hit.min,
+    minHeight: Hit.row,
     paddingHorizontal: Spacing.half,
     paddingVertical: Spacing.one,
     borderRadius: Radius.card,
   },
-  tabActive: { backgroundColor: Brand.tint },
+  tabActive: { backgroundColor: '#e5effa' },
   pressed: { opacity: 0.7 },
   iconWrap: {
     width: 28,

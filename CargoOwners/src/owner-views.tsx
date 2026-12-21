@@ -5,6 +5,7 @@ import {
   savePushDevice, TripView,
 } from './owner-api';
 import { getPushToken, pushUnavailable } from './owner-push';
+import { FieldIcon, FleetIllustration, MenuIcon } from './owner-art';
 
 type AccessError = (error: unknown) => boolean;
 
@@ -79,18 +80,46 @@ function Pager({ page, nextPage, change }: { page: number; nextPage: number | nu
   );
 }
 
-export function TripsView({ view, setView, ...props }: OwnerViewProps & {
+const shortcuts = [
+  { page: 'History', label: 'Trip history', background: '#ffb535', ink: '#492800' },
+  { page: 'Billing', label: 'Billing', background: '#007f61', ink: '#ffffff' },
+  { page: 'GPS', label: 'GPS tracker', background: '#146ac1', ink: '#ffffff' },
+] as const;
+
+export function TripsView({ view, setView, account, navigate, ...props }: OwnerViewProps & {
   view: 'today' | 'upcoming';
   setView: (view: 'today' | 'upcoming') => void;
+  account: OwnerStatement;
+  navigate: (page: typeof shortcuts[number]['page']) => void;
 }) {
   return (
     <>
-      <Text accessibilityRole="header" style={styles.title}>Trips</Text>
-      <View accessibilityRole="tablist" style={styles.row}>
-        <Button label="Today" onPress={() => setView('today')} selected={view === 'today'} secondary={view !== 'today'} />
-        <Button label="Upcoming" onPress={() => setView('upcoming')} selected={view === 'upcoming'} secondary={view !== 'upcoming'} />
+      <Text accessibilityRole="header" style={styles.greeting}>Welcome back!</Text>
+      <TripList key={view} {...props} view={view} cutoff={null} setView={setView} />
+      <Text accessibilityRole="header" style={styles.section}>Quick access</Text>
+      <View style={styles.shortcuts}>
+        {shortcuts.map(({ page, label, background, ink }) => (
+          <Pressable key={page} accessibilityRole="button" onPress={() => navigate(page)}
+            style={({ pressed }) => [styles.shortcut, { backgroundColor: background }, pressed && styles.dim]}>
+            <View style={styles.bubble} />
+            <MenuIcon name={page} color={ink} />
+            <Text style={[styles.shortcutLabel, { color: ink }]}>{label}</Text>
+          </Pressable>
+        ))}
       </View>
-      <TripList key={view} {...props} view={view} cutoff={null} />
+      <Text accessibilityRole="header" style={styles.section}>Your trucks</Text>
+      {account.trucks.length === 0 && <Text style={styles.muted}>No trucks linked yet.</Text>}
+      {account.trucks.map(truck => (
+        <Pressable key={truck.id} accessibilityRole="button" accessibilityHint="Opens billing and truck details"
+          onPress={() => navigate('Billing')} style={({ pressed }) => [styles.panel, styles.truckRow, pressed && styles.dim]}>
+          <View style={styles.truckIcon}><MenuIcon name="Trips" color={colors.blue} /></View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={styles.strong}>{truck.plate}</Text>
+            <Text style={styles.muted}>{truck.arrangement_label}</Text>
+          </View>
+          <Text style={styles.chevron}>›</Text>
+        </Pressable>
+      ))}
     </>
   );
 }
@@ -101,43 +130,63 @@ export function HistoryView({ cutoff, selectCutoff, ...props }: OwnerViewProps &
 }) {
   return (
     <>
-      <Text accessibilityRole="header" style={styles.title}>Trip history</Text>
       <TripList key={cutoff ? `${cutoff.start}:${cutoff.end ?? ''}` : 'current'}
         {...props} view="history" cutoff={cutoff} selectCutoff={selectCutoff} />
     </>
   );
 }
 
-function TripList({ token, view, cutoff, selectCutoff, refresh, accessError }: OwnerViewProps & {
+function TripList({ token, view, setView, cutoff, selectCutoff, refresh, accessError }: OwnerViewProps & {
   view: TripView;
+  setView?: (view: 'today' | 'upcoming') => void;
   cutoff: CutoffSelection | null;
   selectCutoff?: (cutoff: CutoffSelection) => void;
 }) {
   const [page, setPage] = useState(1);
   const load = useCallback(() => getTrips(token, view, page, cutoff), [token, view, page, cutoff]);
   const { data, error, retry } = useOwnerData(load, 'Could not load your trips.', accessError, refresh);
-  if (!data) return <Loading error={error} retry={retry} />;
-
-  const period = data.cutoff;
-  const empty = view === 'history' ? 'No delivered trips in this cutoff.'
-    : view === 'upcoming' ? 'No trips are scheduled after today.' : 'No trips today.';
+  const period = data?.cutoff;
 
   return (
     <>
-      {period && selectCutoff && (
-        <View style={styles.panel}>
-          <Text accessibilityRole="header" style={styles.heading}>{date(period.start)} – {date(period.end)}</Text>
-          <View style={styles.spread}>
-            <Button label="Previous cutoff" onPress={() => selectCutoff({ start: period.previous })} secondary />
-            <Button label="Next cutoff" onPress={() => { if (period.next) selectCutoff({ start: period.next }); }} disabled={!period.next} secondary />
+      {setView && (
+        <View style={[styles.panel, styles.hero]}>
+          <View style={styles.mint} />
+          <View style={styles.art}><FleetIllustration /></View>
+          <View accessibilityRole="tablist" style={styles.switcher}>
+            {(['today', 'upcoming'] as const).map(item => (
+              <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: item === view }}
+                style={[styles.period, item === view && styles.activePeriod]} onPress={() => setView(item)}>
+                <Text style={[styles.periodLabel, item === view && styles.activeLabel]}>{item === 'today' ? 'Today' : 'Upcoming'}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={styles.tripSummary}>
+            {data ? <>
+              <Text style={styles.summaryTitle}>{data.trips.length ? (view === 'today' ? 'Today’s trips' : 'Upcoming trips')
+                : (view === 'today' ? 'No trips today' : 'No upcoming trips')}</Text>
+              <Text style={styles.summaryDate}>{view === 'upcoming' ? 'After ' : ''}{date(data.today)}</Text>
+              <Text style={styles.clock}>Manila time</Text>
+            </> : error ? <Text style={styles.strong}>Trips unavailable</Text> : <ActivityIndicator color={colors.blue} />}
           </View>
         </View>
       )}
-      {view === 'today' && <Text style={styles.muted}>{date(data.today)} · Manila time</Text>}
-      {view === 'upcoming' && <Text style={styles.muted}>Scheduled after {date(data.today)} · Manila time</Text>}
-      {data.trips.length === 0 && <View style={styles.panel}><Text style={styles.muted}>{empty}</Text></View>}
-      {data.trips.map((trip) => <TripCard key={trip.id} trip={trip} />)}
-      <Pager page={page} nextPage={data.next_page} change={setPage} />
+      {!data ? (error || !setView ? <Loading error={error} retry={retry} /> : null) : <>
+        {period && selectCutoff && (
+          <View style={styles.panel}>
+            <Text accessibilityRole="header" style={styles.heading}>{date(period.start)} – {date(period.end)}</Text>
+            <View style={styles.spread}>
+              <Button label="Previous cutoff" onPress={() => selectCutoff({ start: period.previous })} secondary />
+              <Button label="Next cutoff" onPress={() => { if (period.next) selectCutoff({ start: period.next }); }} disabled={!period.next} secondary />
+            </View>
+          </View>
+        )}
+        {view === 'history' && data.trips.length === 0 && (
+          <View style={styles.panel}><Text style={styles.muted}>No delivered trips in this cutoff.</Text></View>
+        )}
+        {data.trips.map((trip) => <TripCard key={trip.id} trip={trip} />)}
+        <Pager page={page} nextPage={data.next_page} change={setPage} />
+      </>}
     </>
   );
 }
@@ -164,7 +213,6 @@ export function GpsView({ token, accessError, refresh }: OwnerViewProps) {
 
   return (
     <>
-      <Text accessibilityRole="header" style={styles.title}>GPS tracker</Text>
       <Text style={styles.muted}>Latest reports from Cargo Rush on active trips.</Text>
       {!data ? <Loading error={error} retry={retry} /> : <>
         {data.units.length === 0 && <View style={styles.panel}><Text style={styles.muted}>No trucks are on an active trip.</Text></View>}
@@ -234,7 +282,6 @@ export function SettingsView({ token, account, refresh, accessError, logout, loc
 
   return (
     <>
-      <Text accessibilityRole="header" style={styles.title}>Settings</Text>
       <View style={styles.panel}>
         <Text accessibilityRole="header" style={styles.heading}>Account</Text>
         <Text style={styles.strong}>{account.name}</Text>
@@ -308,8 +355,9 @@ function PasswordSettings({ token, accessError }: { token: string; accessError: 
   );
 }
 
-export function PasswordField({ label, value, update, current, onSubmit }: {
+export function PasswordField({ label, value, update, current, onSubmit, inputRef }: {
   label: string; value: string; update: (value: string) => void; current?: boolean;
+  inputRef?: React.Ref<TextInput>;
   onSubmit?: () => void;
 }) {
   const [visible, setVisible] = useState(false);
@@ -325,24 +373,48 @@ export function PasswordField({ label, value, update, current, onSubmit }: {
   const action = visible ? 'Hide' : 'Show';
   return <View style={styles.field}>
     <Text style={styles.strong}>{label}</Text>
-    <View style={[styles.inputFrame, focused && styles.focused]}>
-      <TextInput accessibilityLabel={label} style={styles.input} value={value} onChangeText={update}
+    <View style={[styles.inputFrame, styles.withIcon, focused && styles.focused]}>
+      <FieldIcon name="lock" color={focused ? colors.blue : colors.muted} />
+      <TextInput ref={inputRef} accessibilityLabel={label} style={styles.input} value={value} onChangeText={update}
+        placeholder="Enter password" placeholderTextColor="#6b7b90" returnKeyType={onSubmit ? 'go' : 'done'}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         autoCapitalize="none" autoCorrect={false} autoComplete={current ? 'current-password' : 'new-password'}
         secureTextEntry={!visible} onSubmitEditing={onSubmit} />
       <Pressable accessibilityRole="button" accessibilityLabel={`${action} ${label.toLowerCase()}`}
         onPress={() => setVisible(shown => !shown)} style={styles.toggle}>
-        {({ pressed }) => <Text style={[styles.toggleLabel, visible && styles.revealed, pressed && styles.dim]}>{action}</Text>}
+        {({ pressed }) => <FieldIcon name={visible ? 'hide' : 'show'} color={pressed || visible ? colors.blue : colors.muted} />}
       </Pressable>
     </View>
   </View>;
 }
 
-export const colors = { surface: '#ffffff', page: '#f1f5fa', text: '#16263c', muted: '#4f6076', blue: '#174d88', line: '#dbe4ef' };
+export const colors = { surface: '#ffffff', page: '#f8f8fc', text: '#1f2037', muted: '#5e6276', blue: '#155eaf', line: '#e3e5ed' };
 
 export const styles = StyleSheet.create({
-  panel: { padding: 16, gap: 10, borderRadius: 14, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
-  reminder: { borderColor: '#8aadd6', backgroundColor: '#f8fbff' },
+  panel: { padding: 16, gap: 10, borderRadius: 16, backgroundColor: colors.surface, boxShadow: '0 4px 12px rgba(59, 47, 119, 0.09)' },
+  greeting: { color: colors.text, fontSize: 29, fontWeight: '700', letterSpacing: -0.8, marginBottom: 4 },
+  hero: { overflow: 'hidden', padding: 18, minHeight: 202, gap: 18 },
+  mint: { position: 'absolute', width: 235, height: 235, top: -32, right: -75, borderRadius: 120, backgroundColor: '#aff2d9' },
+  art: { position: 'absolute', width: '58%', aspectRatio: 360 / 136, right: -5, top: 83 },
+  switcher: { flexDirection: 'row', alignSelf: 'flex-start', padding: 3, backgroundColor: '#eff3fa', borderRadius: 24 },
+  period: { paddingHorizontal: 14, minHeight: 38, justifyContent: 'center', borderRadius: 22 },
+  activePeriod: { backgroundColor: '#1769bb' },
+  periodLabel: { fontWeight: '600', color: colors.muted, fontSize: 13 },
+  activeLabel: { color: '#fff' },
+  tripSummary: { width: '48%', gap: 4, minHeight: 108, justifyContent: 'center' },
+  summaryTitle: { fontSize: 22, color: colors.text, fontWeight: '600', letterSpacing: -0.5, marginBottom: 6 },
+  summaryDate: { fontSize: 14, color: colors.blue, fontWeight: '600' },
+  clock: { fontSize: 12, color: colors.muted },
+  section: { color: colors.text, fontSize: 18, fontWeight: '600', marginTop: 11 },
+  shortcuts: { flexDirection: 'row', gap: 11 },
+  shortcut: { flex: 1, minHeight: 106, borderRadius: 16, overflow: 'hidden', padding: 12, gap: 14,
+    justifyContent: 'space-between', boxShadow: '0 4px 9px rgba(59, 47, 119, 0.12)' },
+  bubble: { position: 'absolute', right: -22, top: -26, width: 86, height: 86, borderRadius: 43, backgroundColor: '#ffffff22' },
+  shortcutLabel: { fontSize: 14, fontWeight: '700' },
+  truckRow: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14 },
+  truckIcon: { backgroundColor: '#edf5ff', padding: 11, borderRadius: 15 },
+  chevron: { fontSize: 28, color: colors.muted },
+  reminder: { borderWidth: 1, borderColor: '#8aadd6', backgroundColor: '#f8fbff' },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   spread: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   title: { color: colors.text, fontSize: 24, fontWeight: '700' },
@@ -355,9 +427,8 @@ export const styles = StyleSheet.create({
   inputFrame: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#b8c8dc', borderRadius: 12, backgroundColor: '#f8fafd' },
   focused: { borderColor: colors.blue, backgroundColor: colors.surface },
   input: { flex: 1, minHeight: 50, paddingHorizontal: 14, color: colors.text, fontSize: 16 },
-  toggle: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 9 },
-  toggleLabel: { minWidth: 60, textAlign: 'center', fontSize: 14, fontWeight: '600', color: colors.blue, backgroundColor: '#e5effb', borderRadius: 9, padding: 7 },
-  revealed: { backgroundColor: colors.blue, color: colors.surface },
+  withIcon: { paddingLeft: 14 },
+  toggle: { minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center' },
   button: { minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, paddingHorizontal: 12, backgroundColor: colors.blue },
   secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
   buttonLabel: { color: colors.surface, fontWeight: '700', fontSize: 14 },

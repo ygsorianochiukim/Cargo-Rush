@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,6 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FieldIcon, FleetIllustration } from '@/components/ui/fleet-art';
 import { Icon } from '@/components/ui/icon';
 import { Wordmark } from '@/components/ui/wordmark';
 import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
@@ -34,6 +37,15 @@ export function SignInPage() {
   const [contact, setContact] = useState('');
   const [name, setName] = useState('');
   const [secret, setSecret] = useState('');
+  const [visible, setVisible] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const password = useRef<TextInput>(null);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setTyping(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setTyping(false));
+    const state = AppState.addEventListener('change', value => { if (value !== 'active') setVisible(false); });
+    return () => { show.remove(); hide.remove(); state.remove(); };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -74,37 +86,36 @@ export function SignInPage() {
   return (
     <KeyboardAvoidingView
       style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <ScrollView
         contentContainerStyle={[
           styles.scroll,
-          { paddingTop: insets.top + Spacing.six, paddingBottom: insets.bottom + Spacing.six },
+          { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 },
         ]}
         keyboardShouldPersistTaps="handled">
-        <View style={styles.brand}>
-          <Wordmark size={26} />
-        </View>
+        {!typing && <View style={styles.brand}>
+          <Wordmark size={22} tagline={false} />
+          <View style={styles.art}><FleetIllustration /></View>
+        </View>}
 
         <View style={styles.card}>
-          <Text style={styles.heading}>Sign in</Text>
-          <Text style={styles.sub}>
-            {useContact
-              ? 'Use the contact number and full name on your driver record.'
-              : 'Use the account the office set up for you.'}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={() => {
-              setUseContact((current) => !current);
-              setSecret('');
-              setFailure(null);
-            }}
-            style={styles.method}>
-            <Text style={styles.methodText}>
-              {useContact ? 'Sign in with email' : 'Driver sign-in with contact number'}
-            </Text>
-          </Pressable>
+          <Text accessibilityRole="header" style={styles.heading}>Welcome back</Text>
+          <Text style={styles.sub}>{useContact ? 'Use your registered number and full name.' : 'Sign in with your Cargo Rush account.'}</Text>
+          <View accessibilityRole="tablist" style={styles.methods}>
+            {['Email', 'Driver contact'].map((label, index) => {
+              const selected = useContact === (index === 1);
+              return <Pressable key={label} accessibilityRole="tab" accessibilityState={{ selected }}
+                disabled={busy} onPress={() => {
+                  if (selected) return;
+                  setUseContact(index === 1);
+                  setSecret('');
+                  setVisible(false);
+                  setFailure(null);
+                }} style={[styles.method, selected && styles.selected]}>
+                <Text style={[styles.methodText, selected && styles.selectedText]}>{label}</Text>
+              </Pressable>;
+            })}
+          </View>
 
           {failure ? (
             <Text style={styles.failure} accessibilityLiveRegion="polite" accessibilityRole="alert">
@@ -114,8 +125,10 @@ export function SignInPage() {
 
           {useContact ? (
             <>
-              <Text style={styles.label}>CONTACT NUMBER</Text>
+              <Text style={styles.label}>Contact number</Text>
               <TextInput
+                placeholder="Enter contact number"
+                placeholderTextColor={Brand.inkMuted}
                 value={contact}
                 onChangeText={setContact}
                 keyboardType="phone-pad"
@@ -124,8 +137,10 @@ export function SignInPage() {
                 accessibilityLabel="Contact number"
                 style={styles.input}
               />
-              <Text style={[styles.label, { marginTop: Spacing.three }]}>FULL NAME</Text>
+              <Text style={[styles.label, { marginTop: Spacing.three }]}>Full name</Text>
               <TextInput
+                placeholder="Enter full name"
+                placeholderTextColor={Brand.inkMuted}
                 value={name}
                 onChangeText={setName}
                 autoCapitalize="words"
@@ -140,32 +155,26 @@ export function SignInPage() {
             </>
           ) : (
             <>
-              <Text style={styles.label}>EMAIL</Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                textContentType="username"
-                placeholder="you@cargorush.ph"
-                placeholderTextColor={Brand.inkMuted}
-                accessibilityLabel="Email address"
-                style={styles.input}
-              />
-              <Text style={[styles.label, { marginTop: Spacing.three }]}>PASSWORD</Text>
-              <TextInput
-                value={secret}
-                onChangeText={setSecret}
-                secureTextEntry
-                textContentType="password"
-                placeholder="••••••••"
-                placeholderTextColor={Brand.inkMuted}
-                accessibilityLabel="Password"
-                returnKeyType="go"
-                onSubmitEditing={submit}
-                style={styles.input}
-              />
+              <Text style={styles.label}>Email address</Text>
+              <View style={styles.frame}>
+                <FieldIcon name="user" color={Brand.inkMuted} />
+                <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false}
+                  keyboardType="email-address" textContentType="username" placeholder="Enter email address"
+                  placeholderTextColor={Brand.inkMuted} accessibilityLabel="Email address" style={styles.inner}
+                  returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => password.current?.focus()} />
+              </View>
+              <Text style={styles.label}>Password</Text>
+              <View style={styles.frame}>
+                <FieldIcon name="lock" color={Brand.inkMuted} />
+                <TextInput ref={password} value={secret} onChangeText={setSecret} secureTextEntry={!visible}
+                  textContentType="password" placeholder="Enter password" autoCapitalize="none" autoCorrect={false}
+                  placeholderTextColor={Brand.inkMuted} accessibilityLabel="Password" returnKeyType="go"
+                  onSubmitEditing={submit} style={styles.inner} />
+                <Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'}
+                  onPress={() => setVisible(value => !value)} style={styles.toggle}>
+                  <FieldIcon name={visible ? 'hide' : 'show'} color={visible ? Brand.blue : Brand.inkMuted} />
+                </Pressable>
+              </View>
             </>
           )}
 
@@ -183,7 +192,7 @@ export function SignInPage() {
             <View style={styles.rememberCopy}>
               <Text style={styles.rememberLabel}>Remember me</Text>
               <Text style={styles.rememberHint}>
-                Stay signed in on this phone. Leave it off on a shared handset.
+                Turn off on shared phones.
               </Text>
             </View>
           </Pressable>
@@ -197,7 +206,7 @@ export function SignInPage() {
             style={({ pressed }) => [
               styles.submit,
               pressed && { backgroundColor: Brand.blueHover },
-              (!ready || busy) && { opacity: 0.5 },
+              (!ready || busy) && { opacity: 0.72 },
             ]}>
             {busy ? (
               <ActivityIndicator color={Brand.surface} />
@@ -244,25 +253,23 @@ function messageFor(error: unknown): string {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Brand.tint },
-  scroll: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: Spacing.three },
-  brand: { alignItems: 'center', marginBottom: Spacing.five },
-
-  card: {
-    backgroundColor: Brand.surface,
-    borderRadius: Radius.panel,
-    padding: Spacing.four,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-  },
-
-  heading: { fontSize: 16, fontWeight: '600', color: Brand.ink },
-  sub: { marginTop: 4, fontSize: 14, color: Brand.inkMuted },
-  method: { minHeight: Hit.min, alignSelf: 'flex-start', justifyContent: 'center' },
+  root: { flex: 1, backgroundColor: '#eef5fe' },
+  scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 18 },
+  brand: { alignItems: 'center', width: '100%', gap: 12, marginBottom: 12 },
+  art: { width: '100%', maxWidth: 345, aspectRatio: 360 / 136 },
+  card: { backgroundColor: Brand.surface, width: '100%', maxWidth: 440, borderRadius: 22, padding: 22,
+    boxShadow: '0 8px 24px rgba(28,70,118,0.08)' },
+  heading: { fontSize: 26, fontWeight: '700', color: Brand.ink, letterSpacing: -0.5 },
+  sub: { marginTop: 6, fontSize: 14, color: Brand.inkMuted },
+  methods: { flexDirection: 'row', marginTop: 16, padding: 3, borderRadius: 24, backgroundColor: '#eff3fa' },
+  method: { minHeight: Hit.min, flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  selected: { backgroundColor: '#1769bb' },
   methodText: { color: Brand.blue, fontSize: 14, fontWeight: '600' },
+  selectedText: { color: Brand.surface },
+  frame: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, paddingLeft: 14,
+    backgroundColor: '#f8fafd', borderColor: '#b8c8dc', marginTop: 7 },
+  inner: { flex: 1, minHeight: 50, paddingHorizontal: 12, fontSize: 16, color: Brand.ink },
+  toggle: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 
   failure: {
     marginTop: Spacing.three,
@@ -274,28 +281,12 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 
-  label: {
-    marginTop: Spacing.four,
-    fontSize: 10,
-    fontWeight: '500',
-    letterSpacing: 0.6,
-    color: Brand.inkMuted,
-  },
-
-  input: {
-    marginTop: 6,
-    height: Hit.min,
-    borderWidth: 1,
-    borderColor: Brand.line,
-    borderRadius: Radius.control,
-    paddingHorizontal: Spacing.three,
-    fontSize: 15,
-    color: Brand.ink,
-    backgroundColor: Brand.surface,
-  },
+  label: { marginTop: 16, fontSize: 15, fontWeight: '600', color: Brand.ink },
+  input: { marginTop: 7, minHeight: 52, borderWidth: 1, borderColor: '#b8c8dc', borderRadius: 12,
+    paddingHorizontal: 14, fontSize: 16, color: Brand.ink, backgroundColor: '#f8fafd' },
 
   remember: {
-    marginTop: Spacing.four,
+    marginTop: Spacing.three,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: Spacing.two + 2,
@@ -319,10 +310,10 @@ const styles = StyleSheet.create({
   rememberHint: { marginTop: 2, fontSize: 12, color: Brand.inkMuted },
 
   submit: {
-    marginTop: Spacing.four,
-    height: 48,
-    borderRadius: Radius.control,
-    backgroundColor: Brand.blue,
+    marginTop: Spacing.three,
+    minHeight: 52,
+    borderRadius: 12,
+    backgroundColor: '#105eb6',
     alignItems: 'center',
     justifyContent: 'center',
   },
