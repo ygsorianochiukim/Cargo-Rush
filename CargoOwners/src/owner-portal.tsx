@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl,
+  ActivityIndicator, AppState, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, RefreshControl,
   ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   clearSession, Cutoff, CutoffSelection, getStatement, OwnerApiError, OwnerStatement, readSession,
   saveSession, shareStatement, signIn, signOut,
 } from './owner-api';
 import { listenForTripReminders } from './owner-push';
+import { FieldIcon, FleetIllustration, MenuIcon } from './owner-art';
 import { Button, colors, date, GpsView, HistoryView, PasswordField, SettingsView, styles as ui, TripsView } from './owner-views';
 
 type Screen =
@@ -24,6 +25,12 @@ const cutoffLabels: Record<Cutoff['state'], string> = {
 
 const pages = ['Trips', 'History', 'Billing', 'GPS', 'Settings'] as const;
 type Page = typeof pages[number];
+const pageHeaders = {
+  History: { title: 'Trip history', color: '#ffb535', ink: '#492800' },
+  Billing: { title: 'Billing', color: '#007f61', ink: '#fff' },
+  GPS: { title: 'GPS tracker', color: '#146ac1', ink: '#fff' },
+  Settings: { title: 'Settings', color: '#5946ac', ink: '#fff' },
+};
 
 async function statementScreen(token: string): Promise<Screen> {
   try {
@@ -53,17 +60,28 @@ async function restoreScreen(): Promise<Screen> {
 export function App() {
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="dark-content" />
       <OwnerPortal />
     </SafeAreaProvider>
   );
 }
 
 function OwnerPortal() {
+  const insets = useSafeAreaInsets();
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
   const [identifier, setIdentifier] = useState('');
   const [usernameFocused, setUsernameFocused] = useState(false);
   const [password, setPassword] = useState('');
+  const usernameInput = useRef<TextInput>(null);
+  const passwordInput = useRef<TextInput>(null);
+  const authenticating = screen.kind === 'login' || screen.kind === 'password-change';
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    if (!authenticating) return;
+    setKeyboardOpen(Keyboard.isVisible());
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => { show.remove(); hide.remove(); };
+  }, [authenticating]);
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
@@ -113,7 +131,12 @@ function OwnerPortal() {
   }, [token]);
 
   async function login() {
-    if (locked || !identifier.trim() || !password) return;
+    if (locked) return;
+    if (!identifier.trim() || !password) {
+      setFailure(!identifier.trim() ? 'Enter your username or email.' : 'Enter your password.');
+      (!identifier.trim() ? usernameInput : passwordInput).current?.focus();
+      return;
+    }
     const changing = screen.kind === 'password-change';
     if (changing && newPassword !== confirmation) {
       setFailure('The new passwords must match.');
@@ -196,45 +219,82 @@ function OwnerPortal() {
     setPage('History');
   }
 
+  const banner = screen.kind === 'statement' && page !== 'Trips' ? pageHeaders[page] : null;
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
+    <SafeAreaView edges={banner ? ['left', 'right', 'bottom'] : ['top', 'left', 'right', 'bottom']}
+      style={[styles.safe, authenticating && styles.authPage]}>
+      <StatusBar barStyle={banner?.ink === '#fff' ? 'light-content' : 'dark-content'} />
+      {screen.kind === 'statement' ? banner ? (
+        <View style={[styles.banner, { backgroundColor: banner.color, paddingTop: insets.top + 8 }]}>
+          <View style={styles.bannerCircle} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Back to trips" onPress={() => setPage('Trips')} style={styles.back}>
+            <Text style={{ fontSize: 29, color: banner.ink }}>‹</Text>
+          </Pressable>
+          <Text accessibilityRole="header" style={[ui.title, styles.flex, { color: banner.ink }]}>{banner.title}</Text>
+          <MenuIcon name={page} color={banner.ink} />
+        </View>
+      ) : (
+        <View style={styles.header}>
+          <Pressable accessibilityRole="button" accessibilityHint="Opens settings" onPress={() => setPage('Settings')} style={styles.brand}>
+            <View style={styles.avatar}><Text style={styles.initials}>{screen.statement.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</Text></View>
+            <View style={styles.flex}>
+              <Text style={ui.strong} numberOfLines={1}>{screen.statement.name}</Text>
+              <Text style={styles.role}>Truck owner</Text>
+            </View>
+          </Pressable>
+          <Image source={require('../assets/logo-mark.png')} accessibilityLabel="Cargo Rush Owners" style={styles.mark} />
+        </View>
+      ) : !authenticating && <View style={styles.header}>
         <View style={styles.brand}>
           <Image source={require('../assets/logo-mark.png')} style={styles.mark} />
           <View style={styles.flex}><Text style={ui.strong}>Cargo Rush Owners</Text>
-            <Text style={ui.muted} numberOfLines={1}>{screen.kind === 'statement' ? screen.statement.name : 'Truck owner portal'}</Text></View>
+            <Text style={ui.muted}>Truck owner portal</Text></View>
         </View>
         {screen.kind === 'unavailable' && token && <Button label="Sign out" onPress={logout} disabled={locked} secondary />}
-      </View>
+      </View>}
 
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView key={authenticating ? 'auth' : 'portal'} style={styles.body}
+        behavior={Platform.OS === 'ios' ? 'padding' : authenticating ? 'height' : undefined}>
         <ScrollView
           key={page}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, authenticating && styles.authContent, authenticating && keyboardOpen && styles.compactContent]}
           refreshControl={screen.kind === 'statement' ? <RefreshControl refreshing={busy} onRefresh={refresh} /> : undefined}
         >
-          {failure && <Text accessibilityRole="alert" style={ui.error}>{failure}</Text>}
+          {authenticating && !keyboardOpen && <View style={styles.authBrand}>
+            <Text style={styles.wordmark}>Cargo Rush <Text style={styles.owners}>Owners</Text></Text>
+            {screen.kind === 'login' && <View style={styles.illustration}><FleetIllustration /></View>}
+          </View>}
+          {failure && !authenticating && <Text accessibilityRole="alert" style={ui.error}>{failure}</Text>}
 
           {screen.kind === 'loading' && <ActivityIndicator accessibilityLabel="Loading your owner account" color={colors.blue} />}
 
           {screen.kind === 'login' && (
             <View style={[ui.panel, styles.authCard]}>
               <View style={ui.field}>
-                <Text accessibilityRole="header" style={ui.title}>Welcome back</Text>
+                <Text accessibilityRole="header" style={styles.welcome}>Welcome back</Text>
                 <Text style={ui.muted}>Sign in to view your trips and earnings.</Text>
               </View>
               <View style={ui.field}>
                 <Text style={ui.strong}>Username or email</Text>
-                <View style={[ui.inputFrame, usernameFocused && ui.focused]}>
-                  <TextInput accessibilityLabel="Username or email" style={ui.input} value={identifier} onChangeText={setIdentifier}
+                <View style={[ui.inputFrame, ui.withIcon, usernameFocused && ui.focused]}>
+                  <FieldIcon name="user" color={usernameFocused ? colors.blue : colors.muted} />
+                  <TextInput ref={usernameInput} accessibilityLabel="Username or email" style={ui.input} value={identifier}
+                    placeholder="Enter username or email" placeholderTextColor="#6b7b90"
+                    onChangeText={value => { setIdentifier(value); setFailure(null); }}
+                    returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordInput.current?.focus()}
                     onFocus={() => setUsernameFocused(true)} onBlur={() => setUsernameFocused(false)}
                     autoCapitalize="none" autoCorrect={false} autoComplete="username" keyboardType="email-address" />
                 </View>
               </View>
-              <PasswordField label="Password" value={password} update={setPassword} current onSubmit={login} />
-              <Button label={busy ? 'Signing in…' : 'Sign in'} onPress={login}
-                disabled={locked || !identifier.trim() || !password} />
+              <PasswordField label="Password" value={password} inputRef={passwordInput}
+                update={value => { setPassword(value); setFailure(null); }} current onSubmit={login} />
+              {failure && <Text accessibilityRole="alert" style={ui.error}>{failure}</Text>}
+              <Pressable accessibilityRole="button" accessibilityLabel="Sign in" accessibilityState={{ disabled: locked, busy }}
+                onPress={login} disabled={locked} style={({ pressed }) => [styles.signIn, pressed && styles.pressed]}>
+                {busy && <ActivityIndicator color="#fff" />}
+                <Text style={styles.signInText}>{busy ? 'Signing in…' : 'Sign in'}</Text>
+              </Pressable>
             </View>
           )}
 
@@ -244,6 +304,7 @@ function OwnerPortal() {
               <Text style={ui.muted}>Change your temporary password to finish signing in as {identifier.trim()}.</Text>
               <PasswordField label="New password" value={newPassword} update={setNewPassword} />
               <PasswordField label="Confirm new password" value={confirmation} update={setConfirmation} />
+              {failure && <Text accessibilityRole="alert" style={ui.error}>{failure}</Text>}
               <Button label={busy ? 'Saving…' : 'Change password and sign in'} onPress={login}
                 disabled={locked || !newPassword || !confirmation} />
               <Button label="Back to sign-in" onPress={() => {
@@ -267,7 +328,7 @@ function OwnerPortal() {
           {screen.kind === 'statement' && (
             <>
               {page === 'Trips' && <TripsView token={screen.token} refresh={reload} accessError={accessError}
-                view={tripView} setView={setTripView} />}
+                account={screen.statement} navigate={setPage} view={tripView} setView={setTripView} />}
               {page === 'History' && <HistoryView token={screen.token} refresh={reload} accessError={accessError}
                 cutoff={cutoff} selectCutoff={setCutoff} />}
               {page === 'Billing' && <Statement account={screen.statement} download={download} downloading={downloading}
@@ -282,8 +343,10 @@ function OwnerPortal() {
       {screen.kind === 'statement' && (
         <View accessibilityRole="tablist" style={styles.navigation}>
           {pages.map((item) => (
-            <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: page === item }}
-              onPress={() => { setFailure(null); setPage(item); }} style={[styles.tab, page === item && styles.selectedTab]}>
+            <Pressable key={item} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: page === item }}
+              onPress={() => { Keyboard.dismiss(); setFailure(null); setPage(item); }}
+              style={({ pressed }) => [styles.tab, (pressed || page === item) && styles.selectedTab]}>
+              <MenuIcon name={item} color={page === item ? '#105eb6' : colors.muted} />
               <Text style={[styles.tabLabel, page === item && styles.selectedTabLabel]}>{item}</Text>
             </Pressable>
           ))}
@@ -306,7 +369,6 @@ function Statement({ account, download, downloading, locked, viewHistory }: {
   return (
     <>
       <View style={styles.overview}>
-        <Text accessibilityRole="header" style={ui.title}>Billing</Text>
         {account.company && <Text style={ui.muted}>{account.company}</Text>}
         <Text style={ui.muted}>{date(account.from)} – {date(account.to)}</Text>
         <View style={styles.balance}>
@@ -356,24 +418,43 @@ function Amount({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.page },
   flex: { flex: 1 },
+  body: { flex: 1, minHeight: 0, flexShrink: 1 },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-    paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.line,
-    backgroundColor: colors.surface,
+    paddingHorizontal: 18, paddingVertical: 10,
   },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  avatar: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: '#e4ddff' },
+  initials: { fontSize: 17, fontWeight: '700', color: '#5946ac' },
+  role: { color: colors.muted, fontSize: 13, marginTop: 3 },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 6, paddingRight: 24, paddingVertical: 18,
+    borderBottomLeftRadius: 30, borderBottomRightRadius: 30, overflow: 'hidden' },
+  bannerCircle: { position: 'absolute', height: 165, width: 165, borderRadius: 84, backgroundColor: '#ffffff19', right: -49, top: -54 },
+  back: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   mark: { width: 38, height: 38, resizeMode: 'contain' },
-  authCard: { width: '100%', maxWidth: 440, alignSelf: 'center', marginTop: 16, padding: 22, gap: 18, borderRadius: 20,
-    boxShadow: '0 6px 20px rgba(22, 38, 60, 0.06)' },
+  authPage: { backgroundColor: '#eef5fe' },
+  authContent: { flexGrow: 1, justifyContent: 'center', gap: 8, paddingVertical: 24, paddingBottom: 32 },
+  compactContent: { paddingVertical: 12, paddingBottom: 12 },
+  authBrand: { width: '100%', maxWidth: 400, alignSelf: 'center', alignItems: 'center', gap: 14, paddingBottom: 6 },
+  wordmark: { color: '#102d53', fontSize: 25, fontWeight: '800', letterSpacing: -0.7, textAlign: 'center' },
+  owners: { color: '#1263bb' },
+  illustration: { width: '100%', aspectRatio: 360 / 136 },
+  authCard: { width: '100%', maxWidth: 440, alignSelf: 'center', padding: 22, gap: 20, borderRadius: 22,
+    boxShadow: '0 8px 24px rgba(28, 70, 118, 0.08)' },
+  welcome: { fontSize: 26, fontWeight: '700', color: colors.text, letterSpacing: -0.5 },
+  signIn: { flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', minHeight: 52,
+    borderRadius: 12, backgroundColor: '#105eb6', marginTop: 2 },
+  pressed: { backgroundColor: '#104981' },
+  signInText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   content: { width: '100%', maxWidth: 740, alignSelf: 'center', padding: 18, paddingBottom: 36, gap: 14 },
   overview: { gap: 5, paddingVertical: 4 },
-  balance: { backgroundColor: '#e5effa', borderRadius: 12, padding: 14, marginTop: 7, gap: 3 },
+  balance: { backgroundColor: '#d6f6ea', borderRadius: 16, padding: 16, marginTop: 7, gap: 5 },
   truck: { borderTopWidth: 1, borderColor: colors.line, paddingTop: 10, gap: 3 },
   cutoffHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: 7 },
   amounts: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingVertical: 4 },
   amount: { flexGrow: 1, minWidth: 90, gap: 3 },
-  navigation: { flexDirection: 'row', padding: 6, gap: 3, borderTopWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
-  tab: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
+  navigation: { flexDirection: 'row', flexShrink: 0, minHeight: 70, padding: 6, gap: 3, borderTopWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  tab: { flex: 1, minHeight: 56, gap: 4, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
   selectedTab: { backgroundColor: '#e5effa' },
   tabLabel: { color: colors.muted, fontSize: 12, fontWeight: '600', textAlign: 'center' },
   selectedTabLabel: { color: colors.blue, fontWeight: '700' },
