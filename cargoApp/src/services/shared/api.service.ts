@@ -21,12 +21,15 @@ import { ApiError, Envelope, QueryParams } from '@/models/shared/envelope.model'
  * API must be reachable over the network. EXPO_PUBLIC_API_URL takes priority.
  */
 function resolveBaseUrl(): string {
-  const configured = process.env.EXPO_PUBLIC_API_URL;
+  const configured = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+  if (!__DEV__) {
+    return configured || 'https://api.cargorush-logistics.com';
+  }
   if (configured) return configured;
 
   if (Platform.OS === 'web') return 'http://localhost:8000';
 
-  if (__DEV__ && Platform.OS === 'android' && !isDevice) return 'http://10.0.2.2:8000';
+  if (Platform.OS === 'android' && !isDevice) return 'http://10.0.2.2:8000';
 
   const host = Constants.expoConfig?.hostUri?.split(':')[0];
 

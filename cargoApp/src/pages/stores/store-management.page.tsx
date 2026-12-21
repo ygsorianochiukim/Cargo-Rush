@@ -10,8 +10,9 @@ import { useRefreshOnFocus } from '@/hooks/use-refresh-on-focus';
 import { DeliveryStore, deliveryStoreService, STORE_PAGE_SIZE } from '@/services/trip/delivery-store.service';
 
 import { StoreForm, storeTitle } from './store-form';
+import { BranchCapture } from './branch-capture';
 
-export function StoreManagementPage() {
+export function StoreManagementPage({ captureOnly = false }: { captureOnly?: boolean }) {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -31,21 +32,27 @@ export function StoreManagementPage() {
   }, [search, query]);
 
   if (editor) {
+    const onSaved = (store: DeliveryStore) => {
+      if (!editor.store && store.store_number) {
+        setSearch(store.store_number);
+        setQuery(store.store_number);
+        setPage(1);
+      }
+      setNotice(`${storeTitle(store)} saved.`);
+      setEditor(null);
+      reload();
+    };
+
+    if (captureOnly && editor.store) {
+      return <BranchCapture store={editor.store} onCancel={() => setEditor(null)} onSaved={onSaved} />;
+    }
+
     return (
       <StoreForm
         store={editor.store}
         initialNumber={search}
         onCancel={() => setEditor(null)}
-        onSaved={(store) => {
-          if (!editor.store && store.store_number) {
-            setSearch(store.store_number);
-            setQuery(store.store_number);
-            setPage(1);
-          }
-          setNotice(`${storeTitle(store)} saved.`);
-          setEditor(null);
-          reload();
-        }}
+        onSaved={onSaved}
       />
     );
   }
@@ -54,11 +61,11 @@ export function StoreManagementPage() {
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / STORE_PAGE_SIZE));
 
   return (
-    <Screen title="Store management" onRefresh={reload}>
-      <PrimaryButton label="Add store" icon="plus" onPress={() => {
+    <Screen title={captureOnly ? 'Branch capture' : 'Store management'} onRefresh={reload}>
+      {!captureOnly ? <PrimaryButton label="Add store" icon="plus" onPress={() => {
         setNotice(null);
         setEditor({ store: null });
-      }} />
+      }} /> : null}
       {notice ? <Text style={styles.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}
       <View style={styles.search}>
         <Icon name="search" size={17} color={Brand.inkMuted} />
@@ -85,7 +92,9 @@ export function StoreManagementPage() {
         <Card><ErrorState message={error.message} onRetry={reload} /></Card>
       ) : rows.length === 0 ? (
         <Card><EmptyState icon="map-pin" title={query ? 'No matching stores' : 'No stores yet'}
-          body={query ? 'Check the store number or add a new store.' : 'Add a store to record its photo and location.'} /></Card>
+          body={captureOnly
+            ? (query ? 'Check the store number and try again.' : 'Active branches will appear here.')
+            : (query ? 'Check the store number or add a new store.' : 'Add a store to record its photo and location.')} /></Card>
       ) : (
         <Card padded={false}>
           {rows.map((store) => {

@@ -102,7 +102,7 @@ export function SignInPage() {
           <Text accessibilityRole="header" style={styles.heading}>Welcome back</Text>
           <Text style={styles.sub}>{useContact ? 'Use your registered number and full name.' : 'Sign in with your Cargo Rush account.'}</Text>
           <View accessibilityRole="tablist" style={styles.methods}>
-            {['Email', 'Driver contact'].map((label, index) => {
+            {['Email', 'Driver / Helper'].map((label, index) => {
               const selected = useContact === (index === 1);
               return <Pressable key={label} accessibilityRole="tab" accessibilityState={{ selected }}
                 disabled={busy} onPress={() => {

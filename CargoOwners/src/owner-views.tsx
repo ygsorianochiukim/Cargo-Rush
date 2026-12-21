@@ -176,7 +176,8 @@ function TripList({ token, view, setView, cutoff, selectCutoff, refresh, accessE
           <View style={styles.panel}>
             <Text accessibilityRole="header" style={styles.heading}>{date(period.start)} – {date(period.end)}</Text>
             <View style={styles.spread}>
-              <Button label="Previous cutoff" onPress={() => selectCutoff({ start: period.previous })} secondary />
+              <Button label="Previous cutoff" onPress={() => { if (period.previous) selectCutoff({ start: period.previous }); }}
+                disabled={!period.previous} secondary />
               <Button label="Next cutoff" onPress={() => { if (period.next) selectCutoff({ start: period.next }); }} disabled={!period.next} secondary />
             </View>
           </View>

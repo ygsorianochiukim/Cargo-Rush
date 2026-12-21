@@ -45,9 +45,10 @@ class OwnerPayablesController extends ApiController
         $owner = $this->signedInOwner($request);
         $user = $request->user();
         $to = now();
-        $from = $to->copy()->startOfMonth()->subMonthsNoOverflow(2);
+        $from = $to->copy()->startOfMonth()->subMonthsNoOverflow(2)->max(Carbon::parse(OwnerPayablesService::FIRST_PORTAL_CUTOFF));
         $statement = $this->owners->statement($from, $to, $owner->getKey());
         $account = $statement['owners'][0] ?? null;
+        $cutoffs = collect($account['cutoffs'] ?? [])->where('start', '>=', OwnerPayablesService::FIRST_PORTAL_CUTOFF)->values();
 
         return $this->payload([
             'name' => $owner->business_name ?: $owner->name,
@@ -58,7 +59,7 @@ class OwnerPayablesController extends ApiController
             'from' => $statement['from'],
             'to' => $statement['to'],
             'trucks' => $account['trucks'] ?? [],
-            'unpaid_cents' => $account['totals']['unpaid_cents'] ?? 0,
+            'unpaid_cents' => $cutoffs->where('state', OwnerPayablesService::UNPAID)->sum(fn (array $cutoff): int => max(0, $cutoff['net_cents'])),
             'cutoffs' => array_map(static fn (array $cutoff): array => [
                 'start' => $cutoff['start'],
                 'end' => $cutoff['end'],
@@ -68,7 +69,7 @@ class OwnerPayablesController extends ApiController
                 'share_cents' => $cutoff['share_cents'],
                 'costs_cents' => $cutoff['costs_cents'],
                 'net_cents' => $cutoff['net_cents'],
-            ], $account['cutoffs'] ?? []),
+            ], $cutoffs->all()),
         ])->header('Cache-Control', 'private, no-store');
     }
 

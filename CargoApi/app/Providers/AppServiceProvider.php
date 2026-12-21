@@ -13,5 +13,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::define('manage-delivery-stores-on-mobile', fn (User $user): bool => $user->canManageDeliveryStoresOnMobile());
+        Gate::define('capture-delivery-branches', fn (User $user): bool => $user->canCaptureDeliveryBranches());
+        Gate::define('view-delivery-stores-on-mobile', fn (User $user): bool => $user->canManageDeliveryStoresOnMobile() || $user->canCaptureDeliveryBranches());
     }
 }

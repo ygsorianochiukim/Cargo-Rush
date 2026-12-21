@@ -49,7 +49,7 @@ export interface OwnerTrip {
 export interface TripPage {
   trips: OwnerTrip[];
   today: string;
-  cutoff: { start: string; end: string; previous: string; next: string | null } | null;
+  cutoff: { start: string; end: string; previous: string | null; next: string | null } | null;
   next_page: number | null;
 }
 

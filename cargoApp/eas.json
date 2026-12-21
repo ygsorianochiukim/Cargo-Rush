@@ -12,12 +12,20 @@
       }
     },
     "preview": {
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://staging.cargorush-logistics.com"
+      },
       "distribution": "internal",
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
+      "environment": "production",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.cargorush-logistics.com"
+      },
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"

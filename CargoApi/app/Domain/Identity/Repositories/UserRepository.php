@@ -6,6 +6,7 @@ namespace App\Domain\Identity\Repositories;
 
 use App\Domain\Identity\Models\User;
 use App\Domain\Identity\Support\DriverContact;
+use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Repositories\Repository;
 use Illuminate\Database\Eloquent\Builder;
@@ -47,7 +48,7 @@ class UserRepository extends Repository
                         ->where('email', 'not like', '%'.User::INTERNAL_DRIVER_EMAIL_SUFFIX)
                         ->whereHas('driver', fn (Builder $driver) => $this->whereContact($driver, 'contact', $variants));
                 })->orWhere(function (Builder $query) use ($variants): void {
-                    $query->where('role', Role::Driver->value)
+                    $query->whereIn('role', CrewRole::values())
                         ->where('email', 'like', '%'.User::INTERNAL_DRIVER_EMAIL_SUFFIX)
                         ->whereHas('employee', fn (Builder $employee) => $this->whereContact($employee, 'contact', $variants));
                 })->orWhere(function (Builder $query) use ($variants): void {
@@ -62,7 +63,9 @@ class UserRepository extends Repository
         $match = null;
         foreach ($users as $user) {
             $recordName = match (true) {
-                $user->usesInternalDriverLogin() => $user->employee?->isActiveDriver() ? $user->employee->fullName() : null,
+                $user->usesInternalDriverLogin() => $user->employee?->contactLoginRole()?->value === $user->role
+                    && ($user->driver === null || $user->driver->role->value === $user->role)
+                        ? $user->employee->fullName() : null,
                 $user->role === Role::Driver->value => $user->driver?->name,
                 default => $user->truckerDriver?->name,
             };

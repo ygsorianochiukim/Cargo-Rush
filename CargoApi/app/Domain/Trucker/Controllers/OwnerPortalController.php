@@ -45,6 +45,7 @@ class OwnerPortalController extends ApiController
         if ($view === 'history') {
             $anchor = Carbon::parse($filters['cutoff'] ?? $today->toDateString())->startOfDay();
             abort_if($anchor->toDateString() > $today->toDateString(), 422, 'Choose a current or past cutoff.');
+            abort_if($anchor->toDateString() < OwnerPayablesService::FIRST_PORTAL_CUTOFF, 404, 'Owner billing cutoff not found.');
             $period = $payables->calendar()->between($anchor, $anchor)[0];
             if (isset($filters['cutoff_end']) && ($period->start->toDateString() !== $filters['cutoff']
                 || $period->end->toDateString() !== $filters['cutoff_end'])) {
@@ -60,7 +61,8 @@ class OwnerPortalController extends ApiController
             $cutoff = [
                 'start' => $startDate,
                 'end' => $endDate,
-                'previous' => $period->start->copy()->subDay()->toDateString(),
+                'previous' => $startDate > OwnerPayablesService::FIRST_PORTAL_CUTOFF
+                    ? $period->start->copy()->subDay()->toDateString() : null,
                 'next' => $endDate < $today->toDateString()
                     ? $period->end->copy()->addDay()->toDateString() : null,
             ];

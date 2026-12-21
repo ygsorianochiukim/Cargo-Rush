@@ -114,18 +114,19 @@ class StaffAccountService
 
         DB::transaction(function () use ($employee): void {
             $employee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
-            abort_unless($employee->isActiveDriver(), 422, 'Contact sign-in is available for active drivers.');
+            $role = $employee->contactLoginRole();
+            abort_if($role === null, 422, 'Contact sign-in is available for active drivers and helpers.');
             abort_unless(DriverContact::isValid($employee->contact), 422, 'Add a valid contact number to the employee record first.');
             abort_if($employee->user_id !== null, 422, 'This employee already has an account.');
 
             $driver = $employee->driver()->lockForUpdate()->first();
-            abort_if($driver !== null && ($driver->isHelper() || $driver->user_id !== null), 422, 'This fleet record cannot be assigned a new driver login.');
+            abort_if($driver !== null && ($driver->role !== $role || $driver->user_id !== null), 422, 'Check the fleet role and existing login before enabling contact sign-in.');
 
             $user = User::create([
                 'name' => $employee->fullName(),
                 'email' => Str::uuid()->toString().User::INTERNAL_DRIVER_EMAIL_SUFFIX,
                 'password' => Hash::make(Str::random(64)),
-                'role' => Role::Driver->value,
+                'role' => $role->value,
             ]);
 
             $employee->update(['user_id' => $user->id]);

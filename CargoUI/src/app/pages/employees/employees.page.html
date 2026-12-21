@@ -293,14 +293,14 @@
       }
       @if (employee.can_enable_driver_login) {
         <div class="mb-4 rounded-control border border-cr-line p-3">
-          <p class="text-[13px] text-cr-ink">Use {{ employee.full_name }} and {{ employee.contact }} to sign in to the driver app.</p>
+          <p class="text-[13px] text-cr-ink">In CargoApp, choose Driver / Helper and enter {{ employee.full_name }} and {{ employee.contact }}.</p>
           <button
             type="button"
             class="mt-2 h-9 rounded-control border border-cr-blue px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-60"
             [disabled]="busy()"
             (click)="enableDriverLogin()"
           >
-            Enable driver sign-in
+            Enable contact sign-in
           </button>
         </div>
       }
@@ -340,6 +340,9 @@
         <app-field label="Role" [error]="null">
           <div class="flex gap-2">
             <select [formControl]="$any(accountForm.get('role'))" [class]="inputClass">
+              @if (employee.internal_driver_login && employee.role === 'helper') {
+                <option value="helper" disabled>Helper</option>
+              }
               @for (role of roles(); track role.value) {
                 <option [value]="role.value">{{ role.label }}</option>
               }

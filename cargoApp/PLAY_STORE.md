@@ -5,46 +5,25 @@ does. Work top to bottom.
 
 ---
 
-## 0. The API origin — done, but know why it mattered
+## 0. API configuration
 
-`src/services/shared/api.service.ts` falls back like this when
-`EXPO_PUBLIC_API_URL` is unset:
+The Android build profiles in `eas.json` set `EXPO_PUBLIC_API_URL` to the API
+origin. The app adds `/api/v1` when sending requests.
 
-```ts
-const host = Constants.expoConfig?.hostUri?.split(':')[0];  // undefined off Metro
-return host ? `http://${host}:8000` : 'http://localhost:8000';
-```
-
-`hostUri` is the machine that served the JS bundle. A release build has no
-Metro, so it is `undefined` and every call goes to **`http://localhost:8000`**
-— the handset itself. The splash and the login form look perfect and nothing
-works. `http://` would fail anyway: Android blocks cleartext from API 28.
-
-Set on EAS, against the live server:
-
-| Environment | Value |
+| Profile | API origin |
 |---|---|
-| `production` | `https://api.cargorush-logistics.com` |
-| `preview` | `https://staging.cargorush-logistics.com` |
+| Production | `https://api.cargorush-logistics.com` |
+| Preview | `https://staging.cargorush-logistics.com` |
 
-Preview points at staging deliberately, so an internal test build cannot write
-into production data. Change it if you want release candidates tested against
-the real thing.
+Without an explicit URL, release builds use the production origin. Development
+builds can still connect to local Laravel through the emulator or Metro host.
+Use the preview profile for staging tests.
 
-Both hosts are live, serve HTTPS, and 308-redirect from HTTP.
-`POST /api/v1/login` answers 422 to an empty body, which is the endpoint this
-app actually calls.
-
-To confirm a build picked it up, the build log must contain:
-
-```
-Environment variables with visibility "Plain text" and "Sensitive" loaded from
-the "production" environment on EAS: EXPO_PUBLIC_API_URL.
-```
-
-If it instead says *"No environment variables ... found"*, the build is the
-broken one — do not upload it. **Any `.aab` built before 18 September 2026 has
-this bug**, including version code 4.
+Before rollout, verify the signed build against the intended server. Email login
+and contact sign-in use separate endpoints. Driver and helper contact sign-in
+requires a compatible API deployment, `CARGO_INTERNAL_DRIVER_SIGN_IN=true`,
+and an office-enabled account for each employee. Keep the server flag out of
+the mobile environment.
 
 ---
 
