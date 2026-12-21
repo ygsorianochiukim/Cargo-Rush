@@ -50,7 +50,8 @@ class BillingSheet
             'customer:id,name,address,tin', 'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner',
             'trip.vehicle:id,plate,truck_size_id', 'trip.vehicle.size:id,cbm',
             'trip.truckerVehicle:id,plate,truck_size_id', 'trip.truckerVehicle.size:id,cbm',
-            'trip.pricingZone:id,code', 'trip.truckSize:id,cbm',
+            'trip.pricingZone:id,code', 'trip.additionalZone:id,code', 'trip.truckSize:id,cbm',
+            'trip.customerRate:id,zone_rate',
         ]);
 
         $storeNumbers = $this->grid->storeNumbers($invoices->pluck('trip')->filter());

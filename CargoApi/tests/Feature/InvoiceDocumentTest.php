@@ -78,6 +78,36 @@ beforeEach(function (): void {
 });
 
 describe('the delivery invoice', function (): void {
+    it('prints remarks without an additional zone or charge', function (): void {
+        $id = ($this->haul)(['notes' => 'Use Gate 3']);
+        $sheet = app(BillingSheet::class);
+        $invoices = Invoice::where('trip_id', $id)->get();
+        $row = $sheet->data($invoices)['sections']->sole()['rows']->sole();
+        expect($row['additional_zone'])->toBeNull()
+            ->and($row['rate_cents'])->toBe($invoices->sole()->trip->price_cents)
+            ->and($sheet->html($invoices))->toContain('<tr class="day-start with-remarks">', '<div class="zone-remarks">Use Gate 3</div>');
+    });
+
+    it('prints additional zone remarks after stores without replacing the destination or capacity', function (): void {
+        $id = ($this->haul)();
+        $trip = Trip::findOrFail($id);
+        $zone = $trip->pricingZone->replicate();
+        $zone->fill(['name' => 'Extra', 'code' => 'E2'])->save();
+        $rate = $this->customer->rates()->create(['label' => 'Customer band', 'amount_cents' => $trip->price_cents]);
+        $rate->forceFill(['zone_rate' => ['band' => ['code' => 'L']]])->save();
+        $trip->forceFill(['customer_rate_id' => $rate->id, 'pricing_zone_id' => null])->save();
+        $trip->update([
+            'delivery_stops' => array_map(fn ($number) => ['store_number' => (string) $number], range(5537, 5543)),
+            'additional_zone_id' => $zone->id, 'notes' => 'Second delivery at North Gate',
+        ]);
+        $sheet = app(BillingSheet::class);
+        $html = $sheet->html(Invoice::where('trip_id', $id)->get());
+        expect($html)->toContain('Additional Zone', '>L</td>', '>E2</td>', 'Iloilo', '5537', '5543', 'CBM</td>', 'colspan="13">Second delivery at North Gate')
+            ->and(substr_count($html, 'Second delivery at North Gate'))->toBe(1);
+        $pdf = $sheet->document($html)->output();
+        expect($pdf)->toStartWith('%PDF-');
+    });
+
     it('prints the trip truck capacity in Remarks with a vehicle and standard fallback', function (): void {
         $size17 = TruckSize::query()->where('cbm', 17)->firstOrFail();
         $size54 = TruckSize::query()->where('cbm', 54)->firstOrFail();

@@ -40,6 +40,11 @@ class TripResource extends ApiResource
             'weight_kg' => $this->weight_kg,
             'pieces' => $this->pieces,
             'handling' => $this->handling,
+            ...($request->user()?->hasPermission('trips.manage') ? [
+                'notes' => $this->notes,
+                'additional_zone_id' => $this->additional_zone_id,
+                'additional_zone_cents' => (int) $this->additional_zone_cents,
+            ] : []),
 
             'price_cents' => $this->price_cents,
             'currency' => $this->currency,
