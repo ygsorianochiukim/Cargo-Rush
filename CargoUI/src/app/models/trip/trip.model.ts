@@ -58,6 +58,9 @@ export interface Trip extends Timestamped {
   truck_size_id?: string | null;
   pieces: number;
   handling: string | null;
+  notes?: string | null;
+  additional_zone_id?: string | null;
+  additional_zone_cents?: number;
 
   price_cents: number | null;
   currency: string;
@@ -158,6 +161,8 @@ export interface TripPayload {
   weight_kg: number;
   pieces?: number;
   handling?: string | null;
+  notes?: string | null;
+  additional_zone_id?: string | null;
   driver_id?: string | null;
   helper_ids?: string[];
   vehicle_id?: string | null;

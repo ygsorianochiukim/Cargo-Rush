@@ -37,6 +37,7 @@ final readonly class QuoteBreakdown
         public ?int $helperSalaryCents = null,
         public ?int $allowanceCents = null,
         public ?string $dieselEffectiveOn = null,
+        public int $additionalZoneCents = 0,
     ) {}
 
     /** @param array<int, array{id: string, code: string, name: string, band: string}> $zoneAlternatives */
@@ -83,6 +84,7 @@ final readonly class QuoteBreakdown
     public function traceColumns(): array
     {
         return [
+            'additional_zone_cents' => $this->additionalZoneCents,
             'pricing_zone_id' => $this->zoneId,
             'pricing_bracket_id' => $this->bracketId,
             'fuel_adjustment_bp' => $this->fuelAdjustmentBp,
@@ -91,6 +93,17 @@ final readonly class QuoteBreakdown
             'pricing_source' => $this->source,
             'pricing_note' => $this->reason,
         ];
+    }
+
+    public function withAdditionalZone(self $extra): self
+    {
+        // Keep the primary zone, bracket and crew defaults for the single trip.
+        return new self(...array_replace(get_object_vars($this), [
+            'cents' => $this->cents + $extra->cents,
+            'cardCents' => $this->cardCents + $extra->cardCents,
+            'fuelSurchargeCents' => $this->fuelSurchargeCents + $extra->fuelSurchargeCents,
+            'additionalZoneCents' => $extra->cents,
+        ]));
     }
 
     /** @return array<string, mixed> */

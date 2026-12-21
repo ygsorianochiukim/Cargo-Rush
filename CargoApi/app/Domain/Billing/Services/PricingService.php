@@ -17,6 +17,7 @@ use App\Domain\Pricing\Services\ZoneResolver;
 use App\Domain\Tenancy\Support\RateBook;
 use App\Domain\Trip\Models\Trip;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 class PricingService
 {
@@ -53,11 +54,19 @@ class PricingService
                 fuelAdjustmentBp: (int) $trip->fuel_adjustment_bp,
                 currency: $trip->currency ?? $this->currency(),
                 source: self::CUSTOMER_RATE_SOURCE,
+                additionalZoneCents: (int) $trip->additional_zone_cents,
                 dieselCents: $trip->diesel_price_cents,
                 fuelSurchargeCents: $fuelSurcharge,
             );
         }
 
+        $primary = $this->primaryBreakdown($trip, $dieselCents);
+
+        return $this->includeAdditionalZone($trip, $primary, $dieselCents);
+    }
+
+    public function primaryBreakdown(Trip $trip, ?int $dieselCents = null): QuoteBreakdown
+    {
         return $this->breakdownFor(
             distanceM: (int) $trip->distance_total_m,
             weightKg: (int) $trip->weight_kg,
@@ -69,6 +78,47 @@ class PricingService
             tripType: $trip->trip_type,
             customerId: $trip->customer_id,
         );
+    }
+
+    public function additionalZone(Trip $trip, ?int $dieselCents = null): ?QuoteBreakdown
+    {
+        if ($trip->additional_zone_id === null) {
+            return null;
+        }
+        if (blank($trip->notes)) {
+            throw ValidationException::withMessages(['notes' => 'Add trip notes before selecting an additional zone.']);
+        }
+
+        $extra = $this->breakdownFor(
+            distanceM: (int) $trip->distance_total_m,
+            weightKg: (int) $trip->weight_kg,
+            truckCategoryId: $trip->truck_category_id,
+            truckSizeId: $trip->truck_size_id,
+            zoneId: $trip->additional_zone_id,
+            pinned: true,
+            dieselCents: $dieselCents,
+        );
+        if (! $extra->zonePinned || ! $extra->priced()) {
+            throw ValidationException::withMessages(['additional_zone_id' => 'Choose an active additional zone with a rate for this truck and load.']);
+        }
+
+        return $extra;
+    }
+
+    public function includeAdditionalZone(Trip $trip, QuoteBreakdown $primary, ?int $dieselCents = null): QuoteBreakdown
+    {
+        $extra = $this->additionalZone($trip, $dieselCents);
+        if ($extra === null) {
+            return $primary;
+        }
+        if (! $primary->priced()) {
+            throw ValidationException::withMessages(['additional_zone_id' => 'Set a base trip price before adding a zone charge.']);
+        }
+        if ($extra->zoneId === $primary->zoneId) {
+            throw ValidationException::withMessages(['additional_zone_id' => 'Choose a zone different from the primary zone.']);
+        }
+
+        return $primary->withAdditionalZone($extra);
     }
 
     public function breakdownFor(

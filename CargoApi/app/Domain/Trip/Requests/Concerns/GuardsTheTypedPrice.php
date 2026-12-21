@@ -54,6 +54,8 @@ trait GuardsTheTypedPrice
             return $sent !== null;
         }
 
-        return $sent !== $trip->price_cents;
+        $base = $trip->price_cents === null ? null : $trip->price_cents - (int) $trip->additional_zone_cents;
+
+        return $sent !== $base;
     }
 }

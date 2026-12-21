@@ -80,6 +80,14 @@ class TripRequest extends ApiFormRequest
             'weight_kg' => [$required, 'integer', 'min:0', 'max:60000'],
             'pieces' => ['sometimes', 'integer', 'min:1', 'max:9999'],
             'handling' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'additional_zone_id' => [
+                'bail', 'nullable', 'ulid',
+                Rule::exists('pricing_zones', 'id')
+                    ->where('company_id', app(Tenant::class)->id())
+                    ->where('status', StatusValue::Active->value)
+                    ->whereNull('deleted_at'),
+            ],
             'price_cents' => $this->priceRules(),
             'customer_rate_id' => ['sometimes', 'nullable', 'ulid', Rule::prohibitedIf(! config('cargo.customer_pricing_enabled'))],
             'driver_allowance_cents' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
@@ -244,6 +252,9 @@ class TripRequest extends ApiFormRequest
         }
 
         $trip = $this->route('trip');
+        if (array_key_exists('notes', $payload) && blank($payload['notes']) && ! isset($payload['additional_zone_id'])) {
+            $payload['additional_zone_id'] = null;
+        }
         if (isset($payload['pre_trip_odometer_km']) && $trip?->end_odometer_km !== null
             && $trip->start_odometer_km === null && $payload['pre_trip_odometer_km'] > $trip->end_odometer_km) {
             throw ValidationException::withMessages(['pre_trip_odometer_km' => 'The starting odometer must be at most the ending reading.']);
