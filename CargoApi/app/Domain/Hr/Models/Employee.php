@@ -201,9 +201,15 @@ class Employee extends Model
         return $this->status === StatusValue::Active;
     }
 
-    public function isActiveDriver(): bool
+    public function contactLoginRole(): ?CrewRole
     {
-        return $this->isActive() && ($this->jobPosition?->drives ?? strcasecmp($this->position, 'Driver') === 0);
+        if (! $this->isActive()) {
+            return null;
+        }
+
+        return $this->jobPosition !== null
+            ? $this->jobPosition->crewRole()
+            : CrewRole::tryFrom(strtolower(trim((string) $this->position)));
     }
 
     public function scopeOnStaff(Builder $query): Builder

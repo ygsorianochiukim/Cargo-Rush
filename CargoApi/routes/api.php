@@ -466,12 +466,18 @@ Route::prefix('v1')->group(function (): void {
         Route::get('trip-categories/catalog', [TripCategoryController::class, 'catalog'])->middleware('permission:company.manage');
         Route::patch('trip-categories/archive', [TripCategoryController::class, 'setArchived'])->middleware('permission:company.manage');
         Route::get('delivery-stores', [DeliveryStoreController::class, 'index'])->middleware('permission:trips.view');
-        Route::prefix('mobile/delivery-stores')->middleware('can:manage-delivery-stores-on-mobile')->group(function (): void {
-            Route::get('/', [MobileDeliveryStoreController::class, 'index']);
-            Route::post('/', [MobileDeliveryStoreController::class, 'store']);
-            Route::patch('{store}/location', [MobileDeliveryStoreController::class, 'updateLocation']);
-            Route::get('{store}/photo', [MobileDeliveryStoreController::class, 'photo']);
-            Route::post('{store}/photo', [MobileDeliveryStoreController::class, 'attachPhoto']);
+        Route::prefix('mobile/delivery-stores')->group(function (): void {
+            Route::middleware('can:view-delivery-stores-on-mobile')->group(function (): void {
+                Route::get('/', [MobileDeliveryStoreController::class, 'index']);
+                Route::get('{store}/photo', [MobileDeliveryStoreController::class, 'photo']);
+            });
+            Route::post('{store}/capture', [MobileDeliveryStoreController::class, 'capture'])
+                ->middleware('can:capture-delivery-branches');
+            Route::middleware('can:manage-delivery-stores-on-mobile')->group(function (): void {
+                Route::post('/', [MobileDeliveryStoreController::class, 'store']);
+                Route::patch('{store}/location', [MobileDeliveryStoreController::class, 'updateLocation']);
+                Route::post('{store}/photo', [MobileDeliveryStoreController::class, 'attachPhoto']);
+            });
         });
         Route::get('trips/{trip}', [TripController::class, 'show'])->middleware('permission:trips.view');
         // The Official Trip Ticket and the dispatch checklist, filled in for printing.

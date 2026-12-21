@@ -349,7 +349,7 @@ export class EmployeesPage {
         this.busy.set(false);
         this.subject.set(updated);
         this.accountForm.controls.role.setValue(updated.role ?? 'driver');
-        this.accessNotice.set('Driver sign-in enabled with the contact number and full name on file.');
+        this.accessNotice.set('Contact sign-in enabled with the number and full name on file.');
         this.list.refresh();
         this.refreshOverview();
         this.loadModules(updated);

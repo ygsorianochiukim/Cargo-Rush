@@ -6,6 +6,8 @@
   "scripts": {
     "start": "expo start --go --port 8084",
     "android": "node scripts/android.mjs",
+    "build:android": "node scripts/build-android.mjs",
+    "build:apk": "node scripts/build-android.mjs apk",
     "ios": "expo start --go --ios --port 8084",
     "typecheck": "tsc --noEmit"
   },

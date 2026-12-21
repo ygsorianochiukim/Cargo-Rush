@@ -53,6 +53,30 @@ beforeEach(function (): void {
         ]);
 });
 
+it('enables helper contact sign-in for personal payroll without driver permissions', function (): void {
+    config(['cargo.internal_driver_sign_in' => true]);
+    $id = ($this->register)(['position_id' => $this->helperJob->id])
+        ->assertCreated()->assertJsonPath('data.can_enable_driver_login', true)->json('data.id');
+    $credentials = ['contact' => '+63 917 555 0101', 'name' => 'marco reyes', 'device_name' => 'pixel-9'];
+    $this->postJson('/api/v1/driver-login', $credentials)->assertUnprocessable();
+    $grant = $this->actingAs($this->admin)->postJson("/api/v1/employees/{$id}/driver-login")
+        ->assertCreated()->assertJsonPath('data.role', 'helper');
+    $employee = Employee::findOrFail($id);
+    expect($employee->driver->isHelper())->toBeTrue()
+        ->and($employee->driver->user_id)->toBe($grant->json('data.user_id'));
+
+    $this->postJson('/api/v1/driver-login', $credentials)->assertCreated()
+        ->assertJsonPath('data.id', $employee->user_id)
+        ->assertJsonPath('data.role', 'helper')
+        ->assertJsonPath('data.permissions', [])
+        ->assertJsonPath('data.can_access_payroll', true)
+        ->assertJsonPath('data.has_fleet_trips', false)
+        ->assertJsonPath('data.can_manage_delivery_stores', false);
+
+    $employee->update(['position_id' => $this->officeJob->id]);
+    $this->postJson('/api/v1/driver-login', $credentials)->assertUnprocessable();
+});
+
 it('lists unlinked company administrators in People and keeps employee records separate', function (): void {
     $secondAdmin = User::factory()->create(['role' => Role::Administrator, 'name' => 'Second Admin']);
     $linkedAdmin = User::factory()->create(['role' => Role::Administrator]);

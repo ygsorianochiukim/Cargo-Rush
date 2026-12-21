@@ -44,6 +44,10 @@ export const deliveryStoreService = {
     return api.postForm<DeliveryStore>(`${PATH}/${id}/photo`, photoForm(pin, photo));
   },
 
+  captureBranch(id: string, pin: GeoPoint | null, photo: ProofPhoto | null) {
+    return api.postForm<DeliveryStore>(`${PATH}/${id}/capture`, photoForm(pin, photo));
+  },
+
   photoSource(id: string) {
     return {
       uri: `${apiBaseUrl}/api/v1/${PATH}/${id}/photo`,
@@ -52,10 +56,12 @@ export const deliveryStoreService = {
   },
 };
 
-async function photoForm(pin: GeoPoint, photo: ProofPhoto) {
+async function photoForm(pin: GeoPoint | null, photo: ProofPhoto | null) {
   const body = new FormData();
-  body.append('latitude', String(pin.lat));
-  body.append('longitude', String(pin.lng));
-  await appendPhoto(body, 'photo', photo);
+  if (pin) {
+    body.append('latitude', String(pin.lat));
+    body.append('longitude', String(pin.lng));
+  }
+  if (photo) await appendPhoto(body, 'photo', photo);
   return body;
 }

@@ -49,7 +49,7 @@ export interface OwnerTrip {
 export interface TripPage {
   trips: OwnerTrip[];
   today: string;
-  cutoff: { start: string; end: string; previous: string; next: string | null } | null;
+  cutoff: { start: string; end: string; previous: string | null; next: string | null } | null;
   next_page: number | null;
 }
 
@@ -71,10 +71,9 @@ export interface GpsPage {
 const sessionKey = 'cargo-owners-session';
 const deviceKey = 'cargo-owners-device';
 
-function resolveOrigin(): string {
+function developmentOrigin(): string {
   const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
   if (configured) return configured.replace(/\/+$/, '');
-  if (!__DEV__) return 'https://api.cargorush-logistics.com';
   if (Platform.OS === 'android' && !isDevice) return 'http://10.0.2.2:8000';
 
   const metro = Constants.expoConfig?.hostUri;
@@ -82,7 +81,8 @@ function resolveOrigin(): string {
   return `http://${host}:8000`;
 }
 
-const apiOrigin = resolveOrigin();
+// Local overrides are for Expo Go and development builds only.
+const apiOrigin = __DEV__ ? developmentOrigin() : 'https://api.cargorush-logistics.com';
 
 export class OwnerApiError extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) {

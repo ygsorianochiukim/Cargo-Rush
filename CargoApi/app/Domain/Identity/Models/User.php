@@ -10,7 +10,9 @@ use App\Domain\Driver\Models\Driver;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\Role as RoleRecord;
 use App\Domain\Identity\Notifications\ResetPasswordLink;
+use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\Role;
+use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
 use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Models\TruckerDriver;
@@ -99,6 +101,15 @@ class User extends Authenticatable
         return $this->company_id !== null
             && ! in_array($this->systemRole(), self::EXTERNAL_ROLES, true)
             && ($this->hasPermission('trips.manage') || ($this->hasFleetTrips() && $this->hasPermission('trips.view')));
+    }
+
+    public function canCaptureDeliveryBranches(): bool
+    {
+        return $this->company_id !== null && match ($this->role) {
+            CrewRole::Helper->value => $this->employee?->contactLoginRole() === CrewRole::Helper,
+            Role::Driver->value => $this->driver?->isHelper() && $this->driver->status === StatusValue::Active,
+            default => false,
+        };
     }
 
     public function employee(): HasOne

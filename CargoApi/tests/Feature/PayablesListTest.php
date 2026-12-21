@@ -6,8 +6,8 @@ use App\Domain\Customer\Models\Customer;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Models\Expense;
 use App\Domain\Finance\Models\ExpenseCategory;
+use App\Domain\Finance\Services\OwnerPayablesService;
 use App\Domain\Identity\Models\User;
-use App\Domain\Payroll\Support\PayrollCalendar;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\VehicleArrangement;
 use App\Domain\Shared\Enums\WalletEntryKind;
@@ -195,7 +195,7 @@ describe('rented trucks', function (): void {
             'owner_name' => 'Delfin Uy', 'owner_trucker_id' => $this->shareOwner->getKey(),
         ]);
 
-        $this->closed = PayrollCalendar::of([5, 15, 25], 25)->justClosed();
+        $this->closed = app(OwnerPayablesService::class)->calendar()->justClosed();
 
         $this->haul = function (Vehicle $vehicle, int $priceCents): void {
             $this->travelTo($this->closed->start->copy()->addDays(2)->setTime(14, 0));

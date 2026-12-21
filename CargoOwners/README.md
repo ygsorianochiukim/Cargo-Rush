@@ -6,7 +6,15 @@ Run `npm ci` and `npm start` from this directory. Metro starts on port 8084. Sca
 
 For the Android emulator, run `npm run android`. It opens the app using the running Owners Metro server or starts a server when needed. If another app is using port 8084, the command chooses a free port and prints it. To rebuild Metro's cache after dependencies change, stop the running server before running `npm run android -- --clear`. You can also reopen a running server by entering `exp://10.0.2.2:8084` in Expo Go. Use the port printed by the command if it differs.
 
-For a local CargoApi, run `php artisan serve --host=0.0.0.0 --port=8000` from `CargoApi`. A physical phone connects to the API through the Metro host on the same network. The Android emulator uses `10.0.2.2:8000`. To use another API, set `EXPO_PUBLIC_API_URL` to its origin in `.env.local` inside `CargoOwners` and restart Expo.
+## Production API
+
+Release builds always use `https://api.cargorush-logistics.com/api/v1`. From `CargoOwners`, sign in with `eas login` and run `npm run build:android` to build a Google Play App Bundle. The script uploads the current Owners working tree and excludes sibling projects, including Laravel's storage symlink. Use the existing Expo project and its Android upload key for updates.
+
+For direct downloads, run `npm run build:apk` from `CargoOwners`. After verifying the signed APK, update `androidUrl` and `version` in `CargoUI/public/install.json`. Use a public HTTPS link ending in `.apk`. The download button, copy action and QR code on `/install` all use this link. Set `androidUrl` to `null` to pause downloads.
+
+For Expo Go, set `EXPO_PUBLIC_API_URL=https://api.cargorush-logistics.com` in `CargoOwners/.env.local` and restart Expo to use the live API. The app adds `/api/v1` automatically. This override applies only to development.
+
+For local testing, remove the override, restart Expo and run `php artisan serve --host=0.0.0.0 --port=8000` from `CargoApi`. A physical phone connects through the Metro host on the same network. The Android emulator uses `10.0.2.2:8000`.
 
 In the back office, open **Vehicles → Owners → Add owner** or **Truckers → Add owner**. Saving creates an Owners app username using the first initial and surname without spaces. For example, Ana Reyes gets `areyes`, and the next owner with that username gets `areyes2`. The back office shows the username and temporary password `Cargorush@2026` when the account is created. Owners choose a new password during first sign-in before they can open the app.
 

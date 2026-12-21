@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Driver\Models\Driver;
+use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Trip\Models\DeliveryStore;
@@ -88,4 +89,62 @@ it('isolates stores from other companies and denies access to unrelated roles', 
 
     $this->actingAs(User::factory()->create(['role' => Role::Dispatcher]));
     $this->getJson($this->stores)->assertOk();
+});
+
+it('lets an active helper capture a branch photo and first GPS position without granting store management', function (): void {
+    $helper = User::factory()->create(['role' => 'helper']);
+    Employee::create([
+        'user_id' => $helper->id, 'employee_no' => 'BRANCH-001', 'first_name' => 'Jess', 'last_name' => 'Reyes',
+        'position' => 'Helper', 'status' => 'active', 'hired_on' => today(), 'contact' => '09175550105',
+    ]);
+    $this->actingAs($helper);
+    $this->getJson('/api/v1/me')->assertOk()
+        ->assertJsonPath('data.can_capture_delivery_branches', true)
+        ->assertJsonPath('data.can_manage_delivery_stores', false);
+
+    $branch = DeliveryStore::create(['store_number' => '0004321']);
+    $inactive = DeliveryStore::create(['store_number' => '0004322', 'status' => 'inactive']);
+    $other = $this->makeCompany('Outside Branch Operator');
+    $foreign = $this->asCompany($other, fn () => DeliveryStore::create(['store_number' => '0004323']));
+    $url = "{$this->stores}/{$branch->id}";
+    $capture = fn (array $data, ?string $path = null) => $this->post(($path ?? $url).'/capture', $data, ['Accept' => 'application/json']);
+    $photo = fn () => UploadedFile::fake()->image('front.jpg');
+
+    $this->getJson("{$this->stores}?store_number=000432")->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $branch->id);
+    $this->postJson($this->stores)->assertForbidden();
+    $this->patchJson("{$url}/location", ['latitude' => 0, 'longitude' => 124.5])->assertForbidden();
+    $this->postJson("{$url}/photo")->assertForbidden();
+    $capture([], "{$this->stores}/{$inactive->id}")->assertNotFound();
+    $capture([], "{$this->stores}/{$foreign->id}")->assertNotFound();
+
+    $capture(['photo' => $photo()])->assertUnprocessable()->assertJsonValidationErrors('latitude');
+    $capture(['latitude' => 0])->assertUnprocessable()->assertJsonValidationErrors('longitude');
+    $capture(['latitude' => 0, 'longitude' => 124.5])->assertUnprocessable()->assertJsonValidationErrors('photo');
+    expect(Storage::disk('local')->allFiles())->toBe([])->and($branch->refresh()->latitude)->toBeNull();
+
+    $capture(['photo' => $photo(), 'latitude' => 0, 'longitude' => 124.5])->assertOk()
+        ->assertJsonPath('data.has_photo', true)->assertJsonPath('data.latitude', 0)->assertJsonPath('data.longitude', 124.5);
+    $path = $branch->refresh()->photo_path;
+    $this->get("{$url}/photo")->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+    $capture(['photo' => $photo(), 'latitude' => 9.5, 'longitude' => 125.6])->assertOk()
+        ->assertJsonPath('data.latitude', 0)->assertJsonPath('data.longitude', 124.5);
+    expect(Storage::disk('local')->allFiles())->toBe([$path])->and($branch->refresh()->photo_path)->toBe($path);
+});
+
+it('fills just the missing branch details for a legacy helper account', function (): void {
+    $helper = User::factory()->create(['role' => Role::Driver]);
+    Driver::create(['user_id' => $helper->id, 'name' => $helper->name, 'role' => 'helper', 'status' => 'active']);
+    $this->actingAs($helper);
+    $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.can_capture_delivery_branches', true);
+
+    $pinned = DeliveryStore::create(['store_number' => '0043', 'latitude' => 8.5, 'longitude' => 124.5]);
+    $this->post("{$this->stores}/{$pinned->id}/capture", ['photo' => UploadedFile::fake()->image('front.jpg')], ['Accept' => 'application/json'])
+        ->assertOk()->assertJsonPath('data.latitude', 8.5)->assertJsonPath('data.longitude', 124.5)->assertJsonPath('data.has_photo', true);
+
+    $photoPath = $pinned->refresh()->photo_path;
+    $pinned->update(['latitude' => null, 'longitude' => null]);
+    $this->postJson("{$this->stores}/{$pinned->id}/capture", ['latitude' => 8.51, 'longitude' => 124.55])
+        ->assertOk()->assertJsonPath('data.latitude', 8.51)->assertJsonPath('data.longitude', 124.55);
+    expect($pinned->refresh()->photo_path)->toBe($photoPath);
 });

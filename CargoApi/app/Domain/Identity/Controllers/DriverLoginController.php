@@ -21,7 +21,7 @@ class DriverLoginController extends ApiController
 
     public function __invoke(Request $request): JsonResponse
     {
-        abort_unless(config('cargo.internal_driver_sign_in') === true, 403, 'Internal driver sign-in is unavailable.');
+        abort_unless(config('cargo.internal_driver_sign_in') === true, 403, 'Driver and helper sign-in is unavailable.');
 
         $credentials = $request->validate([
             'contact' => ['required', 'string', 'max:40', 'regex:/^\+?(?:[ ().-]*[0-9]){7,15}[ ().-]*$/D'],
@@ -32,7 +32,7 @@ class DriverLoginController extends ApiController
         $user = $this->users->findDriverByContactAndName($credentials['contact'], $credentials['name']);
         if ($user === null || ! $user->company?->isActive()) {
             throw ValidationException::withMessages([
-                'contact' => ['The contact number and name do not match an available driver account.'],
+                'contact' => ['Check your registered number and full name. If both are correct, ask the office to enable contact sign-in for you.'],
             ]);
         }
 
