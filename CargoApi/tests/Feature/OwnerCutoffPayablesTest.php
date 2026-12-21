@@ -9,9 +9,9 @@ use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Jobs\SendOwnerDocument;
 use App\Domain\Finance\Mail\OwnerDocument;
 use App\Domain\Finance\Services\OwnerBillingStatement;
+use App\Domain\Finance\Services\OwnerPayablesService;
 use App\Domain\Finance\Services\RentalSettlementPdf;
 use App\Domain\Identity\Models\User;
-use App\Domain\Payroll\Support\PayrollCalendar;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
@@ -41,7 +41,7 @@ beforeEach(function (): void {
     $this->customer = Customer::query()->firstOrFail();
     $this->driver = Driver::query()->firstOrFail();
 
-    $this->calendar = PayrollCalendar::of([5, 15, 25], 25);
+    $this->calendar = app(OwnerPayablesService::class)->calendar();
     $this->closed = $this->calendar->justClosed();
     $this->previous = $this->calendar->justClosed($this->closed->start);
 
@@ -164,9 +164,9 @@ it('groups new and existing unpaid owner runs by stored delivery day at the cuto
     $costMigration->up();
 
     $statement = $this->actingAs($this->admin)
-        ->getJson('/api/v1/finance/payables/owners?from=2026-12-06&to=2026-12-25&trucker='.$this->owner->id)
+        ->getJson('/api/v1/finance/payables/owners?from=2026-12-05&to=2026-12-25&trucker='.$this->owner->id)
         ->assertOk()->json('data');
-    $first = ($this->cutoff)($statement, '2026-12-06');
+    $first = ($this->cutoff)($statement, '2026-12-05');
     $second = ($this->cutoff)($statement, '2026-12-16');
     expect(array_column($first['runs'], 'trip_id'))->toBe([$early->id])
         ->and($second['end'])->toBe('2026-12-25')
@@ -177,6 +177,33 @@ it('groups new and existing unpaid owner runs by stored delivery day at the cuto
         ->and($second['allowance_cents'])->toBe(50_000)
         ->and(app(OwnerBillingStatement::class)->data($statement['owners'][0], $second)['rows']->sole()['run_net_cents'])
         ->toBe($second['net_cents']);
+});
+
+it('starts the Owners app with the December 5–15 cutoff and preserves earlier runs in the back office', function (): void {
+    $before = ($this->haul)(100_000, Carbon::parse('2026-12-04'));
+    $firstDay = ($this->haul)(500_000, Carbon::parse('2026-12-05'));
+    $lastDay = ($this->haul)(200_000, Carbon::parse('2026-12-15'));
+    $this->travelTo(Carbon::parse('2026-12-21 09:00:00'));
+
+    $report = $this->actingAs($this->admin)
+        ->getJson('/api/v1/finance/payables/owners?from=2026-12-04&to=2026-12-21&trucker='.$this->owner->id)
+        ->assertOk()->json('data');
+    $previous = ($this->cutoff)($report, '2026-11-26');
+    expect($previous['end'])->toBe('2026-12-04')
+        ->and(array_column($previous['runs'], 'trip_id'))->toBe([$before->id]);
+
+    $login = User::factory()->create(['role' => Role::Trucker]);
+    $this->owner->update(['user_id' => $login->id]);
+    $this->actingAs($login)->getJson('/api/v1/owners/me/statement')->assertOk()
+        ->assertJsonPath('data.from', '2026-12-05')->assertJsonCount(2, 'data.cutoffs')
+        ->assertJsonPath('data.cutoffs.1.start', '2026-12-05')->assertJsonPath('data.cutoffs.1.end', '2026-12-15')
+        ->assertJsonPath('data.cutoffs.1.due_on', '2027-01-09')->assertJsonPath('data.cutoffs.1.runs_count', 2)
+        ->assertJsonPath('data.unpaid_cents', 616_000);
+    $this->getJson('/api/v1/owners/me/trips?view=history&cutoff=2026-12-05&cutoff_end=2026-12-15')->assertOk()
+        ->assertJsonPath('data.cutoff.previous', null)->assertJsonPath('data.cutoff.next', '2026-12-16')
+        ->assertJsonPath('data.trips.0.id', $lastDay->id)->assertJsonPath('data.trips.1.id', $firstDay->id);
+    $this->get('/api/v1/owners/me/statement.pdf?from=2026-12-05&to=2026-12-15')->assertOk()
+        ->assertHeader('Content-Type', 'application/pdf');
 });
 
 it('shows signed-in truck owners only their own cutoffs and lets them download a statement', function (): void {

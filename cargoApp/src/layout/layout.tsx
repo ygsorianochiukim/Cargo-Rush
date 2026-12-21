@@ -122,6 +122,7 @@ export function AppLayout() {
   // The signed-in account determines routes. Navigation metadata can update labels, icons and badges.
   const available = isCompanyAccount(me) ? [...local, EMART_TAB] : [...local];
   if (me?.can_manage_delivery_stores) available.push({ ...STORES_TAB, hidden: fleetDriver });
+  else if (me?.can_capture_delivery_branches) available.push({ ...STORES_TAB, label: 'Branch capture', icon: 'camera' });
   const tabs = available.map((tab) => {
     const remote = remoteItems.find((item) => item.key === tab.key);
     return remote ? {

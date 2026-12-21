@@ -18,11 +18,15 @@ final class PayrollCalendar
 
     public const DEFAULT_RELEASE_LAG = 2;
 
-    /** @param array<int, int> $days */
+    /**
+     * @param  array<int, int>  $days
+     * @param  array<string, string>  $cutoffOverrides
+     */
     private function __construct(
         public readonly array $days,
         public readonly int $releaseLagDays = self::DEFAULT_RELEASE_LAG,
         private readonly array $payDates = [],
+        private readonly array $cutoffOverrides = [],
     ) {}
 
     public function releaseFor(Carbon $cutoff): Carbon
@@ -46,14 +50,17 @@ final class PayrollCalendar
         return $period->end->copy()->day(min($day, $period->end->daysInMonth));
     }
 
-    /** @param array<int, mixed> $days */
-    public static function of(array $days, ?int $releaseLagDays = null): self
+    /**
+     * @param  array<int, mixed>  $days
+     * @param  array<string, string>  $cutoffOverrides
+     */
+    public static function of(array $days, ?int $releaseLagDays = null, array $cutoffOverrides = []): self
     {
         $normalised = self::normalise($days);
 
         return $normalised === []
             ? self::default()
-            : new self($normalised, $releaseLagDays ?? self::configuredLag());
+            : new self($normalised, $releaseLagDays ?? self::configuredLag(), cutoffOverrides: $cutoffOverrides);
     }
 
     public static function default(): self
@@ -269,8 +276,10 @@ final class PayrollCalendar
     private function cutoffIn(int $year, int $month, int $index): Carbon
     {
         $first = Carbon::createFromDate($year, $month, 1)->startOfDay();
+        $cutoff = $first->day(min($this->days[$index], (int) $first->daysInMonth));
+        $override = $this->cutoffOverrides[$cutoff->toDateString()] ?? null;
 
-        return $first->copy()->day(min($this->days[$index], (int) $first->daysInMonth));
+        return $override === null ? $cutoff : Carbon::parse($override, $cutoff->timezone)->startOfDay();
     }
 
     private function lastCutoffBefore(int $year, int $month): Carbon

@@ -25,6 +25,8 @@ use Illuminate\Support\Collection;
 
 class OwnerPayablesService
 {
+    public const FIRST_PORTAL_CUTOFF = '2026-12-05';
+
     public const SETTLE_AT = '/payables/owners';
 
     public const UNPAID = 'unpaid';
@@ -190,7 +192,7 @@ class OwnerPayablesService
         return [
             'from' => $periods === [] ? $from->toDateString() : $periods[0]->start->toDateString(),
             'to' => $periods === [] ? $to->toDateString() : end($periods)->end->toDateString(),
-            'calendar' => 'Owner billing cutoffs run from the 26th to the 5th, the 6th to the 15th, and the 16th to the 25th. Billing is 25 calendar days after cutoff.',
+            'calendar' => 'Owner billing cutoffs normally run from the 26th to the 5th, the 6th to the 15th, and the 16th to the 25th. The first Owners app cutoff is December 5–15, 2026. Billing is 25 calendar days after cutoff.',
             'owners' => $owners,
         ];
     }
@@ -786,7 +788,10 @@ class OwnerPayablesService
 
     public function calendar(): PayrollCalendar
     {
-        return PayrollCalendar::of([5, 15, 25], 25);
+        // Put December 5 in the launch cutoff without overlapping the earlier period.
+        $previousEnd = Carbon::parse(self::FIRST_PORTAL_CUTOFF)->subDay()->toDateString();
+
+        return PayrollCalendar::of([5, 15, 25], 25, [self::FIRST_PORTAL_CUTOFF => $previousEnd]);
     }
 
     private function peso(int $cents): string

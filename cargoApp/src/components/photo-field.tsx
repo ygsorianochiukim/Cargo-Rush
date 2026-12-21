@@ -6,7 +6,7 @@ import { Icon, IconName } from '@/components/ui/icon';
 import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
 import { ProofPhoto } from '@/models/delivery/delivery.model';
 
-export function PhotoField({ photo, onChange, onError, disabled = false, subject, title, hint, icon, previewHeight = 92 }: {
+export function PhotoField({ photo, onChange, onError, disabled = false, subject, title, hint, icon, previewHeight = 92, cameraOnly = false }: {
   photo: ProofPhoto | null;
   onChange: (photo: ProofPhoto | null) => void;
   onError: (message: string) => void;
@@ -16,11 +16,12 @@ export function PhotoField({ photo, onChange, onError, disabled = false, subject
   hint: string;
   icon: IconName;
   previewHeight?: number;
+  cameraOnly?: boolean;
 }) {
   async function pick(camera: boolean) {
     try {
       if (camera && Platform.OS !== 'web' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-        onError('Allow camera access or choose a photo from your gallery.');
+        onError(cameraOnly ? 'Allow camera access to take a branch photo.' : 'Allow camera access or choose a photo from your gallery.');
         return;
       }
 
@@ -80,10 +81,12 @@ export function PhotoField({ photo, onChange, onError, disabled = false, subject
               <Icon name="camera" size={17} color={Brand.surface} />
               <Text style={styles.cameraText}>Take photo</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${subject} photo`} disabled={disabled}
-              onPress={() => pick(false)} style={({ pressed }) => [styles.action, styles.gallery, pressed && styles.pressed]}>
-              <Text style={styles.linkText}>Choose photo</Text>
-            </Pressable>
+            {!cameraOnly ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${subject} photo`} disabled={disabled}
+                onPress={() => pick(false)} style={({ pressed }) => [styles.action, styles.gallery, pressed && styles.pressed]}>
+                <Text style={styles.linkText}>Choose photo</Text>
+              </Pressable>
+            ) : null}
           </View>
         </>
       )}

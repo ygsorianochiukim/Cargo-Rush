@@ -25,6 +25,8 @@ const cutoffLabels: Record<Cutoff['state'], string> = {
 
 const pages = ['Trips', 'History', 'Billing', 'GPS', 'Settings'] as const;
 type Page = typeof pages[number];
+const initialPage: Page = 'History';
+const initialCutoff: CutoffSelection = { start: '2026-12-05' };
 const pageHeaders = {
   History: { title: 'Trip history', color: '#ffb535', ink: '#492800' },
   Billing: { title: 'Billing', color: '#007f61', ink: '#fff' },
@@ -87,9 +89,9 @@ function OwnerPortal() {
   const [busy, setBusy] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const [page, setPage] = useState<Page>('Trips');
+  const [page, setPage] = useState<Page>(initialPage);
   const [tripView, setTripView] = useState<'today' | 'upcoming'>('today');
-  const [cutoff, setCutoff] = useState<CutoffSelection | null>(null);
+  const [cutoff, setCutoff] = useState<CutoffSelection>(initialCutoff);
   const [reload, setReload] = useState(0);
   const token = 'token' in screen ? screen.token : null;
   const locked = busy || downloading !== null;
@@ -117,9 +119,9 @@ function OwnerPortal() {
     if (!(error instanceof OwnerApiError)) return false;
     if (error.status === 401) {
       void clearSession().catch(() => undefined);
-      setPage('Trips');
+      setPage(initialPage);
       setTripView('today');
-      setCutoff(null);
+      setCutoff(initialCutoff);
       setScreen({ kind: 'login' });
       return true;
     }
@@ -170,9 +172,9 @@ function OwnerPortal() {
       await clearSession();
       setIdentifier('');
       setPassword('');
-      setPage('Trips');
+      setPage(initialPage);
       setTripView('today');
-      setCutoff(null);
+      setCutoff(initialCutoff);
       setScreen({ kind: 'login' });
       void signOut(token).catch(() => undefined);
     } catch {

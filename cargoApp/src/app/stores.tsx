@@ -3,5 +3,7 @@ import { useSession } from '@/services/identity/session';
 
 export default function Stores() {
   const { me } = useSession();
-  return me?.can_manage_delivery_stores ? <StoreManagementPage key={me.id} /> : null;
+  if (me?.can_manage_delivery_stores) return <StoreManagementPage key={me.id} />;
+  if (me?.can_capture_delivery_branches) return <StoreManagementPage key={me.id} captureOnly />;
+  return null;
 }

@@ -46,9 +46,9 @@ it('shows the owner their Manila day, future trips, and completed trips by cutof
     $this->getJson('/api/v1/owners/me/trips?view=upcoming')->assertOk()->assertJsonCount(1, 'data.trips')
         ->assertJsonPath('data.trips.0.id', $tomorrow->id);
     $this->getJson('/api/v1/owners/me/trips?view=history&cutoff=2026-12-15')->assertOk()
-        ->assertJsonPath('data.cutoff.start', '2026-12-06')->assertJsonPath('data.cutoff.end', '2026-12-15')
+        ->assertJsonPath('data.cutoff.start', '2026-12-05')->assertJsonPath('data.cutoff.end', '2026-12-15')
         ->assertJsonPath('data.cutoff.next', null)->assertJsonPath('data.trips.0.id', $completed->id);
-    $this->getJson('/api/v1/owners/me/trips?view=history&cutoff=2026-12-05')->assertOk()->assertJsonCount(0, 'data.trips');
+    $this->getJson('/api/v1/owners/me/trips?view=history&cutoff=2026-12-04')->assertNotFound();
 });
 
 it('returns GPS reports only for active trips assigned to the signed-in owner', function (): void {
@@ -86,7 +86,7 @@ it('uses the booked billing cutoff when a completed trip crosses Manila midnight
         ->assertJsonPath('data.trips.0.id', $trip->id)->assertJsonPath('data.cutoff.next', '2026-12-16');
 
     $this->truck->update(['owner_trucker_id' => Trucker::factory()->approved()->create()->id]);
-    $this->getJson('/api/v1/owners/me/trips?view=history&cutoff=2026-12-06&cutoff_end=2026-12-15')->assertOk()
+    $this->getJson('/api/v1/owners/me/trips?view=history&cutoff=2026-12-05&cutoff_end=2026-12-15')->assertOk()
         ->assertJsonPath('data.trips.0.id', $trip->id);
 
     WalletEntry::create([

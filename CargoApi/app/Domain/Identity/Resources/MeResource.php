@@ -46,6 +46,7 @@ class MeResource extends ApiResource
             'driver_id' => $driver?->id,
             'has_fleet_trips' => $this->hasFleetTrips(),
             'can_manage_delivery_stores' => $this->canManageDeliveryStoresOnMobile(),
+            'can_capture_delivery_branches' => $this->canCaptureDeliveryBranches(),
             'can_access_payroll' => DriverPayService::employeesFor($this->resource)->count() === 1,
             'can_access_emart' => EmartCheckout::employeeFor($this->resource) !== null,
             'licence_no' => $driver?->licence_no,

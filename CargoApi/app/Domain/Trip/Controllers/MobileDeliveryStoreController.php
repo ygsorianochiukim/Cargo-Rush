@@ -33,6 +33,7 @@ class MobileDeliveryStoreController extends ApiController
     {
         $filters = $request->validate(['store_number' => ['sometimes', 'required', ...self::NUMBER_RULES]]);
         $stores = DeliveryStore::query()
+            ->when(! $request->user()->canManageDeliveryStoresOnMobile(), fn ($query) => $query->where('status', 'active'))
             ->when(isset($filters['store_number']), fn ($query) => $query->where('store_number', 'like', $filters['store_number'].'%'))
             ->orderBy('store_number')->orderBy('name')->orderBy('id')
             ->paginate($this->perPage($request));
@@ -76,8 +77,9 @@ class MobileDeliveryStoreController extends ApiController
         return $this->item(new MobileDeliveryStoreResource($store->refresh()));
     }
 
-    public function photo(DeliveryStore $store): StreamedResponse
+    public function photo(Request $request, DeliveryStore $store): StreamedResponse
     {
+        abort_unless($store->status === 'active' || $request->user()->canManageDeliveryStoresOnMobile(), 404);
         $disk = Storage::disk('local');
         abort_unless($store->photo_path !== null && $disk->exists($store->photo_path), 404);
 
@@ -101,17 +103,55 @@ class MobileDeliveryStoreController extends ApiController
         return $this->item(new MobileDeliveryStoreResource($saved));
     }
 
-    private function savePhoto(UploadedFile $photo, string $companyId, callable $save): DeliveryStore
+    public function capture(Request $request, DeliveryStore $store): JsonResponse
     {
-        $path = $photo->store('delivery-stores/'.$companyId, 'local');
+        abort_unless($store->status === 'active', 404);
+        $data = $request->validate([
+            ...($request->hasAny(['latitude', 'longitude']) ? self::LOCATION_RULES : []),
+            'photo' => ['sometimes', ...self::PHOTO_RULES],
+        ]);
+
+        $saved = $this->savePhoto($data['photo'] ?? null, $store->company_id, function (?string $path) use ($store, $data): DeliveryStore {
+            $locked = DeliveryStore::query()->whereKey($store->getKey())->where('status', 'active')->lockForUpdate()->firstOrFail();
+            if ($locked->latitude === null || $locked->longitude === null) {
+                if (! isset($data['latitude'], $data['longitude'])) {
+                    throw ValidationException::withMessages(['latitude' => 'Read your GPS location before saving.']);
+                }
+                $locked->fill(Arr::only($data, array_keys(self::LOCATION_RULES)));
+            }
+            if ($locked->photo_path === null) {
+                if ($path === null) {
+                    throw ValidationException::withMessages(['photo' => 'Take a photo of this branch before saving.']);
+                }
+                $locked->photo_path = $path;
+            }
+            $locked->save();
+
+            return $locked;
+        });
+
+        return $this->item(new MobileDeliveryStoreResource($saved));
+    }
+
+    private function savePhoto(?UploadedFile $photo, string $companyId, callable $save): DeliveryStore
+    {
+        $path = $photo?->store('delivery-stores/'.$companyId, 'local');
         abort_if($path === false, 500, 'Could not save the store photo.');
 
         try {
-            return DB::transaction(fn () => $save($path));
+            $store = DB::transaction(fn () => $save($path));
         } catch (Throwable $error) {
-            Storage::disk('local')->delete($path);
+            if ($path !== null) {
+                Storage::disk('local')->delete($path);
+            }
 
             throw $error;
         }
+
+        if ($path !== null && $path !== $store->photo_path) {
+            Storage::disk('local')->delete($path);
+        }
+
+        return $store;
     }
 }
