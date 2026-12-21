@@ -507,6 +507,7 @@ class TripService
 
         if ($trip->isManuallyPriced()) {
             $this->refreshAdditionalCharge($trip);
+
             return;
         }
 
