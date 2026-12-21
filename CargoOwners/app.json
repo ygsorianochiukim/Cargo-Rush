@@ -3,12 +3,29 @@
     "name": "Cargo Rush Owners",
     "slug": "cargo-owners",
     "version": "1.0.0",
-    "platforms": ["ios", "android"],
+    "platforms": [
+      "ios",
+      "android"
+    ],
     "orientation": "portrait",
     "icon": "./assets/logo-mark.png",
     "userInterfaceStyle": "light",
-    "plugins": ["expo-notifications", "expo-secure-store"],
-    "ios": { "supportsTablet": true, "bundleIdentifier": "com.cargorush.owners" },
-    "android": { "package": "com.cargorush.owners" }
+    "plugins": [
+      "expo-notifications",
+      "expo-secure-store"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.cargorush.owners"
+    },
+    "android": {
+      "package": "com.cargorush.owners"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "714e5716-25dd-4dcc-8548-ac6e91320fda"
+      }
+    },
+    "owner": "glynn_dev"
   }
 }
