@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, ViewStyle } from 
 
 import { Icon } from './icon';
 import { StatusValue, TONE_COLORS, statusLabel, toneFor } from '@/constants/status';
-import { Brand, Hit, Radius, Shadow, Spacing } from '@/constants/theme';
+import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
 
 /* -------------------------------------------------------------------------- */
 /* Card — DESIGN.md section 8                                                  */
@@ -196,8 +196,8 @@ export function InlineSpinner() {
 export const styles = StyleSheet.create({
   card: {
     backgroundColor: Brand.surface,
-    borderRadius: Radius.card,
-    ...Shadow.card,
+    borderRadius: Radius.panel,
+    boxShadow: '0 4px 12px rgba(59, 47, 119, 0.09)',
   },
   cardHeader: {
     flexDirection: 'row',
@@ -205,8 +205,7 @@ export const styles = StyleSheet.create({
     gap: Spacing.two,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two + 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Brand.line,
+    paddingBottom: Spacing.two,
   },
   cardHeading: { fontSize: 16, fontWeight: '600', color: Brand.ink },
   cardHint: { marginLeft: 'auto', fontSize: 12, color: Brand.inkMuted },
@@ -268,8 +267,8 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.six,
+    paddingVertical: Spacing.three,
   },
-  stateTitle: { marginTop: 4, fontSize: 16, fontWeight: '600', color: Brand.ink },
+  stateTitle: { marginTop: 4, fontSize: 16, fontWeight: '600', color: Brand.ink, textAlign: 'center' },
   stateBody: { fontSize: 14, color: Brand.inkMuted, textAlign: 'center' },
 });
