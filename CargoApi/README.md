@@ -39,9 +39,21 @@ Populated customer cards are skipped as a whole, including renamed rates.
 Resolve duplicate or inactive accounts before retrying. No trips, invoices,
 payments or quotation history are imported.
 
-To add only Contis without changing company bands or other customers, run
-`php artisan cargo:load-contis-card --customer-only --company="<company ID>"`.
-The card uses the existing chilled distance bands and diesel formulas.
+## Install only Contis in production
+
+After deploying the updated API, run the following on the server.
+
+```sh
+cd /var/www/cargo-rush/production/current/CargoApi
+php8.5 artisan db:seed --class=ContisCustomerRateSeeder --force
+```
+
+This targets the active company with code `cargorush-trucking-services`.
+It creates Contis if missing and adds 36 chilled rates to an empty card.
+It preserves existing cards, including partial cards, and leaves company
+bands and other customers unchanged. Duplicate or inactive Contis accounts
+stop the import. The separate `ContisRateCardSeeder` supplies the formulas
+and must be deployed with this seeder.
 
 ## Copy the current company rate card to a linked CDI account
 

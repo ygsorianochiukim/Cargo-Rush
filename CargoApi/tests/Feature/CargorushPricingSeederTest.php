@@ -12,6 +12,21 @@ use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Tenancy\Support\Tenant;
 use Database\Seeders\CargorushPricingSeeder;
 
+it('seeds only the CargoRush Contis card from the production command', function (): void {
+    $cargo = $this->makeCompany('CargoRush', 'cargorush-trucking-services');
+    $options = ['--class' => 'ContisCustomerRateSeeder', '--force' => true];
+    $this->artisan('db:seed', $options)->expectsOutputToContain('Added 36 Contis rates')->assertSuccessful();
+    $this->artisan('db:seed', $options)->expectsOutputToContain('No changes made')->assertSuccessful();
+
+    expect(Customer::count())->toBe(0);
+    $this->asCompany($cargo, function (): void {
+        $customer = Customer::sole();
+        expect($customer->name)->toBe('Contis')
+            ->and($customer->rates()->bookable()->count())->toBe(36)
+            ->and(PricingZone::count())->toBe(0);
+    });
+});
+
 it('previews and installs the full CargoRush card without copying prices to another operator', function (): void {
     $cargo = $this->makeCompany('CargoRush', 'cargorush-trucking-services');
     $seeder = app(CargorushPricingSeeder::class);
