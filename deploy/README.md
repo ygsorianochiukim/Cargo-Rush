@@ -237,8 +237,8 @@ in that browser. Visitors can calculate quotes without signing in. To edit
 route rates in the portal, use a Quotations hostname under the Cargo Rush
 session cookie domain and sign in with a pricing manager account.
 
-1. Point the chosen hostname at the existing edge proxy. The requested hostname
-   would be `qoutations.cargorush-logistics.com` on the Cargo Rush domain.
+1. Point the chosen hostname at the existing edge proxy. Production uses
+   `quotation.cargorush-logistics.com`.
 2. Pass the hostname as the seventh argument to `deploy/scripts/provision.sh`.
    Keep the existing API, CargoUI and portal hostnames in their current
    positions. Pass an empty argument for each unused optional portal.
@@ -247,8 +247,9 @@ session cookie domain and sign in with a pricing manager account.
 4. Set `QUOTATIONS_URL` to the HTTPS origin in the matching GitHub Environment.
    Deploy passes `API_URL` to the portal, allows the portal origin in CargoApi
    CORS and enables the link from CargoUI.
-5. Allow the portal hostname on the existing Google Maps browser key for map
-   pins, place search and driving routes. The portal defaults to the company
+5. Set `GOOGLE_MAPS_BROWSER_KEY` and `GOOGLE_MAPS_MAP_ID` in the API's shared
+   `.env`. Allow the portal hostname on the browser key for map pins, place
+   search and driving routes. The portal defaults to the company
    with code `cargorush-trucking-services`. Set `QUOTATIONS_COMPANY_CODE` to
    select a different company in that environment.
 

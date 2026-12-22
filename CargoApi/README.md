@@ -30,13 +30,30 @@ normal application seed and release scripts do not install these customer cards.
 | Additional charges | Uses the existing quotation terms with the saved 50% late cancellation rate on a new settings record. Leaves existing settings intact. Unsaved waiting and extra-stop examples stay unset. |
 | Company bands | Installs 17 bands with 51 rates, diesel rules, driver and helper pay and allowances only when there is no existing band or bracket table data. |
 | CDI CDO | An empty card receives an independent copy of the active company bands. Subsequent edits to either card stay separate. |
+| Contis | An empty card receives 36 independent chilled rates. The 10 and 17 CBM tables cover A through N. The 22 CBM table ends at E2. |
 | Safeexpress | An empty card receives 117 rates for 39 destinations. New accounts use ₱85/L fixed diesel. Aurora AUV has ₱1,200 driver pay, ₱1,000 helper pay and ₱1,000 allowance. Other routes have no saved crew amounts. |
 | Company diesel index | Starts with the recorded ₱80/L on 17 December 2026 only if the index is empty. Review the current diesel price before booking. |
 
-Missing CDI CDO and Safeexpress accounts are created with blank contacts.
+Missing CDI CDO, Contis and Safeexpress accounts are created with blank contacts.
 Populated customer cards are skipped as a whole, including renamed rates.
 Resolve duplicate or inactive accounts before retrying. No trips, invoices,
 payments or quotation history are imported.
+
+## Install only Contis in production
+
+After deploying the updated API, run the following on the server.
+
+```sh
+cd /var/www/cargo-rush/production/current/CargoApi
+php8.5 artisan db:seed --class=ContisCustomerRateSeeder --force
+```
+
+This targets the active company with code `cargorush-trucking-services`.
+It creates Contis if missing and adds 36 chilled rates to an empty card.
+It preserves existing cards, including partial cards, and leaves company
+bands and other customers unchanged. Duplicate or inactive Contis accounts
+stop the import. The separate `ContisRateCardSeeder` supplies the formulas
+and must be deployed with this seeder.
 
 ## Copy the current company rate card to a linked CDI account
 

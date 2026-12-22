@@ -3,12 +3,15 @@
     <app-card heading="Route quote" icon="map-pin">
       <form (submit)="calculate($event)">
         <fieldset [disabled]="busy()" class="min-w-0 space-y-4">
+          @if (settings.origin.lat !== null && settings.origin.lng !== null) {
+            <label class="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" name="company-start" class="size-4 accent-cr-blue"
+                [checked]="origin() === settings.origin" (change)="toggleStart($any($event.target).checked)" />
+              Start at {{ settings.origin.place }}
+            </label>
+          }
           <app-location-field label="Starting point" [value]="origin()" required usePinName
             (changed)="updateOrigin($event)" />
-          @if (origin() !== settings.origin) {
-            <button type="button" (click)="updateOrigin(settings.origin)"
-              class="text-sm font-semibold text-cr-blue hover:underline">Use {{ settings.origin.place }}</button>
-          }
 
           <div class="space-y-3 border-t border-cr-line pt-4">
             @for (stop of dropOffs(); track stop.id; let i = $index; let last = $last) {

@@ -50,7 +50,7 @@
     }
 
     @if (customer(); as selected) {
-      <app-card [heading]="hasCdiBands() ? 'CDI company bands' : selected.name + ' rate card'" icon="tag">
+      <app-card [heading]="hasCdiBands() ? bandName() + ' company bands' : selected.name + ' rate card'" icon="tag">
         <div card-actions class="ml-auto flex flex-wrap justify-end gap-2">
           @if (canDownloadCard()) {
             <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
@@ -111,7 +111,7 @@
           }
           @if (editor(); as editing) {
               <form class="mb-4 space-y-3 rounded-control border border-cr-line p-3" [formGroup]="form" (ngSubmit)="save()">
-                <h3 class="text-sm font-semibold">{{ editing.editBand ? 'Edit CDI band rate' : editing.rateId ? 'Edit customer rate' : 'Add customer rate' }}</h3>
+                <h3 class="text-sm font-semibold">{{ editing.editBand ? 'Edit band rate' : editing.rateId ? 'Edit customer rate' : 'Add customer rate' }}</h3>
                 <div class="grid gap-3 sm:grid-cols-[2fr_1fr]">
                   <app-field label="Rate name" required>
                     <input [class]="inputClass" formControlName="label" maxlength="160" placeholder="e.g. CDO to Butuan · 28 CBM" [readOnly]="saving()" />
@@ -158,7 +158,7 @@
           }
 
           @if (cdiBandRates().length) {
-            <div class="mb-3 flex flex-wrap gap-2" role="group" aria-label="CDI rate card view">
+            <div class="mb-3 flex flex-wrap gap-2" role="group" aria-label="Customer rate card view">
               <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue aria-pressed:bg-cr-tint disabled:opacity-50"
                 [attr.aria-pressed]="!showBandDetails()" [disabled]="saving() || !!editor()" (click)="showBandDetails.set(false)">Pricing table</button>
               <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue aria-pressed:bg-cr-tint disabled:opacity-50"

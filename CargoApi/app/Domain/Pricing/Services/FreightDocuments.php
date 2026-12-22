@@ -71,7 +71,7 @@ class FreightDocuments
     public function cdiSheet(Company $company, Customer $customer): string
     {
         $rates = $customer->rates()->bookable()->orderBy('label')->orderBy('id')->get();
-        if ($rates->isEmpty()) {
+        if ($rates->isEmpty() && $customer->isCdiCdo()) {
             $rows = PricingZone::query()->active()->inBandOrder()->with('brackets')->get()
                 ->flatMap(fn (PricingZone $zone) => $zone->brackets->map(fn (PricingBracket $bracket) => $this->cdiBandRow($zone, $bracket, $bracket->label)));
             $fuel = ['mode' => 'live', 'price_per_litre_cents' => null];
@@ -89,11 +89,11 @@ class FreightDocuments
             $fuel = $customer->rateFuelPreference();
         }
         $rows = $rows->filter();
-        abort_if($rows->isEmpty(), 404, 'No active CDI bands are available to download.');
+        abort_if($rows->isEmpty(), 404, 'No active bands are available to download.');
 
         $vatRateBp = $this->taxes->on(0, $customer)->vat_rate_bp;
 
-        return $this->render($company, 'CDI Trucking Rate Card', 'Rate card', [
+        return $this->render($company, ($customer->isCdiCdo() ? 'CDI' : $customer->name).' Trucking Rate Card', 'Rate card', [
             'account' => $customer->name,
             'cdiBands' => $rows,
             'cdiFuelMode' => $fuel['mode'],

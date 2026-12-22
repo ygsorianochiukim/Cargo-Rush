@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Domain\Customer\Models\Customer;
 use App\Domain\Pricing\Models\PricingBracket;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Pricing\Models\TruckSize;
+use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class ContisRateCardSeeder extends Seeder
@@ -89,6 +92,75 @@ class ContisRateCardSeeder extends Seeder
         });
     }
 
+    // The customer quotation only lists 22 CBM through E2. Leave company bands untouched.
+    public function installCustomer(Tenant $tenant, bool $dryRun = false): int
+    {
+        return DB::transaction(function () use ($tenant, $dryRun): int {
+            Company::query()->active()->whereKey($tenant->id())->lockForUpdate()->firstOrFail();
+            $matches = Customer::withTrashed()->whereIn(DB::raw('LOWER(TRIM(name))'), ['contis', "conti's"])
+                ->lockForUpdate()->limit(2)->get();
+            $customer = $matches->first();
+            if ($matches->count() > 1 || ($customer && ($customer->trashed() || $customer->status !== StatusValue::Active))) {
+                throw new RuntimeException('Resolve the duplicate or inactive Contis account before installing its rates.');
+            }
+            if ($customer?->rates()->exists()) {
+                return 0;
+            }
+
+            $category = TruckCategory::withTrashed()->firstOrNew(['key' => 'freezer'], ['name' => 'Freezer / Reefer']);
+            $sizes = [];
+            foreach (self::CHILLED_SIZES as [$cbm, $name]) {
+                $sizes[] = TruckSize::withTrashed()->firstOrNew(['cbm' => $cbm], ['key' => "chilled-{$cbm}-cbm", 'name' => $name]);
+            }
+            foreach ([$category, ...$sizes] as $item) {
+                if ($item->exists && ($item->trashed() || ! $item->isActive())) {
+                    throw new RuntimeException("Contis requires an active {$item->name}.");
+                }
+                if (! $dryRun && ! $item->exists) {
+                    $item->saveOrFail();
+                }
+            }
+            if (! $dryRun) {
+                $customer ??= Customer::create(['name' => 'Contis', 'contact' => '', 'status' => StatusValue::Active]);
+            }
+
+            $count = 0;
+            foreach (self::CHILLED_BANDS as $position => $row) {
+                [$code, $from, $to, $step] = $row;
+                $zone = new PricingZone(['code' => $code, 'name' => "Reefer Zone {$code}", 'min_km' => $from, 'max_km' => $to + 1]);
+                $bandId = (string) Str::ulid();
+                foreach ($sizes as $index => $size) {
+                    if ($size->cbm === 22 && $from > 200) {
+                        continue;
+                    }
+                    $count++;
+                    if ($dryRun) {
+                        continue;
+                    }
+                    $line = $this->lineAttributes($size, $row[4 + $index], $step, $index);
+                    $customer->rates()->make()->forceFill([
+                        'label' => "{$code} \u{00B7} {$zone->band()} \u{00B7} Chilled ".self::CHILLED_SIZES[$index][1],
+                        'amount_cents' => $line['base_cents'],
+                        'zone_rate' => [
+                            'band' => $zone->only(['code', 'name', 'min_km', 'max_km']),
+                            'diesel_baseline_cents' => self::FIRST_DIESEL_PESO * 100,
+                            'bracket' => array_diff_key($line, array_flip(['label', 'base_cents', 'position'])),
+                            'truck_category_id' => $category->id,
+                            'transferred' => true,
+                            'company_band' => [
+                                'id' => $bandId, 'position' => $position,
+                                'truck_category_id' => $category->id, 'truck_category_key' => $category->key,
+                            ],
+                            'company_bracket' => ['id' => (string) Str::ulid(), 'position' => $index, 'truck_category_id' => null],
+                        ],
+                    ])->saveOrFail();
+                }
+            }
+
+            return $count;
+        });
+    }
+
     private function category(string $key, string $name): TruckCategory
     {
         $category = TruckCategory::withTrashed()->firstOrNew(['key' => $key]);
@@ -136,7 +208,12 @@ class ContisRateCardSeeder extends Seeder
         $line = $zone->brackets()->whereNull('truck_category_id')
             ->whereIn('label', [$size->cbm.' CBM chilled', $size->cbm.' CBM reefer'])->first()
             ?? $zone->brackets()->make();
-        $line->fill([
+        $line->fill($this->lineAttributes($size, $basePesos, $step, $position))->save();
+    }
+
+    private function lineAttributes(TruckSize $size, float $basePesos, float $step, int $position): array
+    {
+        return [
             'label' => $size->cbm.' CBM reefer',
             'truck_size_id' => $size->id,
             'min_km' => null,
@@ -154,6 +231,6 @@ class ContisRateCardSeeder extends Seeder
                 'last_peso' => self::LAST_DIESEL_PESO,
             ],
             'position' => $position,
-        ])->save();
+        ];
     }
 }

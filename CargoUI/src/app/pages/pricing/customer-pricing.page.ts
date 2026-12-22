@@ -97,6 +97,10 @@ export class CustomerPricingPage {
   });
   protected readonly hasFuelRates = computed(() =>
     this.rateCard()?.card?.rates.some((rate) => rate.zoned || rate.route_fuel) ?? false);
+  protected readonly bandName = computed(() => {
+    const name = this.customer()?.name ?? '';
+    return name.includes('(CDI)') ? 'CDI' : name;
+  });
   protected readonly hasCdiBands = computed(() => {
     const card = this.rateCard()?.card;
     return !!card && (card.uses_company_zones || card.rates.some((rate) => rate.band_pricing));
@@ -293,9 +297,9 @@ export class CustomerPricingPage {
       takeUntilDestroyed(this.destroy),
       finalize(() => this.downloadingCard.set(false)),
     ).subscribe({
-      next: (file) => saveDownload(file, 'cargorush-cdi-trucking-rate-card.pdf'),
+      next: (file) => saveDownload(file, `cargorush-${this.bandName().toLowerCase().replace(/[^a-z0-9]/g, '')}-trucking-rate-card.pdf`),
       error: () => {
-        if (this.customerId() === customerId) this.cardDownloadError.set('Could not download the CDI rate card. Try again.');
+        if (this.customerId() === customerId) this.cardDownloadError.set('Could not download the rate card. Try again.');
       },
     });
   }

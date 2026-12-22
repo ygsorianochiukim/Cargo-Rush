@@ -81,6 +81,7 @@ class CargorushPricingSeeder extends Seeder
 
                 [$report['Company bands'], $report['Company rates']] = $this->bands($dryRun);
                 $report['CDI CDO rates'] = $this->cdiRates($dryRun, $report['Company rates']);
+                $report['Contis rates'] = (new ContisRateCardSeeder)->installCustomer($this->tenant, $dryRun);
                 $report['Safeexpress rates'] = $this->safeexpress->seed($company, $dryRun, initializeCard: true);
                 foreach ($this->freight->seed($dryRun) as [$mode, $added]) {
                     $report[ucfirst($mode).' freight rates'] = $added;

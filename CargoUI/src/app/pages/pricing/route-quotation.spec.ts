@@ -86,6 +86,26 @@ it('quotes all pinned drops in order using the selected truck size and clears a 
   expect(total.textContent).toContain('1,500.00');
   expect(measure).toHaveBeenCalledTimes(1);
 
+  const companyStart = page.querySelector<HTMLInputElement>('[name="company-start"]')!;
+  expect(companyStart.checked).toBe(true);
+  companyStart.click();
+  await fixture.whenStable();
+  expect(fields()[0].value().lat).toBeNull();
+  expect(page.textContent).not.toContain('Route quote total');
+  const pickup = { place: 'Customer pickup', lat: 8.42, lng: 124.62 };
+  fields()[0].changed.emit(pickup);
+  page.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+  await fixture.whenStable();
+  expect(measure).toHaveBeenLastCalledWith([
+    { lat: pickup.lat, lng: pickup.lng }, { lat: dock.lat, lng: dock.lng }, { lat: warehouse.lat, lng: warehouse.lng },
+  ], true);
+  companyStart.click();
+  await fixture.whenStable();
+  expect(fields()[0].value()).toEqual(origin);
+  companyStart.click();
+  await fixture.whenStable();
+  expect(fields()[0].value()).toEqual(pickup);
+
   page.querySelector<HTMLButtonElement>('button[aria-label="Remove drop-off 1"]')!.click();
   await fixture.whenStable();
   expect(page.textContent).not.toContain('Route quote total');
