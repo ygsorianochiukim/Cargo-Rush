@@ -668,6 +668,68 @@ describe('trip draft vehicle changes', () => {
     expect(component['crewDefaults']()?.driver_salary_cents).toBe(80_000);
   });
 
+  it('shows the second zone charge separately and clears it with the remarks', async () => {
+    const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
+    const zones = ['A', 'B'].map((id, position): PricingZone => ({
+      id, code: id, name: 'Zone ' + id, band: id, status: 'active', brackets: [],
+      position, min_km: position * 40, max_km: (position + 1) * 40,
+      diesel_baseline_cents: null, bracket_count: 0, notes: null,
+    }));
+    const fixture = mount(undefined, { create }, {
+      list: () => of({ data: zones }),
+      quote: (request: QuoteRequest) => of({
+        cents: request.pricing_zone_id === 'B' ? 523_000 : 416_500, currency: 'PHP',
+        zone: zones.find(z => z.id === request.pricing_zone_id) ?? null, zone_pinned: true,
+        card_cents: request.pricing_zone_id === 'B' ? 523_000 : 416_500,
+        crew_defaults: { driver_salary_cents: 10000, helper_salary_cents: 5000, allowance_cents: 2000 },
+        fuel_adjustment_bp: 0, fuel_adjustment_cents: 0, fuel_surcharge_cents: 0, fuel_rule: 'none',
+        km: 0, weight_kg: 500, source: 'zone', needs_zone: false,
+        reason: null, zone_alternatives: [], bracket: null, volume: null,
+        diesel: { price_per_litre_cents: null, baseline_cents: null, step_cents: 0, pesos_above_baseline: 0 },
+      } satisfies QuoteBreakdown),
+    }, true, true);
+    const component = fixture.componentInstance;
+    const form = component['form'];
+    component['origin'].set({ place: 'Warehouse', lat: null, lng: null });
+    component['destination'].set({ place: 'Store', lat: null, lng: null });
+    component['addTripCategory']('Dry goods');
+    form.patchValue({ weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one', zone_id: 'A' });
+    form.controls.zone_id.markAsDirty();
+    form.controls.driver_id.setValue('manual-driver');
+    component['helpers'].set(['helper', 'second-helper']);
+    await fixture.whenStable();
+    const page = fixture.nativeElement as HTMLElement;
+    const notes = page.querySelector<HTMLTextAreaElement>('textarea[formControlName="notes"]')!;
+    const extra = page.querySelector<HTMLSelectElement>('select[formControlName="additional_zone_id"]')!;
+    expect(extra.closest('fieldset')?.disabled).toBe(true);
+    notes.value = 'Extra stop';
+    notes.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(extra.closest('fieldset')?.disabled).toBe(false);
+    expect(extra.querySelector<HTMLOptionElement>('option[value="A"]')?.disabled).toBe(true);
+    extra.value = 'B';
+    extra.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(component['additionalZoneBlocked']()).toBe(true);
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(page.textContent).toContain('Trip total');
+      expect(component['additionalZoneBlocked']()).toBe(false);
+    }, { timeout: 3000 });
+    expect(component['crewDefaults']()).toEqual({
+      driver_salary_cents: 20000, helper_salary_cents: 20000, allowance_cents: 4000,
+    });
+    form.controls.notes.setValue(' ');
+    expect(component['crewDefaults']()?.helper_salary_cents).toBe(10000);
+    expect(component['crewDefaults']()?.allowance_cents).toBe(2000);
+    expect(form.controls.additional_zone_id.value).toBe('');
+    form.controls.notes.setValue('  Use north gate  ');
+    component['submit']();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      notes: 'Use north gate', pricing_zone_id: 'A', additional_zone_id: null,
+    }));
+  });
+
   it('previews and saves a selected zone with kilometers left blank', async () => {
     const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
     const quote = vi.fn(() => of({ cents: 523_000 } as QuoteBreakdown));

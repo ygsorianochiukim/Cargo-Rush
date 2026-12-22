@@ -78,11 +78,12 @@ class TripService
             $this->fillDistance($trip, $data);
             $this->fillTruckSize($trip, $data);
             $this->fillZonePin($trip, $data);
-            $quote = $data->customer_rate_id === null ? $this->pricing->breakdown($trip) : null;
+            $quote = $data->customer_rate_id === null ? $this->pricing->primaryBreakdown($trip) : null;
             if ($quote !== null) {
                 $this->fillCrewDefaults($trip, $quote);
             }
             $this->fillPrice($trip, $data, $quote);
+            $this->syncZoneCrewPay($trip, $data);
             $this->mustBePricedToGoOut($trip);
 
             DeliveryLog::create([
@@ -109,6 +110,9 @@ class TripService
             }
 
             $before = clone $trip;
+            if ($before->additional_zone_id !== null && $data->wasGiven('helper_ids')) {
+                $before->loadMissing('helpers');
+            }
             $this->repricing = $trip->isBilled() && $this->pricingMoves($trip, $data);
 
             try {
@@ -119,6 +123,7 @@ class TripService
                 $this->fillTruckSize($updated, $data, $before->vehicle_id);
                 $this->fillZonePin($updated, $data);
                 $this->fillPrice($updated, $data, customerChanged: $updated->customer_id !== $before->customer_id);
+                $this->syncZoneCrewPay($updated, $data, $before);
                 $this->mustBePricedToGoOut($updated);
                 if ($before->vehicle_id !== null && $updated->vehicle_id !== $before->vehicle_id && ! $data->wasGiven('projected_km_per_litre')) {
                     $updated->update(['projected_km_per_litre' => null]);
@@ -159,6 +164,9 @@ class TripService
             $locked = Trip::query()->lockForUpdate()->findOrFail($trip->getKey());
             abort_unless($locked->status === StatusValue::Delivered, 422, 'Only delivered trips can be updated here.');
             $locked->fill($salaries);
+            if ($locked->additional_zone_id !== null) {
+                $locked->additional_zone_salary_bases = array_diff_key($locked->additional_zone_salary_bases ?? [], $salaries);
+            }
 
             if ($locked->isDirty()) {
                 $locked->save();
@@ -183,6 +191,7 @@ class TripService
         $pinned = $trip->zone_pinned ? $trip->pricing_zone_id : null;
 
         return ($data->wasGiven('price_cents') && $data->price_cents !== $trip->price_cents)
+            || $differs('additional_zone_id', $trip->additional_zone_id)
             || $differs('customer_rate_id', $trip->customer_rate_id)
             || ($trip->customer_rate_id !== null && $differs('customer_id', $trip->customer_id))
             || ($data->wasGiven('trip_type') && ($data->trip_type === 'stock_transfer') !== ($trip->trip_type === 'stock_transfer'))
@@ -398,6 +407,47 @@ class TripService
         }
     }
 
+    private function syncZoneCrewPay(Trip $trip, TripData $data, ?Trip $before = null): void
+    {
+        if ($trip->additional_zone_id === null && $before?->additional_zone_id === null) {
+            return;
+        }
+
+        // Keep the original nullable amounts so removing a zone restores contract pay too.
+        $bases = $before?->additional_zone_salary_bases ?? [
+            'driver_salary_cents' => $trip->driver_salary_cents,
+            'helper_salary_cents' => $trip->helper_salary_cents,
+            'allowance_cents' => $trip->allowance_cents,
+        ];
+        foreach (array_keys($bases) as $field) {
+            if ($data->wasGiven($field) && ($before !== null || $data->{$field} !== null)) {
+                unset($bases[$field]); // An explicitly entered amount is the final total.
+            }
+        }
+
+        if ($trip->additional_zone_id !== $before?->additional_zone_id
+            || $trip->driver_id !== $before?->driver_id || $trip->vehicle_id !== $before?->vehicle_id
+            || $trip->truck_size_id !== $before?->truck_size_id || $trip->truck_category_id !== $before?->truck_category_id
+            || $trip->weight_kg !== $before?->weight_kg
+            || ($data->wasGiven('helper_ids') && count($before->helperIds()) !== count($trip->helperIds()))) {
+            $extra = $this->pricing->additionalZone($trip);
+            $driverEligible = $trip->driver_id !== null && $trip->vehicle()->value('driver_id') !== $trip->driver_id;
+            $helpers = count(array_diff($trip->helperIds(), [$trip->driver_id]));
+            foreach ($bases as $field => $base) {
+                $amount = match ($field) {
+                    'driver_salary_cents' => $driverEligible ? $extra?->driverSalaryCents : null,
+                    'helper_salary_cents' => $helpers && $extra?->helperSalaryCents !== null ? $helpers * $extra->helperSalaryCents : null,
+                    'allowance_cents' => $extra?->allowanceCents,
+                };
+                $trip->{$field} = $amount === null ? $base : (int) $base + $amount;
+            }
+        }
+        $trip->additional_zone_salary_bases = $trip->additional_zone_id === null ? null : $bases;
+        if ($trip->isDirty()) {
+            $trip->save();
+        }
+    }
+
     private function fillPrice(Trip $trip, TripData $data, ?QuoteBreakdown $quote = null, bool $customerChanged = false): void
     {
         if ($this->frozen($trip)) {
@@ -411,7 +461,10 @@ class TripService
                 throw ValidationException::withMessages(['customer_rate_id' => 'Choose a customer rate or enter a custom price.']);
             }
 
+            $extra = $this->pricing->additionalZone($trip)?->cents ?? 0;
             $trip->forceFill([
+                'price_cents' => $data->price_cents + $extra,
+                'additional_zone_cents' => $extra,
                 'pricing_source' => 'manual',
                 'pricing_note' => null,
                 'pricing_bracket_id' => null,
@@ -437,6 +490,7 @@ class TripService
                 || ($data->wasGiven('customer_rate_id') && $rateId === null);
 
             if (! $useDefault) {
+                $this->refreshAdditionalCharge($trip);
                 if ($trip->pricing_zone_id !== null || $trip->zone_pinned) {
                     $trip->forceFill(['pricing_zone_id' => null, 'zone_pinned' => false])->save();
                 }
@@ -452,16 +506,33 @@ class TripService
         }
 
         if ($trip->isManuallyPriced()) {
+            $this->refreshAdditionalCharge($trip);
+
             return;
         }
 
-        $quote ??= $this->pricing->breakdown($trip);
+        $quote = $quote === null
+            ? $this->pricing->breakdown($trip)
+            : $this->pricing->includeAdditionalZone($trip, $quote);
 
         $trip->forceFill([
             'price_cents' => $quote->cents,
             'currency' => $trip->currency ?? $quote->currency,
             ...$quote->traceColumns(),
         ])->save();
+    }
+
+    private function refreshAdditionalCharge(Trip $trip): void
+    {
+        // Manual and booked customer prices already include the previous charge.
+        $previous = (int) $trip->additional_zone_cents;
+        $extra = $this->pricing->additionalZone($trip)?->cents ?? 0;
+        if ($extra !== $previous) {
+            $trip->forceFill([
+                'price_cents' => $trip->price_cents - $previous + $extra,
+                'additional_zone_cents' => $extra,
+            ])->save();
+        }
     }
 
     private function applyCustomerRate(Trip $trip, string $rateId): void
@@ -486,6 +557,7 @@ class TripService
             throw ValidationException::withMessages(['customer_rate_id' => $quote->reason]);
         }
 
+        $quote = $this->pricing->includeAdditionalZone($trip, $quote);
         if ($trip->wasRecentlyCreated) {
             $this->fillCrewDefaults($trip, $quote);
         }
@@ -493,6 +565,7 @@ class TripService
         $trip->forceFill([
             'customer_rate_id' => $rate->id,
             'customer_rate_label' => $rate->label,
+            'additional_zone_cents' => $quote->additionalZoneCents,
             'price_cents' => $quote->cents,
             'currency' => $this->pricing->currency(),
             'pricing_source' => PricingService::CUSTOMER_RATE_SOURCE,

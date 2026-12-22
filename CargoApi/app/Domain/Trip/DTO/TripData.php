@@ -53,6 +53,8 @@ final class TripData extends Data
         public readonly ?float $projected_km_per_litre = null,
         // TripService validates this selection before writing the booked rate.
         public readonly ?string $customer_rate_id = null,
+        public readonly ?string $notes = null,
+        public readonly ?string $additional_zone_id = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -69,6 +71,8 @@ final class TripData extends Data
             weight_kg: isset($attributes['weight_kg']) ? (int) $attributes['weight_kg'] : null,
             pieces: isset($attributes['pieces']) ? (int) $attributes['pieces'] : null,
             handling: $attributes['handling'] ?? null,
+            notes: $attributes['notes'] ?? null,
+            additional_zone_id: $attributes['additional_zone_id'] ?? null,
             price_cents: isset($attributes['price_cents']) ? (int) $attributes['price_cents'] : null,
             driver_allowance_cents: isset($attributes['driver_allowance_cents']) ? (int) $attributes['driver_allowance_cents'] : null,
             helper_allowance_cents: isset($attributes['helper_allowance_cents']) ? (int) $attributes['helper_allowance_cents'] : null,
@@ -116,6 +120,8 @@ final class TripData extends Data
             'weight_kg' => $this->weight_kg,
             'pieces' => $this->pieces,
             'handling' => $this->handling,
+            'notes' => $this->notes,
+            'additional_zone_id' => $this->additional_zone_id,
             'price_cents' => $this->price_cents,
             'driver_allowance_cents' => $this->driver_allowance_cents,
             'helper_allowance_cents' => $this->helper_allowance_cents,

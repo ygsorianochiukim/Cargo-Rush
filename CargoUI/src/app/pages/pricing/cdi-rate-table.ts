@@ -20,7 +20,7 @@ import { Modal } from '../../shared/modal';
       [rowAction]="canQuote() ? 'Quote' : null" [textRowAction]="true" [rowLabel]="rateLabel"
       searchPlaceholder="Search bands, distances or vehicles" (open)="openQuote($event)" />
 
-    <app-modal title="Estimate a CDI trip" icon="tag" [open]="!!quotedRate()" [locked]="quoting()"
+    <app-modal title="Estimate a trip" icon="tag" [open]="!!quotedRate()" [locked]="quoting()"
       [subtitle]="quotedRate()?.label" (closed)="quotedRate.set(null)">
       <form [formGroup]="form" (ngSubmit)="calculate()" class="space-y-3">
         <div class="grid gap-3 sm:grid-cols-3">

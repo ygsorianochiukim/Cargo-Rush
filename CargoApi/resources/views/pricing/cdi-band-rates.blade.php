@@ -1,7 +1,7 @@
 <div class="summary">
     <p><strong>Prepared for</strong> {{ $account }}</p>
     @if ($cdiFuelMode === 'none')
-        <p>CDI rates currently have no diesel adjustment.</p>
+        <p>These rates currently have no diesel adjustment.</p>
     @elseif ($cdiDieselPrice !== null)
         <p><strong>{{ $cdiFuelMode === 'fixed' ? 'Fixed' : 'Latest recorded' }} diesel price</strong> {{ $money($cdiDieselPrice) }}/L</p>
     @else
@@ -10,7 +10,7 @@
     <p>Trip prices are estimates and may change during the trip. Distance, load, diesel and applicable additional billing affect the final price.</p>
 </div>
 
-<table class="rates band-rates" aria-label="CDI trucking rates by distance band">
+<table class="rates band-rates" aria-label="Customer trucking rates by distance band">
     <thead><tr>
         <th scope="col" style="width: 16%">Distance band</th>
         <th scope="col" style="width: 29%">Vehicle or rate</th>

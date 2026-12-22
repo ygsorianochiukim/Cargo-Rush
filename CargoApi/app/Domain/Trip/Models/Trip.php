@@ -12,6 +12,7 @@ use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Models\Expense;
 use App\Domain\Gps\Models\GpsPing;
 use App\Domain\Inspection\Models\Inspection;
+use App\Domain\Pricing\Models\CustomerRate;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Pricing\Models\TruckSize;
@@ -45,7 +46,7 @@ class Trip extends Model
         'reference', 'customer_id', 'origin', 'destination', 'cargo', 'trip_type', 'delivery_stops', 'store_description', 'warehouse_name',
         'trip_categories',
         'origin_lat', 'origin_lng', 'destination_lat', 'destination_lng',
-        'weight_kg', 'pieces', 'handling', 'driver_id',
+        'weight_kg', 'pieces', 'handling', 'driver_id', 'notes', 'additional_zone_id',
         'vehicle_id', 'truck_category_id', 'truck_size_id', 'status', 'pickup_place', 'dropoff_place',
         'scheduled_at', 'eta', 'distance_total_m',
         'pre_trip_odometer_km', 'start_odometer_km', 'end_odometer_km', 'end_odometer_photo_path',
@@ -62,6 +63,8 @@ class Trip extends Model
     {
         return [
             'weight_kg' => 'integer',
+            'additional_zone_cents' => 'integer',
+            'additional_zone_salary_bases' => 'array',
             'delivery_stops' => 'array',
             'trip_categories' => 'array',
             'origin_lat' => 'float',
@@ -117,9 +120,19 @@ class Trip extends Model
         return $this->belongsTo(Driver::class);
     }
 
+    public function customerRate(): BelongsTo
+    {
+        return $this->belongsTo(CustomerRate::class);
+    }
+
     public function pricingZone(): BelongsTo
     {
         return $this->belongsTo(PricingZone::class);
+    }
+
+    public function additionalZone(): BelongsTo
+    {
+        return $this->belongsTo(PricingZone::class, 'additional_zone_id')->withTrashed();
     }
 
     public function helpers(): BelongsToMany

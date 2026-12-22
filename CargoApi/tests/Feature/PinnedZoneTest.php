@@ -5,10 +5,12 @@ declare(strict_types=1);
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Identity\Models\User;
+use App\Domain\Pricing\Models\PricingBracket;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Trip\Models\Trip;
 use Database\Seeders\NavigationSeeder;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->seed(NavigationSeeder::class);
@@ -39,6 +41,63 @@ beforeEach(function (): void {
         'scheduled_at' => now()->addHours(3)->toIso8601String(),
         ...$overrides,
     ]);
+});
+
+it('books a different primary zone with remarks and no extra charge', function (): void {
+    ($this->book)(['notes' => '  Use north gate  ', 'pricing_zone_id' => $this->b['id']])
+        ->assertCreated()
+        ->assertJsonPath('data.notes', 'Use north gate')
+        ->assertJsonPath('data.pricing_zone_id', $this->b['id'])
+        ->assertJsonPath('data.additional_zone_id', null)
+        ->assertJsonPath('data.additional_zone_cents', 0)
+        ->assertJsonPath('data.price_cents', 523_000);
+});
+
+it('pays the extra allowance once per trip and returns it when the zone is removed', function (): void {
+    PricingBracket::where('zone_id', $this->a1['id'])->update(['allowance_cents' => 5000]);
+    PricingBracket::where('zone_id', $this->b['id'])->update(['allowance_cents' => 3000]);
+    $id = ($this->book)(['status' => 'scheduled', 'notes' => 'Extra stop', 'additional_zone_id' => $this->b['id'], 'allowance_cents' => null])
+        ->assertCreated()->assertJsonPath('data.allowance_cents', 8000)->json('data.id');
+    $this->patchJson("/api/v1/trips/{$id}", ['notes' => 'Gate 2'])->assertOk()
+        ->assertJsonPath('data.allowance_cents', 8000);
+    $this->patchJson("/api/v1/trips/{$id}", ['additional_zone_id' => null])->assertOk()
+        ->assertJsonPath('data.allowance_cents', 5000);
+    $movements = DB::table('company_cash_flow_movements')
+        ->where('kind', 'trip_allowance')->where('reference', 'like', $id.'-%')->orderBy('reference');
+    expect($movements->pluck('cash_on_hand_cents')->all())->toBe([-8000, 3000]);
+});
+
+it('adds a second full zone rate once and removes it when notes are cleared', function (): void {
+    $booking = ['notes' => 'Second unloading point', 'additional_zone_id' => $this->b['id']];
+    $id = ($this->book)([...$booking, 'additional_zone_cents' => 1])->assertCreated()
+        ->assertJsonPath('data.notes', $booking['notes'])
+        ->assertJsonPath('data.pricing_zone_id', $this->a1['id'])
+        ->assertJsonPath('data.additional_zone_id', $this->b['id'])
+        ->assertJsonPath('data.additional_zone_cents', 523_000)
+        ->assertJsonPath('data.price_cents', 939_500)->json('data.id');
+
+    $this->patchJson("/api/v1/trips/{$id}", ['notes' => 'Updated note'])->assertOk()
+        ->assertJsonPath('data.price_cents', 939_500);
+    $this->patchJson("/api/v1/trips/{$id}", ['notes' => '  '])->assertOk()
+        ->assertJsonPath('data.additional_zone_id', null)
+        ->assertJsonPath('data.additional_zone_cents', 0)
+        ->assertJsonPath('data.price_cents', 416_500);
+});
+
+it('keeps a manual base separate from the additional zone charge on edit', function (): void {
+    $id = ($this->book)(['price_cents' => 100_000, 'notes' => 'Extra stop', 'additional_zone_id' => $this->b['id']])
+        ->assertCreated()->assertJsonPath('data.price_cents', 623_000)->json('data.id');
+    $this->patchJson("/api/v1/trips/{$id}", ['weight_kg' => 600])->assertOk()
+        ->assertJsonPath('data.price_cents', 623_000);
+    $this->patchJson("/api/v1/trips/{$id}", ['additional_zone_id' => null])->assertOk()
+        ->assertJsonPath('data.price_cents', 100_000);
+});
+
+it('rejects additional zones without notes or identical to the resolved primary zone', function (): void {
+    ($this->book)(['additional_zone_id' => $this->b['id']])->assertUnprocessable()->assertJsonValidationErrors('notes');
+    ($this->book)(['notes' => 'Extra', 'additional_zone_id' => $this->a1['id']])
+        ->assertUnprocessable()->assertJsonValidationErrors('additional_zone_id');
+    expect(Trip::count())->toBe(0);
 });
 
 it('prices the zone the desk picked even when the measured distance says otherwise', function (): void {

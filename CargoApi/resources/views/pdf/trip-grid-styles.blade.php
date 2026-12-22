@@ -8,7 +8,9 @@
         .store-grid { table-layout: fixed; }
         .store-grid td { border-width: 0 0.5pt 0 0; text-align: center; padding: 2pt 1pt; }
         .store-grid td:last-child { border-right: 0; }
+        .trips .zone-remarks { padding: 2pt 4pt; text-align: center; font-weight: bold; word-wrap: break-word; }
         .stock-transfer, .trips .store-type { background: #fff37a; }
+        .trips .with-remarks td { background-color: #cffafe; }
         .trips .store-type { font-weight: bold; text-align: center; }
         .center { text-align: center; }
         .number { text-align: right; white-space: nowrap; }

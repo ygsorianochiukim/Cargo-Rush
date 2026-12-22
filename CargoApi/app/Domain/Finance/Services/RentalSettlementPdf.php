@@ -120,8 +120,8 @@ final class RentalSettlementPdf
                 ->orWhere(fn ($fallback) => $fallback->whereDoesntHave('deliveryLog', fn ($log) => $log->whereNotNull('delivered_at'))
                     ->whereBetween('scheduled_at', [$from, $to])))
             ->with([
-                'deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,fuel_litres,fuel_cost_cents', 'pricingZone:id,code',
-                'vehicle.size', 'truckerVehicle.size', 'truckSize:id,cbm',
+                'deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,fuel_litres,fuel_cost_cents', 'pricingZone:id,code', 'additionalZone:id,code',
+                'vehicle.size', 'truckerVehicle.size', 'truckSize:id,cbm', 'customerRate:id,zone_rate',
             ])->get() : collect();
         $trips = $trips->map(fn (Trip $trip) => [
             ...$this->grid->row($trip),

@@ -19,6 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
@@ -77,13 +78,13 @@ class CustomerRateController extends ApiController
 
     public function downloadCdiSheet(Customer $customer, Tenant $tenant, FreightDocuments $documents): Response
     {
-        abort_unless($customer->isCdiCdo(), 404);
+        $slug = $customer->isCdiCdo() ? 'cdi' : Str::slug($customer->name);
         $company = $tenant->company();
         abort_if($company === null, 403);
 
         return response($documents->cdiSheet($company, $customer), 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="cargorush-cdi-trucking-rate-card.pdf"',
+            'Content-Disposition' => 'attachment; filename="cargorush-'.$slug.'-trucking-rate-card.pdf"',
             'Cache-Control' => 'private, no-store',
         ]);
     }
@@ -148,7 +149,7 @@ class CustomerRateController extends ApiController
                 }
             }
             if ($request->has('band_pricing')) {
-                abort_unless(isset($rules['company_band']), 422, 'Select an independent CDI band to edit these prices.');
+                abort_unless(isset($rules['company_band']), 422, 'Select an independent band to edit these prices.');
                 $band = $request->validate([
                     'band_pricing' => ['required', 'array:per_km_cents,per_kg_cents,minimum_cents,diesel_step_cents,diesel_baseline_cents'],
                     'band_pricing.per_km_cents' => ['required', 'integer', 'between:0,100000000'],
@@ -174,8 +175,8 @@ class CustomerRateController extends ApiController
         DB::transaction(function () use ($customer, $rate): void {
             Customer::query()->lockForUpdate()->findOrFail($customer->id);
             $entry = $customer->rates()->lockForUpdate()->findOrFail($rate);
-            if ($customer->isCdiCdo() && isset($entry->zone_rate['company_band']) && $customer->rates()->bookable()->count() === 1) {
-                throw ValidationException::withMessages(['rates' => 'Keep at least one active CDI rate to retain its separate card.']);
+            if (isset($entry->zone_rate['company_band']) && $customer->rates()->bookable()->count() === 1) {
+                throw ValidationException::withMessages(['rates' => 'Keep at least one active band rate to retain its separate card.']);
             }
             $entry->delete();
         });

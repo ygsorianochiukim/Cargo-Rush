@@ -206,6 +206,40 @@ describe('what prices a run', function (): void {
             ->assertJsonPath('data.reason', 'Zone Z (0 – 600 km) has no line for a 10-wheeler at 54 CBM.');
     });
 
+    it('adds the additional zone salary once per eligible crew member and restores base pay', function (): void {
+        $main = ($this->card)();
+        $main->brackets()->update(['driver_salary_cents' => 80000, 'helper_salary_cents' => 40000, 'allowance_cents' => 5000]);
+        $extra = PricingZone::create([
+            'name' => 'Extra', 'code' => 'EX', 'min_km' => 601, 'max_km' => 800, 'position' => 1, 'status' => 'active',
+        ]);
+        $extra->brackets()->create([
+            'label' => 'Fleet', 'base_cents' => 500000, 'position' => 0,
+            'driver_salary_cents' => 25000, 'helper_salary_cents' => 15000, 'allowance_cents' => 3000,
+        ]);
+        $helpers = Driver::where('id', '!=', $this->driver->id)->limit(2)->pluck('id')->all();
+        $booking = ['driver_id' => $this->driver->id, 'helper_ids' => $helpers, 'notes' => 'Extra stop', 'additional_zone_id' => $extra->id];
+        $id = ($this->book)(120, $booking)->assertCreated()
+            ->assertJsonPath('data.driver_salary_cents', 105000)
+            ->assertJsonPath('data.helper_salary_cents', 110000)
+            ->assertJsonPath('data.allowance_cents', 8000)->json('data.id');
+        $shares = Trip::findOrFail($id)->crewPayShares();
+        foreach ($helpers as $helper) {
+            expect($shares[$helper]['salary_cents'])->toBe(55000);
+        }
+        $this->patchJson("/api/v1/trips/{$id}", ['notes' => 'Updated', 'helper_ids' => $helpers])->assertOk()
+            ->assertJsonPath('data.driver_salary_cents', 105000);
+        $this->patchJson("/api/v1/trips/{$id}", ['notes' => null])->assertOk()
+            ->assertJsonPath('data.allowance_cents', 5000)
+            ->assertJsonPath('data.driver_salary_cents', 80000)
+            ->assertJsonPath('data.helper_salary_cents', 80000);
+        $this->patchJson("/api/v1/trips/{$id}", ['notes' => 'New stop', 'additional_zone_id' => $extra->id])->assertOk()
+            ->assertJsonPath('data.allowance_cents', 8000)
+            ->assertJsonPath('data.driver_salary_cents', 105000);
+        ($this->book)(120, [...$booking, 'driver_salary_cents' => 0, 'allowance_cents' => 0])->assertCreated()
+            ->assertJsonPath('data.allowance_cents', 0)
+            ->assertJsonPath('data.driver_salary_cents', 0);
+    });
+
     it('records crew defaults on new trips and keeps manual values and saved salaries', function (): void {
         $zone = ($this->card)();
         $bracket = $zone->brackets()->firstOrFail();

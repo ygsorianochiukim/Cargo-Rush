@@ -538,6 +538,11 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             />
           </app-field>
         }
+        <app-field label="Notes / remarks" class="sm:col-span-2" hint="These remarks appear on the customer’s billing sheet." [error]="errorFor('notes')">
+          <textarea formControlName="notes" aria-label="Notes / remarks" rows="2" maxlength="2000"
+            class="w-full resize-y rounded-control border border-cr-line px-3 py-2 text-sm focus:border-cr-blue"
+            placeholder="e.g. Use the loading entrance on the north side"></textarea>
+        </app-field>
         <div class="rounded-control border border-cr-line px-3 py-3 sm:col-span-2">
           <div class="flex flex-wrap items-center gap-2">
             <p class="text-[13px] font-semibold">Price</p>
@@ -589,7 +594,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             }
             @if (showCompanyZone()) {
               <app-field label="Pricing zone" hint="Choose a zone directly or let the distance pick one.">
-                <select formControlName="zone_id" [class]="inputClass">
+                <select formControlName="zone_id" aria-label="Pricing zone" [class]="inputClass">
                   <option value="">Automatic</option>
                   @if (savedZoneOption(); as zone) {
                     <option [value]="zone.id">{{ zone.name }}</option>
@@ -724,6 +729,47 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 }
               }
             </div>
+          }
+
+          @if (canViewPricing() && (selectableZones().length || additionalZoneId() || zoneLoadFailed())) {
+            <fieldset class="mt-3 border-t border-cr-line pt-3" [disabled]="!hasNotes()">
+              <app-field label="Additional zone (optional)" [hint]="hasNotes()
+                ? 'Adds the zone rate, crew salaries and allowance. Clearing remarks removes the additional zone.'
+                : 'Enter remarks above to add a second zone charge.'">
+                <select formControlName="additional_zone_id" aria-label="Additional zone" [class]="inputClass">
+                  <option value="">No additional charge</option>
+                  @if (additionalZoneId() && !additionalZoneAvailable()) {
+                    <option [value]="additionalZoneId()" disabled>Unavailable zone</option>
+                  }
+                  @for (zone of selectableZones(); track zone.id) {
+                    <option [value]="zone.id" [disabled]="zone.id === primaryZoneId()">{{ zone.name }} · {{ zone.band }}</option>
+                  }
+                </select>
+              </app-field>
+              @if (zoneLoadFailed() && !showCompanyZone()) {
+                <p class="mt-2 text-xs text-cr-red" role="alert">Could not load pricing zones.</p>
+              }
+              @if (additionalZoneId()) {
+                <div class="mt-2 text-sm" aria-live="polite">
+                  @if (!additionalZoneAvailable() || additionalZoneId() === primaryZoneId()) {
+                    <p class="text-cr-red">Choose a different available zone.</p>
+                  } @else if (additionalQuote(); as result) {
+                    @if (result.cents === null) {
+                      <p class="text-cr-red">No rate available for this zone and truck. Choose another zone or remove the charge.</p>
+                    } @else if (basePrice() !== null) {
+                      <div class="flex flex-wrap items-center justify-between gap-2 rounded-control bg-cr-tint p-3">
+                        <span class="cr-num">{{ fmtPesos(basePrice()!, result.currency) }} + {{ fmtPesos(result.cents, result.currency) }}</span>
+                        <strong class="cr-num">Trip total {{ fmtPesos(basePrice()! + result.cents, result.currency) }}</strong>
+                      </div>
+                    } @else {
+                      <p>Additional charge {{ fmtPesos(result.cents, result.currency) }}. Set a base price to see the total.</p>
+                    }
+                  } @else {
+                    <p>Calculating additional charge…</p>
+                  }
+                </div>
+              }
+            </fieldset>
           }
 
           @if (!editing() && !customTyped() && currentPreview()?.cents != null) {
@@ -928,7 +974,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
         <button
           type="button"
           class="h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
-          [disabled]="saving() || needsCustomerRate()"
+          [disabled]="saving() || needsCustomerRate() || additionalZoneBlocked()"
           (click)="submit()"
         >
           {{ saving() ? 'Saving…' : editing() ? 'Save changes' : 'Create trip' }}
@@ -1090,6 +1136,8 @@ export class TripForm {
     status: ['scheduled' as StatusValue],
     trip_type: ['normal' as TripType],
     warehouse_name: [''],
+    notes: ['', Validators.maxLength(2000)],
+    additional_zone_id: [''],
     delivered_at: [''],
     receiver_name: [''],
     km: ['', Validators.min(0)],
@@ -1152,6 +1200,10 @@ export class TripForm {
   private readonly zoneId = toSignal(this.form.controls.zone_id.valueChanges, {
     initialValue: this.form.controls.zone_id.value,
   });
+  protected readonly hasNotes = toSignal(this.form.controls.notes.valueChanges.pipe(
+    map((value) => value.trim().length > 0),
+  ), { initialValue: false });
+  protected readonly additionalZoneId = toSignal(this.form.controls.additional_zone_id.valueChanges, { initialValue: '' });
 
   protected readonly canPrice = computed(() => this.identity.can('pricing.manage'));
   protected readonly canViewPricing = computed(() => this.identity.can('pricing.view') || this.canManageTrips());
@@ -1279,7 +1331,7 @@ export class TripForm {
     return {
       id: trip.customer_rate_id,
       label: trip.customer_rate_label ?? 'Booked customer rate',
-      amount_cents: trip.price_cents,
+      amount_cents: trip.price_cents - (trip.additional_zone_cents ?? 0),
       currency: trip.currency,
       notes: null,
       zoned: false,
@@ -1337,8 +1389,21 @@ export class TripForm {
     return result !== null && result.request === this.quoteRequest() && result.breakdown === null;
   });
 
+  private readonly crewRates = computed(() => {
+    if (this.editing()) return null;
+    const base = this.currentPreview()?.crew_defaults;
+    const extra = this.additionalQuote()?.crew;
+    if (!extra) return base;
+    const sum = (a?: number | null, b?: number | null) => a == null && b == null ? null : (a ?? 0) + (b ?? 0);
+    return {
+      driver_salary_cents: sum(base?.driver_salary_cents, extra.driver_salary_cents),
+      helper_salary_cents: sum(base?.helper_salary_cents, extra.helper_salary_cents),
+      allowance_cents: sum(base?.allowance_cents, extra.allowance_cents),
+    };
+  });
+
   protected readonly crewDefaults = computed(() => {
-    const defaults = this.editing() ? null : this.currentPreview()?.crew_defaults;
+    const defaults = this.crewRates();
     if (!defaults) return null;
 
     const helperCount = this.helpers().filter((id) => id !== this.driverId()).length;
@@ -1358,7 +1423,7 @@ export class TripForm {
     if (!this.editing() && this.usingDesignatedDriver()) return 'Rate card skipped for the designated driver.';
 
     const quote = this.editing() ? null : this.currentPreview();
-    const amount = quote?.crew_defaults?.driver_salary_cents;
+    const amount = this.crewRates()?.driver_salary_cents;
     return amount == null
       ? 'Leave blank to use the per-trip contract rate.'
       : `${this.fmtPesos(amount, quote?.currency)} driver rate from the card. ${this.rateCardHint}`;
@@ -1366,7 +1431,7 @@ export class TripForm {
 
   protected readonly helperSalaryHint = computed(() => {
     const quote = this.editing() ? null : this.currentPreview();
-    const amount = quote?.crew_defaults?.helper_salary_cents;
+    const amount = this.crewRates()?.helper_salary_cents;
     return amount == null
       ? 'Split among assigned helpers. Leave blank to use their per-trip contract rates.'
       : `${this.fmtPesos(amount, quote?.currency)} per helper from the card. ${this.rateCardHint}`;
@@ -1513,6 +1578,48 @@ export class TripForm {
     };
   });
 
+  protected readonly primaryZoneId = computed(() => this.customTyped() || this.selectedCustomerRate() || this.tripType() === 'stock_transfer'
+    ? null : this.selectedPricingZoneId() ?? this.currentPreview()?.zone?.id);
+  protected readonly additionalZoneAvailable = computed(() =>
+    this.selectableZones().some(zone => zone.id === this.additionalZoneId()));
+  protected readonly basePrice = computed(() => {
+    if (this.customTyped()) return this.cents(this.typedPrice());
+    const trip = this.trip();
+    if (this.keepBookedCustomerPrice() && trip?.price_cents != null) {
+      return trip.price_cents - (trip.additional_zone_cents ?? 0);
+    }
+    const rate = this.selectedCustomerRate();
+    return rate && !rate.zoned && !rate.route_fuel ? rate.amount_cents : this.currentPreview()?.cents ?? null;
+  });
+  private readonly additionalRequest = computed<QuoteRequest | null>(() => {
+    const id = this.additionalZoneId();
+    if (!this.open() || !this.hasNotes() || !id || !this.additionalZoneAvailable() || id === this.primaryZoneId()) return null;
+    const truck = this.truckClass();
+    return {
+      pricing_zone_id: id,
+      truck_category_id: truck.category,
+      truck_size_id: truck.size,
+      weight_kg: Number(this.weight()) || 0,
+      distance_km: (this.currentPreview()?.distance_m ?? this.previewDistance().metres) / 1000,
+    };
+  });
+  private readonly additionalResult = toSignal(toObservable(this.additionalRequest).pipe(
+    debounceTime(300),
+    switchMap(request => request ? this.pricingApi.quote(request).pipe(
+      map(quote => {
+        const cents = quote.zone?.id === request.pricing_zone_id && quote.zone_pinned ? quote.cents : null;
+        return { request, cents, currency: quote.currency, crew: cents == null ? null : quote.crew_defaults };
+      }),
+      catchError(() => of({ request, cents: null, currency: 'PHP', crew: null })),
+    ) : of(null)),
+  ));
+  protected readonly additionalQuote = computed(() => {
+    const result = this.additionalResult();
+    return result?.request === this.additionalRequest() ? result : null;
+  });
+  protected readonly additionalZoneBlocked = computed(() => !!this.additionalZoneId() && this.hasNotes()
+    && (this.additionalQuote()?.cents == null || this.basePrice() === null));
+
   private readonly typedKm = toSignal(this.form.controls.km.valueChanges, {
     initialValue: this.form.controls.km.value,
   });
@@ -1620,6 +1727,9 @@ export class TripForm {
   });
 
   constructor() {
+    this.form.controls.notes.valueChanges.pipe(takeUntilDestroyed()).subscribe(notes => {
+      if (!notes.trim() && !this.resetting) this.form.controls.additional_zone_id.setValue('');
+    });
     effect(() => {
       const validators = this.tripType() === 'normal' ? Validators.required : null;
       for (const field of [this.form.controls.origin, this.form.controls.destination]) {
@@ -1812,13 +1922,15 @@ export class TripForm {
       status: t?.status ?? 'scheduled',
       trip_type: t?.trip_type ?? 'normal',
       warehouse_name: t?.warehouse_name ?? '',
+      notes: t?.notes ?? '',
+      additional_zone_id: t?.additional_zone_id ?? '',
       delivered_at: '',
       receiver_name: '',
       km: t && t.distance_total_m > 0 ? String(t.distance_total_m / 1000) : '',
       pre_trip_odometer_km: t?.pre_trip_odometer_km ?? null,
       fuel_price: t?.fuel_projection?.price_per_litre_cents != null ? t.fuel_projection.price_per_litre_cents / 100 : null,
       fuel_efficiency: t?.fuel_projection?.km_per_litre ?? null,
-      custom_price: t?.manually_priced && t.price_cents !== null ? String(t.price_cents / 100) : '',
+      custom_price: t?.manually_priced && t.price_cents !== null ? String((t.price_cents - (t.additional_zone_cents ?? 0)) / 100) : '',
       zone_id: t?.trip_type !== 'stock_transfer' && t?.zone_pinned ? (t.pricing_zone_id ?? '') : '',
       driver_salary: this.pesos(t?.driver_salary_cents),
       helper_salary: this.pesos(t?.helper_salary_cents),
@@ -2066,6 +2178,7 @@ export class TripForm {
     const c = this.form.get(name);
     if (!c || c.valid || !(c.touched || c.dirty)) return null;
     if (c.hasError('required')) return 'This field is required.';
+    if (name === 'notes') return 'Use up to 2,000 characters.';
     if (name === 'pre_trip_odometer_km') return 'Enter a whole number from 0 to 9,999,999.';
     if (name === 'fuel_price') return 'Enter ₱0.01 to ₱1,000 with up to two decimal places.';
     if (name === 'fuel_efficiency') return 'Enter 0.10 to 100 km/L with up to two decimal places.';
@@ -2104,7 +2217,7 @@ export class TripForm {
 
   protected submit(): void {
     this.categorySubmitted.set(true);
-    if (this.form.invalid || this.needsCustomerRate() || (this.requiresCargoCategory() && !this.hasCargoCategory())) {
+    if (this.form.invalid || this.needsCustomerRate() || this.additionalZoneBlocked() || (this.requiresCargoCategory() && !this.hasCargoCategory())) {
       this.form.markAllAsTouched();
       return;
     }
@@ -2149,6 +2262,9 @@ export class TripForm {
         ? { truck_category_id: this.truckClass().category } : {}),
       status: raw.status,
       trip_type: raw.trip_type,
+      ...(!existing || this.form.controls.notes.dirty ? { notes: raw.notes.trim() || null } : {}),
+      ...(!existing || this.form.controls.additional_zone_id.dirty || this.form.controls.notes.dirty
+        ? { additional_zone_id: raw.notes.trim() ? raw.additional_zone_id || null : null } : {}),
       ...(raw.trip_type === 'special' && (!existing || this.form.controls.warehouse_name.dirty)
         ? { warehouse_name: raw.warehouse_name.trim() || null } : {}),
       ...(this.deliveryStoresEnabled() && this.stopsChanged() ? { store_ids: this.stops().map((stop) => stop.store_id) } : {}),

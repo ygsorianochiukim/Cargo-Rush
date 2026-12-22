@@ -293,7 +293,7 @@ it('quotes excess weight and distance using the Google Maps route and legs', asy
     provide: RoutePricing,
     useValue: {
       getOptions: async () => ({
-        origin, max_drop_offs: 11, truck_routing_available: false,
+        origin: { place: 'CargoRush', lat: 8.6, lng: 124.6 }, max_drop_offs: 11, truck_routing_available: false,
         truck_sizes: [smallTruck],
       }),
       measure: (points: NamedRoutePoint[]) => drivingRoadRoute({ computeRoutes }, points.map(({ lat, lng }) => ({ lat, lng }))),
@@ -308,6 +308,15 @@ it('quotes excess weight and distance using the Google Maps route and legs', asy
 
   const page = fixture.nativeElement as HTMLElement;
   const map = fixture.debugElement.query(By.directive(RouteMapStub)).componentInstance as RouteMapStub;
+  const companyStart = page.querySelector<HTMLInputElement>('[name="company-start"]')!;
+  expect(companyStart.checked).toBe(true);
+  companyStart.click();
+  await fixture.whenStable();
+  expect(map.pins()).toEqual([]);
+  expect(map.activeId()).toBe(0);
+  map.picked.emit(origin);
+  await fixture.whenStable();
+  expect(map.activeId()).toBe(1);
   map.picked.emit(first);
   [...page.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Add drop-off')!.click();
   map.picked.emit(last);
