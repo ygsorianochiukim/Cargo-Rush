@@ -12,6 +12,7 @@ use Illuminate\Console\Command;
 class LoadContisCardCommand extends Command
 {
     protected $signature = 'cargo:load-contis-card
+        {--customer-only : Install only the independent Contis quotation card}
         {--company= : The company to load the card into, by name or ID}';
 
     protected $description = "Move general rates to Dry Goods and load Conti's Freezer / Reefer rates";
@@ -35,6 +36,13 @@ class LoadContisCardCommand extends Command
         }
 
         $company = $companies->sole();
+        if ($this->option('customer-only')) {
+            $added = $tenant->use($company, fn () => $seeder->installCustomer($tenant));
+            $this->info("Added {$added} Contis rates for {$company->name}.");
+
+            return self::SUCCESS;
+        }
+
         $tenant->use($company, fn () => $seeder->run($tenant));
 
         $this->info("Loaded Conti's Freezer / Reefer card and categorized the existing general rates as Dry Goods for {$company->name}.");

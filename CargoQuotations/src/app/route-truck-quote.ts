@@ -30,6 +30,7 @@ export class RouteTruckQuote {
   private readonly destroy = inject(DestroyRef);
   private nextId = 2;
   protected readonly options = signal<RouteOptions | null>(null);
+  private customStart: NamedRoutePoint | null = null;
   protected readonly loadError = signal(false);
   protected readonly stops = signal<Stop[]>([{ id: 0, point: null }, { id: 1, point: null }]);
   protected readonly active = signal(1);
@@ -60,8 +61,12 @@ export class RouteTruckQuote {
       const options = await this.pricing.getOptions();
       if (this.destroy.destroyed) return;
       const { place, lat, lng } = options.origin;
-      if (!this.options() && lat !== null && lng !== null) {
-        this.stops.update(([start, ...drops]) => [{ ...start, point: { place, lat, lng } }, ...drops]);
+      if (!this.options()) {
+        if (lat !== null && lng !== null) {
+          this.stops.update(([start, ...drops]) => [{ ...start, point: { place, lat, lng } }, ...drops]);
+        } else {
+          this.active.set(0);
+        }
       }
       this.options.set(options);
       if (!this.truck()) {
@@ -79,15 +84,28 @@ export class RouteTruckQuote {
 
   protected pick(point: NamedRoutePoint): void {
     if (this.busy()) return;
+    const pickingStart = this.active() === 0;
     this.stops.update((stops) => stops.map((stop) => stop.id === this.active() ? { ...stop, point } : stop));
+    if (pickingStart) {
+      if (!this.startsAtCompany()) this.customStart = point;
+      this.active.set(this.stops().find(stop => !stop.point)?.id ?? 0);
+    }
     this.invalidateRoute();
   }
 
-  protected resetStart(): void {
+  protected readonly startsAtCompany = computed(() => {
+    const start = this.stops()[0].point;
+    const origin = this.options()?.origin;
+    return !!start && start.lat === origin?.lat && start.lng === origin.lng;
+  });
+
+  protected toggleStart(useCompany: boolean): void {
     const origin = this.options()?.origin;
     if (!origin || origin.lat === null || origin.lng === null) return;
     const { place, lat, lng } = origin;
-    this.stops.update(([start, ...drops]) => [{ ...start, point: { place, lat, lng } }, ...drops]);
+    const point = useCompany ? { place, lat, lng } : this.customStart;
+    this.stops.update(([start, ...drops]) => [{ ...start, point }, ...drops]);
+    this.active.set(useCompany ? (this.stops().find(stop => !stop.point) ?? this.stops()[1]).id : 0);
     this.invalidateRoute();
   }
 

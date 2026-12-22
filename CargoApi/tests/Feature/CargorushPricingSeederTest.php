@@ -18,7 +18,7 @@ it('previews and installs the full CargoRush card without copying prices to anot
     $plan = $seeder->install(dryRun: true);
     expect($plan)->toMatchArray([
         'Truck quotation prices' => 3, 'Company bands' => 17, 'Company rates' => 51,
-        'CDI CDO rates' => 51, 'Safeexpress rates' => 117,
+        'CDI CDO rates' => 51, 'Contis rates' => 36, 'Safeexpress rates' => 117,
         'Air freight rates' => 76, 'Land freight rates' => 268, 'Sea freight rates' => 110,
     ]);
     $this->asCompany($cargo, function (): void {
@@ -49,7 +49,7 @@ it('previews and installs the full CargoRush card without copying prices to anot
         expect($small->quotationPricingMode())->toBe('combined')
             ->and($small->quotation_weight_tier)->toEqual(['base_cents' => 150000, 'per_kg_cents' => 4500, 'included_grams' => 15000])
             ->and($small->quotation_distance_tier)->toEqual(['base_cents' => 12000, 'included_metres' => 15000])
-            ->and(TruckSize::pluck('quotation_per_km_cents', 'key')->all())->toEqual([
+            ->and(TruckSize::whereNotNull('quotation_per_km_cents')->pluck('quotation_per_km_cents', 'key')->all())->toEqual([
                 'small-truck' => 12000, 'standard-truck' => 15000, '10-wheeler' => 30000,
             ]);
 

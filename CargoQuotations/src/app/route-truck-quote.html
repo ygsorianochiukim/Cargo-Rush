@@ -2,6 +2,13 @@
   <form (submit)="calculate($event)">
     <fieldset [disabled]="busy()">
       <p class="muted">The route follows your drop-offs in order.</p>
+      @if (rates.origin.lat !== null && rates.origin.lng !== null) {
+        <label class="check">
+          <input type="checkbox" name="company-start" [checked]="startsAtCompany()"
+            (change)="toggleStart($any($event.target).checked)" />
+          Start at {{ rates.origin.place }}
+        </label>
+      }
       <ol class="route-stops">
         @for (stop of stops(); track stop.id; let i = $index; let last = $last) {
           <li class="route-stop" [class.route-stop-active]="active() === stop.id">
@@ -13,9 +20,6 @@
               [attr.aria-label]="'Pick ' + label(i).toLowerCase() + ' on map'" (click)="active.set(stop.id)">
               {{ active() === stop.id ? 'Selecting' : 'Pick on map' }}
             </button>
-            @if (i === 0 && stop.point?.place !== rates.origin.place && rates.origin.lat !== null && rates.origin.lng !== null) {
-              <button type="button" class="button subtle route-stop-actions" (click)="resetStart()">Use {{ rates.origin.place }}</button>
-            }
             @if (i > 0 && stops().length > 2) {
               <div class="route-stop-actions">
                 <button type="button" class="button subtle" [disabled]="i === 1"

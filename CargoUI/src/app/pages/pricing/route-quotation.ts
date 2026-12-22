@@ -41,6 +41,7 @@ export class RouteQuotation {
   protected readonly options = signal<RouteQuotationOptions | null>(null);
   protected readonly loadError = signal(false);
   protected readonly origin = signal<TripLocation>(blankLocation());
+  private customStart = blankLocation();
   protected readonly dropOffs = signal<DropOff[]>([{ id: 0, location: blankLocation() }]);
   protected readonly truckSizeId = signal('');
   protected readonly weightKg = signal<number | null>(null);
@@ -83,7 +84,7 @@ export class RouteQuotation {
     this.api.options().pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: (options) => {
         this.options.set(options);
-        this.origin.set(options.origin);
+        if (options.origin.lat !== null && options.origin.lng !== null) this.origin.set(options.origin);
         if (this.pricedSizes().length === 1) this.truckSizeId.set(this.pricedSizes()[0].id);
       },
       error: () => this.loadError.set(true),
@@ -91,8 +92,14 @@ export class RouteQuotation {
   }
 
   protected updateOrigin(location: TripLocation): void {
+    if (location !== this.options()?.origin) this.customStart = location;
     this.origin.set(location);
     this.clearRoute();
+  }
+
+  protected toggleStart(useCompany: boolean): void {
+    const settings = this.options();
+    if (settings) this.updateOrigin(useCompany ? settings.origin : this.customStart);
   }
 
   protected updateStop(id: number, location: TripLocation): void {

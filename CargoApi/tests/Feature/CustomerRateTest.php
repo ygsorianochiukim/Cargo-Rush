@@ -6,6 +6,7 @@ use App\Domain\Customer\Models\Customer;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\User;
 use App\Domain\Pricing\Models\DieselPrice;
+use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Shared\Enums\Role;
 
 beforeEach(function (): void {
@@ -413,4 +414,24 @@ it('returns to company pricing while preserving previously booked customer rates
     $this->patchJson("/api/v1/trips/{$booked}", ['pricing_zone_id' => $zone->id, 'customer_rate_id' => null])
         ->assertOk()->assertJsonPath('data.price_cents', 400_000)->assertJsonPath('data.customer_rate_id', null);
     expect($customer->rates()->sole()->amount_cents)->toBe(495_000);
+});
+
+it('installs only the quoted Contis rows and keeps its edited card separate', function (): void {
+    $options = ['--company' => $this->company->id, '--customer-only' => true];
+    $this->artisan('cargo:load-contis-card', $options)->assertSuccessful();
+    $customer = Customer::where('name', 'Contis')->sole();
+    $rates = $customer->rates()->get();
+    expect($rates)->toHaveCount(36)
+        ->and($rates->where('zone_rate.band.code', 'F'))->toHaveCount(2)
+        ->and($rates->where('zone_rate.band.code', 'E2'))->toHaveCount(3)
+        ->and(PricingZone::count())->toBe(0);
+    $rate = $rates->first(fn ($rate) => str_contains($rate->label, '10 CBM') && $rate->zone_rate['band']['code'] === 'A');
+    expect($rate->amount_cents)->toBe(409200);
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    $path = "/api/v1/pricing/customers/{$customer->id}/rates";
+    $this->getJson($path)->assertOk()->assertJsonCount(36, 'data.rates');
+    $this->get("$path/rate-card.pdf")->assertOk()->assertDownload('cargorush-contis-trucking-rate-card.pdf');
+    $rate->update(['amount_cents' => 123456]);
+    $this->artisan('cargo:load-contis-card', $options)->assertSuccessful();
+    expect($rate->fresh()->amount_cents)->toBe(123456)->and($customer->rates()->count())->toBe(36);
 });
