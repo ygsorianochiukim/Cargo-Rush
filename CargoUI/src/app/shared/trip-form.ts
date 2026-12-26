@@ -20,7 +20,7 @@ import estimateTerms from '../../../../CargoApi/resources/data/estimate-terms.js
 
 import { MoneyInput } from './money-input';
 import { Customer } from '../models/customer/customer.model';
-import { Driver } from '../models/driver/driver.model';
+import { CrewOption } from '../models/driver/driver.model';
 import { CustomerService } from '../services/customer/customer.service';
 import { PricingZone, QuoteBreakdown, QuoteRequest, TruckCategory, canPinPricingZone, pricingZonesForClass } from '../models/pricing/pricing.model';
 import { IdentityService } from '../services/identity/identity.service';
@@ -573,7 +573,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                   [error]="errorFor('customer_rate_id')"
                   [class]="editing() ? 'sm:col-span-3' : ''"
                 >
-                  <select formControlName="customer_rate_id" [class]="inputClass">
+                  <select formControlName="customer_rate_id" [attr.aria-label]="customerPricingMode() === 'zone' ? 'Pricing zone' : 'Pricing rate'" [class]="inputClass">
                     @if (editing() && !customerPricingOnly()) {
                       <option value="" disabled>Select a rate</option>
                       <option [value]="DEFAULT_RATE">Company Bands</option>
@@ -588,7 +588,17 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                         <option [value]="rate.id">{{ rate.label }}{{ customerPricingMode() === 'zone' ? '' : ' · ' + fmtPesos(rate.amount_cents, card.currency) }}</option>
                       }
                     }
+                    @if (customerPricingMode() === 'zone' && !selectableCustomerRates().length) {
+                      @for (rate of card.rates; track rate.id) {
+                        @if (rate.zoned) {
+                          <option disabled>{{ rate.label }}</option>
+                        }
+                      }
+                    }
                   </select>
+                  @if (customerPricingMode() === 'zone' && !selectableCustomerRates().length) {
+                    <p class="cr-meta mt-1" role="status">No zone covers this truck. {{ customerZoneClassHint() }} Choose a vehicle size covered by the listed rates.</p>
+                  }
                 </app-field>
               }
             }
@@ -1029,7 +1039,7 @@ export class TripForm {
   protected readonly terms = estimateTerms;
 
   protected readonly vehicles = signal<Vehicle[]>([]);
-  private readonly crew = signal<Driver[]>([]);
+  private readonly crew = signal<CrewOption[]>([]);
   protected readonly zones = signal<PricingZone[]>([]);
   protected readonly zoneLoadFailed = signal(false);
   private readonly truckCategoryDirectory = signal<TruckCategory[]>([]);
@@ -1250,12 +1260,10 @@ export class TripForm {
     return !this.editing() && card?.rates.length === 0 && !card.uses_company_zones;
   });
   protected readonly customerPricingMode = computed(() => {
-    if (this.editing()) return 'standard';
-
     const rates = this.customerRates()?.card?.rates ?? [];
     const originalRates = rates.filter((rate) => !rate.copied_band);
     const card = originalRates.length ? originalRates : rates;
-    if (card.length && card.every((rate) => rate.route_fuel)) return 'location';
+    if (!this.editing() && card.length && card.every((rate) => rate.route_fuel)) return 'location';
     if (card.length && card.every((rate) => rate.zoned)) return 'zone';
     return 'standard';
   });
@@ -1269,6 +1277,14 @@ export class TripForm {
       && (!category || !rate.zone?.truck_category_id || rate.zone.truck_category_id === category)
       && (!size || !rate.zone?.truck_size_id || rate.zone.truck_size_id === size))
       .sort((a, b) => (a.zone?.min_km ?? 0) - (b.zone?.min_km ?? 0) || a.label.localeCompare(b.label));
+  });
+
+  protected readonly customerZoneClassHint = computed(() => {
+    const categories = new Set((this.customerRates()?.card?.rates ?? [])
+      .filter((rate) => rate.zoned).map((rate) => rate.zone?.truck_category_id));
+    const [id] = categories;
+    const name = categories.size === 1 && id ? this.categoryName(id) : null;
+    return name ? `This card uses the ${name} truck class.` : 'Check the selected truck class.';
   });
 
   private readonly rateDestinationId = signal('');
@@ -1757,7 +1773,8 @@ export class TripForm {
       if (this.customerPricingMode() !== 'zone') return;
 
       const id = this.chosenCustomerRateId();
-      if (id && !this.selectableCustomerRates().some((rate) => rate.id === id)) {
+      if (id && id !== DEFAULT_RATE && id !== this.savedCustomerRate()?.id
+        && !this.selectableCustomerRates().some((rate) => rate.id === id)) {
         this.form.controls.customer_rate_id.setValue('');
       }
     });

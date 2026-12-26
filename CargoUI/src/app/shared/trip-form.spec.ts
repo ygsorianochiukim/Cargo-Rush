@@ -184,6 +184,35 @@ describe('trip draft vehicle changes', () => {
     expect(create.mock.lastCall?.[0]).not.toHaveProperty('customer_rate_id');
   });
 
+  it.each([false, true])('shows Contis zones when selecting a customer (editing=%s)', async (editing) => {
+    const rate = {
+      id: 'reefer-a', label: 'Reefer Zone A · Chilled 17 CBM', amount_cents: 446400, notes: null, zoned: true,
+      zone: { code: 'A', name: 'Reefer Zone A', band: '1–40 km', min_km: 1, truck_category_id: 'freezer', truck_size_id: 'small' },
+    };
+    const existing = editing ? {
+      id: 'booked', customer_id: 'previous', vehicle_id: 'one', scheduled_at: '2026-12-01T08:00:00Z',
+      status: 'scheduled', origin: 'Depot', destination: 'Store', cargo: 'Chilled', weight_kg: 500,
+    } as Trip : undefined;
+    const fixture = mount(existing, {}, {
+      customerRates: (id) => of({ currency: 'PHP', rates: id === 'contis' ? [rate] : [] }),
+    }, true, true, true, true);
+    const form = fixture.componentInstance['form'];
+    form.patchValue({ customer_id: 'contis', vehicle_id: 'one' });
+    await fixture.whenStable();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const picker = element.querySelector<HTMLSelectElement>('select[aria-label="Pricing zone"][formcontrolname="customer_rate_id"]')!;
+    expect(picker.options[1].textContent).toContain(rate.label);
+    expect(picker.options[1].disabled).toBe(true);
+    expect(element.textContent).toContain('No zone covers this truck');
+
+    form.controls.truck_category_id.setValue('freezer');
+    await fixture.whenStable();
+    expect(picker.options[1].value).toBe(rate.id);
+    expect(picker.options[1].disabled).toBe(false);
+    expect(element.textContent).not.toContain('No zone covers this truck');
+  });
+
   it('supports automatic and manual customer pricing and clears the choice when the customer changes', async () => {
     const second = new Subject<CustomerRateCard>();
     const customerRates = vi.fn((id: string) => id === 'one' ? of({

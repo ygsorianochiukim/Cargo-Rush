@@ -6,13 +6,22 @@ import { Icon } from "@/components/ui/icon";
 import { Card } from "@/components/ui/primitives";
 import { Brand, Hit, Radius, Spacing } from "@/constants/theme";
 import { EmartPage } from "@/pages/emart/emart.page";
-import { isCompanyAccount } from "@/services/identity/mobile-access";
 import { useSession } from "@/services/identity/session";
 
 export default function Emart() {
   const { me } = useSession();
 
-  if (isCompanyAccount(me) && me?.can_access_emart) return <EmartPage key={me.id} />;
+  if (me?.portal_access?.coop !== true) {
+    return (
+      <Screen title="eMart" subtitle="Employee store">
+        <Card>
+          <Text accessibilityRole="header" style={styles.heading}>Coop access required</Text>
+          <Text style={styles.body}>Ask the office to grant Coop access to your account, then sign in again.</Text>
+        </Card>
+      </Screen>
+    );
+  }
+  if (me.can_access_emart) return <EmartPage key={me.id} />;
   const canLink = me?.role === "administrator" && !me.can_access_payroll;
 
   return (

@@ -6,12 +6,12 @@ import { Icon } from "@/components/ui/icon";
 import { Card } from "@/components/ui/primitives";
 import { Brand, Hit, Radius, Spacing } from "@/constants/theme";
 import { EmartPage } from "@/pages/emart/emart.page";
-import { isCompanyAccount } from "@/services/identity/mobile-access";
+import { Redirect } from "expo-router";
 import { useSession } from "@/services/identity/session";
 
 export default function Emart() {
   const { me } = useSession();
-  if (!isCompanyAccount(me)) return null;
+  if (me?.portal_access?.coop !== true) return <Redirect href="/" />;
   if (me?.can_access_emart) return <EmartPage key={me.id} />;
   const canLink = me?.role === "administrator" && !me.can_access_payroll;
 

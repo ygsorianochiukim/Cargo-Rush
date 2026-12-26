@@ -18,6 +18,20 @@ class DriverController extends ApiController
 {
     public function __construct(private readonly DriverService $drivers) {}
 
+    public function options(Request $request): JsonResponse
+    {
+        $page = Driver::query()
+            ->when($request->query('role') !== 'all', fn ($query) => $query->where('role', CrewRole::Driver->value))
+            ->orderBy('name')->orderBy('id')
+            ->paginate($this->perPage($request), ['id', 'name', 'role']);
+
+        return $this->payload($page->getCollection()->map(fn (Driver $driver) => $driver->only(['id', 'name', 'role']))->all(), [
+            'page' => $page->currentPage(),
+            'per_page' => $page->perPage(),
+            'total' => $page->total(),
+        ]);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $request->validate(['role' => ['sometimes', Rule::in([...CrewRole::values(), 'all'])]]);

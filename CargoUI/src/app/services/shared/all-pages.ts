@@ -1,4 +1,5 @@
-import { EMPTY, Observable, defer, expand, reduce } from 'rxjs';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { EMPTY, Observable, defer, expand, map, reduce } from 'rxjs';
 
 import { Envelope } from '../../models/shared/envelope.model';
 
@@ -18,4 +19,13 @@ export function allPages<T>(
       return rows;
     }, [] as T[]),
   ));
+}
+
+export function pagedOptions<T extends { id: string }>(
+  load: (query: { page: number; per_page: number }) => Observable<Envelope<T[]>>,
+  label: (row: T) => string,
+) {
+  return toSignal(allPages(load).pipe(
+    map((rows) => rows.map((row) => ({ value: row.id, label: label(row) }))),
+  ), { initialValue: [] });
 }

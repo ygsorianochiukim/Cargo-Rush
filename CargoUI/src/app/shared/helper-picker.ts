@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
 
-import { Driver } from '../models/driver/driver.model';
+import { CrewOption } from '../models/driver/driver.model';
 import { Icon } from './icon';
 import { SearchPicker } from './search-picker';
 
@@ -54,7 +54,7 @@ export class HelperPicker {
   readonly label = input('Helpers');
   readonly hint = input<string>();
   readonly error = input<string | null>(null);
-  readonly drivers = input.required<Driver[]>();
+  readonly drivers = input.required<CrewOption[]>();
   readonly driverId = input<string | null>(null);
   readonly disabled = input(false);
   readonly active = input(true);

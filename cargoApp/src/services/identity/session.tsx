@@ -5,9 +5,10 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { LoginDetails, Me, ShipperRegistration } from '@/models/identity/identity.model';
 import { TruckerRegistration } from '@/models/trucker/trucker.model';
@@ -21,6 +22,7 @@ export type SessionState = {
   me: Me | null;
   /** True while restoring on launch — the app shows nothing rather than a flash of the sign-in form. */
   restoring: boolean;
+  refreshIdentity: () => Promise<void>;
   linkAdministrator: () => Promise<void>;
   /**
    * `remember` is the tick on the sign-in form. True keeps the session across
@@ -73,6 +75,34 @@ const SessionContext = createContext<SessionState | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [restoring, setRestoring] = useState(true);
+  const pending = useRef<{ token: string; request: Promise<void> } | null>(null);
+
+  const refreshIdentity = useCallback(async () => {
+    const token = api.token;
+    if (!token) return;
+    if (pending.current?.token === token) return pending.current.request;
+
+    const request = (async () => {
+      try {
+        const user = await identityService.me();
+        if (api.token !== token) return;
+        setMe(user);
+        await tokenStore.cache(user);
+      } catch (error) {
+        if (api.token === token && revoked(error)) {
+          api.setToken(null);
+          setMe(null);
+          await tokenStore.clear();
+        }
+      }
+    })();
+    pending.current = { token, request };
+    try {
+      await request;
+    } finally {
+      if (pending.current?.request === request) pending.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,40 +140,32 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // this buys is a launch that does not wait on the network, and one that
       // works at all without it.
       if (stored.me !== null && !cancelled) {
-        setMe(stored.me);
+        setMe({ ...stored.me, portal_access: undefined });
         setRestoring(false);
       }
 
-      try {
-        const user = await identityService.me();
-
-        if (cancelled) return;
-
-        setMe(user);
-        await tokenStore.cache(user);
-      } catch (error) {
-        if (cancelled) return;
-
-        // Expired or revoked. Drop it rather than leaving a token that fails
-        // every call for the rest of the session.
-        if (revoked(error)) {
-          setMe(null);
-          api.setToken(null);
-          await tokenStore.clear();
-        }
-
-        // Anything else — no signal, a 500, a server that is not up yet — is
-        // not evidence about the token, and is not answered by making the
-        // driver type a password they may not have with them.
-      } finally {
-        if (!cancelled) setRestoring(false);
-      }
+      await refreshIdentity();
+      if (!cancelled) setRestoring(false);
     })();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshIdentity]);
+
+  useEffect(() => {
+    if (!me) return;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void refreshIdentity();
+    });
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void refreshIdentity();
+    }, 60_000);
+    return () => {
+      subscription.remove();
+      clearInterval(timer);
+    };
+  }, [me?.id, refreshIdentity]);
 
   const signIn = useCallback(
     async (credentials: LoginDetails, remember = true) => {
@@ -223,8 +245,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<SessionState>(
-    () => ({ me, restoring, signIn, register, registerTrucker, signOut, linkAdministrator }),
-    [me, restoring, signIn, register, registerTrucker, signOut, linkAdministrator],
+    () => ({ me, restoring, refreshIdentity, signIn, register, registerTrucker, signOut, linkAdministrator }),
+    [me, restoring, refreshIdentity, signIn, register, registerTrucker, signOut, linkAdministrator],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

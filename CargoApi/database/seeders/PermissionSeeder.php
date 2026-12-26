@@ -73,6 +73,7 @@ class PermissionSeeder extends Seeder
         ['partner.jobs', 'Take jobs', 'Portal', 'A partner taking work off the board and running it.'],
         ['crew.trips', 'Run a trucker\'s trips', 'Portal', 'A trucker\'s driver running the trips their trucker handed them.'],
         ['shareholders.view', 'View shareholder dashboard', 'Company', 'Read company financial summaries and shareholdings in the shareholder portal.'],
+        [Permission::COOP_ACCESS, 'Access Coop eMart', 'Company', 'Use the employee store with a linked active employee record.'],
     ];
 
     public function run(): void

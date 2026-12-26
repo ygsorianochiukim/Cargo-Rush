@@ -12,7 +12,8 @@ const DOCUMENT_COMPANIES = [
 ] as const;
 type DocumentCompany = typeof DOCUMENT_COMPANIES[number]['key'];
 type AccessTab = 'general' | 'documents';
-type Portal = 'shareholders' | 'marketing' | 'shareholder_document_upload';
+type GeneralPortal = 'shareholders' | 'marketing' | 'coop';
+type Portal = GeneralPortal | 'shareholder_document_upload';
 type AccessSetting = Portal | 'cash_flow_account_link';
 type PortalOverrides = Record<Portal, boolean | null>;
 
@@ -42,6 +43,7 @@ export class PortalAccessPage {
   protected readonly overrides = signal<PortalOverrides>({
     shareholders: null,
     marketing: null,
+    coop: null,
     shareholder_document_upload: null,
   });
   protected readonly busy = signal(false);
@@ -50,9 +52,10 @@ export class PortalAccessPage {
   protected readonly documentSelection = signal<readonly DocumentCompany[]>([]);
   protected readonly error = signal('');
   protected readonly notice = signal('');
-  protected readonly portals: readonly { key: 'shareholders' | 'marketing'; label: string }[] = [
+  protected readonly portals: readonly { key: GeneralPortal; label: string }[] = [
     { key: 'shareholders', label: 'Shareholders' },
     { key: 'marketing', label: 'Marketing' },
+    { key: 'coop', label: 'Coop (eMart)' },
   ];
   protected readonly results = computed(() => {
     const query = this.search().trim().toLowerCase();
@@ -96,8 +99,8 @@ export class PortalAccessPage {
 
   protected select(account: Account): void {
     this.selected.set(account);
-    const { shareholders, marketing, shareholder_document_upload = null } = account.overrides;
-    this.overrides.set({ shareholders, marketing, shareholder_document_upload });
+    const { shareholders, marketing, coop = null, shareholder_document_upload = null } = account.overrides;
+    this.overrides.set({ shareholders, marketing, coop, shareholder_document_upload });
     this.documentSelection.set(this.savedCompanies(account));
     this.notice.set('');
     this.error.set('');
@@ -136,6 +139,7 @@ export class PortalAccessPage {
           this.overrides.set({
             shareholders: draft.shareholders === account.overrides.shareholders ? updated.overrides.shareholders : draft.shareholders,
             marketing: draft.marketing === account.overrides.marketing ? updated.overrides.marketing : draft.marketing,
+            coop: draft.coop === (account.overrides.coop ?? null) ? updated.overrides.coop ?? null : draft.coop,
             shareholder_document_upload: draft.shareholder_document_upload === (account.overrides.shareholder_document_upload ?? null)
               ? updated.overrides.shareholder_document_upload ?? null
               : draft.shareholder_document_upload,
@@ -155,11 +159,12 @@ export class PortalAccessPage {
     this.busy.set(true);
     this.error.set('');
     this.notice.set('');
-    const { shareholders, marketing, shareholder_document_upload } = this.overrides();
+    const { shareholders, marketing, coop, shareholder_document_upload } = this.overrides();
     const documentAccessChanged = shareholder_document_upload !== (account.overrides.shareholder_document_upload ?? null);
     this.api.put<Account>(`access/portals/${account.id}`, {
       shareholders,
       marketing,
+      ...(coop !== (account.overrides.coop ?? null) ? { coop } : {}),
       ...(documentAccessChanged ? { shareholder_document_upload } : {}),
       ...(this.documentSelectionChanged() ? { shareholder_document_companies: this.documentSelection() } : {}),
     })

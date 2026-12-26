@@ -4,6 +4,7 @@ import { FuelRecord } from '../../models/fuel/fuel.model';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
 import { PaymentSourceService } from '../accounting/payment-source.service';
 import { DriverService } from '../driver/driver.service';
+import { pagedOptions } from '../shared/all-pages';
 import { VehicleService } from '../vehicle/vehicle.service';
 import { FuelService } from './fuel.service';
 
@@ -13,8 +14,8 @@ export function fuelSpec(): RecordSpec<FuelRecord> {
   const vehicles = inject(VehicleService);
   const sources = inject(PaymentSourceService);
 
-  const roster: { value: string; label: string }[] = [];
-  const fleet: { value: string; label: string }[] = [];
+  const roster = pagedOptions((query) => drivers.options(query), (d) => d.name);
+  const fleet = pagedOptions((query) => vehicles.list(query), (v) => `${v.plate} — ${v.model}`);
   const wallets: { value: string; label: string }[] = [];
 
   sources.options().subscribe((rows) => {
@@ -22,23 +23,13 @@ export function fuelSpec(): RecordSpec<FuelRecord> {
     wallets.push(...rows);
   });
 
-  drivers.list().subscribe((res) => {
-    roster.length = 0;
-    roster.push(...res.data.map((d) => ({ value: d.id, label: d.name })));
-  });
-
-  vehicles.list().subscribe((res) => {
-    fleet.length = 0;
-    fleet.push(...res.data.map((v) => ({ value: v.id, label: `${v.plate} — ${v.model}` })));
-  });
-
   return {
     noun: 'fuel record',
     icon: 'fuel',
 
     fields: [
-      { key: 'vehicle_id', label: 'Vehicle', kind: 'select', required: true, options: () => fleet },
-      { key: 'driver_id', label: 'Driver', kind: 'select', options: () => roster },
+      { key: 'vehicle_id', label: 'Vehicle', kind: 'select', required: true, options: fleet },
+      { key: 'driver_id', label: 'Driver', kind: 'select', options: roster },
       { key: 'litres', label: 'Litres', kind: 'number', required: true, min: 0, max: 2000 },
       { key: 'amount', label: 'Amount (₱)', kind: 'money', required: true },
       {

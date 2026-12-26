@@ -32,6 +32,7 @@ class PortalAccessController extends ApiController
         $access = $request->validate([
             'shareholders' => ['present', 'nullable', 'boolean'],
             'marketing' => ['present', 'nullable', 'boolean'],
+            'coop' => ['sometimes', 'nullable', 'boolean'],
             'cash_flow_account_link' => ['sometimes', 'nullable', 'boolean'],
             'shareholder_document_upload' => ['sometimes', 'nullable', 'boolean'],
             'shareholder_document_companies' => ['sometimes', 'nullable', 'array', 'list', 'max:2'],
@@ -78,6 +79,7 @@ class PortalAccessController extends ApiController
             'overrides' => [
                 'shareholders' => $user->portal_access['shareholders'] ?? null,
                 'marketing' => $user->portal_access['marketing'] ?? null,
+                'coop' => $user->portal_access['coop'] ?? null,
                 'cash_flow_account_link' => $user->portal_access['cash_flow_account_link'] ?? null,
                 'shareholder_document_upload' => $user->portal_access['shareholder_document_upload'] ?? null,
                 'shareholder_document_companies' => $user->portal_access['shareholder_document_companies'] ?? null,

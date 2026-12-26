@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { ApiService } from '../shared/api.service';
-import { Driver, DriverPayload } from '../../models/driver/driver.model';
+import { CrewOption, Driver, DriverPayload } from '../../models/driver/driver.model';
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 
 @Injectable({ providedIn: 'root' })
@@ -13,12 +13,16 @@ export class DriverService {
     return this.api.envelope<Driver[]>('drivers', query);
   }
 
+  options(query: ListQuery): Observable<Envelope<CrewOption[]>> {
+    return this.api.envelope<CrewOption[]>('driver-options', query);
+  }
+
   helpers(query?: ListQuery): Observable<Envelope<Driver[]>> {
     return this.api.envelope<Driver[]>('drivers', { per_page: 100, ...query, role: 'helper' });
   }
 
-  crew(query?: ListQuery): Observable<Envelope<Driver[]>> {
-    return this.api.envelope<Driver[]>('drivers', { per_page: 100, ...query, role: 'all' });
+  crew(query?: ListQuery): Observable<Envelope<CrewOption[]>> {
+    return this.options({ per_page: 100, ...query, role: 'all' });
   }
 
   find(id: string): Observable<Driver> {
