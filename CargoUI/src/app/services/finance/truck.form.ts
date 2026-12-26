@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 
 import { Truck } from '../../models/finance/finance.model';
 import { RecordSpec } from '../../shared/record-form-spec';
+import { pagedOptions } from '../shared/all-pages';
 import { VehicleService } from '../vehicle/vehicle.service';
 import { FinanceService } from './finance.service';
 
@@ -9,12 +10,7 @@ export function truckSpec(): RecordSpec<Truck> {
   const finance = inject(FinanceService);
   const vehicles = inject(VehicleService);
 
-  const fleet: { value: string; label: string }[] = [];
-
-  vehicles.list().subscribe((res) => {
-    fleet.length = 0;
-    fleet.push(...res.data.map((v) => ({ value: v.id, label: `${v.plate} — ${v.model}` })));
-  });
+  const fleet = pagedOptions((query) => vehicles.list(query), (v) => `${v.plate} — ${v.model}`);
 
   return {
     noun: 'unit',
@@ -40,7 +36,7 @@ export function truckSpec(): RecordSpec<Truck> {
         key: 'vehicle_id',
         label: 'Linked vehicle',
         kind: 'select',
-        options: () => fleet,
+        options: fleet,
         wide: true,
         hint: 'Optional. Connects the money to a vehicle record.',
       },

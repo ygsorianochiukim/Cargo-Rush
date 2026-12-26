@@ -1,7 +1,6 @@
 import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
 
-import { Layout } from './layout/layout';
 import { authGuard, developerGuard, guestGuard, marketingGuard, settingsGuard, virtualOperationsGuard } from './services/identity/auth.guard';
 import { IdentityService } from './services/identity/identity.service';
 
@@ -42,7 +41,7 @@ export const routes: Routes = [
 
   {
     path: '',
-    component: Layout,
+    loadComponent: () => import('./layout/layout').then((m) => m.Layout),
     canActivate: [authGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },

@@ -35,6 +35,7 @@ import { ApiService } from '../services/shared/api.service';
 import { ConfirmHost } from '../shared/confirm';
 import { Icon } from '../shared/icon';
 import { LedgerForm } from '../shared/ledger-form';
+import { LedgerDialog } from '../shared/ledger-dialog';
 import { PaymentForm } from '../shared/payment-dialog';
 import { RecordForm } from '../shared/record-form';
 import { TripDialog } from '../shared/trip-dialog';
@@ -66,6 +67,8 @@ export class Layout {
   private readonly identity = inject(IdentityService);
   private readonly notifications = inject(NotificationService);
   private readonly tripDialog = inject(TripDialog);
+  protected readonly tripOpen = this.tripDialog.open;
+  protected readonly ledgerOpen = inject(LedgerDialog).open;
   private readonly api = inject(ApiService);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);

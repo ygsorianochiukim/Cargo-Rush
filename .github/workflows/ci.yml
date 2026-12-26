@@ -118,6 +118,26 @@ jobs:
       - name: Production build
         run: npm run build -- --configuration production
 
+  mobile:
+    name: ${{ matrix.project }} (type check)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [cargoApp, coopApp, CargoOwners]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ${{ matrix.project }}/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+
   bot:
     name: Discord assistant (vitest + tsc)
     runs-on: ubuntu-latest

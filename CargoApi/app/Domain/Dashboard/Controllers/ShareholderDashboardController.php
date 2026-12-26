@@ -59,6 +59,7 @@ class ShareholderDashboardController extends ApiController
         $company->refresh();
 
         return $this->payload([
+            'portal_url' => config('app.shareholder_url'),
             'today' => $today->toDateString(),
             'cutoff' => $cutoff,
             'recent_cutoffs' => $this->recentCutoffs($today),

@@ -109,8 +109,12 @@
   </main>
 </div>
 
-<app-trip-form />
-<app-ledger-form />
+@defer (when tripOpen()) {
+  <app-trip-form />
+}
+@defer (when ledgerOpen()) {
+  <app-ledger-form />
+}
 <app-record-form />
 <app-payment-form />
 <app-confirm-host />

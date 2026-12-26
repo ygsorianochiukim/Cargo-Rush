@@ -10,9 +10,10 @@ import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } 
 
 import { MoneyInput } from './money-input';
 import { Customer } from '../models/customer/customer.model';
-import { Driver } from '../models/driver/driver.model';
+import { allPages } from '../services/shared/all-pages';
 import { LedgerEntryPayload, LedgerHelperLine, Truck } from '../models/finance/finance.model';
 import { CustomerService } from '../services/customer/customer.service';
+import { CrewOption } from '../models/driver/driver.model';
 import { DriverService } from '../services/driver/driver.service';
 import { FinanceService } from '../services/finance/finance.service';
 import { Field } from './field';
@@ -50,7 +51,7 @@ export class LedgerForm {
 
   protected readonly customers = signal<Customer[]>([]);
 
-  private readonly crew = signal<Driver[]>([]);
+  private readonly crew = signal<CrewOption[]>([]);
   protected readonly drivers = computed(() => this.crew().filter((d) => d.role === 'driver'));
 
   protected readonly inputClass =
@@ -101,7 +102,7 @@ export class LedgerForm {
     return this.form.controls.helpers;
   }
 
-  protected availableFor(index: number): Driver[] {
+  protected availableFor(index: number): CrewOption[] {
     const v = this.values();
     const taken = new Set(
       v.helpers.filter((_, i) => i !== index).map((line) => line.driver_id).concat(v.driver_id),
@@ -130,8 +131,8 @@ export class LedgerForm {
   constructor() {
     this.financeApi.trucks().subscribe((trucks) => this.trucks.set(trucks));
     this.financeApi.routes().subscribe((routes) => this.routes.set(routes));
-    this.customerApi.list().subscribe((res) => this.customers.set(res.data));
-    this.driverApi.crew().subscribe((res) => this.crew.set(res.data));
+    allPages((query) => this.customerApi.list(query)).subscribe((rows) => this.customers.set(rows));
+    allPages((query) => this.driverApi.crew(query)).subscribe((rows) => this.crew.set(rows));
 
     this.form.valueChanges.subscribe(() => this.values.set(this.form.getRawValue()));
 

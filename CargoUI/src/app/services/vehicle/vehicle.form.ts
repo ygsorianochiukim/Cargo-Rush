@@ -6,6 +6,7 @@ import { Vehicle } from '../../models/vehicle/vehicle.model';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
 import { DriverService } from '../driver/driver.service';
 import { RateCardService } from '../pricing/pricing.service';
+import { pagedOptions } from '../shared/all-pages';
 import { VehicleService } from './vehicle.service';
 
 function isHired(values: Record<string, unknown>): boolean {
@@ -30,11 +31,7 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
   const drivers = inject(DriverService);
   const rateCard = inject(RateCardService);
 
-  const roster: { value: string; label: string }[] = [];
-  drivers.list().subscribe((res) => {
-    roster.length = 0;
-    roster.push(...res.data.map((d) => ({ value: d.id, label: d.name })));
-  });
+  const roster = pagedOptions((query) => drivers.options(query), (d) => d.name);
 
   const partners = computed(() => (owners() ?? []).map((owner) => ({
     value: owner.id,
@@ -99,7 +96,7 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
         key: 'driver_id',
         label: 'Assigned driver (optional)',
         kind: 'select',
-        options: () => roster,
+        options: roster,
         hint: (values) =>
           values['arrangement'] === 'subcontracted'
             ? 'The sub-contractor’s own driver, if they always send the same one. Add them on Drivers as sub-contractor’s crew first. A trip on this truck takes them by default, and the office can swap in somebody else for that trip. A company driver assigned here is not paid on the Crew Payroll for the days of the assignment.'

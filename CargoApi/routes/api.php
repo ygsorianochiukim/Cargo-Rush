@@ -351,11 +351,12 @@ Route::prefix('v1')->group(function (): void {
         Route::post('me/employee-link', [EmployeeController::class, 'linkOwnAdministratorLogin'])
             ->middleware('permission:hr.manage');
         Route::get('me/driver-pay', DriverPayController::class);
-        Route::get('me/emart', [EmartController::class, 'overview']);
-        Route::get('me/emart/product', [EmartController::class, 'lookup']);
-        Route::get('me/emart/products', [EmartController::class, 'availableProducts']);
-        Route::post('me/emart/checkout', [EmartController::class, 'checkout'])
-            ->middleware('throttle:20,1,emart-checkout');
+        Route::prefix('me/emart')->middleware('permission:'.Permission::COOP_ACCESS)->group(function (): void {
+            Route::get('/', [EmartController::class, 'overview']);
+            Route::get('product', [EmartController::class, 'lookup']);
+            Route::get('products', [EmartController::class, 'availableProducts']);
+            Route::post('checkout', [EmartController::class, 'checkout'])->middleware('throttle:20,1,emart-checkout');
+        });
         Route::prefix('emart')->middleware('permission:payroll.manage')->group(function (): void {
             Route::get('products', [EmartController::class, 'products']);
             Route::post('products', [EmartController::class, 'createProduct']);
@@ -690,6 +691,9 @@ Route::prefix('v1')->group(function (): void {
          * driver record gets a 404.
          */
         Route::post('drivers/me/availability', [DriverController::class, 'ownAvailability']);
+
+        Route::get('driver-options', [DriverController::class, 'options'])
+            ->middleware('permission:drivers.view,fuel.manage,finance.manage,incidents.manage,vehicles.manage,trips.manage');
 
         Route::middleware('permission:drivers.view')->group(function (): void {
             Route::get('drivers', [DriverController::class, 'index']);

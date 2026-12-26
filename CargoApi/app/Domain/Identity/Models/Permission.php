@@ -18,6 +18,8 @@ class Permission extends Model
 
     public const SHAREHOLDERS_ACCESS = 'shareholders.view';
 
+    public const COOP_ACCESS = 'coop.access';
+
     public const SHAREHOLDER_DOCUMENT_UPLOAD = 'shareholders.documents.upload';
 
     public const CASH_FLOW_ACCOUNT_LINK = 'shareholders.cash-flow-account.link';
@@ -44,7 +46,7 @@ class Permission extends Model
         return in_array($permission, $held, true)
             || (! in_array($permission, [
                 self::DEVELOPER_ACCESS, self::VIRTUAL_OPERATIONS_ACCESS, self::SHAREHOLDERS_ACCESS,
-                self::CASH_FLOW_ACCOUNT_LINK, self::SHAREHOLDER_DOCUMENT_UPLOAD, self::MARKETING_ACCESS, self::BUDGET_APPROVE,
+                self::CASH_FLOW_ACCOUNT_LINK, self::SHAREHOLDER_DOCUMENT_UPLOAD, self::MARKETING_ACCESS, self::BUDGET_APPROVE, self::COOP_ACCESS,
             ], true)
                 && in_array('*', $held, true));
     }
