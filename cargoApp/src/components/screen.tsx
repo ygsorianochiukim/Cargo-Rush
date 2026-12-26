@@ -1,12 +1,13 @@
-import { useRoute } from 'expo-router';
-import { TabTrigger } from 'expo-router/ui';
+import { router, useRoute } from 'expo-router';
+import { NavigationLink } from './navigation-link';
 import { ReactNode, useContext, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MobileTabs, quickLinks, tabTone } from '@/layout/mobile-tabs';
 import { useSession } from '@/services/identity/session';
 import { FleetIllustration } from './ui/fleet-art';
+import { NavigationMenu } from './navigation-menu';
 import { Icon } from './ui/icon';
 import { Wordmark } from './ui/wordmark';
 import { Brand, MaxContentWidth, Spacing } from '@/constants/theme';
@@ -29,7 +30,7 @@ export function Screen({
    * the spinner shows for a moment so the pull visibly did something.
    */
   onRefresh?: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const { me } = useSession();
   const route = useRoute().name;
@@ -37,7 +38,6 @@ export function Screen({
   const tabs = useContext(MobileTabs);
   const shortcuts = quickLinks(tabs);
   const tone = tabTone(route, tabs);
-  const initials = me?.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
   const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -52,18 +52,15 @@ export function Screen({
   return (
     <View style={styles.root}>
       <View style={[styles.header, !home && { backgroundColor: tone.backgroundColor }, { paddingTop: insets.top + 10 }]}>
+        <NavigationMenu route={route} color={home ? Brand.ink : tone.color} />
         {home ? <>
-          <View style={styles.avatar}><Text style={styles.initials}>{initials}</Text></View>
-          <View style={styles.flex}>
-            <Text style={styles.name} numberOfLines={1}>{me?.name}</Text>
-            <Text style={styles.role} numberOfLines={1}>{me?.role_label || me?.company_name}</Text>
-          </View>
-          <Wordmark variant="mark" size={19} />
+          <Wordmark size={18} tagline={false} style={styles.flex} />
         </> : <>
           <View style={styles.circle} />
-          <TabTrigger name="index" accessibilityRole="button" accessibilityLabel="Back to home" style={styles.back}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Go back" style={styles.back}
+            onPress={() => router.canGoBack() ? router.back() : router.replace('/')}>
             <Icon name="chevron-left" color={tone.color} size={24} />
-          </TabTrigger>
+          </Pressable>
           <View style={styles.flex}>
             <Text accessibilityRole="header" style={[styles.title, { color: tone.color }]}>{title}</Text>
             {subtitle ? <Text style={[styles.subtitle, { color: tone.color }]}>{subtitle}</Text> : null}
@@ -99,12 +96,12 @@ export function Screen({
             <View style={styles.row}>
               {shortcuts.map(tab => {
                 const { color, backgroundColor } = tabTone(tab.name, tabs);
-                return <TabTrigger key={tab.name} name={tab.name} accessibilityRole="button"
+                return <NavigationLink key={tab.name} name={tab.name} accessibilityRole="button"
                   style={[styles.tile, { backgroundColor }]}>
                   <View style={styles.bubble} />
                   <Icon name={tab.icon} size={23} color={color} />
                   <Text style={[styles.link, { color }]}>{tab.name === 'request' ? 'Request a pickup' : tab.label}{tab.badge ? ' · ' + tab.badge : ''}</Text>
-                </TabTrigger>;
+                </NavigationLink>;
               })}
             </View>
           </View>}
@@ -121,10 +118,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingBottom: 14,
     borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden' },
-  avatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: '#e4ddff', justifyContent: 'center', alignItems: 'center' },
-  initials: { fontSize: 17, fontWeight: '700', color: '#5946ac' },
-  name: { fontSize: 16, fontWeight: '600', color: Brand.ink },
-  role: { color: Brand.inkMuted, fontSize: 13, marginTop: 3 },
   circle: { position: 'absolute', right: -48, top: -54, width: 170, height: 170, borderRadius: 85, backgroundColor: '#ffffff19' },
   back: { marginLeft: -10, width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   headerRight: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: 16, gap: 8 },

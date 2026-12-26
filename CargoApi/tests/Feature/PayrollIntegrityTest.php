@@ -627,6 +627,7 @@ it('keeps trips available for a driver without payroll and recognizes a legacy p
 });
 
 it('links the existing administrator login to their own payroll and eMart record', function (): void {
+    $this->admin->forceFill(['portal_access' => ['coop' => true]])->save();
     $wrongEmployee = ($this->hire)(['email' => 'other@example.test']);
     $employee = ($this->hire)(['email' => $this->admin->email]);
     $url = '/api/v1/employees/'.$employee['id'].'/admin-login';
@@ -665,7 +666,7 @@ it('lets the mobile administrator link exactly one employee with their sign-in e
         ->assertJsonPath('data.id', $this->admin->id)
         ->assertJsonPath('data.role', 'administrator')
         ->assertJsonPath('data.can_access_payroll', true)
-        ->assertJsonPath('data.can_access_emart', true);
+        ->assertJsonPath('data.can_access_emart', false);
     expect(Employee::findOrFail($employee['id'])->user_id)->toBe($this->admin->id);
     $this->postJson($url)->assertOk()->assertJsonPath('data.can_access_payroll', true);
 });

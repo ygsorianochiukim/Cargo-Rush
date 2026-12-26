@@ -202,6 +202,7 @@ class User extends Authenticatable
 
         return match ($permission) {
             Permission::SHAREHOLDERS_ACCESS => $this->portalAccess()['shareholders'],
+            Permission::COOP_ACCESS => $this->portalAccess()['coop'],
             Permission::MARKETING_ACCESS => $this->portalAccess()['marketing'],
             Permission::CASH_FLOW_ACCOUNT_LINK => $this->portalAccess()['cash_flow_account_link'],
             Permission::SHAREHOLDER_DOCUMENT_UPLOAD => $this->portalAccess()['shareholder_document_upload'],
@@ -209,7 +210,7 @@ class User extends Authenticatable
         };
     }
 
-    /** @return array{shareholders: bool, marketing: bool, cash_flow_account_link: bool, shareholder_document_upload: bool, shareholder_document_companies: list<string>} */
+    /** @return array{shareholders: bool, marketing: bool, coop: bool, cash_flow_account_link: bool, shareholder_document_upload: bool, shareholder_document_companies: list<string>} */
     public function portalAccess(): array
     {
         $role = $this->roleRecord;
@@ -218,6 +219,7 @@ class User extends Authenticatable
             return [
                 'shareholders' => false,
                 'marketing' => false,
+                'coop' => false,
                 'cash_flow_account_link' => false,
                 'shareholder_document_upload' => false,
                 'shareholder_document_companies' => [],
@@ -234,6 +236,7 @@ class User extends Authenticatable
         return [
             'shareholders' => $shareholders,
             'marketing' => $overrides['marketing'] ?? ($owner || in_array($this->role, ['ceo', 'chief-executive-officer', 'general-manager'], true)),
+            'coop' => $overrides['coop'] ?? Permission::allows($permissions, Permission::COOP_ACCESS),
             'cash_flow_account_link' => $shareholders && ($overrides['cash_flow_account_link'] ?? false),
             'shareholder_document_upload' => $shareholders && $visibleCompanies !== [] && ($overrides['shareholder_document_upload'] ?? false),
             'shareholder_document_companies' => $shareholders ? $visibleCompanies : [],

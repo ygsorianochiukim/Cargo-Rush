@@ -477,7 +477,14 @@ it('locks the recorded cash flow balances after each save until a developer gran
     $this->actingAs($developer)->putJson($ceoGrant, ['shareholders' => true, 'marketing' => null])
         ->assertOk()->assertJsonPath('data.overrides.cash_flow_account_link', false);
     $this->patchJson($ceoGrant, ['cash_flow_account_link' => true])->assertOk()
-        ->assertJsonPath('data.overrides', [...$oneEdit, 'shareholder_document_upload' => null, 'shareholder_document_companies' => null])
+        ->assertJsonPath('data.overrides', [
+            'shareholders' => true,
+            'marketing' => null,
+            'coop' => null,
+            'cash_flow_account_link' => true,
+            'shareholder_document_upload' => null,
+            'shareholder_document_companies' => null,
+        ])
         ->assertJsonPath('data.access.cash_flow_account_link', true);
     $this->actingAs($ceo->fresh())->putJson($path, [...$selection, 'cash_on_hand_cents' => 0, 'savings_balance_cents' => null])
         ->assertOk()->assertJsonPath('data.remaining_balance_cents', 120_035)

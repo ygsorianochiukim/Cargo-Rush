@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { ReactNode, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -34,20 +33,8 @@ function monthDate(month: string): Date {
 }
 
 export function DriverPayPage({ view, fleetDriver }: { view: PayView; fleetDriver: boolean }) {
-  const { me } = useSession();
-
   return (
-    <PayrollMonthScreen
-      title={PAY_TITLES[view]}
-      right={fleetDriver ? undefined : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Account"
-          onPress={() => router.navigate(me?.role === 'administrator' ? '/' : '/more')}
-          style={styles.monthButton}>
-          <Icon name="profile" color={Brand.blue} size={22} />
-        </Pressable>
-      )}>
+    <PayrollMonthScreen title={PAY_TITLES[view]}>
       {(data) => <PaySection view={view} data={data} fleetDriver={fleetDriver} />}
     </PayrollMonthScreen>
   );
@@ -85,9 +72,8 @@ export function CompletedTripsPage({ navigation }: { navigation: ReactNode }) {
   );
 }
 
-function PayrollMonthScreen({ title, right, navigation, children }: {
+function PayrollMonthScreen({ title, navigation, children }: {
   title: string;
-  right?: ReactNode;
   navigation?: ReactNode;
   children: (data: DriverPay) => ReactNode;
 }) {
@@ -105,7 +91,7 @@ function PayrollMonthScreen({ title, right, navigation, children }: {
   }
 
   return (
-    <Screen title={title} right={right} onRefresh={reload}>
+    <Screen title={title} onRefresh={reload}>
       {navigation}
       <View style={styles.month}>
         <MonthButton direction="left" label="Previous month" onPress={() => moveMonth(-1)} />

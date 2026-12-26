@@ -3,6 +3,8 @@ import { Timestamped } from '../shared/envelope.model';
 
 export type CrewRole = 'driver' | 'helper';
 
+export type CrewOption = Pick<Driver, 'id' | 'name' | 'role'>;
+
 export type CrewEmployment = 'company' | 'subcontractor';
 
 export interface Driver extends Timestamped {

@@ -76,31 +76,35 @@ import { allPages } from '../../services/shared/all-pages';
                 </span>
               }
 
-              <button
-                type="button"
-                class="h-9 rounded-control bg-cr-blue px-3 text-[13px] font-semibold text-cr-surface
-                       transition-colors hover:bg-cr-blue-hover focus:outline-none disabled:cursor-not-allowed disabled:opacity-50
-                       focus-visible:ring-2 focus-visible:ring-cr-blue focus-visible:ring-offset-2"
-                [attr.aria-label]="
-                  'Confirm ' + request.reference + ', ' + request.origin + ' to ' + request.destination
-                "
-                [disabled]="request.price_cents === null"
-                [attr.title]="request.price_cents === null ? unpricedHint : null"
-                (click)="confirm(request)">
-                Confirm
-              </button>
+              @if (canManageTrips) {
+                <button
+                  type="button"
+                  class="h-9 rounded-control bg-cr-blue px-3 text-[13px] font-semibold text-cr-surface
+                         transition-colors hover:bg-cr-blue-hover focus:outline-none disabled:cursor-not-allowed disabled:opacity-50
+                         focus-visible:ring-2 focus-visible:ring-cr-blue focus-visible:ring-offset-2"
+                  [attr.aria-label]="
+                    'Confirm ' + request.reference + ', ' + request.origin + ' to ' + request.destination
+                  "
+                  [disabled]="request.price_cents === null"
+                  [attr.title]="request.price_cents === null ? unpricedHint : null"
+                  (click)="confirm(request)">
+                  Confirm
+                </button>
+              }
 
-              <button
-                type="button"
-                class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold
-                       text-cr-ink transition-colors hover:bg-cr-tint focus:outline-none disabled:cursor-not-allowed disabled:opacity-50
-                       focus-visible:ring-2 focus-visible:ring-cr-blue focus-visible:ring-offset-2"
-                [attr.aria-label]="'Give ' + request.reference + ' to a trucker'"
-                [disabled]="request.price_cents === null"
-                [attr.title]="request.price_cents === null ? unpricedHint : null"
-                (click)="assignTrucker(request)">
-                Give to a trucker
-              </button>
+              @if (canAssignTrucker) {
+                <button
+                  type="button"
+                  class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold
+                         text-cr-ink transition-colors hover:bg-cr-tint focus:outline-none disabled:cursor-not-allowed disabled:opacity-50
+                         focus-visible:ring-2 focus-visible:ring-cr-blue focus-visible:ring-offset-2"
+                  [attr.aria-label]="'Give ' + request.reference + ' to a trucker'"
+                  [disabled]="request.price_cents === null"
+                  [attr.title]="request.price_cents === null ? unpricedHint : null"
+                  (click)="assignTrucker(request)">
+                  Give to a trucker
+                </button>
+              }
             </li>
           }
         </ul>
@@ -130,7 +134,7 @@ import { allPages } from '../../services/shared/all-pages';
         [billingCutoff]="cutoffFor"
         [minWidth]="1230"
         rowAction="Edit trip"
-        [deletable]="true"
+        [deletable]="canManageTrips"
         [rowLabel]="tripLabel"
         emptyIcon="route"
         emptyTitle="No trips match this filter"
@@ -139,15 +143,19 @@ import { allPages } from '../../services/shared/all-pages';
         (remove)="remove($any($event))" />
     </app-card>
 
-    <app-confirm-request
-      [(open)]="confirming"
-      [trip]="pickedRequest()"
-      (confirmed)="onSaved($any($event))" />
+    @defer (when confirming()) {
+      <app-confirm-request
+        [(open)]="confirming"
+        [trip]="pickedRequest()"
+        (confirmed)="onSaved($any($event))" />
+    }
 
-    <app-assign-trucker
-      [(open)]="assigning"
-      [trip]="pickedRequest()"
-      (assigned)="onSaved($any($event))" />
+    @defer (when assigning()) {
+      <app-assign-trucker
+        [(open)]="assigning"
+        [trip]="pickedRequest()"
+        (assigned)="onSaved($any($event))" />
+    }
   `,
 })
 export class TripsPage {
@@ -156,6 +164,8 @@ export class TripsPage {
   private readonly tripDialog = inject(TripDialog);
   private readonly identity = inject(IdentityService);
 
+  protected readonly canManageTrips = this.identity.can('trips.manage');
+  protected readonly canAssignTrucker = this.identity.can('truckers.manage');
   protected readonly canSeeMoney =
     this.identity.can('finance.view') || this.identity.can('expenses.view');
 

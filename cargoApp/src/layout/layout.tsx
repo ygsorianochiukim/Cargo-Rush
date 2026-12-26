@@ -1,17 +1,18 @@
-import { TabList, TabSlot, TabTrigger, TabTriggerSlotProps, Tabs } from 'expo-router/ui';
+import { TabList, TabSlot, TabTrigger, Tabs } from 'expo-router/ui';
 import { usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Ref, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, isIconName } from '@/components/ui/icon';
-import { MobileTabs, tabTone } from '@/layout/mobile-tabs';
-import { Brand, Hit, Radius, Spacing, TabBarHeight } from '@/constants/theme';
+import { NavigationLink } from '@/components/navigation-link';
+import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
+import { bottomLinks, MobileTabs, tabTone } from '@/layout/mobile-tabs';
 import { NavItem } from '@/models/identity/identity.model';
 import { trackingService } from '@/services/gps/tracking.service';
 import { identityService } from '@/services/identity/identity.service';
-import { hasFleetTrips, isCompanyAccount, usesEmployeePayroll } from '@/services/identity/mobile-access';
+import { hasFleetTrips, usesEmployeePayroll } from '@/services/identity/mobile-access';
 import { useSession } from '@/services/identity/session';
 
 type TabDef = {
@@ -35,13 +36,15 @@ const PAYROLL_SETUP_TABS: TabDef[] = [
   PAY_HISTORY_TAB,
 ];
 const MORE_TAB: TabDef = { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' };
+const ACCOUNT_TAB: TabDef = { ...MORE_TAB, key: 'account', label: 'Account' };
 const EMART_TAB: TabDef = { name: 'emart', key: 'emart', href: '/emart', label: 'eMart', icon: 'shipments' };
 const STORES_TAB: TabDef = { name: 'stores', key: 'stores', href: '/stores', label: 'Stores', icon: 'map-pin' };
 
-const EMPLOYEE_TABS: TabDef[] = [PAYSLIP_TAB, ...PAYROLL_TABS, { ...MORE_TAB, hidden: true }];
-const ACCOUNT_TABS: TabDef[] = [
-  { name: 'index', key: 'account', href: '/', label: 'Account', icon: 'profile' },
+const EMPLOYEE_TABS: TabDef[] = [PAYSLIP_TAB, ...PAYROLL_TABS, ACCOUNT_TAB];
+const HOME_TABS: TabDef[] = [
+  { name: 'index', key: 'home', href: '/', label: 'Home', icon: 'dashboard' },
   ...PAYROLL_SETUP_TABS,
+  ACCOUNT_TAB,
 ];
 const FLEET_TRIPS_TABS: TabDef[] = [
   { name: 'index', key: 'driver-trips', href: '/', label: 'Trips', icon: 'route' },
@@ -113,14 +116,18 @@ export function AppLayout() {
         : me?.role === 'trucker_driver'
           ? CREW_TABS
           : me?.role === 'administrator'
-            ? [...ACCOUNT_TABS, { ...LOANS_TAB, hidden: !payroll }]
+            ? [...HOME_TABS, { ...LOANS_TAB, hidden: !payroll }]
             : fleetDriver
               ? (payroll ? FLEET_DRIVER_TABS : FLEET_TRIPS_TABS)
-              : (payroll ? EMPLOYEE_TABS : ACCOUNT_TABS);
+              : (payroll ? EMPLOYEE_TABS : HOME_TABS);
 
   const [remoteItems, setRemoteItems] = useState<NavItem[]>([]);
   // The signed-in account determines routes. Navigation metadata can update labels, icons and badges.
-  const available = isCompanyAccount(me) ? [...local, EMART_TAB] : [...local];
+  const available = [...local];
+  if (me?.portal_access?.coop === true) available.push(EMART_TAB);
+  if (me?.portal_access?.shareholders === true) {
+    available.push({ name: 'shareholders', key: 'shareholders', href: '/shareholders', label: 'Shareholders', icon: 'billing' });
+  }
   if (me?.can_manage_delivery_stores) available.push({ ...STORES_TAB, hidden: fleetDriver });
   else if (me?.can_capture_delivery_branches) available.push({ ...STORES_TAB, label: 'Branch capture', icon: 'camera' });
   const tabs = available.map((tab) => {
@@ -157,62 +164,28 @@ export function AppLayout() {
   return (
     <MobileTabs.Provider value={visibleTabs}>
       <StatusBar style={path === '/' || tabTone(path.slice(1), visibleTabs).darkText ? 'dark' : 'light'} />
-      <Tabs key={tabs.map((tab) => tab.name).join(',')} style={styles.root}>
+      <Tabs key={me?.id} options={{ backBehavior: 'history' }} style={[styles.root, { paddingBottom: insets.bottom }]}>
         <TabSlot style={styles.slot} />
-        <TabList asChild>
-          {/* Slot children must receive a single flattened style object, not an array. */}
-          <View
-            style={StyleSheet.flatten([
-              styles.bar,
-              { minHeight: TabBarHeight + insets.bottom, paddingBottom: Spacing.two + insets.bottom },
-            ])}>
-            {tabs.map((tab) => (
-              <TabTrigger key={tab.name} name={tab.name} href={tab.href as never} asChild>
-                {tab.hidden ? <View style={styles.hidden} /> : (
-                  <TabButton label={tab.label} icon={tab.icon} badge={tab.badge ?? undefined} />
-                )}
-              </TabTrigger>
-            ))}
-          </View>
+        <View style={styles.bottom} accessibilityRole="tablist" accessibilityLabel="Quick navigation">
+          {bottomLinks(visibleTabs).map(tab => {
+            const selected = path === (tab.name === 'index' ? '/' : '/' + tab.name);
+            const color = selected ? Brand.blue : Brand.inkMuted;
+            return (
+              <NavigationLink key={tab.name} name={tab.name} accessibilityRole="tab"
+                aria-selected={selected} accessibilityState={{ selected }} style={styles.shortcut}>
+                <View style={[styles.marker, selected && styles.selected]}>
+                  <Icon name={tab.icon} color={selected ? Brand.surface : color} size={20} />
+                </View>
+                <Text numberOfLines={1} style={[styles.caption, { color }]}>{tab.label}</Text>
+              </NavigationLink>
+            );
+          })}
+        </View>
+        <TabList style={styles.hidden}>
+          {tabs.map(tab => <TabTrigger key={tab.name} name={tab.name} href={tab.href as never} />)}
         </TabList>
       </Tabs>
     </MobileTabs.Provider>
-  );
-}
-
-type TabButtonProps = TabTriggerSlotProps & {
-  label: string;
-  icon: string;
-  badge?: number;
-  ref?: Ref<View>;
-};
-
-function TabButton({ label, icon, badge, isFocused, ...props }: TabButtonProps) {
-  const color = isFocused ? Brand.blue : Brand.inkMuted;
-
-  return (
-    <Pressable
-      {...props}
-      accessibilityRole="tab"
-      accessibilityState={{ selected: !!isFocused }}
-      accessibilityLabel={badge ? `${label}, ${badge} pending` : label}
-      style={({ pressed }) => StyleSheet.flatten([
-        styles.tab,
-        isFocused && styles.tabActive,
-        pressed && styles.pressed,
-      ])}>
-      <View style={styles.iconWrap}>
-        <Icon name={icon} size={22} color={color} />
-        {badge ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{badge > 9 ? '9+' : badge}</Text>
-          </View>
-        ) : null}
-      </View>
-      <Text style={[styles.label, { color }, isFocused && styles.labelActive]} numberOfLines={2}>
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -220,51 +193,10 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   root: { flex: 1 },
   slot: { flex: 1, minHeight: 0 },
-  bar: {
-    flexShrink: 0,
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: Spacing.one,
-    backgroundColor: Brand.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Brand.line,
-    paddingTop: Spacing.two,
-    paddingHorizontal: Spacing.two,
-  },
-  tab: {
-    flex: 1,
-    minWidth: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.half,
-    minHeight: Hit.row,
-    paddingHorizontal: Spacing.half,
-    paddingVertical: Spacing.one,
-    borderRadius: Radius.card,
-  },
-  tabActive: { backgroundColor: '#e5effa' },
-  pressed: { opacity: 0.7 },
-  iconWrap: {
-    width: 28,
-    height: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  label: { fontSize: 11, fontWeight: '500', textAlign: 'center' },
-  labelActive: { fontWeight: '700' },
-  badge: {
-    position: 'absolute',
-    top: -2,
-    right: -4,
-    minWidth: 15,
-    height: 15,
-    paddingHorizontal: 3,
-    borderRadius: Radius.full,
-    backgroundColor: Brand.red,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: Brand.surface,
-  },
-  badgeText: { color: Brand.surface, fontSize: 9, fontWeight: '700' },
+  bottom: { flexDirection: 'row', backgroundColor: Brand.surface, borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Brand.line, paddingHorizontal: Spacing.two, paddingVertical: Spacing.one },
+  shortcut: { flex: 1, minWidth: 0, minHeight: Hit.row, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: Radius.control },
+  marker: { width: 46, height: 28, borderRadius: Radius.full, alignItems: 'center', justifyContent: 'center' },
+  selected: { backgroundColor: Brand.blue },
+  caption: { fontSize: 12, fontWeight: '600' },
 });

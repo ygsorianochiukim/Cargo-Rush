@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { Incident } from '../../models/incident/incident.model';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
 import { DriverService } from '../driver/driver.service';
+import { pagedOptions } from '../shared/all-pages';
 import { VehicleService } from '../vehicle/vehicle.service';
 import { IncidentService } from './incident.service';
 
@@ -11,18 +12,8 @@ export function incidentSpec(): RecordSpec<Incident> {
   const drivers = inject(DriverService);
   const vehicles = inject(VehicleService);
 
-  const roster: { value: string; label: string }[] = [];
-  const fleet: { value: string; label: string }[] = [];
-
-  drivers.list().subscribe((res) => {
-    roster.length = 0;
-    roster.push(...res.data.map((d) => ({ value: d.id, label: d.name })));
-  });
-
-  vehicles.list().subscribe((res) => {
-    fleet.length = 0;
-    fleet.push(...res.data.map((v) => ({ value: v.id, label: v.plate })));
-  });
+  const roster = pagedOptions((query) => drivers.options(query), (d) => d.name);
+  const fleet = pagedOptions((query) => vehicles.list(query), (v) => v.plate);
 
   return {
     noun: 'incident',
@@ -44,8 +35,8 @@ export function incidentSpec(): RecordSpec<Incident> {
         kind: 'select',
         options: statusOptions(['pending', 'active', 'maintenance', 'delivered', 'cancelled']),
       },
-      { key: 'driver_id', label: 'Driver', kind: 'select', options: () => roster },
-      { key: 'vehicle_id', label: 'Vehicle', kind: 'select', options: () => fleet },
+      { key: 'driver_id', label: 'Driver', kind: 'select', options: roster },
+      { key: 'vehicle_id', label: 'Vehicle', kind: 'select', options: fleet },
       { key: 'notes', label: 'Notes', kind: 'textarea', wide: true },
     ],
 

@@ -42,6 +42,8 @@ return [
         // status, which it can only report as "cannot reach the server".
         env('EXPO_WEB_URL', 'http://localhost:8081'),
         'http://127.0.0.1:8081',
+        env('COOP_WEB_URL'),
+        ...(env('APP_ENV') === 'local' ? ['http://localhost:8085', 'http://127.0.0.1:8085'] : []),
     ])),
 
     'allowed_origins_patterns' => [],

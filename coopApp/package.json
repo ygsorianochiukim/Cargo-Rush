@@ -43,7 +43,7 @@
   },
   "scripts": {
     "start": "expo start --port 8085",
-    "android": "expo start --android --port 8085",
+    "android": "node ../scripts/start-expo-android.mjs --port 8085",
     "ios": "expo start --ios --port 8085",
     "web": "expo start --web --port 8085",
     "lint": "expo lint",

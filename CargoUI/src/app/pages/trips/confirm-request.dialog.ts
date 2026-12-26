@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, mo
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
-import { Driver } from '../../models/driver/driver.model';
+import { CrewOption } from '../../models/driver/driver.model';
 import { PricingZone } from '../../models/pricing/pricing.model';
 import { Trip } from '../../models/trip/trip.model';
 import { Vehicle } from '../../models/vehicle/vehicle.model';
@@ -206,7 +206,7 @@ export class ConfirmRequestDialog {
   protected readonly error = signal<string | null>(null);
 
   protected readonly vehicles = signal<Vehicle[]>([]);
-  private readonly crew = signal<Driver[]>([]);
+  private readonly crew = signal<CrewOption[]>([]);
   protected readonly zones = signal<PricingZone[]>([]);
 
   protected readonly drivers = computed(() => this.crew().filter((d) => d.role === 'driver'));

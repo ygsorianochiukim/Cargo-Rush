@@ -1,7 +1,9 @@
 # Cargo Rush Coop
 
 Standalone Expo mobile app for the employee eMart. Use a Cargo Rush account
-linked to an active employee record. Catalog, purchases and balances use CargoApi.
+with Coop access and a linked active employee record. Grant access in Developer
+Settings under Portal access → General access → Coop (eMart), or assign the
+Access Coop eMart permission to the employee’s role. Catalog, purchases and balances use CargoApi.
 
 Run `npm ci` in this folder, then `npm start` (Metro port 8085) or
 `npm run android`. Run `npm run typecheck` to check TypeScript.

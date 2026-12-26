@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { router } from 'expo-router';
 import { TabTrigger } from 'expo-router/ui';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -6,7 +6,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { DeliveryLog } from '@/models/delivery/delivery.model';
 import { deliveryService } from '@/services/delivery/delivery.service';
 import { useSession } from '@/services/identity/session';
-import { hasFleetTrips, usesEmployeePayroll } from '@/services/identity/mobile-access';
+import { hasFleetTrips } from '@/services/identity/mobile-access';
+import { MobileTabs } from '@/layout/mobile-tabs';
 import { MyDriversCard } from '@/components/my-drivers-card';
 import { MyTrucksCard } from '@/components/my-trucks-card';
 import { ProofOfDeliverySheet } from '@/components/proof-of-delivery-sheet';
@@ -30,7 +31,7 @@ import { useMe } from '@/hooks/use-me';
  * deliveries live on their own tab, where they can be shown properly rather
  * than as a driver's history with the wrong labels.
  */
-export function MorePage({ title }: { title?: string }) {
+export function MorePage() {
   // Straight from the session rather than a fresh fetch: it was already
   // verified on launch, and a second call would show a skeleton for data the
   // app is holding.
@@ -39,7 +40,7 @@ export function MorePage({ title }: { title?: string }) {
 
   const role = me.data?.role;
   const fleetDriver = hasFleetTrips(me.data);
-  const payrollOnly = usesEmployeePayroll(me.data) && !fleetDriver;
+  const title = useContext(MobileTabs).find(tab => tab.name === 'more')?.label ?? 'Account';
 
   const [signOutOpen, setSignOutOpen] = useState(false);
   /** A delivered run whose photo is being sent late. */
@@ -63,8 +64,8 @@ export function MorePage({ title }: { title?: string }) {
   const delivered = (logs.data ?? []).filter((l) => l.status === 'delivered').length;
 
   return (
-    <Screen title={title ?? (payrollOnly ? 'Account' : 'More')}>
-      {fleetDriver && me.data?.can_access_emart ? (
+    <Screen title={title}>
+      {fleetDriver && me.data?.portal_access?.coop && me.data.can_access_emart ? (
         <PrimaryButton label="Open eMart" icon="shipments" onPress={() => router.push('/emart')} />
       ) : null}
       {fleetDriver && me.data?.can_manage_delivery_stores ? (

@@ -31,7 +31,7 @@ it('offers a newly added owner when creating or editing a vehicle', async () => 
         { id: 'trailer', name: 'Trailer', cbm: 60, status: 'active' }, { id: 'old-size', name: 'Old size', cbm: 18, status: 'inactive' },
       ] }),
     } },
-    { provide: DriverService, useValue: { list: empty } },
+    { provide: DriverService, useValue: { options: empty } },
     { provide: TruckerService, useValue: { createOwner: () => of(owner) } },
   ] });
   const fixture = TestBed.createComponent(VehiclesPage);

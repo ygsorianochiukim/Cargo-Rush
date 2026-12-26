@@ -195,6 +195,7 @@ describe('what a payslip takes off the tab', function (): void {
 it('lists available products and checks out barcode-free items by product ID', function (): void {
     $employee = Employee::findOrFail(($this->hire)()['id']);
     $buyer = User::factory()->create(['company_id' => $employee->company_id, 'role' => 'dispatcher']);
+    $buyer->forceFill(['portal_access' => ['coop' => true]])->save();
     $employee->update(['user_id' => $buyer->id]);
     config(['emart.payroll_company_ids' => [$employee->company_id]]);
     $products = '/api/v1/emart/products';
@@ -259,7 +260,13 @@ it('records one authorized mobile purchase and carries excess into the next cuto
         'items' => [['product_id' => $product['id'], 'price_cents' => 100_000, 'quantity' => 10]],
     ];
 
-    $this->actingAs($buyer)->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.can_access_emart', true);
+    $this->actingAs($buyer)->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.can_access_emart', false);
+    $this->getJson($path)->assertForbidden();
+    $this->getJson($path.'/products')->assertForbidden();
+    $this->getJson($path.'/product?barcode=123456789012')->assertForbidden();
+    $this->postJson($path.'/checkout', $request)->assertForbidden();
+    $buyer->forceFill(['portal_access' => ['coop' => true]])->save();
+    $this->actingAs($buyer->fresh())->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.can_access_emart', true);
     $this->getJson($products)->assertForbidden();
     $this->getJson($path.'/product?barcode=123456789012')->assertOk()
         ->assertJsonPath('data.barcode', '0123456789012');

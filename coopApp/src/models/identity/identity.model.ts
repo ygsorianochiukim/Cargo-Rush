@@ -46,6 +46,7 @@ export interface Me {
   can_capture_delivery_branches?: boolean;
   can_access_payroll?: boolean;
   can_access_emart?: boolean;
+  portal_access?: { coop?: boolean };
   licence_no: string | null;
   licence_expiry: string | null;
   /** Drives the availability switch on the dashboard. */

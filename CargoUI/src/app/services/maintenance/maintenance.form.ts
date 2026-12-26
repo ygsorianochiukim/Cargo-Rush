@@ -4,6 +4,7 @@ import { MaintenanceJob } from '../../models/vehicle/vehicle.model';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
 import { BillingService } from '../billing/billing.service';
 import { SupplierService } from '../supplier/supplier.service';
+import { pagedOptions } from '../shared/all-pages';
 import { VehicleService } from '../vehicle/vehicle.service';
 import { MaintenanceService } from './maintenance.service';
 
@@ -13,23 +14,13 @@ export function maintenanceSpec(): RecordSpec<MaintenanceJob> {
   const suppliers = inject(SupplierService);
   const billing = inject(BillingService);
 
-  const fleet: { value: string; label: string }[] = [];
+  const fleet = pagedOptions((query) => vehicles.list(query), (v) => `${v.plate} · ${v.model}`);
   const shops: { value: string; label: string }[] = [];
-  const bills: { value: string; label: string }[] = [];
-
-  vehicles.list().subscribe((res) => {
-    fleet.length = 0;
-    fleet.push(...res.data.map((v) => ({ value: v.id, label: `${v.plate} · ${v.model}` })));
-  });
+  const bills = pagedOptions((query) => billing.list({ ...query, direction: 'payable' }), (b) => `${b.number} · ${b.payee ?? b.customer}`);
 
   suppliers.options().subscribe((rows) => {
     shops.length = 0;
     shops.push(...rows);
-  });
-
-  billing.list({ direction: 'payable', per_page: 100 } as never).subscribe((res) => {
-    bills.length = 0;
-    bills.push(...res.data.map((b) => ({ value: b.id, label: `${b.number} · ${b.payee ?? b.customer}` })));
   });
 
   return {
@@ -42,7 +33,7 @@ export function maintenanceSpec(): RecordSpec<MaintenanceJob> {
         label: 'Truck',
         kind: 'select',
         required: true,
-        options: () => fleet,
+        options: fleet,
         hint: 'The unit this was done on. Its Maintenance column is where the cost lands.',
       },
       {
@@ -77,7 +68,7 @@ export function maintenanceSpec(): RecordSpec<MaintenanceJob> {
         key: 'invoice_id',
         label: 'Garage bill',
         kind: 'select',
-        options: () => bills,
+        options: bills,
         hint: 'The supplier bill for this job, if one was raised. Linked, its payment is not counted a second time.',
       },
       { key: 'reference', label: 'Reference', kind: 'text', placeholder: 'SO-24817' },

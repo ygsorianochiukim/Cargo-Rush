@@ -195,6 +195,10 @@ it('grants one Cash Flow edit and does not renew it when saving other portal acc
 
   const field = [...portal.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Marketing'))!;
   const select = field.querySelector('select')!;
+  const coopField = [...portal.querySelectorAll('label')].find(item => item.textContent?.trim().startsWith('Coop (eMart)'))!;
+  const coop = coopField.querySelector('select')!;
+  coop.value = [...coop.options].find(item => item.textContent?.trim() === 'Grant access')!.value;
+  coop.dispatchEvent(new Event('change', { bubbles: true }));
   select.value = [...select.options].find(item => item.textContent?.trim() === 'Remove access')!.value;
   select.dispatchEvent(new Event('change', { bubbles: true }));
   const button = (label: string) => [...portal.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
@@ -218,6 +222,7 @@ it('grants one Cash Flow edit and does not renew it when saving other portal acc
   expect(put).toHaveBeenCalledExactlyOnceWith('access/portals/21', {
     shareholders: true,
     marketing: false,
+    coop: true,
     shareholder_document_companies: ['eisenlink'],
   });
 });

@@ -39,6 +39,7 @@ export interface Me {
   role_label: string;
   avatar_url: string | null;
   permissions: string[];
+  portal_access?: { shareholders?: boolean; coop?: boolean };
 
   driver_id: string | null;
   has_fleet_trips?: boolean;
