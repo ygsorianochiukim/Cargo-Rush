@@ -7,6 +7,7 @@ use App\Domain\Billing\Models\BillingFuelReview;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Identity\Models\User;
+use App\Domain\Pricing\Models\DieselPrice;
 use App\Domain\Pricing\Models\PricingBracket;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Shared\Enums\Role;
@@ -62,12 +63,12 @@ it('applies validated image prices to eligible invoices when uploaded from Billi
     $customerPriced = ($this->trip)('CDO', '2026-11-20', ['customer_rate_id' => $rate->id]);
     $rate->update(['amount_cents' => 600_000]);
     $image = fn () => UploadedFile::fake()->image('diesel.png');
-    $this->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-12-01', 'image' => $image()])
+    $this->postJson('/api/v1/billing/fuel-reviews', ['customer_id' => $this->customer->id, 'cutoff' => '2026-12-01', 'image' => $image()])
         ->assertUnprocessable()->assertJsonValidationErrors('rows');
     expect(BillingFuelReview::query()->count())->toBe(0);
     expect(Trip::findOrFail($trip)->price_cents)->toBe(400_000);
 
-    $review = $this->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-11-20', 'image' => $image()])
+    $review = $this->postJson('/api/v1/billing/fuel-reviews', ['customer_id' => $this->customer->id, 'cutoff' => '2026-11-20', 'image' => $image()])
         ->assertCreated()
         ->assertJsonPath('data.status', 'approved')
         ->assertJsonPath('data.cutoff_start', '2026-11-16')
@@ -87,18 +88,40 @@ it('applies validated image prices to eligible invoices when uploaded from Billi
         ->and(Trip::findOrFail($unmatched)->price_cents)->toBe(400_000);
 
     $this->getJson("/api/v1/billing/fuel-reviews/{$review}/changes")->assertOk()->assertJsonCount(1, 'data');
-    $this->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-11-20', 'image' => $image()])
+    $this->postJson('/api/v1/billing/fuel-reviews', ['customer_id' => $this->customer->id, 'cutoff' => '2026-11-20', 'image' => $image()])
         ->assertCreated()->assertJsonPath('data.changes_count', 0);
+});
+
+it('keeps same-cutoff customer prices, review history and invoice changes separate', function (): void {
+    $path = '/api/v1/billing/fuel-reviews';
+    $cutoff = ['cutoff' => '2026-11-16'];
+    $ids = [];
+    foreach (['CDI' => 8600, 'Contis' => 7800, 'SafeExpress' => 7400] as $name => $price) {
+        $customer = Customer::create(['name' => $name, 'contact' => 'Dispatch']);
+        $ids[$name] = ($this->trip)('CDO', '2026-11-20', ['customer_id' => $customer->id]);
+        $rows = [['date' => '2026-11-20', 'cdo_cents' => $price, 'butuan_cents' => $price]];
+        $this->postJson($path, [...$cutoff, 'rows' => $rows])->assertUnprocessable()->assertJsonValidationErrors('customer_id');
+        $review = $this->postJson($path, [...$cutoff, 'rows' => $rows, 'customer_id' => $customer->id])
+            ->assertCreated()->json('data.id');
+        $this->postJson("$path/$review", ['action' => 'approve'])->assertOk()->assertJsonPath('data.changes_count', 1);
+        $this->getJson("$path?cutoff=2026-11-16&customer_id=$customer->id")->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $review);
+        $this->postJson("$path/reapply", [...$cutoff, 'customer_id' => $customer->id])->assertOk()->assertJsonPath('data.changes_count', 0);
+    }
+    foreach (['CDI' => 8600, 'Contis' => 7800, 'SafeExpress' => 7400] as $name => $price) {
+        expect(Trip::findOrFail($ids[$name])->diesel_price_cents)->toBe($price);
+    }
+    $this->getJson("$path?cutoff=2026-11-16")->assertOk()->assertJsonCount(0, 'data');
 });
 
 it('accepts manual fuel prices for review without calling image reading', function (): void {
     Http::fake();
     $this->actingAs($this->admin)
-        ->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-10-16', 'rows' => $this->upload['rows']])
+        ->postJson('/api/v1/billing/fuel-reviews', ['customer_id' => $this->customer->id, 'cutoff' => '2026-10-16', 'rows' => $this->upload['rows']])
         ->assertUnprocessable()->assertJsonPath('errors.rows.0',
             'The fuel date 2026-11-20 falls outside the selected cutoff. Select 2026-11-16 to 2026-11-25 or submit one cutoff at a time.');
 
-    $this->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-11-16', 'rows' => $this->upload['rows']])
+    $this->postJson('/api/v1/billing/fuel-reviews', ['customer_id' => $this->customer->id, 'cutoff' => '2026-11-16', 'rows' => $this->upload['rows']])
         ->assertCreated()
         ->assertJsonPath('data.status', 'pending')
         ->assertJsonPath('data.filename', 'Manual fuel prices')
@@ -122,6 +145,7 @@ it('lets an administrator replace credentials encrypted with a different applica
     $trip = ($this->trip)('CDO', '2026-11-20');
     $settings = '/api/v1/assistant/settings';
     $upload = fn () => $this->postJson('/api/v1/billing/fuel-reviews', [
+        'customer_id' => $this->customer->id,
         'cutoff' => '2026-11-16', 'image' => UploadedFile::fake()->image('diesel.png'),
     ]);
     $this->getJson($settings)->assertOk()
@@ -168,12 +192,12 @@ it('shows the zone and approved diesel on an invoice when the zone rate stays th
     $zone->update(['diesel_baseline_cents' => 8650]);
     $trip = ($this->trip)('CDO', '2026-11-20');
     $invoice = Invoice::query()->where('trip_id', $trip)->sole();
-    $review = $this->postJson('/api/v1/billing/fuel-reviews', ['cutoff' => '2026-11-16', 'rows' => $this->upload['rows']])
+    $review = $this->postJson('/api/v1/billing/fuel-reviews', ['customer_id' => $this->customer->id, 'cutoff' => '2026-11-16', 'rows' => $this->upload['rows']])
         ->assertCreated()->json('data.id');
 
     $this->postJson("/api/v1/billing/fuel-reviews/{$review}", ['action' => 'approve'])
         ->assertOk()->assertJsonPath('data.changes_count', 0);
-    $this->postJson('/api/v1/billing/fuel-reviews/reapply', ['cutoff' => '2026-11-16'])
+    $this->postJson('/api/v1/billing/fuel-reviews/reapply', ['customer_id' => $this->customer->id, 'cutoff' => '2026-11-16'])
         ->assertOk()->assertJsonPath('data.changes_count', 0);
     $this->getJson('/api/v1/billing')->assertOk()->assertJsonFragment([
         'id' => $invoice->id,
@@ -185,6 +209,27 @@ it('shows the zone and approved diesel on an invoice when the zone rate stays th
         ->and(Trip::findOrFail($trip)->diesel_price_cents)->toBe(8600);
 });
 
+it('reapplies the approved daily diesel to a booked CDI zone rate exactly once', function (): void {
+    config(['cargo.customer_pricing_enabled' => true]);
+    $this->customer->update(['name' => 'CDI']);
+    DieselPrice::create(['effective_on' => '2026-01-01', 'price_per_litre_cents' => 8000, 'currency' => 'PHP']);
+    $this->artisan('cargo:seed-cdi-rates', ['--company' => $this->company->code, '--customer' => $this->customer->id])->assertSuccessful();
+    $rate = $this->customer->rates()->sole();
+    $trip = Trip::findOrFail(($this->trip)('CDO', '2026-11-20', ['customer_rate_id' => $rate->id]));
+    $invoice = Invoice::query()->where('trip_id', $trip->id)->sole();
+    $original = $invoice->taxBaseCents();
+    expect($trip->diesel_price_cents)->toBe(8000);
+    BillingFuelReview::create(['cutoff_start' => '2026-11-16', 'discord_user_id' => '', 'filename' => 'diesel.png',
+        'status' => 'approved', 'approved_at' => now(), 'attachment_id' => 'approved-cdi',
+        'rows' => [['date' => '2026-11-20', 'cdo_cents' => 7400, 'butuan_cents' => 7700]]]);
+    $path = '/api/v1/billing/fuel-reviews/reapply';
+    $this->postJson($path, ['cutoff' => '2026-11-16'])->assertOk()->assertJsonPath('data.changes_count', 1);
+    $this->postJson($path, ['cutoff' => '2026-11-16'])->assertOk()->assertJsonPath('data.changes_count', 0);
+    expect($trip->refresh()->diesel_price_cents)->toBe(7400)
+        ->and($trip->customer_rate_id)->toBe($rate->id)
+        ->and($invoice->refresh()->taxBaseCents())->toBe($original - 6 * 1400);
+});
+
 it('applies the zone step as a discount when approved diesel costs less than the baseline', function (): void {
     $zone = PricingZone::query()->sole();
     $zone->update(['diesel_baseline_cents' => 8500]);
@@ -192,6 +237,7 @@ it('applies the zone step as a discount when approved diesel costs less than the
     $trip = ($this->trip)('CDO', '2026-11-20');
     $invoice = Invoice::query()->where('trip_id', $trip)->sole();
     $review = $this->postJson('/api/v1/billing/fuel-reviews', [
+        'customer_id' => $this->customer->id,
         'cutoff' => '2026-11-16',
         'rows' => [['date' => '2026-11-20', 'cdo_cents' => 8200, 'butuan_cents' => 8400]],
     ])->assertCreated()->json('data.id');
@@ -200,7 +246,7 @@ it('applies the zone step as a discount when approved diesel costs less than the
         ->assertOk()->assertJsonPath('data.changes_count', 1);
     expect($invoice->refresh()->taxBaseCents())->toBe(394_300)
         ->and(Trip::findOrFail($trip)->fuel_surcharge_cents)->toBe(-5700);
-    $this->postJson('/api/v1/billing/fuel-reviews/reapply', ['cutoff' => '2026-11-16'])
+    $this->postJson('/api/v1/billing/fuel-reviews/reapply', ['customer_id' => $this->customer->id, 'cutoff' => '2026-11-16'])
         ->assertOk()->assertJsonPath('data.changes_count', 0);
 });
 

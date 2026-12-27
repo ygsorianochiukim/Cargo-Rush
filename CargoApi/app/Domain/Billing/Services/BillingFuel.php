@@ -66,18 +66,18 @@ class BillingFuel
             'rows' => $rows,
         ]);
 
-        $this->applyToCutoff($this->cutoff($review->cutoff_start), [$review]);
+        $this->applyToCutoff($this->cutoff($review->cutoff_start), [$review], $review->customer_id);
 
         return $review->loadCount('changes');
     }
 
-    public function reapply(string $cutoffStart): int
+    public function reapply(string $cutoffStart, ?string $customerId = null): int
     {
-        return DB::transaction(function () use ($cutoffStart): int {
+        return DB::transaction(function () use ($cutoffStart, $customerId): int {
             $cutoff = $this->cutoff($cutoffStart);
-            $approved = $this->approved($cutoff['start'])->lockForUpdate()->get();
+            $approved = $this->approved($cutoff['start'], $customerId)->lockForUpdate()->get();
 
-            return $approved->isEmpty() ? 0 : $this->applyToCutoff($cutoff, $approved);
+            return $approved->isEmpty() ? 0 : $this->applyToCutoff($cutoff, $approved, $customerId);
         }, 3);
     }
 
@@ -88,25 +88,39 @@ class BillingFuel
             return;
         }
 
-        $reviews = BillingFuelReview::query()->where('cutoff_start', $cutoff['start']);
-        abort_if((clone $reviews)->where('status', 'pending')->exists(), 422, 'Review or dismiss the uploaded fuel prices for this cutoff before marking it billed.');
-        $approved = $this->approved($cutoff['start'])->get();
+        $own = $this->customerReviews($cutoff['start'])->where('customer_id', $invoice->customer_id)->exists();
+        $customerId = $own ? $invoice->customer_id : null;
+        $reviews = BillingFuelReview::query()->where('customer_id', $customerId)->where('cutoff_start', $cutoff['start']);
+        abort_if($reviews->where('status', 'pending')->exists(), 422, 'Review or dismiss the uploaded fuel prices for this cutoff before marking it billed.');
+        $approved = $this->approved($cutoff['start'], $customerId)->get();
         if ($approved->isNotEmpty()) {
             $this->apply($invoice, $approved);
         }
     }
 
-    private function approved(string $cutoffStart): Builder
+    private function customerReviews(string $cutoffStart): Builder
     {
-        return BillingFuelReview::query()->where('cutoff_start', $cutoffStart)->where('status', 'approved')
+        return BillingFuelReview::query()->where('cutoff_start', $cutoffStart)
+            ->whereNotNull('customer_id')->whereIn('status', ['pending', 'approved']);
+    }
+
+    private function approved(string $cutoffStart, ?string $customerId): Builder
+    {
+        return BillingFuelReview::query()->where('customer_id', $customerId)->where('cutoff_start', $cutoffStart)->where('status', 'approved')
             ->latest('approved_at')->latest('id');
     }
 
     /** @param iterable<BillingFuelReview> $reviews */
-    private function applyToCutoff(array $cutoff, iterable $reviews): int
+    private function applyToCutoff(array $cutoff, iterable $reviews, ?string $customerId): int
     {
         $changed = 0;
-        $this->invoices($cutoff)->lockForUpdate()->chunkById(100, function ($invoices) use ($reviews, &$changed): void {
+        $invoices = $this->invoices($cutoff);
+        if ($customerId !== null) {
+            $invoices->where('customer_id', $customerId);
+        } else {
+            $invoices->whereNotIn('customer_id', $this->customerReviews($cutoff['start'])->select('customer_id'));
+        }
+        $invoices->lockForUpdate()->chunkById(100, function ($invoices) use ($reviews, &$changed): void {
             foreach ($invoices as $invoice) {
                 $changed += (int) $this->apply($invoice, $reviews);
             }
@@ -124,7 +138,7 @@ class BillingFuel
 
         $trip = Trip::query()->lockForUpdate()->find($invoice->trip_id);
         if ($trip === null || ! $trip->isBilled() || $trip->isManuallyPriced() || $trip->price_cents === null
-            || in_array($trip->pricing_source, [PricingService::STOCK_TRANSFER_SOURCE, PricingService::CUSTOMER_RATE_SOURCE], true)
+            || $trip->pricing_source === PricingService::STOCK_TRANSFER_SOURCE
             || $invoice->customer_id !== $trip->customer_id || $invoice->taxBaseCents() !== $trip->price_cents) {
             return false;
         }
@@ -146,8 +160,10 @@ class BillingFuel
 
     private function applyRate(Invoice $invoice, Trip $trip, BillingFuelReview $review, string $day, int $diesel): bool
     {
-        $quote = $this->pricing->breakdown($trip, $diesel);
-        if ($quote->source === PricingService::STOCK_TRANSFER_SOURCE || $quote->cents === null || $quote->cents <= 0) {
+        $quote = $trip->pricing_source === PricingService::CUSTOMER_RATE_SOURCE
+            ? $this->pricing->customerZoneFuelQuote($trip, $diesel)
+            : $this->pricing->breakdown($trip, $diesel);
+        if ($quote === null || $quote->source === PricingService::STOCK_TRANSFER_SOURCE || $quote->cents === null || $quote->cents <= 0) {
             return false;
         }
 

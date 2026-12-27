@@ -83,17 +83,18 @@ export class BillingService {
     return this.api.blobResponse('billing/cutoff.pdf', { cutoff, customer_id: customerId });
   }
 
-  uploadFuelPricing(prices: File | FuelPriceRow[], cutoff: string): Observable<{
+  uploadFuelPricing(prices: File | FuelPriceRow[], cutoff: string, customerId: string): Observable<{
     id: string;
     cutoff_start: string;
     status: 'approved' | 'pending';
     changes_count?: number;
   }> {
-    if (Array.isArray(prices)) return this.api.post('billing/fuel-reviews', { cutoff, rows: prices });
+    if (Array.isArray(prices)) return this.api.post('billing/fuel-reviews', { cutoff, customer_id: customerId, rows: prices });
 
     const form = new FormData();
     form.append('image', prices);
     form.append('cutoff', cutoff);
+    form.append('customer_id', customerId);
     return this.api.postForm('billing/fuel-reviews', form);
   }
 
