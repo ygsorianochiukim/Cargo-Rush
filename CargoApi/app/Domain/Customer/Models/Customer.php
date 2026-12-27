@@ -27,13 +27,14 @@ class Customer extends Model
     use BelongsToCompany, HasFactory, HasUlids, SoftDeletes;
 
     protected $fillable = [
-        'name', 'contact', 'billing_email', 'address', 'latitude', 'longitude', 'rating', 'status',
+        'name', 'contact', 'billing_email', 'billing_cc_emails', 'address', 'latitude', 'longitude', 'rating', 'status',
         'tin', 'vat_treatment', 'withholds_tax', 'withholding_rate_bp',
     ];
 
     protected function casts(): array
     {
         return [
+            'billing_cc_emails' => 'array',
             'rating' => 'float',
             'latitude' => 'float',
             'longitude' => 'float',

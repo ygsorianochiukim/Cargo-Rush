@@ -40,9 +40,11 @@ class SendInvoiceEmail implements ShouldBeEncrypted, ShouldQueue
                 return;
             }
 
+            $cc = $record->document['cc'] ?? [];
             $ids = $record->invoiceIds();
             $invoices = Invoice::query()->with('customer')->whereKey($ids)->orderBy('id')->get();
             if ($invoices->count() !== count($ids) || ! $invoices->every(fn (Invoice $invoice): bool => $record->matchesInvoice($invoice)
+                && InvoiceEmailService::cc($invoice, $record->recipient_email) === $cc
                 && ($this->useApprovedRecipient || InvoiceEmailService::recipient($invoice) === $record->recipient_email))) {
                 $this->finish($record, 'skipped', 'The invoice or its recipient changed before sending.');
 
@@ -91,6 +93,7 @@ class SendInvoiceEmail implements ShouldBeEncrypted, ShouldQueue
                     'billing_number' => $record->billing_number,
                     'invoice_ids' => $ids, 'invoice_numbers' => $numbers,
                     'to' => $record->recipient_email, 'from' => $record->sender_email, 'from_name' => $record->sender_name,
+                    'cc' => $cc,
                     'subject' => $subject,
                     'message' => $message,
                     'billing_cutoff' => $cutoff,

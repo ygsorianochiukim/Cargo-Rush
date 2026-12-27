@@ -189,6 +189,10 @@ it('queues the downloaded billing sheet layout once and records the confirmed se
         ->assertOk()->assertJsonPath('data.invoice_sender_email', 'billing@example.com')
         ->assertJsonPath('data.next_billing_number', 0)->assertJsonPath('data.minimum_billing_number', 0);
     $invoice = ($this->invoice)('customer@example.com');
+    $customerUrl = '/api/v1/customers/'.$invoice->customer_id;
+    $this->patchJson($customerUrl, ['billing_cc_emails' => 'valid@example.com, broken'])->assertUnprocessable();
+    $this->patchJson($customerUrl, ['billing_cc_emails' => "\"Smith, Jane\" <jane@example.com>,\naccounts@example.com; Jane <jane@example.com>, customer@example.com"])
+        ->assertOk()->assertJsonPath('data.billing_cc_emails', ['jane@example.com', 'accounts@example.com', 'customer@example.com']);
     ($this->bill)($invoice, ['download_sheet' => true, 'billing_numbers' => [$invoice->id => '000']])->assertOk()->assertDownload('billing-invoice-000.pdf');
     ($this->bill)($invoice)->assertNoContent();
     Bus::assertDispatchedTimes(SendInvoiceEmail::class, 1);
@@ -210,6 +214,7 @@ it('queues the downloaded billing sheet layout once and records the confirmed se
         && $request['invoice_number'] === '000'
         && $request['billing_number'] === '000'
         && $request['to'] === 'customer@example.com'
+        && $request['cc'] === ['jane@example.com', 'accounts@example.com']
         && $request['from'] === 'billing@example.com'
         && $request['from_name'] === 'Billing Desk'
         && str_starts_with($request['message'], "Hello Customer for email,\n\n")

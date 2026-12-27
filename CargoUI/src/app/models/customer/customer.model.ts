@@ -7,6 +7,7 @@ export interface Customer extends Timestamped {
   name: string;
   contact: string;
   billing_email?: string | null;
+  billing_cc_emails?: string[] | null;
   address: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -29,6 +30,7 @@ export interface CustomerPayload {
   name: string;
   contact: string;
   billing_email?: string | null;
+  billing_cc_emails?: string[] | string | null;
   address?: string | null;
   rating?: number;
   status?: StatusValue;

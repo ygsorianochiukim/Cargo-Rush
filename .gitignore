@@ -19,3 +19,6 @@ deploy/**/*.pem
 /npm
 /node_modules/
 node_modules
+
+# Android installation packages
+*.apk

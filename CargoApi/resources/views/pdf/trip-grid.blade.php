@@ -28,20 +28,33 @@
             </thead>
             <tbody>
             @foreach ($rows->groupBy('date') as $date => $dayRows)
-                @foreach ($dayRows as $row)
+                @php
+                    $storeChunks = $dayRows->map(static fn ($trip) => $rental || $trip['store_description'] !== null
+                        ? [[]]
+                        : array_chunk($trip['stores'] ?: [''], 20));
+                    $dateSpan = $storeChunks->sum(static fn ($chunks) => count($chunks));
+                @endphp
+                @foreach ($dayRows as $index => $row)
                     @php($firstTripOfDay = $loop->first)
                     @php($remarks = $rental ? '' : trim((string) $row['remarks']))
-                    @foreach (array_chunk($row['stores'] ?: [''], 20) as $stores)
+                    @php($tripSpan = count($storeChunks[$index]))
+                    @foreach ($storeChunks[$index] as $stores)
                         @php($hasRemarks = $loop->last && $remarks !== '')
                         <tr @class(['day-start' => $firstTripOfDay && $loop->first, 'stock-transfer' => $row['type'] === 'Stock transfer', 'with-remarks' => $remarks !== ''])>
-                            <td class="center">{{ $firstTripOfDay && $loop->first ? $date : '' }}</td>
-                            <td class="center">{{ $loop->first ? $row['plate'] : '' }}</td>
-                            <td class="center">{{ $loop->first ? ($row['drops'] ?: '-') : '' }}</td>
-                            <td>{{ $loop->first ? $row['destination'] : 'Stores continued' }}@if ($rental && $loop->first)<div>{{ $row['reference'] }}</div>@endif</td>
+                            @if ($firstTripOfDay && $loop->first)
+                                <td class="center trip-date" rowspan="{{ $dateSpan }}">{{ $date }}</td>
+                            @endif
+                            @if ($loop->first)
+                                <td class="center" rowspan="{{ $tripSpan }}">{{ $row['plate'] }}</td>
+                                <td class="center" rowspan="{{ $tripSpan }}">{{ $row['drops'] ?: '-' }}</td>
+                                <td rowspan="{{ $tripSpan }}">{{ $row['destination'] }}@if ($rental)<div>{{ $row['reference'] }}</div>@endif</td>
+                            @endif
                             @if ($rental)
-                                @foreach ($columns as $key => $label)
-                                    <td class="number">{{ $formatCost($key, $row[$key]) }}</td>
-                                @endforeach
+                                @if ($loop->first)
+                                    @foreach ($columns as $key => $label)
+                                        <td class="number" rowspan="{{ $tripSpan }}">{{ $formatCost($key, $row[$key]) }}</td>
+                                    @endforeach
+                                @endif
                             @elseif ($row['store_description'] !== null)
                                 <td class="store-type">{{ $row['store_description'] }}@if ($hasRemarks)<div class="zone-remarks">{{ $remarks }}</div>@endif</td>
                             @else
@@ -63,10 +76,12 @@
                                     @endif
                                 </td>
                             @endif
-                            <td class="center">{{ $loop->first ? $row['zone'] : '' }}</td>
-                            @unless ($rental)<td class="center">{{ $loop->first ? $row['additional_zone'] : '' }}</td>@endunless
-                            <td class="number">{{ $loop->first ? ($rental ? $row['display_rate'] : $money($row['rate_cents'])) : '' }}</td>
-                            <td>{{ $loop->first ? $row['size'] : '' }}</td>
+                            @if ($loop->first)
+                                <td class="center" rowspan="{{ $tripSpan }}">{{ $row['zone'] }}</td>
+                                @unless ($rental)<td class="center" rowspan="{{ $tripSpan }}">{{ $row['additional_zone'] }}</td>@endunless
+                                <td class="number" rowspan="{{ $tripSpan }}">{{ $rental ? $row['display_rate'] : $money($row['rate_cents']) }}</td>
+                                <td rowspan="{{ $tripSpan }}">{{ $row['size'] }}</td>
+                            @endif
                         </tr>
                     @endforeach
                 @endforeach
