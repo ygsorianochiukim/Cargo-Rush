@@ -108,7 +108,45 @@
   @if (fundRequests() === null) {
     <app-error-state message="Could not load fund requests." (retry)="retryRecords()" />
   } @else if (fundRequests()?.length || (isCashAdvance && fundRequests())) {
-    <app-card [heading]="advancePanel() === 'disburse' ? 'Cash Advances Ready to Disburse' : label + ' Requests'" icon="wallet">
+    <app-card [heading]="advancePanel() === 'disburse' ? 'Cash Advances Ready to Disburse' : label + ' Requests'"
+      [padded]="advancePanel() !== 'disburse'" icon="wallet">
+      @if (advancePanel() === 'disburse') {
+        <div class="overflow-x-auto rounded-b-card">
+          <table aria-label="Cash advances ready to disburse" class="w-full min-w-[32rem] text-left text-sm">
+            <thead class="border-b border-cr-line bg-cr-tint/40 text-xs text-cr-ink-muted">
+              <tr>
+                <th scope="col" class="px-5 py-3 font-semibold">Employee</th>
+                <th scope="col" class="px-4 py-3 font-semibold">Approval Status</th>
+                <th scope="col" class="px-4 py-3 text-right font-semibold">Amount</th>
+                <th scope="col" class="w-32 px-5 py-3 text-right font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-cr-line">
+              @for (row of approvedRequests(); track row.id) {
+                @let recipient = row.employee ? row.employee.first_name + ' ' + row.employee.last_name : row.requester.name;
+                <tr class="hover:bg-cr-tint/20">
+                  <th scope="row" class="break-words px-5 py-3 font-semibold">{{ recipient }}</th>
+                  <td class="px-4 py-3">
+                    <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-cr-success-bg px-2.5 py-1 text-xs font-semibold text-cr-success">
+                      <span aria-hidden="true" class="size-1.5 rounded-full bg-cr-success"></span>Approved by OIC
+                    </span>
+                  </td>
+                  <td class="cr-num whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">{{ fmt.pesos(row.amount_cents) }}</td>
+                  <td class="px-5 py-3 text-right">
+                    @if (canManage()) {
+                      <button type="button" class="rounded-control bg-cr-blue px-3 py-2 font-semibold text-white hover:bg-cr-blue-hover disabled:opacity-50"
+                        [attr.aria-label]="'Disburse to ' + recipient" [disabled]="saving() || !period()"
+                        (click)="error.set(''); selectedRequest.set(row)">Disburse</button>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="px-5 py-4 text-cr-ink-muted">No approved cash advances to disburse.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
       @for (row of visibleRequests(); track row.id) {
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-cr-line py-3 text-sm last:border-0">
           <div class="min-w-0 flex-1">
@@ -119,11 +157,12 @@
             }
           </div>
           <strong class="cr-num whitespace-nowrap">{{ fmt.pesos(row.amount_cents) }}</strong>
-          @if (row.status === 'approved' && canManage() && (!isCashAdvance || advancePanel() === 'disburse')) { <button type="button" class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue hover:bg-cr-tint"
+          @if (row.status === 'approved' && canManage() && !isCashAdvance) { <button type="button" class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue hover:bg-cr-tint"
             [disabled]="saving() || !period()" (click)="error.set(''); selectedRequest.set(row)">Disburse</button> }
         </div>
       } @empty {
-        <p class="text-sm text-cr-ink-muted">{{ advancePanel() === 'disburse' ? 'No approved cash advances to disburse.' : 'No cash advance requests awaiting OIC approval.' }}</p>
+        <p class="text-sm text-cr-ink-muted">No cash advance requests awaiting OIC approval.</p>
+      }
       }
     </app-card>
   }

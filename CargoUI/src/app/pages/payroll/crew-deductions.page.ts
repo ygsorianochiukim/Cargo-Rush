@@ -94,7 +94,6 @@ export class CrewDeductionsPage {
   }
   protected readonly visibleRequests = computed(() => {
     if (!this.isCashAdvance) return this.fundRequests();
-    if (this.advancePanel() === 'disburse') return this.approvedRequests();
     return this.fundRequests()?.filter(row => row.status === 'pending');
   });
   protected readonly terms = signal<Record<string, number>>({});

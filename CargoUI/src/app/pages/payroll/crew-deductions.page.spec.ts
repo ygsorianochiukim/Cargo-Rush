@@ -81,6 +81,10 @@ it.each([
     expect(Array.from(element.querySelectorAll('button')).some(button => button.textContent.trim() === 'Disburse')).toBe(false);
     queueButton()!.click();
     await harness.fixture.whenStable();
+    const queue = element.querySelector('table[aria-label="Cash advances ready to disburse"]')!;
+    expect(Array.from(queue.querySelectorAll('th[scope="col"]'), th => th.textContent.trim()))
+      .toEqual(['Employee', 'Approval Status', 'Amount', 'Action']);
+    expect(queue.querySelector('th[scope="row"]')?.textContent.trim()).toBe('Approved Recipient');
     expect(element.textContent).not.toContain('Pending Recipient');
     expect(element.textContent).toContain('Approved Recipient');
     expect(disburse).not.toHaveBeenCalled();

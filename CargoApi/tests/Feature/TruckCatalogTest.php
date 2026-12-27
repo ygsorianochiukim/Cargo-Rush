@@ -31,7 +31,7 @@ it('backfills company catalogs without replacing customized or archived defaults
     $this->asCompany($other, function (): void {
         expect(TruckCategory::query()->orderBy('position')->pluck('name')->all())
             ->toBe(['Dry Goods', 'Freezer / Reefer', 'Flatbed', 'Tanker'])
-            ->and(TruckSize::query()->smallestFirst()->pluck('cbm')->all())->toBe([17, 28, 54]);
+            ->and(TruckSize::query()->smallestFirst()->pluck('cbm')->all())->toBe([17, 22, 28, 54]);
     });
 });
 
