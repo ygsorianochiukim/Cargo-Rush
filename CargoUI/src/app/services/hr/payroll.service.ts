@@ -26,6 +26,18 @@ import {
 } from '../../models/hr/payroll.model';
 import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 
+export interface PayrollFundRequest {
+  id: string;
+  employee: { first_name: string; last_name: string } | null;
+  requester: { name: string };
+  kind: 'loan' | 'cash_advance';
+  amount_cents: number;
+  status: 'pending' | 'approved';
+  rate_bp: number | null;
+  note: string | null;
+  loan_term: number | null;
+}
+
 export interface PayrollLoanRequest {
   status: 'pending' | 'configured' | 'issued';
   total_cents: number;
@@ -109,6 +121,18 @@ export class PayrollService {
 
   crewTripHistory(lineId: string): Observable<CrewTripRecord[]> {
     return this.api.get<CrewTripRecord[]>(`payroll/lines/${lineId}/trip-history`);
+  }
+
+  fundRequests(kind: string) {
+    return this.api.get<PayrollFundRequest[]>('payroll/fund-requests', { kind });
+  }
+
+  requestFunds(employeeId: string, data: { kind: string; amount_cents: number; note: string | null; loan_term?: number | null; expected_rate_bp?: number }) {
+    return this.api.post<PayrollFundRequest>('payroll/fund-requests/employees/' + employeeId, data);
+  }
+
+  disburseFunds(id: string, from: string, to: string, reference: string) {
+    return this.api.postVoid('payroll/fund-requests/' + id + '/disburse', { from, to, payment_reference: reference });
   }
 
   loanRequests() {

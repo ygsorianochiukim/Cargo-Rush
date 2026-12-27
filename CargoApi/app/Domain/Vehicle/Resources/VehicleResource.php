@@ -34,6 +34,8 @@ class VehicleResource extends ApiResource
             'wheels' => $this->wheels,
             'truck_category_id' => $this->truck_category_id,
             'truck_category_name' => $this->truckCategory?->name,
+            'chiller_profile' => $this->chiller_profile,
+            'chiller_size_cbm' => $this->chillerSize?->cbm,
             'truck_size_id' => $this->truck_size_id,
             'truck_size_cbm' => $this->size?->cbm,
 

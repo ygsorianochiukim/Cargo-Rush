@@ -78,6 +78,10 @@ class CashFlowFunds
             $account = DB::table('company_cash_flow_accounts')->where('company_id', $companyId)->lockForUpdate()->first();
             abort_if($expectedVersion !== null && $expectedVersion !== (int) ($account?->fund_version ?? 0),
                 409, 'Cash Flow changed. Refresh the page and check the balances before recording a refund.');
+            if (in_array($kind, ['cash_advance_payout', 'loan_payout'], true)
+                && ($account?->cash_on_hand_cents ?? 0) + $amounts['cash_on_hand_cents'] < 0) {
+                throw ValidationException::withMessages(['amount_cents' => 'Insufficient cash on hand for this disbursement.']);
+            }
             if ($kind === 'savings_refund') {
                 foreach (self::TRANSFER_DESTINATIONS as $field) {
                     if ($amounts[$field] < 0 && ($account?->{$field} ?? 0) < -$amounts[$field]) {

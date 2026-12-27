@@ -1,3 +1,4 @@
+import { PayrollRequestDialog } from '../../shared/payroll-request-dialog';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule, NgForm } from '@angular/forms';
@@ -7,80 +8,31 @@ import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import { MoneyInput } from '../../shared/money-input';
 import { CrewCutoffDeduction, PayPeriodOption } from '../../models/hr/payroll.model';
 import { CrewPayReportService } from '../../services/hr/crew-pay-report.service';
-import { CashAdvanceEmployee, PayrollLoanRequest, PayrollService } from '../../services/hr/payroll.service';
+import { CashAdvanceEmployee, PayrollFundRequest, PayrollLoanRequest, PayrollService } from '../../services/hr/payroll.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { cutoffRange } from '../../shared/billing-cutoff';
 import { Card } from '../../shared/card';
 import { fmt } from '../../shared/format';
+import { SearchPicker } from '../../shared/search-picker';
 import { ErrorState, SkeletonRows } from '../../shared/states';
 
 @Component({
   selector: 'app-crew-deductions',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, Card, ErrorState, FormsModule, SkeletonRows],
+  imports: [PayrollRequestDialog, SearchPicker, MoneyInput, Card, ErrorState, FormsModule, SkeletonRows],
   templateUrl: './crew-deductions.page.html',
-  styles: `
-    @supports (appearance: base-select) {
-      .cash-advance-picker,
-      .cash-advance-picker::picker(select) {
-        appearance: base-select;
-      }
-
-      .cash-advance-picker {
-        display: flex;
-        align-items: center;
-      }
-
-      .cash-advance-picker::picker(select) {
-        max-height: 18rem;
-        overflow: auto;
-        border: 1px solid var(--color-cr-line);
-        border-radius: var(--radius-control);
-        background: var(--color-cr-surface);
-      }
-
-      .cash-advance-picker option {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        padding: 0.5rem 0.75rem;
-      }
-
-      .cash-advance-picker option:checked,
-      .cash-advance-picker option:is(:hover, :focus-visible) {
-        background: var(--color-cr-tint);
-      }
-
-      .cash-advance-picker option::checkmark,
-      .cash-advance-picker .employee-option-separator {
-        display: none;
-      }
-
-      .cash-advance-picker .employee-option-name {
-        min-width: 0;
-        overflow-wrap: anywhere;
-      }
-
-      .cash-advance-picker .employee-option-position {
-        max-width: 45%;
-        margin-inline-start: auto;
-        text-align: end;
-        overflow-wrap: anywhere;
-        color: var(--color-cr-blue);
-      }
-    }
-  `,
 })
 export class CrewDeductionsPage {
   private readonly route = inject(ActivatedRoute);
   private readonly reports = inject(CrewPayReportService);
   private readonly payroll = inject(PayrollService);
   private readonly identity = inject(IdentityService);
+  protected readonly selectedRequest = signal<PayrollFundRequest | null>(null);
   private readonly destroy = inject(DestroyRef);
 
   protected readonly kind = this.route.snapshot.data['kind'] === 'loan' ? 'loan' : 'cash_advance';
   protected readonly isCashAdvance = this.kind === 'cash_advance';
-  protected readonly label = this.kind === 'loan' ? 'Loan' : 'Cash advance';
+  protected readonly label = this.kind === 'loan' ? 'Loan' : 'Cash Advance';
   protected readonly canManage = computed(() => this.identity.has('payroll.manage'));
   protected readonly cutoffRange = cutoffRange;
   protected readonly fmt = fmt;
@@ -131,7 +83,44 @@ export class CrewDeductionsPage {
   protected readonly requests = toSignal(toObservable(this.rowReload).pipe(
     switchMap(() => this.isCashAdvance ? of([]) : this.payroll.loanRequests().pipe(catchError(() => of(null)))),
   ));
+  protected readonly fundRequests = toSignal(toObservable(this.rowReload).pipe(
+    switchMap(() => this.payroll.fundRequests(this.kind).pipe(catchError(() => of(null)))),
+  ));
+  protected readonly approvedRequests = computed(() => (this.fundRequests() ?? []).filter(row => row.status === 'approved'));
+  protected readonly advancePanel = signal<'requests' | 'disburse' | 'form' | null>(null);
+  protected readonly panelButton = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-control px-4 py-2 text-sm font-semibold text-cr-ink hover:bg-cr-tint aria-expanded:bg-cr-blue aria-expanded:text-white aria-expanded:hover:bg-cr-blue-hover focus-visible:outline-2 focus-visible:outline-cr-blue disabled:opacity-50';
+  protected togglePanel(panel: 'requests' | 'disburse' | 'form'): void {
+    this.advancePanel.update(current => current === panel ? null : panel);
+  }
+  protected readonly visibleRequests = computed(() => {
+    if (!this.isCashAdvance) return this.fundRequests();
+    return this.fundRequests()?.filter(row => row.status === 'pending');
+  });
   protected readonly terms = signal<Record<string, number>>({});
+
+  protected disburse(id: string, reference: string): void {
+    const period = this.period();
+    if (!this.canManage() || !period || !reference.trim() || this.saving()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    this.payroll.disburseFunds(id, period.start, period.end, reference.trim())
+      .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.selectedRequest.set(null);
+          if (this.advancePanel() === 'disburse' && this.approvedRequests().length === 1) this.advancePanel.set(null);
+          this.success.set('Disbursement recorded against cash on hand.');
+          this.retryRecords();
+        },
+        error: response => {
+          this.saving.set(false);
+          if (response.status === 409) this.selectedRequest.set(null);
+          this.error.set(response.error?.message ?? 'Could not disburse funds.');
+          this.retryRecords();
+        },
+      });
+  }
 
   protected remaining(row: PayrollLoanRequest): number {
     return row.installments.reduce((sum, installment) => sum + installment.remaining_cents, 0);
@@ -195,6 +184,13 @@ export class CrewDeductionsPage {
   ) : of({ items: [] as CashAdvanceEmployee[], failed: false }))),
   { initialValue: { items: null, failed: false } });
 
+  protected readonly employeeOptions = computed(() => (this.roster().items ?? []).map(row => ({
+    id: row.employee_id,
+    label: [row.name, row.employee_no, row.role_label].filter(Boolean).join(' · '),
+  })));
+  protected readonly selectedEmployee = computed(() =>
+    this.employeeOptions().find(row => row.id === this.employeeId())?.label ?? null);
+
   protected readonly records = toSignal(toObservable(computed(() => ({
     period: this.period(), reload: this.rowReload(),
   }))).pipe(switchMap(({ period }) => period ? (
@@ -251,15 +247,15 @@ export class CrewDeductionsPage {
     this.saving.set(true);
     this.error.set('');
     this.success.set('');
-    const details = { from: period.start, to: period.end, amount_cents: cents, note: this.note().trim() || null };
-    const request = this.isCashAdvance
-      ? this.payroll.recordCashAdvance(employeeId, details)
-      : this.reports.addDeduction(employeeId, { ...details, kind: this.kind, loan_term: this.loanTerm(), expected_rate_bp: payment?.rate });
+    const request = this.payroll.requestFunds(employeeId, {
+      kind: this.kind, amount_cents: cents, note: this.note().trim() || null,
+      ...(!this.isCashAdvance ? { loan_term: this.loanTerm(), expected_rate_bp: payment?.rate } : {}),
+    });
     request.pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: () => {
         this.saving.set(false);
-        form.resetForm({ employee: employeeId, amount: null, note: '', loanTerm: 1 });
-        this.success.set(this.isCashAdvance ? 'Cash advance deduction recorded.' : 'Loan installments scheduled.');
+        form.resetForm({ amount: null, note: '', loanTerm: 1 });
+        this.success.set(this.label + ' request sent to the OIC.');
         this.retryRecords();
       },
       error: (response) => {

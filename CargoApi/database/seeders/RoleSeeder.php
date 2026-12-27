@@ -108,7 +108,7 @@ class RoleSeeder extends Seeder
                 'description' => 'Money in and out. Bills, collects and files spend.',
                 'system' => false,
                 'permissions' => [
-                    'finance.view', 'expenses.view', 'expenses.manage', 'suppliers.view', 'suppliers.manage', 'sales.view',
+                    Permission::FUND_RELEASE, 'finance.view', 'expenses.view', 'expenses.manage', 'suppliers.view', 'suppliers.manage', 'sales.view',
                     'accounting.view',
                     'billing.view', 'billing.manage', 'customers.view',
                     'truckers.view', 'truckers.manage',

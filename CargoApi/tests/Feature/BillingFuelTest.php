@@ -141,6 +141,28 @@ it('lets an administrator replace credentials encrypted with a different applica
     expect(Trip::findOrFail($trip)->price_cents)->toBe(460_200);
 });
 
+it('shows the customer rate band on an invoice without a company pricing zone', function (): void {
+    $trip = ($this->trip)('CDO', '2026-11-20');
+    $rate = $this->customer->rates()->create(['label' => 'CDI rate', 'amount_cents' => 400_000]);
+    $rate->forceFill(['zone_rate' => ['band' => ['code' => 'E1', 'name' => 'Zone E1']]])->save();
+    Trip::findOrFail($trip)->forceFill(['pricing_zone_id' => null, 'customer_rate_id' => $rate->id])->save();
+
+    $this->getJson('/api/v1/billing')->assertOk()
+        ->assertJsonPath('data.0.trip_zone', ['code' => 'E1', 'name' => 'Zone E1']);
+});
+
+it('reads the zone from a booked band label when the rate is unavailable', function (string $label, ?string $code): void {
+    $trip = ($this->trip)('CDO', '2026-11-20');
+    Trip::findOrFail($trip)->forceFill(['pricing_zone_id' => null, 'customer_rate_id' => null, 'customer_rate_label' => $label])->save();
+
+    $this->getJson('/api/v1/billing')->assertOk()
+        ->assertJsonPath('data.0.trip_zone', $code === null ? null : ['code' => $code, 'name' => '']);
+})->with([
+    ['D · 121 – 160 km · Brand New 28 · Dry Goods', 'D'],
+    ['L · 441 km and beyond', 'L'],
+    ['Negotiated CDO rate', null],
+]);
+
 it('shows the zone and approved diesel on an invoice when the zone rate stays the same', function (): void {
     $zone = PricingZone::query()->sole();
     $zone->update(['diesel_baseline_cents' => 8650]);

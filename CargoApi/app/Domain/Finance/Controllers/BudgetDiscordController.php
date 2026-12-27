@@ -8,7 +8,9 @@ use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Finance\Models\BudgetRequisition;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Identity\Models\User;
+use App\Domain\Payroll\Models\PayrollFundRequest;
 use App\Domain\Shared\Http\Controllers\ApiController;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -68,7 +70,7 @@ class BudgetDiscordController extends ApiController
     public function index(Request $request): JsonResponse
     {
         $channel = $this->channel($request);
-        $requisitions = BudgetRequisition::query()
+        $queued = fn (Builder $query) => $query
             ->where(fn ($rows) => $rows
                 ->where(fn ($pending) => $pending->where('status', BudgetRequisition::PENDING)
                     ->where(fn ($delivery) => $delivery->whereNull('discord_channel_id')->orWhere('discord_channel_id', '!=', $channel)))
@@ -76,7 +78,10 @@ class BudgetDiscordController extends ApiController
                     ->where('discord_channel_id', $channel)->whereNull('discord_resolved_at')))
             ->with(['requester:id,name', 'reviewer:id,name'])->orderBy('id')->limit(20)->get();
 
-        return $this->payload($requisitions->map(fn (BudgetRequisition $requisition): array => [
+        $requisitions = $queued(BudgetRequisition::query())->toBase()
+            ->concat($queued(PayrollFundRequest::query()->with('employee:id,first_name,last_name')));
+
+        return $this->payload($requisitions->map(fn ($requisition): array => [
             ...$this->summary($requisition),
             'message_id' => $requisition->discord_channel_id === $channel ? $requisition->discord_message_id : null,
         ])->all())->header('Cache-Control', 'private, no-store');
@@ -86,10 +91,11 @@ class BudgetDiscordController extends ApiController
     {
         $channel = $this->channel($request);
         $message = $request->validate(['message_id' => self::DISCORD_ID])['message_id'];
-        $row = BudgetRequisition::query()->findOrFail($requisition);
-        $updated = BudgetRequisition::query()->whereKey($row->id)
+        $row = $this->findRequest($requisition);
+        $updated = $row->newQuery()->whereKey($row->id)
             ->where(fn ($rows) => $rows->whereNull('discord_channel_id')
                 ->orWhere('discord_channel_id', '!=', $channel)
+                ->orWhereNull('discord_message_id')
                 ->orWhere('discord_message_id', $message))
             ->update(['discord_channel_id' => $channel, 'discord_message_id' => $message]);
         if ($updated !== 1) {
@@ -105,7 +111,7 @@ class BudgetDiscordController extends ApiController
     {
         $row = $this->postedRequest($request, $requisition);
         abort_if($row->status === BudgetRequisition::PENDING, 409);
-        BudgetRequisition::query()->whereKey($row->id)->update(['discord_resolved_at' => now()]);
+        $row->newQuery()->whereKey($row->id)->update(['discord_resolved_at' => now()]);
 
         return $this->noContent();
     }
@@ -136,13 +142,20 @@ class BudgetDiscordController extends ApiController
         return $channel;
     }
 
-    private function postedRequest(Request $request, string $id): BudgetRequisition
+    private function findRequest(string $id): BudgetRequisition|PayrollFundRequest
+    {
+        return BudgetRequisition::query()->find($id) ?? PayrollFundRequest::query()->findOrFail($id);
+    }
+
+    private function postedRequest(Request $request, string $id): BudgetRequisition|PayrollFundRequest
     {
         $channel = $this->channel($request);
         $message = $request->validate(['message_id' => self::DISCORD_ID])['message_id'];
 
-        return BudgetRequisition::query()->whereKey($id)->where('discord_channel_id', $channel)
-            ->where('discord_message_id', $message)->firstOrFail();
+        $row = $this->findRequest($id);
+        abort_unless($row->discord_channel_id === $channel && $row->discord_message_id === $message, 404);
+
+        return $row;
     }
 
     private function linkKey(string $code, string $company): string
@@ -150,8 +163,24 @@ class BudgetDiscordController extends ApiController
         return 'budget-discord-link:'.$company.':'.hash('sha256', $code);
     }
 
-    private function summary(BudgetRequisition $row): array
+    private function summary(BudgetRequisition|PayrollFundRequest $row): array
     {
+        if ($row instanceof PayrollFundRequest) {
+            $employee = $row->employee;
+
+            return [
+                'id' => $row->id,
+                'kind' => $row->kind,
+                'status' => $row->status === 'disbursed' ? 'approved' : $row->status,
+                'title' => $employee ? trim($employee->first_name.' '.$employee->last_name) : ($row->requester?->name ?? 'Employee'),
+                'purpose' => $row->note ?: 'Payroll request for OIC approval.',
+                'amount_cents' => $row->amount_cents,
+                'needed_on' => null,
+                'requester_name' => $row->requester?->name,
+                'reviewer_name' => $row->reviewer?->name,
+            ];
+        }
+
         return [
             'id' => $row->id,
             'status' => $row->status,

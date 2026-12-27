@@ -19,7 +19,7 @@ class VehicleRepository extends Repository
     public function query(): Builder
     {
         return Vehicle::query()
-            ->with(['driver:id,name', 'ownerPartner:id,name', 'size:id,cbm', 'truckCategory:id,name'])
+            ->with(['driver:id,name', 'ownerPartner:id,name', 'size:id,cbm', 'chillerSize:id,cbm', 'truckCategory:id,name'])
             ->orderBy('plate');
     }
 

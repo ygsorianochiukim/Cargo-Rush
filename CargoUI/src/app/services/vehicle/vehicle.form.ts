@@ -83,6 +83,19 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
           .map((size) => ({ value: size.id, label: `${size.name} · ${size.cbm} cbm` })),
         hint: 'Leave empty for a standard 28 CBM truck. Rates use the selected size when configured.',
       },
+      {
+        key: 'chiller_size', label: 'Chiller truck size (optional)', kind: 'select',
+        hint: 'Set the usable volume when this truck runs as a chiller.',
+        options: (current) => sizes().filter((size) => size.status === 'active' || size.id === current)
+          .map((size) => ({ value: size.id, label: `${size.name} · ${size.cbm} cbm` })),
+      },
+      {
+        key: 'chiller_category', label: 'Chiller truck class', kind: 'select',
+        showWhen: (values) => !!values['chiller_size'], required: (values) => !!values['chiller_size'],
+        options: (current) => types().filter((type) => type.status === 'active' || type.id === current)
+          .map((type) => ({ value: type.id, label: type.name })),
+        hint: 'Selecting this truck class on a trip uses the chiller size. Other classes use the regular truck size.',
+      },
       { key: 'odometer_km', label: 'Odometer (km)', kind: 'number', min: 0 },
       {
         key: 'next_service_km',
@@ -197,6 +210,8 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
       capacity_kg: vehicle.capacity_kg,
       truck_category_id: vehicle.truck_category_id ?? '',
       truck_size_id: vehicle.truck_size_id ?? '',
+      chiller_size: vehicle.chiller_profile?.truck_size_id ?? '',
+      chiller_category: vehicle.chiller_profile?.truck_category_id ?? '',
       odometer_km: vehicle.odometer_km,
       next_service_km: vehicle.next_service_km || '',
       driver_id: vehicle.driver_id ?? '',
@@ -227,6 +242,10 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
         capacity_kg: Number(values['capacity_kg'] ?? 0),
         truck_category_id: values['truck_category_id'] || null,
         truck_size_id: values['truck_size_id'] || null,
+        chiller_profile: values['chiller_size'] ? {
+          truck_size_id: values['chiller_size'],
+          truck_category_id: values['chiller_category'] || null,
+        } : null,
         odometer_km: Number(values['odometer_km'] ?? 0),
         next_service_km: Number(values['next_service_km'] ?? 0),
         driver_id: values['driver_id'] || null,

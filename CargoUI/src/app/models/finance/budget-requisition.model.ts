@@ -26,7 +26,9 @@ export interface BudgetRequisition extends BudgetRequisitionPayload {
   disbursement_cancelled_at: string | null;
   funding_source: BudgetFundingSource | null;
   payment_reference: string | null;
-  can_disburse: boolean;
+  received_at: string | null;
+  can_receive: boolean;
+  can_add_receipt_reference: boolean;
   can_approve: boolean;
   can_decline: boolean;
   can_link_employee: boolean;

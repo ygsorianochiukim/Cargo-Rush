@@ -34,6 +34,8 @@ class User extends Authenticatable
 
     private const EXTERNAL_ROLES = [Role::Customer, Role::Trucker, Role::TruckerDriver];
 
+    private const OIC_TITLES = ['oic', 'officer-in-charge', 'officer-in-charge-oic'];
+
     /** @use HasFactory<UserFactory> */
     use BelongsToCompany, HasApiTokens, HasFactory, Notifiable;
 
@@ -169,12 +171,39 @@ class User extends Authenticatable
             $permissions[] = Permission::DEVELOPER_ACCESS;
         }
 
-        if (in_array(Permission::DEVELOPER_ACCESS, $permissions, true)
-            && ! in_array(Permission::BUDGET_APPROVE, $permissions, true)) {
+        if (! in_array(Permission::BUDGET_APPROVE, $permissions, true)
+            && (in_array(Permission::DEVELOPER_ACCESS, $permissions, true) || $this->hasOfficerInChargePosition())) {
             $permissions[] = Permission::BUDGET_APPROVE;
         }
 
         return $permissions;
+    }
+
+    public function isOfficerInCharge(): bool
+    {
+        return in_array($this->role, self::OIC_TITLES, true) || $this->hasOfficerInChargePosition();
+    }
+
+    private function hasOfficerInChargePosition(): bool
+    {
+        if ($this->company_id === null || in_array($this->systemRole(), self::EXTERNAL_ROLES, true)) {
+            return false;
+        }
+
+        $employee = $this->employee;
+        if ($employee === null || $employee->company_id !== $this->company_id || ! $employee->isActive()) {
+            return false;
+        }
+
+        if ($employee->position_id === null && in_array(Str::slug((string) $employee->position), self::OIC_TITLES, true)) {
+            return true;
+        }
+
+        $matches = fn (Position $position): bool => $position->company_id === $this->company_id
+            && $position->status === StatusValue::Active
+            && (in_array($position->key, self::OIC_TITLES, true) || in_array(Str::slug($position->name), self::OIC_TITLES, true));
+
+        return ($employee->jobPosition !== null && $matches($employee->jobPosition)) || $employee->additionalJobs()->contains($matches);
     }
 
     public function canAccessVirtualOperations(): bool
@@ -201,6 +230,8 @@ class User extends Authenticatable
         }
 
         return match ($permission) {
+            Permission::FUND_RELEASE => ($this->roleRecord?->isActive() ?? true)
+                && Permission::allows($this->permissions(), $permission),
             Permission::SHAREHOLDERS_ACCESS => $this->portalAccess()['shareholders'],
             Permission::COOP_ACCESS => $this->portalAccess()['coop'],
             Permission::MARKETING_ACCESS => $this->portalAccess()['marketing'],

@@ -44,6 +44,12 @@ class VehicleRequest extends ApiFormRequest
                     ->whereNull('deleted_at'),
             ],
 
+            'chiller_profile' => ['nullable', 'array:truck_size_id,truck_category_id', 'required_array_keys:truck_size_id,truck_category_id'],
+            'chiller_profile.truck_size_id' => ['required_with:chiller_profile', 'ulid',
+                Rule::exists('truck_sizes', 'id')->where('company_id', app(Tenant::class)->id())->whereNull('deleted_at')],
+            'chiller_profile.truck_category_id' => ['required_with:chiller_profile', 'ulid',
+                Rule::exists('truck_categories', 'id')->where('company_id', app(Tenant::class)->id())->whereNull('deleted_at')],
+
             'truck_size_id' => [
                 'nullable', 'string',
                 Rule::exists('truck_sizes', 'id')

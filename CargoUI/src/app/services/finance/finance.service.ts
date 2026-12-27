@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { saveDownload } from '../../shared/save-file';
 
-import { BudgetDecision, BudgetFundingSource, BudgetRequisition, BudgetRequisitionPayload } from '../../models/finance/budget-requisition.model';
+import { BudgetDecision, BudgetRequisition, BudgetRequisitionPayload } from '../../models/finance/budget-requisition.model';
 import {
   OwnerCutoffSettlePayload,
   OwnerStatement,
@@ -47,12 +47,14 @@ export class FinanceService {
     return this.api.post<BudgetRequisition>(`finance/budget-requisitions/${id}/reapply`, payload);
   }
 
-  disburseBudget(id: string, funding_source: BudgetFundingSource, payment_reference: string): Observable<BudgetRequisition> {
-    return this.api.post<BudgetRequisition>(`finance/budget-requisitions/${id}/disburse`, { funding_source, payment_reference });
+  decidePayrollRequest(id: string, status: BudgetDecision): Observable<void> {
+    return this.api.postVoid('me/cash-advances/' + id + '/decision', { status });
   }
 
-  cancelBudgetDisbursement(id: string): Observable<BudgetRequisition> {
-    return this.api.post<BudgetRequisition>(`finance/budget-requisitions/${id}/cancel-disbursement`, {});
+  recordBudgetReceipt(id: string, reference: string | null): Observable<void> {
+    const path = 'finance/budget-requisitions/' + id;
+    return reference === null ? this.api.postVoid(path + '/receive')
+      : this.api.postVoid(path + '/receipt-reference', { payment_reference: reference });
   }
 
   decideBudget(id: string, status: BudgetDecision, note: string | null): Observable<BudgetRequisition> {

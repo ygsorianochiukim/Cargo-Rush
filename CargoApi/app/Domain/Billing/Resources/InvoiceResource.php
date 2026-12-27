@@ -16,6 +16,13 @@ class InvoiceResource extends ApiResource
     {
         $trip = $this->trip;
         $zone = $trip?->pricingZone;
+        $band = $zone === null ? ($trip?->customerRate?->zone_rate['band'] ?? null) : null;
+        $code = $zone?->code ?? $band['code'] ?? null;
+        $name = $zone?->name ?? $band['name'] ?? '';
+        // A replaced rate card can leave only the booked "code · distance band" label.
+        if ($code === null && preg_match('/\A([^·]+?)\s*·\s*\d+(?:\s*[–-]\s*\d+\s+km|\s+km and beyond)(?:\s*·|\z)/u', $trip?->customer_rate_label ?? '', $match)) {
+            $code = trim($match[1]);
+        }
 
         return [
             'id' => $this->id,
@@ -46,7 +53,7 @@ class InvoiceResource extends ApiResource
             'currency' => $this->currency,
             'trip_id' => $this->trip_id,
             'trip_reference' => $trip?->reference,
-            'trip_zone' => $zone === null ? null : ['code' => $zone->code, 'name' => $zone->name],
+            'trip_zone' => $code === null ? null : ['code' => $code, 'name' => $name],
             'trip_diesel_price_cents' => $trip?->diesel_price_cents,
             'trip_fuel_paid_by_owner' => (bool) $trip?->deliveryLog?->fuel_paid_by_owner,
             'billing_cutoff' => BillingCutoff::forInvoice($this->resource),

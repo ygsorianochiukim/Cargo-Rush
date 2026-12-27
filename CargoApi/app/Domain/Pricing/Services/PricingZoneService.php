@@ -19,6 +19,7 @@ use App\Domain\Shared\Repositories\Repository;
 use App\Domain\Shared\Services\CrudService;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
+use App\Domain\Vehicle\Models\Vehicle;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -108,6 +109,7 @@ class PricingZoneService extends CrudService
     public function deleteTruckSize(TruckSize $size): bool
     {
         $inUse = $size->vehicles()->exists()
+            || Vehicle::query()->where('chiller_profile->truck_size_id', $size->id)->exists()
             || $size->truckerVehicles()->exists()
             || $size->brackets()->exists()
             || $size->trips()->exists();
@@ -126,6 +128,7 @@ class PricingZoneService extends CrudService
     public function deleteTruckCategory(TruckCategory $category): bool
     {
         $inUse = $category->brackets()->exists() || $category->vehicles()->exists()
+            || Vehicle::query()->where('chiller_profile->truck_category_id', $category->id)->exists()
             || PricingZone::withTrashed()->where('truck_category_id', $category->id)->exists();
 
         if ($inUse) {

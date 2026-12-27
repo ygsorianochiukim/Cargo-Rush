@@ -19,6 +19,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\PositionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->seed(NavigationSeeder::class);
@@ -293,6 +294,66 @@ describe('the store tab', function (): void {
             ->and((int) StoreCredit::where('kind', 'payment')->sum('amount_cents'))->toBe(50_000);
     });
 });
+
+it('allows staff to request before linking payroll and keeps their request private', function (): void {
+    $user = User::factory()->create(['role' => 'dispatcher']);
+    $oic = User::factory()->create(['role' => 'oic']);
+    $url = '/api/v1/me/cash-advances';
+    $id = $this->actingAs($user)->postJson($url, ['amount_cents' => 5000])->assertCreated()->json('data.id');
+    $this->getJson($url)->assertOk()->assertJsonPath('data.mine.0.id', $id)->assertJsonCount(0, 'data.pending');
+    $this->actingAs(User::factory()->create(['role' => 'dispatcher']))->getJson($url)->assertOk()
+        ->assertJsonCount(0, 'data.mine')->assertJsonCount(0, 'data.pending');
+    $this->actingAs($oic)->postJson($url.'/'.$id.'/decision', ['status' => 'approved'])->assertNoContent();
+    $this->actingAs($this->admin)->postJson('/api/v1/payroll/fund-requests/'.$id.'/disburse', [
+        'from' => '2026-09-01', 'to' => '2026-09-15', 'payment_reference' => 'REF',
+    ])->assertUnprocessable();
+    $this->assertDatabaseHas('payroll_fund_requests', ['id' => $id, 'status' => 'approved', 'deduction_id' => null]);
+});
+
+it('requires OIC approval before disbursing payroll funds once', function (string $kind): void {
+    $employee = ($this->hireDriver)();
+    $user = User::factory()->create(['role' => 'driver']);
+    $employee->update(['user_id' => $user->id]);
+    $oic = User::factory()->create(['role' => 'oic']);
+    $mobile = '/api/v1/me/cash-advances';
+    $office = '/api/v1/payroll/fund-requests';
+    $details = ['amount_cents' => 10000, 'note' => 'Requested funds'];
+    $this->actingAs($user)->getJson($mobile)->assertOk()->assertJsonCount(0, 'data.mine');
+    $created = $kind === 'loan'
+        ? $this->actingAs($this->admin)->postJson($office.'/employees/'.$employee->id, [...$details, 'kind' => 'loan', 'loan_term' => 2])
+        : $this->postJson($mobile, $details);
+    $id = $created->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
+    $decision = $mobile.'/'.$id.'/decision';
+    $pay = $office.'/'.$id.'/disburse';
+    $treasury = User::factory()->create(['role' => 'treasury']);
+    $releases = '/api/v1/finance/fund-releases';
+    $release = $releases.'/'.$id.'/release';
+    $payment = ['from' => '2026-09-01', 'to' => '2026-09-15', 'payment_reference' => 'PAY-300'];
+    $this->actingAs($user)->postJson($decision, ['status' => 'approved'])->assertForbidden();
+    $this->postJson($pay, $payment)->assertForbidden();
+    $this->getJson($releases)->assertForbidden();
+    $this->postJson($release, $payment)->assertForbidden();
+    $this->actingAs($treasury)->getJson('/api/v1/navigation')->assertOk()->assertJsonFragment(['route' => '/treasury/fund-releases']);
+    $this->getJson($releases)->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson($releases.'/periods?month=2026-09')->assertOk()->assertJsonPath('meta.month', '2026-09');
+    $this->postJson($release, $payment)->assertConflict();
+    $this->actingAs($this->admin)->postJson($pay, $payment)->assertConflict();
+    $this->actingAs($oic)->getJson($mobile)->assertOk()->assertJsonPath('data.pending.0.id', $id);
+    $this->getJson('/api/v1/finance/budget-requisitions/approvals?status=pending')->assertOk()
+        ->assertJsonPath('meta.pending_payroll_requests.0.id', $id);
+    $this->postJson($decision, ['status' => 'approved'])->assertNoContent();
+    $this->postJson($decision, ['status' => 'declined'])->assertConflict();
+    $this->actingAs($this->admin)->postJson($pay, $payment)->assertUnprocessable();
+    expect(CrewCutoffDeduction::where('employee_id', $employee->id)->count())->toBe(0);
+    DB::table('company_cash_flow_accounts')->updateOrInsert(['company_id' => $user->company_id], ['cash_on_hand_cents' => 20000]);
+    $this->actingAs($treasury)->getJson($releases)->assertOk()->assertJsonPath('data.0.id', $id);
+    $this->postJson($release, $payment)->assertNoContent();
+    $this->getJson($releases)->assertOk()->assertJsonCount(0, 'data');
+    $this->actingAs($this->admin)->postJson($pay, $payment)->assertConflict();
+    $this->assertDatabaseHas('company_cash_flow_accounts', ['company_id' => $user->company_id, 'cash_on_hand_cents' => 10000]);
+    $this->assertDatabaseHas('payroll_fund_requests', ['id' => $id, 'decided_by' => $oic->id, 'status' => 'disbursed', 'payment_reference' => 'PAY-300']);
+    expect(CrewCutoffDeduction::where('employee_id', $employee->id)->count())->toBe($kind === 'loan' ? 2 : 1);
+})->with(['cash_advance', 'loan']);
 
 it('schedules exact loan installments across crew cutoffs and includes them in payroll', function (): void {
     $employee = ($this->hireDriver)();

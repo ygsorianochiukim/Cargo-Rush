@@ -95,6 +95,17 @@ describe('the numbering', function (): void {
 });
 
 describe('what the rows point at', function (): void {
+    it('adds fund releases to an existing Treasury menu when upgrading', function (): void {
+        $migration = require database_path('migrations/2026_12_27_000300_add_treasury_fund_releases.php');
+        $migration->down();
+        $treasury = User::factory()->create(['role' => 'treasury']);
+        DB::table('user_modules')->insert(['user_id' => $treasury->id, 'nav_key' => 'budget-requisitions']);
+        $migration->up();
+        $migration->up();
+        $this->actingAs($treasury)->getJson('/api/v1/navigation')->assertOk()
+            ->assertJsonFragment(['route' => '/treasury/fund-releases', 'group' => 'Treasury']);
+    });
+
     it('separates the Treasury links and preserves the existing menu assignment for approvers', function (): void {
         $migration = require database_path('migrations/2026_12_17_000400_separate_treasury_budget_navigation.php');
         $migration->down();

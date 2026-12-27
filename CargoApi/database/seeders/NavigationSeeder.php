@@ -83,6 +83,7 @@ class NavigationSeeder extends Seeder
 
             ['budget-requisitions', 'Budget Requests', 'wallet', '/budget-requisitions', 1400, false, true, 'Treasury', 'finance.view', null],
             ['budget-approvals', 'Budget Approvals', 'clipboard', '/budget-approvals', 1410, false, true, 'Treasury', Permission::BUDGET_APPROVE, null],
+            ['fund-releases', 'Cash Advance and Loan Releases', 'wallet', '/treasury/fund-releases', 1420, false, true, 'Treasury', Permission::FUND_RELEASE, null],
 
             ['cargo', 'Cargo', 'shipments', '/cargo', 1100, true, false, 'Driver', 'delivery.view', null],
             ['tracking', 'Tracking', 'map-pin', '/tracking', 1110, true, false, 'Driver', 'gps.write', null],

@@ -21,7 +21,7 @@ class CashFlowHistoryController extends ApiController
     private const TYPES = [
         'billing' => ['billing_receipt', 'billing_receipt_reversal'],
         'budget' => ['budget_approval', 'budget_approval_reversal', 'budget_disbursement', 'budget_paid'],
-        'payables' => ['owner_payout', 'trucker_payout', 'supplier_payment', 'supplier_payment_reversal',
+        'payables' => ['cash_advance_payout', 'loan_payout', 'owner_payout', 'trucker_payout', 'supplier_payment', 'supplier_payment_reversal',
             'expense_payment', 'expense_payment_reversal', 'payroll_payment', 'payroll_remittance', TripAllowanceCashFlow::KIND],
         'transfer' => ['transfer'],
         'refund' => ['savings_refund'],

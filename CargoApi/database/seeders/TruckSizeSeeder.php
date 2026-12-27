@@ -12,6 +12,7 @@ class TruckSizeSeeder extends Seeder
     /** @var array<int, array{0: string, 1: string, 2: int}> */
     public const SIZES = [
         ['small-truck', 'Small Truck', 17],
+        ['chilled-22-cbm', '22 CBM / 6W Forward Van', 22],
         ['standard-truck', 'Standard Truck', 28],
         ['10-wheeler', '10 Wheeler', 54],
     ];

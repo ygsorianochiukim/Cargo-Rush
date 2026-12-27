@@ -28,6 +28,8 @@ class Permission extends Model
 
     public const BUDGET_APPROVE = 'finance.budget.approve';
 
+    public const FUND_RELEASE = 'finance.funds.release';
+
     protected $fillable = ['key', 'name', 'description', 'group', 'position'];
 
     protected function casts(): array

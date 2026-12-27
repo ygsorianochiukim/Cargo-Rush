@@ -30,7 +30,8 @@ describe('trip draft vehicle changes', () => {
               of({
                 data: [
                   { id: 'one', plate: 'DEMO 001', model: 'Fuso Fighter', driver_id: 'driver-one', driver_name: 'Driver One', truck_category_id: 'dry', truck_category_name: 'Dry Goods', truck_size_id: 'small', truck_size_cbm: 17 },
-                  { id: 'two', plate: 'DEMO 002', model: 'Isuzu Elf', driver_id: 'driver-two', driver_name: 'Driver Two', truck_category_id: 'dry', truck_category_name: 'Dry Goods', truck_size_id: 'standard', truck_size_cbm: 28 },
+                  { id: 'two', plate: 'DEMO 002', model: 'Isuzu Elf', driver_id: 'driver-two', driver_name: 'Driver Two', truck_category_id: 'dry', truck_category_name: 'Dry Goods', truck_size_id: 'standard', truck_size_cbm: 28,
+                    chiller_profile: { truck_size_id: 'chilled-22', truck_category_id: 'freezer' }, chiller_size_cbm: 22 },
                 ],
               }),
           },
@@ -605,6 +606,19 @@ describe('trip draft vehicle changes', () => {
     expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
       pricing_zone_id: 'zone-b', truck_category_id: 'dry', truck_size_id: 'standard',
     }));
+    form.controls.customer_id.setValue('contis');
+    expect(component['vehiclePricingHint']()).toBe('28 CBM · Dry Goods');
+    form.controls.truck_category_id.setValue('freezer');
+    fixture.detectChanges();
+    expect(component['vehiclePricingHint']()).toBe('22 CBM · Freezer / Reefer');
+    await vi.waitFor(() => expect(quote).toHaveBeenLastCalledWith(expect.objectContaining({
+      truck_category_id: 'freezer', truck_size_id: 'chilled-22',
+    })));
+    form.controls.customer_id.setValue('cdi');
+    expect(component['vehiclePricingHint']()).toBe('22 CBM · Freezer / Reefer');
+    form.controls.truck_category_id.setValue('dry');
+    fixture.detectChanges();
+    expect(component['vehiclePricingHint']()).toBe('28 CBM · Dry Goods');
   });
 
   it('shows and saves the rate for the selected truck class on the trip', async () => {

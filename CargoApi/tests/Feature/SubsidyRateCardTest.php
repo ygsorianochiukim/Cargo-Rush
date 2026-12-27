@@ -320,6 +320,7 @@ describe('the truck sizes list', function (): void {
 
         expect(collect($sizes)->map(fn (array $size): array => [$size['name'], $size['cbm']])->all())->toBe([
             ['Small Truck', 17],
+            ['22 CBM / 6W Forward Van', 22],
             ['Standard Truck', 28],
             ['10 Wheeler', 54],
         ]);

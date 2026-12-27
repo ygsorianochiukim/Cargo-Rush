@@ -1,0 +1,44 @@
+import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
+import { expect, it, vi } from 'vitest';
+import { ApiService } from '../../services/shared/api.service';
+import { FundReleasesPage } from './fund-releases.page';
+
+it('releases the selected approved request with its cutoff and payment reference', async () => {
+  const postVoid = vi.fn(() => of(undefined));
+  const row = { id: 'request-1', kind: 'cash_advance', requester: { name: 'Ana Cruz' }, amount_cents: 20000 };
+  TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: {
+    get: () => of(postVoid.mock.calls.length ? [] : [row]),
+    envelope: () => of({ data: [{ start: '2026-12-01', end: '2026-12-15', suggested: true }], meta: { month: '2026-12' } }),
+    postVoid,
+  } }] });
+  const fixture = TestBed.createComponent(FundReleasesPage);
+  fixture.detectChanges();
+  await fixture.whenStable();
+  fixture.detectChanges();
+  const el = fixture.nativeElement as HTMLElement;
+  expect(el.textContent).toContain('Ana Cruz');
+  const open = Array.from(el.querySelectorAll('button')).find(button => button.textContent.trim() === 'Release funds')!;
+  open.click();
+  await fixture.whenStable();
+  const button = (label: string) => Array.from(el.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+    .find(item => item.textContent.trim() === label)!;
+  expect(button('Confirm disbursement').disabled).toBe(true);
+  button('Cancel').click();
+  await fixture.whenStable();
+  expect(postVoid).not.toHaveBeenCalled();
+  open.click();
+  await fixture.whenStable();
+  const reference = el.querySelector<HTMLInputElement>('input[required]')!;
+  reference.value = 'RCPT-8';
+  reference.dispatchEvent(new Event('input'));
+  await fixture.whenStable();
+  button('Confirm disbursement').click();
+  await fixture.whenStable();
+  fixture.detectChanges();
+  expect(postVoid).toHaveBeenCalledExactlyOnceWith('finance/fund-releases/request-1/release', {
+    from: '2026-12-01', to: '2026-12-15', payment_reference: 'RCPT-8',
+  });
+  expect(el.textContent).toContain('Reference RCPT-8');
+  expect(el.querySelector('[role="dialog"]')).toBeNull();
+});
