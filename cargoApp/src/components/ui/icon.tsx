@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import { StyleProp, ImageStyle } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import { Brand } from '@/constants/theme';
 
@@ -35,10 +36,10 @@ const ICONS = {
   gauge: require('@/assets/images/icons/gauge.png'),
 } as const;
 
-export type IconName = keyof typeof ICONS;
+export type IconName = keyof typeof ICONS | 'wallet';
 
 export function isIconName(name: string): name is IconName {
-  return name in ICONS;
+  return name === 'wallet' || name in ICONS;
 }
 
 export type IconProps = {
@@ -49,7 +50,13 @@ export type IconProps = {
 };
 
 export function Icon({ name, size = 20, color = Brand.ink, style }: IconProps) {
-  const source = isIconName(name) ? ICONS[name] : ICONS.dashboard;
+  if (name === 'wallet') {
+    return <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
+      <Path d="M4 7V6a2 2 0 0 1 2-2h12v3M5 7h14a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H6a3 3 0 0 1-3-3V9a2 2 0 0 1 2-2Zm15 4h-4a2 2 0 0 0 0 4h4"
+        fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>;
+  }
+  const source = ICONS[name as keyof typeof ICONS] ?? ICONS.dashboard;
 
   return (
     <Image

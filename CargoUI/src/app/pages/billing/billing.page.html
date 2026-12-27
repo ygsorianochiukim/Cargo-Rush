@@ -127,6 +127,45 @@
   }
 </div>
 
+<app-modal [open]="!!revertPrompt()" (openChange)="!$event && revertPrompt.set(null)" [locked]="updating()" title="Revert Cutoff Billing" size="sm">
+  @if (revertPrompt(); as target) {
+    <div class="grid gap-4 p-5 text-sm">
+      <div><strong>{{ target.customer }}</strong><p class="text-cr-ink-muted">{{ target.period }}</p></div>
+      <p>Return {{ target.ids.length }} billed {{ target.ids.length === 1 ? 'trip' : 'trips' }} to pending and clear the billing invoice numbers? Any recorded payment blocks this reversal.</p>
+      @if (actionError(); as message) { <p role="alert" class="text-cr-red">{{ message }}</p> }
+      <div class="flex justify-end gap-2">
+        <button type="button" class="rounded-control px-3 py-2 font-semibold" [disabled]="updating()" (click)="revertPrompt.set(null)">Cancel</button>
+        <button type="button" class="rounded-control bg-cr-red px-3 py-2 font-semibold text-white disabled:opacity-50" [disabled]="updating()" (click)="revertCutoff()">{{ updating() ? 'Reverting…' : 'Revert Billing' }}</button>
+      </div>
+    </div>
+  }
+</app-modal>
+
+<app-modal [open]="billingSheets().length > 0" (openChange)="!$event && billingSheets.set([])" [locked]="updating()"
+  title="Mark as Billed" size="sm">
+  <form class="grid gap-4 p-5" (ngSubmit)="markBilled()">
+    @for (sheet of billingSheets(); track sheet.key) {
+      <label class="grid gap-1 text-sm font-semibold">
+        Invoice Number
+        <span class="text-xs font-normal text-cr-ink-muted">{{ sheet.label }} · {{ sheet.ids.length }} {{ sheet.ids.length === 1 ? 'trip' : 'trips' }}</span>
+        <input type="text" inputmode="numeric" pattern="[0-9]{1,9}" maxlength="9" required placeholder="1–9 digits"
+          name="invoiceNumber{{ $index }}" [ngModel]="invoiceNumbers()[sheet.key] || ''" (ngModelChange)="setInvoiceNumber(sheet.key, $event)"
+          [disabled]="updating()" class="rounded-control border border-cr-line px-3 py-2 font-normal" />
+      </label>
+    }
+    @if (billingSheets().length > 1) {
+      <p class="text-xs text-cr-ink-muted">Enter a different invoice number for each sheet.</p>
+    }
+    @if (actionError(); as message) { <p role="alert" class="text-sm text-cr-red">{{ message }}</p> }
+    <div class="flex justify-end gap-2">
+      <button type="button" (click)="billingSheets.set([])" [disabled]="updating()" class="rounded-control px-3 py-2 text-sm font-semibold">Cancel</button>
+      <button type="submit" [disabled]="updating() || !validInvoiceNumbers()" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50">
+        {{ updating() ? 'Generating…' : 'Confirm and Download' }}
+      </button>
+    </div>
+  </form>
+</app-modal>
+
 <app-modal [open]="fuelUploadOpen()" (openChange)="fuelUploadOpen.set($event)" [locked]="fuelUploading()"
   title="Upload fuel pricing" icon="camera" size="sm">
   @if (fuelUploadOpen()) {
@@ -281,6 +320,10 @@
             [disabled]="!fuelCustomer() || updating() || reprinting()" (click)="openCutoffFuelHistory(selectedCutoff())">
             Customer fuel prices for cutoff
           </button>
+          @if (revertTarget()) {
+            <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-[13px] font-semibold text-cr-red disabled:opacity-50"
+              [disabled]="updating() || reprinting()" (click)="openRevertPrompt()">Revert Cutoff Billing</button>
+          }
         }
         @for (group of reprintGroups(); track group.format) {
           <div class="flex flex-wrap gap-1.5">
@@ -302,7 +345,7 @@
             type="button"
             class="h-9 rounded-control bg-cr-blue px-3 text-[13px] font-semibold text-cr-surface disabled:opacity-50"
             [disabled]="updating() || reprinting()"
-            (click)="markBilled()"
+            (click)="openBillingPrompt()"
           >
             {{ updating() ? 'Preparing billing sheet…' : 'Mark as billed & download (' + count + ')' }}
           </button>

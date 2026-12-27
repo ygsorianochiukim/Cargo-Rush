@@ -179,9 +179,12 @@ class BillingService
      * @param  list<string>  $ids
      * @return EloquentCollection<int, Invoice>
      */
-    public function updateTripBilling(array $ids, string $action, array $payment, ?int $userId): EloquentCollection
+    public function updateTripBilling(array $ids, string $action, array $payment, ?int $userId, ?array $billingNumbers = null): EloquentCollection
     {
-        return DB::transaction(function () use ($ids, $action, $payment, $userId): EloquentCollection {
+        return DB::transaction(function () use ($ids, $action, $payment, $userId, $billingNumbers): EloquentCollection {
+            if ($billingNumbers !== null) {
+                abort_if(count($billingNumbers) !== count($ids) || array_diff($ids, array_keys($billingNumbers)), 422, 'Enter an invoice number for every selected billing sheet.');
+            }
             $invoices = Invoice::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get();
             abort_unless($invoices->count() === count($ids), 422, 'One or more selected invoices are unavailable.');
 
@@ -191,6 +194,9 @@ class BillingService
                 $status = $invoice->tripBillingStatus();
                 abort_if($status === null, 422, "{$invoice->number} is not an active trip invoice.");
 
+                if ($billingNumbers !== null && $status !== 'pending') {
+                    abort_unless($invoice->billing_number === $billingNumbers[$invoice->id], 422, 'A selected trip was already billed under another invoice number.');
+                }
                 if ($action === 'billed' && $status === 'pending') {
                     app(BillingFuel::class)->beforeBilling($invoice);
                     $newlyBilled->push($invoice);
@@ -209,21 +215,58 @@ class BillingService
                 $groups = $newlyBilled->groupBy(BillingCutoff::sheetGroupKey(...));
                 $company = Company::query()->lockForUpdate()->findOrFail($newlyBilled->first()->company_id);
                 $next = (int) $company->next_billing_number;
-                abort_if($next + $groups->count() - 1 > self::MAX_BILLING_NUMBER, 422, 'The billing invoice number sequence is full.');
+                $last = (int) $company->last_billing_number;
+                abort_if($billingNumbers === null && $next + $groups->count() - 1 > self::MAX_BILLING_NUMBER, 422, 'The billing invoice number sequence is full.');
 
                 foreach ($groups as $group) {
-                    $number = str_pad((string) $next++, 3, '0', STR_PAD_LEFT);
+                    if ($billingNumbers === null) {
+                        $number = str_pad((string) $next, 3, '0', STR_PAD_LEFT);
+                    } else {
+                        $number = $billingNumbers[$group->first()->id];
+                        abort_unless($group->every(fn (Invoice $invoice): bool => $billingNumbers[$invoice->id] === $number), 422, 'Use one invoice number per billing sheet.');
+                        $canonical = (string) (int) $number;
+                        $aliases = array_map(fn (int $width): string => str_pad($canonical, $width, '0', STR_PAD_LEFT), range(strlen($canonical), 9));
+                        $used = Invoice::withTrashed()->where('company_id', $company->id)->whereIn('billing_number', $aliases)->lockForUpdate()->first(['id']);
+                        abort_if($used !== null, 422, "Invoice number {$number} is already in use.");
+                    }
+                    $last = max($last, (int) $number);
+                    $next = max($next, $last + 1);
                     $this->applyInvoiceVat($group);
                     foreach ($group as $invoice) {
                         $invoice->forceFill(['billed_at' => $billedAt, 'billing_number' => $number])->save();
                     }
                 }
 
-                $company->forceFill(['next_billing_number' => $next, 'last_billing_number' => $next - 1])->save();
+                $company->forceFill(['next_billing_number' => $next, 'last_billing_number' => $last])->save();
                 app(InvoiceEmailService::class)->queueBilled($newlyBilled, $userId);
             }
 
             return $invoices;
+        }, 3);
+    }
+
+    public function revertCutoff(array $cutoff, ?string $customerId, array $invoiceIds): void
+    {
+        DB::transaction(function () use ($cutoff, $customerId, $invoiceIds): void {
+            $invoices = BillingCutoff::receivables($cutoff)->where('customer_id', $customerId)
+                ->whereNotNull('billed_at')->where('status', '!=', StatusValue::Cancelled->value)
+                ->orderBy('id')->lockForUpdate()->get();
+
+            foreach ($invoices as $invoice) {
+                abort_if($invoice->isPaid() || $invoice->paidCents() > 0, 422, "Invoice {$invoice->number} has a payment. Resolve its payment before reverting this cutoff.");
+            }
+            abort_if($invoices->count() !== count($invoiceIds) || array_diff($invoiceIds, $invoices->modelKeys()), 409, 'The billed trips changed. Refresh billing and review the cutoff again.');
+
+            $includesVat = $this->rates->pricesIncludeVat();
+            foreach ($invoices as $invoice) {
+                $invoice->billed_at = null;
+                $invoice->billing_number = null;
+                if (! $includesVat) {
+                    $invoice->amount_cents = $invoice->net_amount_cents ?? ($invoice->amount_cents - $invoice->vat_cents);
+                    $invoice->vat_cents = 0;
+                }
+                $invoice->save();
+            }
         }, 3);
     }
 

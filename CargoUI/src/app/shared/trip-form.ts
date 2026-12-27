@@ -104,8 +104,8 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           <p
             class="rounded-control bg-cr-tint px-3 py-2 text-[12px] text-cr-ink-muted sm:col-span-2"
           >
-            Delivered and billed. Correcting the customer, vehicle or price updates its income,
-            invoice and any trucker settlement to match.
+            You can edit this delivered trip. Changes to the customer, vehicle or price update
+            the trip income, invoice and any trucker settlement.
             @if (paidSome()) {
               It has payments, so it stays delivered.
             } @else {
