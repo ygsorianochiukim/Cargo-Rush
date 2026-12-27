@@ -481,6 +481,39 @@ class PricingService
         return ['price_per_litre_cents' => $dieselCents, 'adjusted_base_cents' => $amounts];
     }
 
+    public function customerZoneFuelQuote(Trip $trip, int $dieselCents): ?QuoteBreakdown
+    {
+        $rate = $trip->customerRate;
+        if ($rate?->zone_rate === null || $rate->customer_id !== $trip->customer_id
+            || $trip->customer?->rateFuelPreference()['mode'] !== 'live') {
+            return null;
+        }
+
+        [$zone, $bracket] = $this->customerRateLine($rate);
+        $km = $this->kilometres((int) $trip->distance_total_m);
+        $weight = (int) $trip->weight_kg;
+        $extra = (int) $trip->additional_zone_cents;
+        $pricingKm = $km ?: max((int) $zone->min_km, (int) $bracket->min_km);
+        [, $previousFuel] = $this->linePrice($bracket, $zone, $pricingKm, $weight, $trip->truck_size_id,
+            $trip->diesel_price_cents, $trip->diesel_price_cents !== null);
+        [, $fuel] = $this->linePrice($bracket, $zone, $pricingKm, $weight, $trip->truck_size_id, $dieselCents);
+        // Apply only the fuel difference to the booked price, including for capacity-scaled rates.
+        $base = $trip->price_cents - $extra - $previousFuel['cents'];
+
+        return new QuoteBreakdown(
+            cents: max(0, $base + $fuel['cents']) + $extra,
+            cardCents: $base,
+            km: $km,
+            weightKg: $weight,
+            fuelAdjustmentBp: $fuel['bp'],
+            currency: $trip->currency ?? $this->currency(),
+            source: self::CUSTOMER_RATE_SOURCE,
+            dieselCents: $dieselCents,
+            fuelSurchargeCents: $fuel['stepped'] ? $fuel['cents'] : 0,
+            additionalZoneCents: $extra,
+        );
+    }
+
     private function routeFuelSurcharge(CustomerRate $rate, ?int $dieselCents): int
     {
         $rules = $rate->route_fuel;

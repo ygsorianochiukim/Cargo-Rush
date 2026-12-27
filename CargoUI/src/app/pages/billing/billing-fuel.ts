@@ -17,6 +17,7 @@ interface FuelRow {
 }
 
 interface Review {
+  customer_id?: string | null;
   id: string;
   cutoff_start: string;
   filename: string;
@@ -105,7 +106,7 @@ interface FuelChange {
                 </table>
               </div>
               @if (review.status === 'pending' && canManage()) {
-                <p class="mt-3 text-xs text-cr-ink-muted">Verify the prices before approval. All eligible trips use the CDO price for their trip date.</p>
+                <p class="mt-3 text-xs text-cr-ink-muted">Verify the prices before approval. Eligible trips use the CDO price for their trip date.</p>
                 <div class="mt-3 flex flex-wrap gap-2">
                   <button type="button" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50"
                     [disabled]="busy()" (click)="resolve(review, 'approve')">Approve and apply</button>
@@ -161,6 +162,7 @@ interface FuelChange {
   `,
 })
 export class BillingFuel {
+  readonly customerId = input<string | null>(null);
   readonly cutoff = input<string | null>(null);
   readonly initialReviewId = input<string | null>(null);
   readonly canManage = input(false);
@@ -183,10 +185,11 @@ export class BillingFuel {
   protected readonly markets = [{ key: 'cdo_cents', label: 'CDO' }, { key: 'butuan_cents', label: 'Butuan' }] as const;
 
   constructor() {
-    toObservable(computed(() => ({ cutoff: this.cutoff(), reload: this.reload() }))).pipe(switchMap(({ cutoff }) => {
+    toObservable(this.customerId).pipe(takeUntilDestroyed()).subscribe(() => this.reapplyResult.set(''));
+    toObservable(computed(() => ({ customerId: this.customerId(), cutoff: this.cutoff(), reload: this.reload() }))).pipe(switchMap(({ cutoff, customerId }) => {
       this.selected.set(null);
       this.error.set('');
-      return allPages((page) => this.api.envelope<Review[]>('billing/fuel-reviews', { ...page, cutoff: cutoff ?? undefined })).pipe(
+      return allPages((page) => this.api.envelope<Review[]>('billing/fuel-reviews', { ...page, customer_id: customerId ?? undefined, cutoff: cutoff ?? undefined })).pipe(
         catchError(() => {
           this.error.set('Could not load fuel pricing history.');
           return of([]);
@@ -231,7 +234,7 @@ export class BillingFuel {
     this.busy.set(true);
     this.error.set('');
     this.reapplyResult.set('');
-    this.api.post<{ changes_count: number }>('billing/fuel-reviews/reapply', { cutoff: review.cutoff_start })
+    this.api.post<{ changes_count: number }>('billing/fuel-reviews/reapply', { cutoff: review.cutoff_start, customer_id: review.customer_id ?? undefined })
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: ({ changes_count: count }) => {
           this.busy.set(false);

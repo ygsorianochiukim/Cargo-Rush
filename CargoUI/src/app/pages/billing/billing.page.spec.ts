@@ -84,6 +84,14 @@ it('keeps customer invoices, payments, selections, downloads and email history s
   ));
   page['downloadCutoff']();
   expect(downloadCutoff).toHaveBeenCalledWith('2026-11-26', 'cdi');
+  page['openCutoffFuelHistory']('2026-11-26');
+  await vi.waitFor(() => expect(history).toHaveBeenLastCalledWith(
+    'billing/fuel-reviews', expect.objectContaining({ customer_id: 'cdi', cutoff: '2026-11-26' }),
+  ));
+  await change('safe');
+  await vi.waitFor(() => expect(history).toHaveBeenLastCalledWith(
+    'billing/fuel-reviews', expect.objectContaining({ customer_id: 'safe', cutoff: '2026-11-26' }),
+  ));
 });
 
 it('keeps customers selectable while hiding scheduled trips until invoiced', async () => {
