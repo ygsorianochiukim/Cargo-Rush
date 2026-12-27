@@ -63,8 +63,10 @@ export class BillingPage {
   protected readonly historyCutoff = signal(this.route.snapshot.queryParamMap.get('fuel'));
   protected readonly billingView = signal<'invoices' | 'history' | 'email'>(this.historyCutoff() ? 'history' : 'invoices');
   protected readonly billingViews = [
-    { key: 'invoices', label: 'Invoices' }, { key: 'history', label: 'Company fuel history' }, { key: 'email', label: 'Email history' },
+    { key: 'invoices', label: 'Invoices' }, { key: 'history', label: 'Fuel history' }, { key: 'email', label: 'Email history' },
   ] as const;
+  protected readonly companyHistory = signal(!!this.historyCutoff() && !this.route.snapshot.queryParamMap.get('customer_id'));
+  protected readonly fuelCustomer = computed(() => this.accounts().find(account => account.id === this.accountId() && account.id !== UNASSIGNED));
   protected readonly fuelHistory = viewChild(BillingFuel);
   protected readonly fuelReviewId = signal<string | null>(null);
   protected readonly fuelUploadOpen = signal(false);
@@ -137,6 +139,9 @@ export class BillingPage {
 
   protected chooseAccount(id: string): void {
     if (!this.accounts().some((account) => account.id === id)) return;
+    this.companyHistory.set(false);
+    this.fuelReviewId.set(null);
+    this.fuelUploadResult.set(null);
     this.accountId.set(id);
     this.direction.set('all');
     this.actionError.set(null);
@@ -163,6 +168,7 @@ export class BillingPage {
   }
 
   protected openCutoffFuelHistory(cutoff: string): void {
+    this.companyHistory.set(false);
     this.historyCutoff.set(cutoff);
     this.fuelReviewId.set(null);
     this.fuelUploadResult.set(null);
@@ -203,7 +209,8 @@ export class BillingPage {
     const image = this.fuelFile();
     const cutoff = this.fuelUploadDate();
     const manual = this.fuelManual();
-    if (!cutoff || this.fuelUploading() || (manual ? !this.validFuelRows() : !image)) return;
+    const customer = this.fuelCustomer();
+    if (!customer || !cutoff || this.fuelUploading() || (manual ? !this.validFuelRows() : !image)) return;
     if (!manual && image && image.size > 2 * 1024 * 1024) {
       this.fuelUploadError.set('Choose an image up to 2 MB.');
       return;
@@ -218,10 +225,11 @@ export class BillingPage {
 
     this.fuelUploadError.set('');
     this.fuelUploading.set(true);
-    this.billingApi.uploadFuelPricing(prices, cutoff).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+    this.billingApi.uploadFuelPricing(prices, cutoff, customer.id).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: (review) => {
         this.fuelUploading.set(false);
         this.fuelUploadOpen.set(false);
+        this.companyHistory.set(false);
         this.historyCutoff.set(review.cutoff_start);
         this.fuelReviewId.set(review.id);
         if (review.status === 'approved') {

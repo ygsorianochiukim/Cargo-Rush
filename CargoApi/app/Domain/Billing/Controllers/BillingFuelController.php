@@ -11,6 +11,7 @@ use App\Domain\Billing\Models\BillingFuelReview;
 use App\Domain\Billing\Services\BillingFuel;
 use App\Domain\Billing\Services\FuelPriceImage;
 use App\Domain\Billing\Support\BillingCutoff;
+use App\Domain\Customer\Models\Customer;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -26,7 +27,7 @@ class BillingFuelController extends ApiController
     public function index(Request $request): JsonResponse
     {
         $input = $request->validate(['cutoff' => ['sometimes', 'date_format:Y-m-d']]);
-        $reviews = BillingFuelReview::query()->withCount('changes')->latest('id');
+        $reviews = BillingFuelReview::query()->where('customer_id', $this->customerId($request))->withCount('changes')->latest('id');
 
         if (isset($input['cutoff'])) {
             $cutoff = $this->fuel->cutoff($input['cutoff']);
@@ -60,7 +61,7 @@ class BillingFuelController extends ApiController
     {
         $input = $request->validate(['cutoff' => ['required', 'date_format:Y-m-d']]);
 
-        return $this->payload(['changes_count' => $this->fuel->reapply($input['cutoff'])]);
+        return $this->payload(['changes_count' => $this->fuel->reapply($input['cutoff'], $this->customerId($request))]);
     }
 
     public function uploadFromBilling(Request $request, FuelPriceImage $reader): JsonResponse
@@ -70,6 +71,7 @@ class BillingFuelController extends ApiController
             'image' => ['required_without:rows', 'prohibits:rows', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             ...$this->rowRules('sometimes'),
         ]);
+        $customerId = $this->customerId($request, required: true);
         $cutoff = $this->fuel->cutoff($input['cutoff']);
         $image = $input['image'] ?? null;
         $rows = $input['rows'] ?? Validator::make(
@@ -79,6 +81,7 @@ class BillingFuelController extends ApiController
         $this->fuel->checkRows($rows, $cutoff);
 
         $review = $this->fuel->submitFromBilling([
+            'customer_id' => $customerId,
             'cutoff_start' => $cutoff['start'],
             'attachment_id' => 'web-'.Str::random(16),
             'discord_user_id' => '',
@@ -106,6 +109,14 @@ class BillingFuelController extends ApiController
         abort_if($settings->discord_billing_channel_id === null, 409);
 
         return $this->payload(['channel_id' => $settings->discord_billing_channel_id]);
+    }
+
+    private function customerId(Request $request, bool $required = false): ?string
+    {
+        $id = $request->validate(['customer_id' => $required ? ['required', 'ulid'] : ['sometimes', 'required', 'ulid']])['customer_id'] ?? null;
+        abort_if($id !== null && ! Customer::query()->whereKey($id)->exists(), 422, 'Choose a billing customer.');
+
+        return $id;
     }
 
     public function reminder(Request $request): JsonResponse
@@ -142,11 +153,11 @@ class BillingFuelController extends ApiController
         $date = $input['date'] ?? null;
         $periodDate = $date ?? $input['cutoff'] ?? null;
         if ($periodDate === null && $request->boolean('latest')) {
-            $periodDate = BillingFuelReview::query()->whereIn('status', ['pending', 'approved'])
+            $periodDate = BillingFuelReview::query()->whereNull('customer_id')->whereIn('status', ['pending', 'approved'])
                 ->orderByDesc('cutoff_start')->value('cutoff_start');
         }
         $cutoff = $this->activeCutoff($periodDate);
-        $reviews = BillingFuelReview::query()->where('cutoff_start', $cutoff['start']);
+        $reviews = BillingFuelReview::query()->whereNull('customer_id')->where('cutoff_start', $cutoff['start']);
         $approved = (clone $reviews)->where('status', 'approved')->latest('approved_at')->latest('id');
         $pending = (clone $reviews)->where('status', 'pending');
         $prices = static function (iterable $uploads) use ($date): array {
