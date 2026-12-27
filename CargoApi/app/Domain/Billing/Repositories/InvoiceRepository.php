@@ -26,7 +26,7 @@ class InvoiceRepository extends Repository
         return NumberOrder::newestFirst(Invoice::query()
             ->with([
                 'customer:id,name',
-                'trip:id,reference,scheduled_at,pricing_zone_id,customer_rate_id,diesel_price_cents',
+                'trip:id,reference,scheduled_at,pricing_zone_id,customer_rate_id,customer_rate_label,diesel_price_cents',
                 'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner',
                 'trip.pricingZone:id,code,name',
                 'trip.customerRate:id,zone_rate',
