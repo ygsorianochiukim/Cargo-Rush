@@ -25,11 +25,9 @@ class BudgetRequisition extends Model
 
     public const DECLINED = 'declined';
 
-
     public const SAVINGS = 'savings';
 
     public const CASH_ON_HAND = 'cash_on_hand';
-
 
     protected $fillable = ['requested_by', 'title', 'purpose', 'amount_cents', 'needed_on', 'transfer_destination'];
 
@@ -66,7 +64,6 @@ class BudgetRequisition extends Model
     {
         return $user->hasPermission('expenses.manage') || $user->hasPermission('finance.manage');
     }
-
 
     public function allowsDecisionBy(User $user, string $decision): bool
     {

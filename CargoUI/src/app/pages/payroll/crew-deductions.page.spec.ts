@@ -74,6 +74,11 @@ it.each([
     expect(element.textContent).not.toContain('Approved Recipient');
     expect(element.querySelector('app-search-picker')).toBeNull();
     expect(queueButton()?.textContent.trim()).toMatch(/Disburse\s+1$/);
+    Array.from(element.querySelectorAll('button')).find(button => button.textContent.trim() === 'Cash Advance Requests')!.click();
+    await harness.fixture.whenStable();
+    expect(element.textContent).toContain('Pending Recipient');
+    expect(element.textContent).not.toContain('Approved Recipient');
+    expect(Array.from(element.querySelectorAll('button')).some(button => button.textContent.trim() === 'Disburse')).toBe(false);
     queueButton()!.click();
     await harness.fixture.whenStable();
     expect(element.textContent).not.toContain('Pending Recipient');

@@ -19,6 +19,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\PositionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->seed(NavigationSeeder::class);
@@ -344,7 +345,7 @@ it('requires OIC approval before disbursing payroll funds once', function (strin
     $this->postJson($decision, ['status' => 'declined'])->assertConflict();
     $this->actingAs($this->admin)->postJson($pay, $payment)->assertUnprocessable();
     expect(CrewCutoffDeduction::where('employee_id', $employee->id)->count())->toBe(0);
-    \Illuminate\Support\Facades\DB::table('company_cash_flow_accounts')->updateOrInsert(['company_id' => $user->company_id], ['cash_on_hand_cents' => 20000]);
+    DB::table('company_cash_flow_accounts')->updateOrInsert(['company_id' => $user->company_id], ['cash_on_hand_cents' => 20000]);
     $this->actingAs($treasury)->getJson($releases)->assertOk()->assertJsonPath('data.0.id', $id);
     $this->postJson($release, $payment)->assertNoContent();
     $this->getJson($releases)->assertOk()->assertJsonCount(0, 'data');

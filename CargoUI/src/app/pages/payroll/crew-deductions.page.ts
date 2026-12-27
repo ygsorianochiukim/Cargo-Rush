@@ -92,8 +92,11 @@ export class CrewDeductionsPage {
   protected togglePanel(panel: 'requests' | 'disburse' | 'form'): void {
     this.advancePanel.update(current => current === panel ? null : panel);
   }
-  protected readonly visibleRequests = computed(() => this.advancePanel() === 'disburse'
-    ? this.approvedRequests() : this.fundRequests());
+  protected readonly visibleRequests = computed(() => {
+    if (!this.isCashAdvance) return this.fundRequests();
+    if (this.advancePanel() === 'disburse') return this.approvedRequests();
+    return this.fundRequests()?.filter(row => row.status === 'pending');
+  });
   protected readonly terms = signal<Record<string, number>>({});
 
   protected disburse(id: string, reference: string): void {

@@ -119,10 +119,12 @@
             }
           </div>
           <strong class="cr-num whitespace-nowrap">{{ fmt.pesos(row.amount_cents) }}</strong>
-          @if (row.status === 'approved' && canManage()) { <button type="button" class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue hover:bg-cr-tint"
+          @if (row.status === 'approved' && canManage() && (!isCashAdvance || advancePanel() === 'disburse')) { <button type="button" class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue hover:bg-cr-tint"
             [disabled]="saving() || !period()" (click)="error.set(''); selectedRequest.set(row)">Disburse</button> }
         </div>
-      } @empty { <p class="text-sm text-cr-ink-muted">No cash advance requests.</p> }
+      } @empty {
+        <p class="text-sm text-cr-ink-muted">{{ advancePanel() === 'disburse' ? 'No approved cash advances to disburse.' : 'No cash advance requests awaiting OIC approval.' }}</p>
+      }
     </app-card>
   }
   }
