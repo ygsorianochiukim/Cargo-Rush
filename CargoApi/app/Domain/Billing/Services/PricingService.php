@@ -114,8 +114,8 @@ class PricingService
         if (! $primary->priced()) {
             throw ValidationException::withMessages(['additional_zone_id' => 'Set a base trip price before adding a zone charge.']);
         }
-        if ($extra->zoneId === $primary->zoneId) {
-            throw ValidationException::withMessages(['additional_zone_id' => 'Choose a zone different from the primary zone.']);
+        if ($extra->zoneId === $primary->zoneId && strtoupper(trim((string) $extra->zoneCode)) !== 'D') {
+            throw ValidationException::withMessages(['additional_zone_id' => 'Only Zone D can be selected twice.']);
         }
 
         return $primary->withAdditionalZone($extra);

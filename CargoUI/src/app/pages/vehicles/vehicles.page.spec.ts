@@ -73,7 +73,15 @@ it('offers a newly added owner when creating or editing a vehicle', async () => 
   const profile = { truck_size_id: 'chilled-22', truck_category_id: 'reefer' };
   const chillerValues = spec.toForm!({ ...vehicle, chiller_profile: profile });
   expect(spec.toPayload(chillerValues)).toMatchObject({ truck_size_id: 'old-size', chiller_profile: profile });
-  expect(spec.toPayload({ ...chillerValues, chiller_size: '' })).toMatchObject({ chiller_profile: null });
+  expect(chillerValues['multiple_categories']).toBe(true);
+  const single = { ...chillerValues, multiple_categories: false };
+  for (const key of ['chiller_category', 'chiller_size']) {
+    const field = spec.fields.find(item => item.key === key)!;
+    expect(field.showWhen?.(single, true)).toBe(false);
+    expect(field.showWhen?.(chillerValues, true)).toBe(true);
+    expect(field.required).toBe(true);
+  }
+  expect(spec.toPayload(single)).toMatchObject({ truck_size_id: 'old-size', chiller_profile: null });
   for (const [key, active, archived] of [
     ['truck_category_id', 'flatbed', 'old-type'], ['truck_size_id', 'trailer', 'old-size'],
   ]) {

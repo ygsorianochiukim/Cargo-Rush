@@ -77,6 +77,14 @@ class VehicleRequest extends ApiFormRequest
         $validator->after(function ($validator): void {
             $vehicle = $this->route('vehicle');
 
+            if ($this->hasAny(['truck_category_id', 'chiller_profile'])) {
+                $primary = $this->input('truck_category_id', $vehicle?->truck_category_id);
+                $secondary = $this->input('chiller_profile', $vehicle?->chiller_profile);
+                if ($primary !== null && $primary === ($secondary['truck_category_id'] ?? null)) {
+                    $validator->errors()->add('truck_category_id', 'Choose different primary and secondary truck categories.');
+                }
+            }
+
             if ($this->has('next_service_km') && ! $validator->errors()->hasAny(['next_service_km', 'odometer_km'])) {
                 $service = $this->integer('next_service_km');
                 $odometer = $this->integer('odometer_km', $vehicle?->odometer_km ?? 0);
