@@ -1,3 +1,4 @@
+import { PayrollRequestDialog } from '../../shared/payroll-request-dialog';
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
@@ -10,6 +11,7 @@ import { MoneyInput } from '../../shared/money-input';
 import { BudgetDecision, BudgetFundingSource, BudgetRequisition, FundTransferDestination } from '../../models/finance/budget-requisition.model';
 import { ApiError } from '../../models/shared/envelope.model';
 import { FinanceService } from '../../services/finance/finance.service';
+import type { PayrollFundRequest } from '../../services/hr/payroll.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { Card } from '../../shared/card';
 import { Field } from '../../shared/field';
@@ -22,12 +24,13 @@ import { TablePager } from '../../shared/table-pager';
 @Component({
   selector: 'app-budget-requisitions',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, Card, DatePipe, EmptyState, ErrorState, Field, Icon, Modal, ReactiveFormsModule, SkeletonRows, TablePager],
+  imports: [PayrollRequestDialog, MoneyInput, Card, DatePipe, EmptyState, ErrorState, Field, Icon, Modal, ReactiveFormsModule, SkeletonRows, TablePager],
   templateUrl: './budget-requisitions.page.html',
 })
 export class BudgetRequisitionsPage {
   private readonly finance = inject(FinanceService);
   private readonly identity = inject(IdentityService);
+  protected readonly selectedRequest = signal<PayrollFundRequest | null>(null);
   private readonly destroy = inject(DestroyRef);
   private readonly fb = inject(FormBuilder);
 
@@ -65,6 +68,10 @@ export class BudgetRequisitionsPage {
         startWith(null),
       )),
   ), { initialValue: null });
+  protected readonly payrollQueue = computed(() => {
+    const page = this.page();
+    return page ? (page.meta?.['pending_payroll_requests'] as PayrollFundRequest[] | undefined) ?? [] : [];
+  });
   protected readonly total = computed(() => {
     const page = this.page();
     return page ? Number(page.meta?.['total'] ?? 0) : 0;
@@ -93,14 +100,12 @@ export class BudgetRequisitionsPage {
   protected readonly transferDestinations: Record<FundTransferDestination, string> = {
     checking: 'Checking', cash_on_hand: 'Cash on hand',
   };
-  protected readonly payment = signal<{ request: BudgetRequisition; cancel: boolean } | null>(null);
+  protected readonly payment = signal<BudgetRequisition | null>(null);
   protected readonly fundingSources: Record<BudgetFundingSource, string> = {
     cash_on_hand: 'Cash on hand', savings: 'Savings', linked_bank: 'Linked bank account',
     shareholder_funds: 'Additional shareholder funds', net_income: 'Net income',
   };
-  protected readonly fundingOptions = Object.entries(this.fundingSources).filter(([source]) => source !== 'cash_on_hand');
   protected readonly paymentForm = this.fb.nonNullable.group({
-    funding: this.fb.nonNullable.control<BudgetFundingSource | ''>('', Validators.required),
     reference: ['', [Validators.required, Validators.maxLength(120)]],
   });
   protected readonly decision = signal<{ request: BudgetRequisition; status: BudgetDecision } | null>(null);
@@ -108,6 +113,19 @@ export class BudgetRequisitionsPage {
   protected readonly formError = signal<string | null>(null);
   protected readonly feedback = signal<{ message: string; error?: boolean } | null>(null);
   protected readonly discordCode = signal<string | null>(null);
+
+  protected reviewPayroll(id: string, status: BudgetDecision): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.finance.decidePayrollRequest(id, status).pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
+      next: () => {
+        this.selectedRequest.set(null);
+        this.feedback.set({ message: 'Payroll request ' + status + '.' });
+        this.reload();
+      },
+      error: (error: HttpErrorResponse) => this.feedback.set({ message: this.message(error, 'Could not save the decision.'), error: true }),
+    });
+  }
 
   protected linkDiscord(): void {
     if (this.view !== 'approvals' || !this.canAccess() || this.busy()) return;
@@ -185,32 +203,28 @@ export class BudgetRequisitionsPage {
     });
   }
 
-  protected openPayment(request: BudgetRequisition, cancel = false): void {
-    const source = request.funding_source;
-    this.paymentForm.reset({ funding: source === 'cash_on_hand' || source === 'savings' ? source : '' });
+  protected openPayment(request: BudgetRequisition): void {
+    this.paymentForm.reset();
     this.formError.set(null);
-    this.payment.set({ request, cancel });
+    this.payment.set(request);
   }
 
   protected submitPayment(): void {
-    const payment = this.payment();
-    if (!payment || this.busy()) return;
-    const { funding, reference } = this.paymentForm.getRawValue();
-    if (!payment.cancel && (!funding || !reference.trim() || this.paymentForm.invalid)) return;
-
+    const request = this.payment();
+    if (!request || this.busy()) return;
+    const reference = this.paymentForm.controls.reference.value.trim();
+    if (request.received_at && (!reference || this.paymentForm.invalid)) return;
     this.busy.set(true);
     this.formError.set(null);
-    const action = payment.cancel || !funding
-      ? this.finance.cancelBudgetDisbursement(payment.request.id)
-      : this.finance.disburseBudget(payment.request.id, funding, reference.trim());
-    action.pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
-      next: () => {
-        this.payment.set(null);
-        this.feedback.set({ message: payment.cancel ? 'Disbursement cancelled.' : 'Disbursement recorded in Cash Flow.' });
-        this.reload();
-      },
-      error: (error: HttpErrorResponse) => this.formError.set(this.message(error, 'Could not save the disbursement.')),
-    });
+    this.finance.recordBudgetReceipt(request.id, request.received_at ? reference : null)
+      .pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
+        next: () => {
+          this.payment.set(null);
+          this.feedback.set({ message: request.received_at ? 'Receipt reference saved.' : 'Money received. You can now add the reference.' });
+          this.reload();
+        },
+        error: (error: HttpErrorResponse) => this.formError.set(this.message(error, 'Could not save the receipt.')),
+      });
   }
 
   protected openDecision(request: BudgetRequisition, status: BudgetDecision): void {

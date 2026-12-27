@@ -60,11 +60,11 @@ class TripTicketService
         $partner = $trip->trucker_id !== null;
 
         $vehicle = $partner ? $trip->truckerVehicle : $trip->vehicle;
-        $categoryId = $vehicle?->truck_category_id ?? $trip->truck_category_id;
+        $categoryId = $partner ? ($vehicle?->truck_category_id ?? $trip->truck_category_id) : ($trip->truck_category_id ?? $vehicle?->truck_category_id);
         $category = $categoryId === $trip->truck_category_id
             ? $trip->truckCategory
             : TruckCategory::query()->find($categoryId);
-        $sizeId = $vehicle?->truck_size_id ?? $trip->truck_size_id;
+        $sizeId = $partner ? ($vehicle?->truck_size_id ?? $trip->truck_size_id) : ($trip->truck_size_id ?? $vehicle?->truck_size_id);
         $size = $sizeId === $trip->truck_size_id
             ? $trip->truckSize
             : TruckSize::query()->find($sizeId);

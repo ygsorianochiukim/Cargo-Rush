@@ -55,3 +55,12 @@ it("keeps budget requests out of public channels", async () => {
   expect(edit).not.toHaveBeenCalled();
   expect(acknowledge).not.toHaveBeenCalled();
 });
+
+it("posts a closed card when approval precedes the first delivery", async () => {
+  const { send, acknowledge, cargo, client } = fixture();
+  cargo.budgetApprovals = async () => ({ data: [{ ...pending, status: "approved", reviewer_name: "OIC" }] });
+  await deliverBudgetApprovals(client, cargo, settings);
+  expect(send.mock.calls[0]?.[0].components).toEqual([]);
+  expect(send.mock.calls[0]?.[0].embeds[0].toJSON().fields).toContainEqual({ name: "Decided by", value: "OIC" });
+  expect(acknowledge).toHaveBeenCalledWith(`${pending.id}/delivered`, { channel_id: "budget", message_id: "new-card" });
+});

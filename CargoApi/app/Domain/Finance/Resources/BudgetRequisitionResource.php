@@ -34,15 +34,19 @@ class BudgetRequisitionResource extends ApiResource
             'decision_note' => $this->decision_note,
             'discord_posted' => $this->discord_message_id !== null,
             'reapplied_from_id' => $this->reapplied_from_id,
+            'can_add_receipt_reference' => $this->received_at !== null && $this->payment_reference === null
+                && $actor !== null && $this->requested_by === $actor->id,
             'can_reapply' => $this->status === BudgetRequisition::DECLINED && $actor !== null
                 && $this->requested_by === $actor->id && ! $this->resubmission_exists
                 && ($this->transfer_destination === null || BudgetRequisition::canManageFunds($actor)),
+            'received_at' => $this->iso($this->received_at),
             'disbursed_at' => $this->iso($this->disbursed_at),
             'disbursement_cancelled_at' => $this->iso($this->disbursement_cancelled_at),
             'funding_source' => $this->funding_source,
             'payment_reference' => $this->payment_reference,
-            'can_disburse' => $this->status === BudgetRequisition::APPROVED && $this->disbursed_at === null
-                && $this->disbursement_cancelled_at === null && $actor !== null && $this->canHandleDisbursement($actor),
+            'can_receive' => $this->status === BudgetRequisition::APPROVED && $this->received_at === null
+                && $this->disbursed_at === null && $this->disbursement_cancelled_at === null
+                && $this->transfer_destination === null && $actor !== null && $this->requested_by === $actor->id,
             'can_approve' => $canApprove,
             'can_decline' => $pending && $actor !== null && $this->allowsDecisionBy($actor, BudgetRequisition::DECLINED),
             'can_link_employee' => $pending && ! $canApprove && $actor !== null && $this->requested_by === $actor->id

@@ -2,15 +2,14 @@
 
 declare(strict_types=1);
 
-use App\Domain\Accounting\Models\PaymentSource;
 use App\Domain\Assistant\Services\AssistantService;
-use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Finance\Models\BudgetRequisition;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\Role;
 use App\Domain\Identity\Models\User;
+use App\Domain\Payroll\Models\PayrollFundRequest;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
 use Illuminate\Support\Facades\DB;
 
@@ -27,6 +26,32 @@ beforeEach(function (): void {
         'needed_on' => '2026-12-22',
     ];
 });
+
+it('delivers payroll requests to Discord and requires a linked OIC to decide', function (string $kind): void {
+    $channel = '111111111111111111';
+    $identity = ['channel_id' => $channel, 'message_id' => '222222222222222222'];
+    $discordUser = '333333333333333333';
+    $assistant = app(AssistantService::class);
+    $assistant->update(['enabled' => true, 'discord_budget_channel_id' => $channel]);
+    $this->manager->forceFill(['discord_budget_user_id' => $discordUser])->save();
+    $row = PayrollFundRequest::create(['requested_by' => $this->treasury->id, 'amount_cents' => 1500, 'kind' => $kind]);
+    $base = '/api/v1/assistant/budget-approvals';
+    $list = $base.'?channel_id='.$channel;
+    $card = "$base/$row->id";
+    $this->withToken($assistant->issueToken())->getJson($list)->assertOk()->assertJsonPath('data.0.kind', $kind);
+    $this->postJson("$card/delivered", $identity)->assertNoContent();
+    $this->getJson($list)->assertOk()->assertJsonCount(0, 'data');
+    $decision = [...$identity, 'discord_user_id' => $discordUser, 'status' => 'approved'];
+    $this->postJson("$card/decision", $decision)->assertForbidden();
+    Employee::create(['employee_no' => 'EMP-OIC', 'first_name' => 'Duty', 'last_name' => 'Officer',
+        'contact' => '09171234567', 'position' => 'OIC', 'status' => 'active', 'hired_on' => today(),
+        'user_id' => $this->manager->id]);
+    $this->postJson("$card/decision", $decision)->assertOk()->assertJsonPath('data.status', 'approved');
+    $this->postJson("$card/decision", $decision)->assertConflict();
+    $this->getJson($list)->assertOk()->assertJsonPath('data.0.message_id', $identity['message_id']);
+    $this->postJson("$card/resolved", $identity)->assertNoContent();
+    $this->getJson($list)->assertOk()->assertJsonCount(0, 'data');
+})->with(['cash_advance', 'loan']);
 
 it('lets treasury request a budget and see the manager’s recorded decision', function (): void {
     $this->actingAs($this->treasury)->getJson('/api/v1/navigation')
@@ -97,9 +122,8 @@ it('moves Savings to the requested destination once an approver decides the tran
     $this->assertDatabaseHas('company_cash_flow_movements', ['reference' => $id, 'recorded_by' => $this->manager->id]);
     $this->assertDatabaseHas('shareholder_resolutions', ['kind' => 'cash_account', 'title' => 'Cash Flow funds transferred']);
 
-    $this->actingAs($this->treasury)->getJson($this->url)->assertOk()->assertJsonPath('data.0.can_disburse', false);
-    $this->postJson($url.'/disburse', ['funding_source' => 'savings', 'payment_reference' => 'duplicate'])->assertForbidden();
-    $this->postJson($url.'/cancel-disbursement')->assertForbidden();
+    $this->actingAs($this->treasury)->getJson($this->url)->assertOk()->assertJsonPath('data.0.can_receive', false);
+    $this->postJson($url.'/receive')->assertForbidden();
 })->with(['checking', 'cash_on_hand']);
 
 it('keeps an unfunded transfer pending and allows a rejected transfer to be revised', function (): void {
@@ -166,110 +190,37 @@ it('preserves a rejection and allows the requester to submit one revised request
         ->assertJsonPath('data.0.can_reapply', false);
 });
 
-it('moves approved budgets to cash on hand and deducts them when paid', function (): void {
-    $payment = ['payment_reference' => 'CHQ-204', 'funding_source' => 'linked_bank'];
-    $cashReport = '/api/v1/shareholders/cash-report';
-    $bank = PaymentSource::create(['name' => 'Operating bank', 'kind' => 'bank', 'status' => 'active']);
-    $this->manager->forceFill(['portal_access' => ['shareholders' => true]])->save();
-    DB::table('company_cash_flow_accounts')->insert([
-        'company_id' => $this->company->getKey(),
-        'payment_source_id' => $bank->getKey(),
-        'remaining_balance_cents' => 500000,
-        'cash_on_hand_cents' => 10000,
-        'checking_balance_cents' => 125000,
-        'savings_balance_cents' => 1000000,
-        'balance_recorded_at' => now(),
+it('records budget receipt and then its reference without spending the approved cash', function (): void {
+    $id = $this->actingAs($this->treasury)->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
+    $url = "{$this->url}/{$id}";
+    $this->postJson($url.'/receive')->assertConflict();
+    $this->actingAs($this->manager)->postJson($url.'/decision', ['status' => 'approved'])->assertOk();
+    $this->postJson($url.'/receive')->assertForbidden();
+    $ref = ['payment_reference' => 'RCPT-221'];
+    $this->actingAs($this->treasury)->postJson($url.'/receipt-reference', $ref)->assertConflict();
+    $this->postJson($url.'/receive')->assertNoContent();
+    $this->getJson($this->url)->assertOk()->assertJsonPath('data.0.can_add_receipt_reference', true);
+    $this->postJson($url.'/receive')->assertConflict();
+    $this->postJson($url.'/receipt-reference', [])->assertUnprocessable();
+    $this->postJson($url.'/receipt-reference', $ref)->assertNoContent();
+    $this->postJson($url.'/receipt-reference', $ref)->assertConflict();
+    $this->getJson($this->url)->assertOk()->assertJsonPath('data.0.can_receive', false)
+        ->assertJsonPath('data.0.payment_reference', 'RCPT-221');
+    $this->assertDatabaseHas('company_cash_flow_accounts', [
+        'company_id' => $this->company->id, 'cash_on_hand_cents' => $this->requestData['amount_cents'],
     ]);
-
-    $this->actingAs($this->treasury);
-    $urls = [];
-    foreach (['paid', 'cancelled', 'contributions', 'income'] as $key) {
-        $id = $this->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
-        $urls[$key] = "{$this->url}/{$id}";
-    }
-    $this->postJson($urls['paid'].'/disburse', $payment)->assertConflict();
-
-    $this->actingAs($this->manager);
-    foreach ($urls as $url) {
-        $this->postJson($url.'/decision', ['status' => 'approved'])->assertOk()->assertJsonPath('data.funding_source', 'cash_on_hand');
-    }
-    $this->postJson($urls['paid'].'/decision', ['status' => 'approved'])->assertConflict();
-    $this->getJson($cashReport)->assertOk()
-        ->assertJsonPath('data.cash_flow_account.savings_balance_cents', 399900)
-        ->assertJsonPath('data.cash_flow_account.cash_on_hand_cents', 610100)
-        ->assertJsonPath('data.cash_flow_account.company_fund_cents', 1135000);
-    $this->postJson($urls['paid'].'/disburse', $payment)->assertForbidden();
-
-    $this->actingAs($this->treasury)->getJson($this->url)->assertOk()->assertJsonPath('data.0.can_disburse', true);
-    $this->postJson($urls['paid'].'/disburse', ['funding_source' => 'linked_bank'])
-        ->assertUnprocessable()->assertJsonValidationErrors('payment_reference');
-    $this->postJson($urls['cancelled'].'/cancel-disbursement')->assertOk()
-        ->assertJsonPath('data.can_disburse', false)->assertJsonPath('data.disbursed_at', null);
-    $this->postJson($urls['cancelled'].'/disburse', $payment)->assertConflict();
-    $this->postJson($urls['cancelled'].'/cancel-disbursement')->assertConflict();
-
-    $this->actingAs($this->manager)->getJson($cashReport)->assertOk()
-        ->assertJsonCount(0, 'data.budget_disbursements')
-        ->assertJsonPath('data.cash_flow_account.savings_balance_cents', 549925)
-        ->assertJsonPath('data.cash_flow_account.cash_on_hand_cents', 460075)
-        ->assertJsonPath('data.cash_flow_account.company_fund_cents', 1135000);
-
-    $this->actingAs($this->treasury)->postJson($urls['paid'].'/disburse', $payment)->assertOk()
-        ->assertJsonPath('data.payment_reference', 'CHQ-204')->assertJsonPath('data.can_disburse', false)
-        ->assertJsonPath('data.funding_source', 'cash_on_hand');
-    $this->postJson($urls['paid'].'/disburse', $payment)->assertConflict();
-    $this->postJson($urls['paid'].'/cancel-disbursement')->assertConflict();
-    foreach (['contributions' => 'shareholder_funds', 'income' => 'net_income'] as $key => $source) {
-        $this->postJson($urls[$key].'/disburse', ['payment_reference' => $key, 'funding_source' => $source])->assertOk();
-    }
-    $outflows = $this->actingAs($this->manager)->getJson($cashReport)->assertOk()
-        ->assertJsonCount(1, 'data.budget_disbursements')
-        ->assertJsonPath('data.cash_flow_account.cash_on_hand_cents', 10000)
-        ->assertJsonPath('data.cash_flow_account.checking_balance_cents', 125000)
-        ->assertJsonPath('data.cash_flow_account.savings_balance_cents', 549925)
-        ->assertJsonPath('data.cash_flow_account.company_fund_cents', 684925)
-        ->json('data.budget_disbursements');
-    expect(array_column($outflows, 'amount_cents', 'source'))
-        ->toMatchArray(['cash_on_hand' => 450075]);
-
-    $this->getJson('/api/v1/shareholders/cash-flow/history?type=budget')->assertOk()
-        ->assertJsonCount(8, 'data.entries')
-        ->assertJsonPath('data.entries.0.kind', 'budget_paid')
-        ->assertJsonPath('data.entries.0.approver_name', $this->manager->name)
-        ->assertJsonPath('data.entries.0.settled_amount_cents', 150025)
-        ->assertJsonPath('data.entries.0.savings_change_cents', 0)
-        ->assertJsonPath('data.entries.0.cash_on_hand_change_cents', -150025)
-        ->assertJsonPath('data.entries.0.company_fund_after_cents', 684925)
-        ->assertJsonPath('data.entries.3.kind', 'budget_approval_reversal')
-        ->assertJsonPath('data.entries.3.approver_name', $this->manager->name)
-        ->assertJsonPath('data.entries.3.cash_on_hand_change_cents', -150025)
-        ->assertJsonPath('data.entries.3.savings_change_cents', 150025)
-        ->assertJsonPath('data.entries.4.kind', 'budget_approval')
-        ->assertJsonPath('data.entries.4.approver_name', $this->manager->name)
-        ->assertJsonPath('data.entries.4.cash_on_hand_change_cents', 150025)
-        ->assertJsonPath('data.entries.4.savings_change_cents', -150025);
+    $this->assertDatabaseMissing('company_cash_flow_movements', ['kind' => 'budget_paid', 'reference' => $id]);
 });
 
-it('preserves payouts and cancellations for budgets previously charged directly to savings', function (): void {
-    $funds = app(CashFlowFunds::class);
-    $company = $this->company->id;
-    DB::table('company_cash_flow_accounts')->insert([
-        'company_id' => $company, 'cash_on_hand_cents' => 5000, 'savings_balance_cents' => 500000,
-    ]);
+it('preserves the history of previously paid and cancelled budgets', function (): void {
     $this->actingAs($this->treasury);
-    $ids = [];
-    foreach (['paid', 'cancelled'] as $outcome) {
-        $ids[$outcome] = $id = $this->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
-        BudgetRequisition::query()->whereKey($id)->update(['status' => 'approved', 'funding_source' => 'savings']);
-        $funds->post($company, 'budget_approval', $id, ['savings_balance_cents' => -150025], $this->manager->id);
+    foreach (['disbursed_at', 'disbursement_cancelled_at'] as $field) {
+        $id = $this->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
+        BudgetRequisition::whereKey($id)->update(['status' => 'approved', $field => now()]);
+        $this->postJson("{$this->url}/{$id}/receive")->assertConflict();
+        $this->getJson($this->url)->assertOk()->assertJsonPath('data.0.can_receive', false)
+            ->assertJsonPath('data.0.received_at', null);
     }
-
-    $this->postJson("{$this->url}/{$ids['paid']}/disburse", ['funding_source' => 'savings', 'payment_reference' => 'PREVIOUS'])
-        ->assertOk()->assertJsonPath('data.funding_source', 'savings');
-    $this->postJson("{$this->url}/{$ids['cancelled']}/cancel-disbursement")->assertOk();
-    $this->assertDatabaseHas('company_cash_flow_accounts', [
-        'company_id' => $company, 'cash_on_hand_cents' => 5000, 'savings_balance_cents' => 349975,
-    ]);
 });
 
 it('validates the amount and date and grants no approval through the administrator wildcard', function (): void {
@@ -384,6 +335,34 @@ it('lets an administrator self-approve after linking their active OIC employee r
         ->assertJsonPath('data.status', 'approved')->assertJsonPath('data.reviewer_name', $administrator->name);
 })->with(['configured OIC position' => ['duty-officer'], 'legacy OIC title' => [null]]);
 
+it('grants a linked additional OIC position approval for budgets and transfers', function (?string $destination): void {
+    $position = Position::query()->create(['key' => 'duty-officer', 'name' => 'OIC']);
+    Employee::query()->create([
+        'employee_no' => 'EMP-SECONDARY', 'first_name' => 'Office', 'last_name' => 'Lead',
+        'contact' => '09171234567',
+        'position' => 'Treasury', 'additional_position_ids' => [$position->id],
+        'status' => 'active', 'hired_on' => today(), 'user_id' => $this->treasury->id,
+    ]);
+    $channel = '111111111111111111';
+    $assistant = app(AssistantService::class);
+    $assistant->update(['enabled' => true, 'discord_budget_channel_id' => $channel]);
+    $token = $assistant->issueToken();
+    DB::table('company_cash_flow_accounts')->insert(['company_id' => $this->company->id, 'savings_balance_cents' => 200_000]);
+    $this->actingAs($this->treasury->fresh())->getJson('/api/v1/navigation')->assertOk()->assertJsonFragment(['route' => '/budget-approvals']);
+    $id = $this->postJson($this->url, [...$this->requestData, 'transfer_destination' => $destination])->assertCreated()->json('data.id');
+    $this->postJson("{$this->url}/{$id}/decision", ['status' => 'approved'])->assertOk();
+    $this->app['auth']->forgetGuards();
+    $botUrl = '/api/v1/assistant/budget-approvals';
+    $identity = ['channel_id' => $channel, 'message_id' => '222222222222222222'];
+    $this->withToken($token)->getJson($botUrl.'?channel_id='.$channel)->assertOk()
+        ->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.status', 'approved')->assertJsonPath('data.0.message_id', null);
+    $this->postJson("$botUrl/$id/delivered", $identity)->assertNoContent();
+    $this->postJson("$botUrl/$id/resolved", $identity)->assertNoContent();
+    $this->getJson($botUrl.'?channel_id='.$channel)->assertOk()->assertJsonCount(0, 'data');
+    $position->update(['status' => 'inactive']);
+    expect($this->treasury->fresh()->hasPermission(Permission::BUDGET_APPROVE))->toBeFalse();
+})->with([null, 'checking']);
+
 it('adds approval access for existing executive roles when the migration runs', function (): void {
     Role::query()->create(['key' => 'chief-executive-officer', 'name' => 'Chief Executive Officer']);
     $executive = User::factory()->create(['role' => 'chief-executive-officer']);
@@ -445,7 +424,7 @@ it('posts a request card to the selected channel and records a linked Discord ap
 
     $this->actingAs($this->treasury)->getJson($this->url)->assertOk()
         ->assertJsonPath('data.0.status', $decision)->assertJsonPath('data.0.discord_posted', true)
-        ->assertJsonPath('data.0.can_disburse', $decision === 'approved' && $destination === null)
+        ->assertJsonPath('data.0.can_receive', $decision === 'approved' && $destination === null)
         ->assertJsonPath('data.0.can_reapply', $decision === 'declined');
     $this->assertDatabaseHas('budget_requisitions', ['id' => $id, 'status' => $decision, 'decided_by' => $this->manager->id]);
     if ($destination === 'checking') {

@@ -361,21 +361,27 @@ class TripService
 
     private function fillTruckSize(Trip $trip, TripData $data, ?string $previousVehicleId = null): void
     {
-        if ($this->frozen($trip) || ! $data->wasGiven('vehicle_id')) {
+        if ($this->frozen($trip) || (! $data->wasGiven('vehicle_id') && ! $data->wasGiven('truck_category_id') && ! $data->wasGiven('truck_size_id'))) {
             return;
         }
 
         $vehicle = $trip->vehicle_id === null
             ? null
-            : Vehicle::query()->whereKey($trip->vehicle_id)->first(['truck_category_id', 'truck_size_id']);
+            : Vehicle::query()->whereKey($trip->vehicle_id)->first(['truck_category_id', 'truck_size_id', 'chiller_profile']);
+        $profile = $vehicle?->chiller_profile;
+        if (! $data->wasGiven('vehicle_id') && $profile === null) {
+            return;
+        }
 
         if (! $data->wasGiven('truck_category_id') && $vehicle?->truck_category_id !== null
             && ($trip->vehicle_id !== $previousVehicleId || $trip->truck_category_id === null)) {
             $trip->truck_category_id = $vehicle->truck_category_id;
         }
 
-        if (! $data->wasGiven('truck_size_id')) {
-            $trip->truck_size_id = $vehicle?->truck_size_id;
+        if (! $data->wasGiven('truck_size_id') || $profile !== null) {
+            $category = $trip->truck_category_id ?? $vehicle?->truck_category_id;
+            $usesChiller = $category !== null && $category === ($profile['truck_category_id'] ?? null);
+            $trip->truck_size_id = $usesChiller ? $profile['truck_size_id'] : $vehicle?->truck_size_id;
         }
 
         if ($trip->isDirty(['truck_category_id', 'truck_size_id'])) {

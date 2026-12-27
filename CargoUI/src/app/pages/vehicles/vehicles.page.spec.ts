@@ -70,6 +70,10 @@ it('offers a newly added owner when creating or editing a vehicle', async () => 
     expect(field?.options?.('')).toContainEqual({ value: owner.id, label: 'Ana Reyes · Reyes Hauling · 09171234567' });
   }
   const spec = dialog.spec()!;
+  const profile = { truck_size_id: 'chilled-22', truck_category_id: 'reefer' };
+  const chillerValues = spec.toForm!({ ...vehicle, chiller_profile: profile });
+  expect(spec.toPayload(chillerValues)).toMatchObject({ truck_size_id: 'old-size', chiller_profile: profile });
+  expect(spec.toPayload({ ...chillerValues, chiller_size: '' })).toMatchObject({ chiller_profile: null });
   for (const [key, active, archived] of [
     ['truck_category_id', 'flatbed', 'old-type'], ['truck_size_id', 'trailer', 'old-size'],
   ]) {

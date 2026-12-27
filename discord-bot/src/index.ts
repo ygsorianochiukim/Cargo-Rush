@@ -396,19 +396,30 @@ async function syncReports(current: BotSettings): Promise<void> {
     payrollError = "Payroll alerts could not be delivered. Check the private HR channel and bot permissions.";
     console.error(stamp() + " " + payrollError);
   }
-  let budgetError: string | null = null;
-  await deliverBudgetApprovals(discord, cargo, current).catch(() => {
-    budgetError = "Budget approvals could not sync. Check the private budget channel and bot permissions.";
-    console.error(stamp() + " " + budgetError);
-  });
   let shareholdersError: string | null = null;
   await deliverShareholderResolutions(discord, cargo, current).catch(() => {
     shareholdersError = "Shareholder resolutions could not be delivered. Check the private Shareholders channel and the bot's Send Messages and Mention Everyone permissions.";
     console.error(stamp() + " " + shareholdersError);
   });
   discordStatus = { ...discordStatus, finance_error: errors.join(" ").slice(0, 300) || null,
-    hr_error: payrollError, billing_error: billingError, budget_error: budgetError, shareholders_error: shareholdersError };
+    hr_error: payrollError, billing_error: billingError, shareholders_error: shareholdersError };
   for (const error of errors) console.error(stamp() + " " + error);
+}
+
+async function syncBudgetApprovals(): Promise<void> {
+  for (;;) {
+    try {
+      if (discord?.isReady()) {
+        await deliverBudgetApprovals(discord, cargo, await settings.get());
+        discordStatus.budget_error = null;
+      }
+    } catch {
+      const error = "Budget approvals could not sync. Check the private budget channel and bot permissions.";
+      if (discordStatus.budget_error !== error) console.error(stamp() + " " + error);
+      discordStatus.budget_error = error;
+    }
+    await sleep(5_000);
+  }
 }
 
 function shutdown(): void {
@@ -426,5 +437,6 @@ console.log(
 );
 
 await syncDiscord(initial);
+void syncBudgetApprovals();
 await syncReports(initial);
 void supervise();

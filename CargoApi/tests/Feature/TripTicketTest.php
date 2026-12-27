@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Domain\Customer\Models\Customer;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Jobs\SendOwnerDocument;
 use App\Domain\Finance\Mail\OwnerDocument;
 use App\Domain\Identity\Models\User;
 use App\Domain\Pricing\Models\DieselPrice;
+use App\Domain\Pricing\Models\TruckCategory;
 use App\Domain\Pricing\Models\TruckSize;
 use App\Domain\Printing\Printables\TripTicketPrintable;
 use App\Domain\Printing\Services\PrintableRegistry;
@@ -60,6 +62,33 @@ beforeEach(function (): void {
         'status' => StatusValue::Assigned->value,
         ...$overrides,
     ])->assertCreated()->json('data');
+});
+
+it('books the same vehicle at 22 CBM for chilled trips and 28 CBM for dry trips regardless of customer', function (): void {
+    $customer = fn (string $name) => Customer::create(['name' => $name, 'contact' => 'Dispatch']);
+    $contis = $customer('Contis');
+    $cdi = $customer('CDI');
+    $size = fn (int $cbm) => TruckSize::firstOrCreate(['cbm' => $cbm], ['key' => "size-$cbm", 'name' => "$cbm CBM"]);
+    $standard = $size(28);
+    $chiller = $size(22);
+    $dry = TruckCategory::firstOrCreate(['key' => 'dry-goods'], ['name' => 'Dry Goods']);
+    $reefer = TruckCategory::firstOrCreate(['key' => 'freezer'], ['name' => 'Freezer / Reefer']);
+    $profile = ['truck_category_id' => $reefer->id, 'truck_size_id' => $chiller->id];
+    $this->actingAs($this->admin)->patchJson('/api/v1/vehicles/'.$this->vehicle->id, [
+        'truck_size_id' => $standard->id, 'truck_category_id' => $dry->id, 'chiller_profile' => $profile,
+    ])->assertOk()->assertJsonPath('data.chiller_profile.truck_category_id', $reefer->id);
+
+    $trip = ($this->trip)(['customer_id' => $contis->id]);
+    expect($trip['truck_size_id'])->toBe($standard->id);
+    $url = '/api/v1/trips/'.$trip['id'];
+    $this->patchJson($url, ['truck_category_id' => $reefer->id])->assertOk()->assertJsonPath('data.truck_size_id', $chiller->id);
+    $ticket = app(TripTicketService::class)->build(Trip::findOrFail($trip['id']));
+    expect($ticket['vehicle']['size'])->toBe('22 CBM');
+    $this->patchJson($url, ['customer_id' => $cdi->id])->assertOk()->assertJsonPath('data.truck_size_id', $chiller->id);
+    $this->patchJson($url, ['truck_category_id' => $dry->id])
+        ->assertOk()->assertJsonPath('data.truck_size_id', $standard->id);
+    $this->patchJson('/api/v1/vehicles/'.$this->vehicle->id, ['chiller_profile' => null])
+        ->assertOk()->assertJsonPath('data.chiller_profile', null);
 });
 
 it('emails only the linked owner when a trip ticket is printed', function (): void {

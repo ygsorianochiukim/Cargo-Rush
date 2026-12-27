@@ -2,7 +2,7 @@
   @if (!isCashAdvance && requests() === null) {
     <app-error-state message="Could not load payroll requests." (retry)="retryRecords()" />
   } @else if (requests()?.length) {
-    <app-card heading="Payroll loans · All cutoffs" icon="calendar">
+    <app-card heading="Payroll Loans · All Cutoffs" icon="calendar">
       <p class="text-sm text-cr-ink-muted">Interest is 3% of principal per cutoff. Repayments start the cutoff after the payroll shown.</p>
       @for (row of requests(); track row.id) {
         <div class="mt-3 flex flex-wrap items-center gap-4 border-t border-cr-line pt-3 text-sm">
@@ -53,7 +53,8 @@
       }
     </app-card>
   }
-  <app-card [heading]="isCashAdvance ? 'Payroll cutoff' : 'Crew payroll cutoff'" icon="calendar">
+  @if (!isCashAdvance) {
+  <app-card heading="Crew Payroll Cutoff" icon="calendar">
     <div class="flex flex-wrap gap-3">
       <label class="grid gap-1 text-sm font-semibold">
         Month
@@ -76,24 +77,98 @@
       <app-error-state message="Could not load payroll cutoffs." (retry)="retryPeriods()" />
     } @else {
       <p class="mt-3 text-sm text-cr-ink-muted">
-        @if (isCashAdvance) {
-          Record a cash advance against a payroll cutoff.
-          @if (settings().items; as config) {
-            @if (config.apply_crew_cash_advances || config.mart_loan_term || config.crew_loan_term) {
-              New advances are deducted from office and crew payroll.
-            } @else {
-              Office payroll deducts advances automatically. Crew advances are recorded for reference.
-            }
-          }
-        } @else {
-          Select the first cutoff for a company driver or helper’s loan repayments.
-        }
+        Select the first cutoff for a company driver or helper’s loan repayments.
       </p>
     }
   </app-card>
 
-  @if (canManage()) {
-    <app-card [heading]="isCashAdvance ? 'Record cash advance deduction' : 'Schedule loan repayments'" icon="wallet">
+  } @else {
+    <div role="group" aria-label="Cash advance actions"
+      class="grid gap-1 rounded-panel border border-cr-line bg-cr-surface p-1 sm:inline-flex sm:justify-self-start">
+      @if (canManage()) {
+        <button type="button" [class]="panelButton"
+          [attr.aria-expanded]="advancePanel() === 'form'" (click)="togglePanel('form')">Request Cash Advance</button>
+      }
+      <button type="button" [class]="panelButton"
+        [attr.aria-expanded]="advancePanel() === 'requests'" (click)="togglePanel('requests')">Cash Advance Requests</button>
+      @if (canManage()) {
+        <button type="button" [class]="panelButton"
+          [attr.aria-expanded]="advancePanel() === 'disburse'" [disabled]="!approvedRequests().length && advancePanel() !== 'disburse'"
+          (click)="togglePanel('disburse')">Cash Advance Disburse <span class="cr-num rounded-full bg-cr-tint px-2 text-xs leading-5 text-cr-blue">{{ approvedRequests().length }}</span></button>
+      }
+    </div>
+    @if (periods().failed) {
+      <app-error-state message="Could not load payroll cutoffs." (retry)="retryPeriods()" />
+    }
+    @if (advancePanel() !== 'form' && success()) { <p role="status" class="text-sm text-cr-success">{{ success() }}</p> }
+    @if (advancePanel() !== 'form' && !selectedRequest() && error()) { <p role="alert" class="text-sm text-cr-red">{{ error() }}</p> }
+  }
+
+  @if (!isCashAdvance || advancePanel() === 'requests' || advancePanel() === 'disburse') {
+  @if (fundRequests() === null) {
+    <app-error-state message="Could not load fund requests." (retry)="retryRecords()" />
+  } @else if (fundRequests()?.length || (isCashAdvance && fundRequests())) {
+    <app-card [heading]="advancePanel() === 'disburse' ? 'Cash Advances Ready to Disburse' : label + ' Requests'"
+      [padded]="advancePanel() !== 'disburse'" icon="wallet">
+      @if (advancePanel() === 'disburse') {
+        <div class="overflow-x-auto rounded-b-card">
+          <table aria-label="Cash advances ready to disburse" class="w-full min-w-[32rem] text-left text-sm">
+            <thead class="border-b border-cr-line bg-cr-tint/40 text-xs text-cr-ink-muted">
+              <tr>
+                <th scope="col" class="px-5 py-3 font-semibold">Employee</th>
+                <th scope="col" class="px-4 py-3 font-semibold">Approval Status</th>
+                <th scope="col" class="px-4 py-3 text-right font-semibold">Amount</th>
+                <th scope="col" class="w-32 px-5 py-3 text-right font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-cr-line">
+              @for (row of approvedRequests(); track row.id) {
+                @let recipient = row.employee ? row.employee.first_name + ' ' + row.employee.last_name : row.requester.name;
+                <tr class="hover:bg-cr-tint/20">
+                  <th scope="row" class="break-words px-5 py-3 font-semibold">{{ recipient }}</th>
+                  <td class="px-4 py-3">
+                    <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-cr-success-bg px-2.5 py-1 text-xs font-semibold text-cr-success">
+                      <span aria-hidden="true" class="size-1.5 rounded-full bg-cr-success"></span>Approved by OIC
+                    </span>
+                  </td>
+                  <td class="cr-num whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">{{ fmt.pesos(row.amount_cents) }}</td>
+                  <td class="px-5 py-3 text-right">
+                    @if (canManage()) {
+                      <button type="button" class="rounded-control bg-cr-blue px-3 py-2 font-semibold text-white hover:bg-cr-blue-hover disabled:opacity-50"
+                        [attr.aria-label]="'Disburse to ' + recipient" [disabled]="saving() || !period()"
+                        (click)="error.set(''); selectedRequest.set(row)">Disburse</button>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="px-5 py-4 text-cr-ink-muted">No approved cash advances to disburse.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+      @for (row of visibleRequests(); track row.id) {
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-cr-line py-3 text-sm last:border-0">
+          <div class="min-w-0 flex-1">
+            <p class="break-words font-semibold">{{ row.employee ? row.employee.first_name + ' ' + row.employee.last_name : row.requester.name }}</p>
+            <p class="text-xs text-cr-ink-muted">{{ row.status === 'approved' ? 'Approved by OIC' : 'Awaiting OIC approval' }}</p>
+            @if (row.note && (row.status !== 'approved' || !canManage())) {
+              <p class="mt-1 break-words text-cr-ink-muted">{{ row.note }}</p>
+            }
+          </div>
+          <strong class="cr-num whitespace-nowrap">{{ fmt.pesos(row.amount_cents) }}</strong>
+          @if (row.status === 'approved' && canManage() && !isCashAdvance) { <button type="button" class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue hover:bg-cr-tint"
+            [disabled]="saving() || !period()" (click)="error.set(''); selectedRequest.set(row)">Disburse</button> }
+        </div>
+      } @empty {
+        <p class="text-sm text-cr-ink-muted">No cash advance requests awaiting OIC approval.</p>
+      }
+      }
+    </app-card>
+  }
+  }
+  @if (canManage() && (!isCashAdvance || advancePanel() === 'form')) {
+    <app-card [heading]="'Request ' + label" icon="wallet">
       @if (roster().failed) {
         <app-error-state [message]="isCashAdvance ? 'Could not load employees.' : 'Could not load company crew.'" (retry)="retryRoster()" />
       } @else if (settings().failed) {
@@ -102,27 +177,14 @@
         <app-skeleton-rows [count]="2" />
       } @else {
         <form #deductionForm="ngForm" (ngSubmit)="save(deductionForm)" class="grid gap-3">
-          <fieldset [disabled]="saving() || !period()" class="grid gap-3"
+          <fieldset [disabled]="saving() || !period()" class="grid min-w-0 items-start gap-3"
             [class]="isCashAdvance ? 'md:grid-cols-[2fr_1fr_2fr]' : 'md:grid-cols-2 xl:grid-cols-4'">
-            <label class="grid gap-1 text-sm font-semibold">
-              {{ isCashAdvance ? 'Employee' : 'Crew member' }}
-              <select [class]="control" [class.cash-advance-picker]="isCashAdvance" name="employee" required [(ngModel)]="employeeId">
-                <option value="">{{ roster().items?.length ? (isCashAdvance ? 'Select an employee' : 'Select a driver or helper') : 'No employees available' }}</option>
-                @for (row of roster().items; track row.employee_id) {
-                  <option [value]="row.employee_id">
-                    @if (isCashAdvance) {
-                      <span class="employee-option-name">{{ row.name }}{{ row.employee_no ? ' · ' + row.employee_no : '' }}</span>
-                      @if (row.role_label) {
-                        <span class="employee-option-separator" aria-hidden="true"> · </span>
-                        <span class="employee-option-position">{{ row.role_label }}</span>
-                      }
-                    } @else {
-                      {{ row.name }}{{ row.employee_no || row.role_label ? ' · ' + (row.employee_no || row.role_label) : '' }}
-                    }
-                  </option>
-                }
-              </select>
-            </label>
+            <div class="grid content-start gap-1 text-sm font-semibold">
+              <span>{{ isCashAdvance ? 'Employee' : 'Crew member' }}</span>
+              <app-search-picker [placeholder]="isCashAdvance ? 'Search employees' : 'Search drivers or helpers'"
+                resultsLabel="Matching employees" [items]="employeeOptions()" [selectedLabel]="selectedEmployee()"
+                [browseOnFocus]="true" [disabled]="saving() || !period()" (edited)="employeeId.set('')" (picked)="employeeId.set($event)" />
+            </div>
             <label class="grid gap-1 text-sm font-semibold">
               {{ isCashAdvance ? 'Amount (₱)' : 'Loan principal (₱)' }}
               <input [class]="control" type="text" moneyInput name="amount" min="0.01" [max]="(maxAmountCents() ?? 0) / 100"
@@ -164,20 +226,20 @@
           @if (success()) {
             <p role="status" class="text-sm text-cr-success">{{ success() }}</p>
           }
-          <button type="submit" [disabled]="deductionForm.invalid || saving() || !period() || (!isCashAdvance && !installment())"
+          <button type="submit" [disabled]="!employeeId() || deductionForm.invalid || saving() || !period() || (!isCashAdvance && !installment())"
             class="h-10 w-fit rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-60">
-            {{ saving() ? 'Saving…' : (isCashAdvance ? 'Record deduction' : 'Schedule loan') }}
+            {{ saving() ? 'Saving…' : 'Submit for OIC approval' }}
           </button>
         </form>
       }
     </app-card>
   }
 
-  <app-card [heading]="label + ' records'" [hint]="period() && records().items && !records().failed ? fmt.pesos(total()) + ' total' : undefined">
+  <app-card [heading]="label + ' Records'" [hint]="period() && records().items && !records().failed ? fmt.pesos(total()) + ' total' : undefined">
     @if (records().failed) {
       <app-error-state message="Could not load deductions for this cutoff." (retry)="retryRecords()" />
     } @else if (!period()) {
-      <p class="text-sm text-cr-ink-muted">Choose a payroll cutoff to view records.</p>
+      <p class="text-sm text-cr-ink-muted">{{ isCashAdvance ? 'No payroll cutoff available.' : 'Choose a payroll cutoff to view records.' }}</p>
     } @else if (records().items; as rows) {
       @if (rows.length) {
         <div class="overflow-x-auto">
@@ -232,3 +294,8 @@
     }
   </app-card>
 </div>
+
+@if (selectedRequest(); as row) {
+  <app-payroll-request-dialog [request]="row" [period]="period()" [busy]="saving()" [error]="error()"
+    (dismissed)="selectedRequest.set(null)" (confirmed)="disburse(row.id, $event)" />
+}

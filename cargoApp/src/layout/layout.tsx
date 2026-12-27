@@ -7,12 +7,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, isIconName } from '@/components/ui/icon';
 import { NavigationLink } from '@/components/navigation-link';
-import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
+import { Brand, Hit, Radius, Shadow, Spacing } from '@/constants/theme';
 import { bottomLinks, MobileTabs, tabTone } from '@/layout/mobile-tabs';
 import { NavItem } from '@/models/identity/identity.model';
 import { trackingService } from '@/services/gps/tracking.service';
 import { identityService } from '@/services/identity/identity.service';
-import { hasFleetTrips, usesEmployeePayroll } from '@/services/identity/mobile-access';
+import { hasFleetTrips, isCompanyAccount, usesEmployeePayroll } from '@/services/identity/mobile-access';
 import { useSession } from '@/services/identity/session';
 
 type TabDef = {
@@ -124,6 +124,9 @@ export function AppLayout() {
   const [remoteItems, setRemoteItems] = useState<NavItem[]>([]);
   // The signed-in account determines routes. Navigation metadata can update labels, icons and badges.
   const available = [...local];
+  if (isCompanyAccount(me)) {
+    available.push({ name: 'cash-advances', key: 'cash-advances', href: '/cash-advances', label: 'Cash advance', icon: 'wallet' });
+  }
   if (me?.portal_access?.coop === true) available.push(EMART_TAB);
   if (me?.portal_access?.shareholders === true) {
     available.push({ name: 'shareholders', key: 'shareholders', href: '/shareholders', label: 'Shareholders', icon: 'billing' });
@@ -171,12 +174,10 @@ export function AppLayout() {
             const selected = path === (tab.name === 'index' ? '/' : '/' + tab.name);
             const color = selected ? Brand.blue : Brand.inkMuted;
             return (
-              <NavigationLink key={tab.name} name={tab.name} accessibilityRole="tab"
-                aria-selected={selected} accessibilityState={{ selected }} style={styles.shortcut}>
-                <View style={[styles.marker, selected && styles.selected]}>
-                  <Icon name={tab.icon} color={selected ? Brand.surface : color} size={20} />
-                </View>
-                <Text numberOfLines={1} style={[styles.caption, { color }]}>{tab.label}</Text>
+              <NavigationLink key={tab.name} name={tab.name} accessibilityRole="tab" accessibilityLabel={tab.label}
+                aria-selected={selected} accessibilityState={{ selected }} style={[styles.shortcut, selected && styles.selected]}>
+                <Icon name={tab.icon} color={color} size={22} />
+                <Text numberOfLines={1} style={[styles.caption, selected && styles.selectedCaption]}>{tab.label}</Text>
               </NavigationLink>
             );
           })}
@@ -191,12 +192,33 @@ export function AppLayout() {
 
 const styles = StyleSheet.create({
   hidden: { display: 'none' },
-  root: { flex: 1 },
+  root: { flex: 1, backgroundColor: Brand.tint },
   slot: { flex: 1, minHeight: 0 },
-  bottom: { flexDirection: 'row', backgroundColor: Brand.surface, borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Brand.line, paddingHorizontal: Spacing.two, paddingVertical: Spacing.one },
-  shortcut: { flex: 1, minWidth: 0, minHeight: Hit.row, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: Radius.control },
-  marker: { width: 46, height: 28, borderRadius: Radius.full, alignItems: 'center', justifyContent: 'center' },
-  selected: { backgroundColor: Brand.blue },
-  caption: { fontSize: 12, fontWeight: '600' },
+  bottom: {
+    ...Shadow.card,
+    alignSelf: 'center',
+    width: '96%',
+    maxWidth: 560,
+    flexDirection: 'row',
+    gap: Spacing.one,
+    marginVertical: Spacing.two,
+    padding: Spacing.one,
+    borderRadius: Radius.panel,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Brand.line,
+    backgroundColor: Brand.surface,
+  },
+  shortcut: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: Hit.row,
+    paddingVertical: Spacing.two,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one,
+    borderRadius: Radius.card,
+  },
+  selected: { backgroundColor: Brand.tint },
+  caption: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: Brand.inkMuted },
+  selectedCaption: { fontWeight: '700', color: Brand.blue },
 });

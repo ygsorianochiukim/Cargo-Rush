@@ -4,17 +4,16 @@ declare(strict_types=1);
 
 namespace App\Domain\Finance\Models;
 
+use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Identity\Models\User;
-use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Tenancy\Models\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class BudgetRequisition extends Model
 {
@@ -26,17 +25,9 @@ class BudgetRequisition extends Model
 
     public const DECLINED = 'declined';
 
-    public const BANK = 'linked_bank';
-
     public const SAVINGS = 'savings';
 
     public const CASH_ON_HAND = 'cash_on_hand';
-
-    public const APPROVAL_FUNDING_SOURCES = [self::SAVINGS, self::CASH_ON_HAND];
-
-    public const FUNDING_SOURCES = [self::BANK, ...self::APPROVAL_FUNDING_SOURCES, 'shareholder_funds', 'net_income'];
-
-    private const OIC_ROLES = ['oic', 'officer-in-charge', 'officer-in-charge-oic'];
 
     protected $fillable = ['requested_by', 'title', 'purpose', 'amount_cents', 'needed_on', 'transfer_destination'];
 
@@ -48,6 +39,7 @@ class BudgetRequisition extends Model
             'needed_on' => 'date',
             'decided_at' => 'datetime',
             'disbursed_on' => 'date',
+            'received_at' => 'datetime',
             'disbursed_at' => 'datetime',
             'disbursement_cancelled_at' => 'datetime',
         ];
@@ -73,16 +65,11 @@ class BudgetRequisition extends Model
         return $user->hasPermission('expenses.manage') || $user->hasPermission('finance.manage');
     }
 
-    public function canHandleDisbursement(User $user): bool
-    {
-        return $this->transfer_destination === null && $this->requested_by === $user->id && self::canManageFunds($user);
-    }
-
     public function allowsDecisionBy(User $user, string $decision): bool
     {
         return $user->hasPermission(Permission::BUDGET_APPROVE)
             && ($this->requested_by !== $user->id
-                || ($decision === self::APPROVED && $this->isOfficerInCharge($user)));
+                || ($decision === self::APPROVED && $user->isOfficerInCharge()));
     }
 
     public function recordDecision(User $reviewer, string $status, ?string $note = null): self
@@ -101,6 +88,14 @@ class BudgetRequisition extends Model
             ]);
             abort_unless($updated === 1, 409, 'This budget request has already been decided.');
 
+            // Keep the decision queued even if it precedes the first Discord delivery.
+            if ($this->discord_message_id === null) {
+                $channel = AssistantSetting::query()->where('enabled', true)->value('discord_budget_channel_id');
+                if ($channel !== null) {
+                    self::query()->whereKey($this->id)->whereNull('discord_message_id')->update(['discord_channel_id' => $channel]);
+                }
+            }
+
             if ($status === self::APPROVED) {
                 $funds = app(CashFlowFunds::class);
                 if ($destination !== null) {
@@ -115,27 +110,5 @@ class BudgetRequisition extends Model
 
             return $this->refresh()->load(['requester:id,name', 'reviewer:id,name']);
         }, 3);
-    }
-
-    private function isOfficerInCharge(User $user): bool
-    {
-        if (in_array($user->role, self::OIC_ROLES, true)) {
-            return true;
-        }
-
-        $employee = $user->employee;
-        if ($employee === null || $employee->company_id !== $user->company_id || ! $employee->isActive()) {
-            return false;
-        }
-
-        if ($employee->position_id === null) {
-            return in_array(Str::slug($employee->position), self::OIC_ROLES, true);
-        }
-
-        $position = $employee->jobPosition;
-
-        return $position?->status === StatusValue::Active && $position->company_id === $user->company_id
-            && (in_array($position->key, self::OIC_ROLES, true)
-                || in_array(Str::slug($position->name), self::OIC_ROLES, true));
     }
 }

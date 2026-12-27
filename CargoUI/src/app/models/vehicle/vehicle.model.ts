@@ -1,7 +1,13 @@
 import { StatusValue } from '../shared/status.model';
 import { Timestamped } from '../shared/envelope.model';
 
+interface ChillerProfile {
+  truck_size_id: string;
+  truck_category_id: string;
+}
+
 export interface Vehicle extends Timestamped {
+  chiller_profile?: ChillerProfile | null;
   id: string;
   plate: string;
   model: string;
@@ -22,6 +28,7 @@ export interface Vehicle extends Timestamped {
   truck_category_name?: string | null;
   truck_size_id: string | null;
   truck_size_cbm?: number | null;
+  chiller_size_cbm?: number | null;
 
   owner_name: string | null;
   owner_contact: string | null;
@@ -37,6 +44,7 @@ export interface Vehicle extends Timestamped {
 export type VehicleArrangement = 'owned' | 'rented' | 'rented_share' | 'subcontracted';
 
 export interface VehiclePayload {
+  chiller_profile?: ChillerProfile | null;
   plate: string;
   model: string;
   registration_no: string;
