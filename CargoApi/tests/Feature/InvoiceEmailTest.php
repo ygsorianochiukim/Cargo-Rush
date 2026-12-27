@@ -36,6 +36,35 @@ beforeEach(function (): void {
     ]);
 });
 
+it('reopens only the confirmed customer cutoff and protects paid invoices', function (): void {
+    Bus::fake([SendInvoiceEmail::class]);
+    $first = ($this->invoice)('a@example.com', date: '2026-12-18T10:00:00+08:00');
+    $second = ($this->invoice)('a@example.com', $first->customer, '2026-12-20T10:00:00+08:00');
+    $later = ($this->invoice)('a@example.com', $first->customer, '2026-12-26T10:00:00+08:00');
+    $other = ($this->invoice)('b@example.com', date: '2026-12-18T10:00:00+08:00');
+    $ids = [$first->id, $second->id];
+    ($this->bill)($first, ['invoice_ids' => [...$ids, $later->id, $other->id]])->assertNoContent();
+    $url = '/api/v1/billing/revert-cutoff';
+    $payload = ['customer_id' => $first->customer_id, 'cutoff' => '2026-12-16', 'invoice_ids' => $ids];
+    $this->postJson($url, [...$payload, 'invoice_ids' => [$first->id]])->assertConflict();
+    $this->postJson($url, $payload)->assertNoContent();
+    expect($first->refresh()->tripBillingStatus())->toBe('pending')
+        ->and($first->billing_number)->toBeNull()
+        ->and($second->refresh()->tripBillingStatus())->toBe('pending')
+        ->and($later->refresh()->tripBillingStatus())->toBe('billed')
+        ->and($other->refresh()->tripBillingStatus())->toBe('billed');
+    $this->patchJson("/api/v1/trips/{$first->trip_id}", [
+        'destination' => 'Updated warehouse', 'price_cents' => 135_000,
+    ])->assertOk()->assertJsonPath('data.destination', 'Updated warehouse')->assertJsonPath('data.status', 'delivered');
+    expect($first->refresh()->tripBillingStatus())->toBe('pending')
+        ->and($first->taxBaseCents())->toBe(135_000);
+    ($this->bill)($first, ['invoice_ids' => $ids])->assertNoContent();
+    $this->postJson('/api/v1/billing/trip-status', ['invoice_ids' => [$second->id], 'action' => 'paid', 'method' => 'cash'])->assertNoContent();
+    $this->postJson($url, $payload)->assertUnprocessable();
+    expect($first->refresh()->tripBillingStatus())->toBe('billed')
+        ->and($second->refresh()->tripBillingStatus())->toBe('paid');
+});
+
 it('sends one combined PDF per customer and cutoff in a billing selection', function (): void {
     Bus::fake([SendInvoiceEmail::class]);
     Http::fake([config('services.invoice_email.webhook_url') => Http::response(['status' => 'sent'])]);
@@ -48,6 +77,10 @@ it('sends one combined PDF per customer and cutoff in a billing selection', func
     $otherCutoff = ($this->invoice)($address, $first->customer, '2026-12-06T10:00:00+08:00');
     $otherCustomer = ($this->invoice)($address, date: '2026-12-01T10:00:00+08:00');
     $payload = ['invoice_ids' => [$first->id, $second->id, $otherCutoff->id, $otherCustomer->id]];
+    $payload['billing_numbers'] = [$first->id => '037', $second->id => '037', $otherCutoff->id => '038', $otherCustomer->id => '039'];
+    ($this->bill)($first, [...$payload, 'billing_numbers' => [...$payload['billing_numbers'], $otherCustomer->id => '0037']])
+        ->assertUnprocessable();
+    expect($first->refresh()->billed_at)->toBeNull();
     ($this->bill)($first, [...$payload, 'download_sheet' => true])
         ->assertOk()->assertDownload('billing-invoices-037-to-039.pdf');
     ($this->bill)($first, $payload)->assertNoContent();
@@ -156,7 +189,7 @@ it('queues the downloaded billing sheet layout once and records the confirmed se
         ->assertOk()->assertJsonPath('data.invoice_sender_email', 'billing@example.com')
         ->assertJsonPath('data.next_billing_number', 0)->assertJsonPath('data.minimum_billing_number', 0);
     $invoice = ($this->invoice)('customer@example.com');
-    ($this->bill)($invoice, ['download_sheet' => true])->assertOk()->assertDownload('billing-invoice-000.pdf');
+    ($this->bill)($invoice, ['download_sheet' => true, 'billing_numbers' => [$invoice->id => '000']])->assertOk()->assertDownload('billing-invoice-000.pdf');
     ($this->bill)($invoice)->assertNoContent();
     Bus::assertDispatchedTimes(SendInvoiceEmail::class, 1);
 

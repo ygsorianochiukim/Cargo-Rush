@@ -1469,6 +1469,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('billing/fuel-reviews/{review}', [BillingFuelController::class, 'resolve'])->whereUlid('review');
             Route::post('billing', [BillingController::class, 'store']);
             Route::post('billing/trip-status', [BillingController::class, 'updateTripBilling']);
+            Route::post('billing/revert-cutoff', [BillingController::class, 'revertCutoff']);
             Route::match(['put', 'patch'], 'billing/{invoice}', [BillingController::class, 'update']);
             Route::delete('billing/{invoice}', [BillingController::class, 'destroy']);
             Route::post('billing/{invoice}/settle', [BillingController::class, 'settle']);

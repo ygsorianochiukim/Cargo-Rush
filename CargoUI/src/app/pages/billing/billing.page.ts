@@ -437,6 +437,41 @@ export class BillingPage {
     }));
   });
 
+  protected readonly revertTarget = computed(() => {
+    if (!this.canManage() || !this.cutoffNavigation().schedule) return null;
+    const invoices = (this.rows() ?? []).filter(row => row.billing_status === 'billed');
+    if (!invoices.length) return null;
+    return {
+      cutoff: this.selectedCutoff(), customerId: this.accountId(), ids: invoices.map(row => row.id),
+      customer: invoices[0].customer, period: this.cutoffNavigation().label,
+    };
+  });
+  protected readonly revertPrompt = signal<ReturnType<typeof this.revertTarget>>(null);
+
+  protected openRevertPrompt(): void {
+    this.actionError.set(null);
+    this.revertPrompt.set(this.revertTarget());
+  }
+
+  protected revertCutoff(): void {
+    const target = this.revertPrompt();
+    if (!target || this.updating() || !this.canManage()) return;
+    this.updating.set(true);
+    this.actionError.set(null);
+    this.billingApi.revertCutoff(target.cutoff, target.customerId, target.ids).subscribe({
+      next: () => {
+        this.revertPrompt.set(null);
+        this.selectedIds.set(new Set());
+        this.updating.set(false);
+        this.list.refresh();
+      },
+      error: failure => {
+        this.updating.set(false);
+        this.actionError.set(failure.error?.message ?? 'Could not revert billing for this cutoff.');
+      },
+    });
+  }
+
   protected downloadCutoff(): void {
     if (!this.accountId() || !this.cutoffNavigation().schedule || this.reprinting() || this.updating()) return;
 
@@ -484,14 +519,47 @@ export class BillingPage {
     this.actionError.set(null);
   }
 
+  protected readonly billingSheets = signal<{ key: string; label: string; ids: string[] }[]>([]);
+  protected readonly invoiceNumbers = signal<Record<string, string>>({});
+  protected readonly validInvoiceNumbers = computed(() => {
+    const numbers = this.billingSheets().map(sheet => this.invoiceNumbers()[sheet.key] ?? '');
+    return numbers.length > 0 && numbers.every(number => /^[0-9]{1,9}$/.test(number))
+      && new Set(numbers.map(Number)).size === numbers.length;
+  });
+
+  protected openBillingPrompt(): void {
+    const groups = new Map<string, { key: string; label: string; ids: string[] }>();
+    for (const invoice of this.pendingSelection()) {
+      const period = invoice.billing_cutoff;
+      const key = invoice.customer_id && period
+        ? [invoice.customer_id, period.start, invoice.currency].join('|') : invoice.id;
+      const label = [invoice.customer, period ? cutoffRange(period.start, period.end) : invoice.number, invoice.currency].join(' · ');
+      const group = groups.get(key) ?? { key, label, ids: [] };
+      group.ids.push(invoice.id);
+      groups.set(key, group);
+    }
+    this.actionError.set(null);
+    this.invoiceNumbers.set({});
+    this.billingSheets.set([...groups.values()]);
+  }
+
+  protected setInvoiceNumber(key: string, number: string): void {
+    this.invoiceNumbers.update(numbers => ({ ...numbers, [key]: number }));
+  }
+
   protected markBilled(): void {
-    const ids = this.pendingSelection().map((invoice) => invoice.id);
-    if (ids.length === 0 || this.updating() || !this.canManage()) return;
+    if (!this.validInvoiceNumbers() || this.updating() || !this.canManage()) return;
+    const numbers: Record<string, string> = {};
+    for (const sheet of this.billingSheets()) {
+      for (const id of sheet.ids) numbers[id] = this.invoiceNumbers()[sheet.key];
+    }
+    const ids = Object.keys(numbers);
 
     this.updating.set(true);
     this.actionError.set(null);
-    this.billingApi.markBilledAndDownload(ids).subscribe({
+    this.billingApi.markBilledAndDownload(ids, numbers).subscribe({
       next: (sheet) => {
+        this.billingSheets.set([]);
         saveDownload(sheet, 'billing-invoice.pdf');
         const changed = new Set(ids);
         this.selectedIds.update(

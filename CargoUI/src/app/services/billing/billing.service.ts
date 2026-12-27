@@ -71,12 +71,16 @@ export class BillingService {
     return this.api.postVoid('billing/trip-status', { invoice_ids: ids, action, ...payment });
   }
 
-  markBilledAndDownload(ids: string[]): Observable<HttpResponse<Blob>> {
-    return this.api.postBlobResponse('billing/trip-status', { invoice_ids: ids, action: 'billed', download_sheet: true });
+  markBilledAndDownload(ids: string[], billingNumbers: Record<string, string>): Observable<HttpResponse<Blob>> {
+    return this.api.postBlobResponse('billing/trip-status', { invoice_ids: ids, billing_numbers: billingNumbers, action: 'billed', download_sheet: true });
   }
 
   reprint(ids: string[], format: InvoiceReprintFormat): Observable<HttpResponse<Blob>> {
     return this.api.postBlobResponse('billing/reprint.pdf', { invoice_ids: ids, format });
+  }
+
+  revertCutoff(cutoff: string, customerId: string, ids: string[]): Observable<void> {
+    return this.api.postVoid('billing/revert-cutoff', { cutoff, customer_id: customerId, invoice_ids: ids });
   }
 
   downloadCutoff(cutoff: string, customerId: string): Observable<HttpResponse<Blob>> {

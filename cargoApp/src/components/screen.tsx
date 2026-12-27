@@ -4,7 +4,7 @@ import { ReactNode, useContext, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MobileTabs, quickLinks, tabTone } from '@/layout/mobile-tabs';
+import { menuSections, MobileTabs, quickLinks, tabTone } from '@/layout/mobile-tabs';
 import { useSession } from '@/services/identity/session';
 import { FleetIllustration } from './ui/fleet-art';
 import { NavigationMenu } from './navigation-menu';
@@ -38,6 +38,7 @@ export function Screen({
   const tabs = useContext(MobileTabs);
   const shortcuts = quickLinks(tabs);
   const tone = tabTone(route, tabs);
+  const section = menuSections(tabs).find(group => group.tabs.some(tab => tab.name === route))?.title;
   const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -52,20 +53,22 @@ export function Screen({
   return (
     <View style={styles.root}>
       <View style={[styles.header, !home && { backgroundColor: tone.backgroundColor }, { paddingTop: insets.top + 10 }]}>
-        <NavigationMenu route={route} color={home ? Brand.ink : tone.color} />
         {home ? <>
+          <NavigationMenu route={route} color={Brand.ink} />
           <Wordmark size={18} tagline={false} style={styles.flex} />
         </> : <>
-          <View style={styles.circle} />
+          <View pointerEvents="none" style={styles.stripe} />
+          <View pointerEvents="none" style={[styles.stripe, styles.thinStripe]} />
           <Pressable accessibilityRole="button" accessibilityLabel="Go back" style={styles.back}
             onPress={() => router.canGoBack() ? router.back() : router.replace('/')}>
             <Icon name="chevron-left" color={tone.color} size={24} />
           </Pressable>
           <View style={styles.flex}>
+            {section && <Text style={[styles.kicker, { color: tone.color }]}>{section}</Text>}
             <Text accessibilityRole="header" style={[styles.title, { color: tone.color }]}>{title}</Text>
             {subtitle ? <Text style={[styles.subtitle, { color: tone.color }]}>{subtitle}</Text> : null}
           </View>
-          {!right && <Icon name={tabs.find(tab => tab.name === route)?.icon ?? 'dashboard'} color={tone.color} size={23} />}
+          <NavigationMenu route={route} color={tone.color} />
         </>}
         {right ? <View style={styles.headerRight}>{right}</View> : null}
       </View>
@@ -116,12 +119,15 @@ export function Screen({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#f8f8fc' },
   flex: { flex: 1, minWidth: 0 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingBottom: 14,
-    borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden' },
-  circle: { position: 'absolute', right: -48, top: -54, width: 170, height: 170, borderRadius: 85, backgroundColor: '#ffffff19' },
-  back: { marginLeft: -10, width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 16,
+    borderBottomRightRadius: 26, overflow: 'hidden' },
+  stripe: { position: 'absolute', right: 30, top: -80, bottom: -80, width: 44, transform: [{ rotate: '28deg' }], backgroundColor: '#ffffff12' },
+  thinStripe: { right: 5, width: 8, backgroundColor: '#ffffff28' },
+  back: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14,
+    borderWidth: 1, borderColor: '#ffffff48', backgroundColor: '#ffffff16' },
   headerRight: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: 16, gap: 8 },
-  title: { fontSize: 23, fontWeight: '700' },
+  kicker: { fontSize: 10, fontWeight: '700', letterSpacing: 1.1, textTransform: 'uppercase', marginBottom: 2 },
+  title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.8 },
   subtitle: { marginTop: 3, fontSize: 13 },
   scroll: { flex: 1 },
   content: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 16, gap: 18 },

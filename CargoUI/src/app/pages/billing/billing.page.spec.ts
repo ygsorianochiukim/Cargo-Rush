@@ -29,6 +29,7 @@ it('keeps customer invoices, payments, selections, downloads and email history s
   const payable = { ...invoice('supplier', 'Supplier', 80_000), direction: 'payable', customer_id: null,
     trip_id: null, billing_cutoff: null, billing_status: null };
   const downloadCutoff = vi.fn(() => NEVER);
+  const revertCutoff = vi.fn(() => of(undefined));
   const history = vi.fn(() => of({ data: [] }));
   TestBed.configureTestingModule({ providers: [
     provideRouter([]),
@@ -38,7 +39,7 @@ it('keeps customer invoices, payments, selections, downloads and email history s
       meta: { page, total: 2, per_page: 1 },
     }) } },
     { provide: BillingService, useValue: {
-      list: () => of({ data: [cdi, safe, payable] }), awaitingDelivery: () => of({ data: [] }), downloadCutoff,
+      list: () => of({ data: [cdi, safe, payable] }), awaitingDelivery: () => of({ data: [] }), downloadCutoff, revertCutoff,
     } },
     { provide: ApiService, useValue: { envelope: history } },
   ] });
@@ -56,6 +57,11 @@ it('keeps customer invoices, payments, selections, downloads and email history s
   expect(page['rows']()).toEqual([cdi]);
   page['selectRows']([cdi], true);
   expect(page['billedSelection']()).toEqual([cdi]);
+  page['openRevertPrompt']();
+  expect(revertCutoff).not.toHaveBeenCalled();
+  page['revertCutoff']();
+  expect(revertCutoff).toHaveBeenCalledWith('2026-11-26', 'cdi', ['cdi']);
+  expect(page['revertPrompt']()).toBeNull();
   await change('safe');
   expect(page['billedSelection']()).toEqual([]);
   expect(page['rows']()).toEqual([safe]);
@@ -92,6 +98,31 @@ it('keeps customer invoices, payments, selections, downloads and email history s
   await vi.waitFor(() => expect(history).toHaveBeenLastCalledWith(
     'billing/fuel-reviews', expect.objectContaining({ customer_id: 'safe', cutoff: '2026-11-26' }),
   ));
+});
+
+it('waits for an invoice number before billing selected trips', async () => {
+  const first: Invoice = { ...invoice('cdi', 'CDI', 100), billing_status: 'pending', billing_number: null };
+  const second = { ...first, id: 'second' };
+  const markBilledAndDownload = vi.fn(() => NEVER);
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([]),
+    { provide: IdentityService, useValue: { can: () => true } },
+    { provide: CustomerService, useValue: { list: () => of({ data: [] }) } },
+    { provide: BillingService, useValue: {
+      list: () => of({ data: [first, second] }), awaitingDelivery: () => of({ data: [] }), markBilledAndDownload,
+    } },
+  ] });
+  const fixture = TestBed.createComponent(BillingPage);
+  await fixture.whenStable();
+  const page = fixture.componentInstance;
+  page['selectRows']([first, second], true);
+  page['openBillingPrompt']();
+  page['markBilled']();
+  expect(markBilledAndDownload).not.toHaveBeenCalled();
+  expect(page['billingSheets']()).toHaveLength(1);
+  page['setInvoiceNumber'](page['billingSheets']()[0].key, '00123');
+  page['markBilled']();
+  expect(markBilledAndDownload).toHaveBeenCalledWith(['cdi', 'second'], { cdi: '00123', second: '00123' });
 });
 
 it('keeps customers selectable while hiding scheduled trips until invoiced', async () => {
