@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, isIconName } from '@/components/ui/icon';
 import { NavigationLink } from '@/components/navigation-link';
-import { Brand, Hit, Radius, Shadow, Spacing } from '@/constants/theme';
+import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
 import { bottomLinks, MobileTabs, tabTone } from '@/layout/mobile-tabs';
 import { NavItem } from '@/models/identity/identity.model';
 import { trackingService } from '@/services/gps/tracking.service';
@@ -195,7 +195,6 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: Brand.tint },
   slot: { flex: 1, minHeight: 0 },
   bottom: {
-    ...Shadow.card,
     alignSelf: 'center',
     width: '96%',
     maxWidth: 560,
@@ -204,6 +203,7 @@ const styles = StyleSheet.create({
     marginVertical: Spacing.two,
     padding: Spacing.one,
     borderRadius: Radius.panel,
+    overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Brand.line,
     backgroundColor: Brand.surface,

@@ -307,7 +307,7 @@ it('reviews and audits cutoff-specific pricing and uses the accepted prices when
         ->assertJsonFragment(['market' => 'cdo', 'diesel_cents' => 8600, 'new_trip_price_cents' => 460_200])
         ->assertJsonFragment(['market' => 'cdo', 'diesel_cents' => 8400, 'new_trip_price_cents' => 457_400]);
     $late = ($this->trip)('Butuan Depot', '2026-11-25');
-    $this->postJson('/api/v1/billing/trip-status', ['action' => 'billed', 'invoice_ids' => [$invoice($late)->id], 'download_sheet' => true])
+    $this->postJson('/api/v1/billing/trip-status', ['action' => 'billed', 'invoice_ids' => [$invoice($late)->id], 'download_sheet' => true, 'billing_numbers' => [$invoice($late)->id => '000']])
         ->assertOk()->assertDownload('billing-invoice-000.pdf');
     expect(Trip::findOrFail($late)->price_cents)->toBe(457_400)
         ->and($invoice($late)->taxBaseCents())->toBe(457_400)

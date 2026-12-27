@@ -151,13 +151,16 @@ describe('the delivery invoice', function (): void {
             'amount_cents' => 336_000, 'withholding_cents' => 0,
         ]);
         $payload = ['invoice_ids' => [$invoice->id], 'action' => 'billed', 'download_sheet' => true];
+        $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', $payload)->assertUnprocessable();
+        expect($invoice->refresh()->tripBillingStatus())->toBe('pending');
+        $payload['billing_numbers'] = [$invoice->id => '00042'];
 
         $this->actingAs($this->marco)->postJson('/api/v1/billing/trip-status', $payload)->assertForbidden();
         if ($type === 'stock_transfer') {
             Trip::findOrFail($selected)->update(['pricing_zone_id' => Trip::findOrFail($other)->pricing_zone_id]);
         }
         $response = $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', $payload)
-            ->assertOk()->assertDownload('billing-invoice-000.pdf')->assertHeader('Content-Type', 'application/pdf');
+            ->assertOk()->assertDownload('billing-invoice-00042.pdf')->assertHeader('Content-Type', 'application/pdf');
 
         $sheet = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get());
         $section = $sheet['sections']->sole();

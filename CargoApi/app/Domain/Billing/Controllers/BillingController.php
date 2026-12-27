@@ -27,6 +27,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BillingController extends ApiController
@@ -290,6 +291,8 @@ class BillingController extends ApiController
             'invoice_ids.*' => ['required', 'ulid', 'distinct:ignore_case'],
             'action' => ['required', 'in:billed,paid'],
             'download_sheet' => ['sometimes', 'boolean', 'prohibited_unless:action,billed'],
+            'billing_numbers' => [Rule::requiredIf($request->boolean('download_sheet')), 'array', 'prohibited_unless:action,billed'],
+            'billing_numbers.*' => ['required', 'string', 'regex:/\A[0-9]{1,9}\z/'],
             'paid_on' => ['nullable', 'date_format:Y-m-d'],
             'method' => ['required_if:action,paid', 'string', 'max:40'],
             'reference' => ['nullable', 'string', 'max:80'],
@@ -300,6 +303,7 @@ class BillingController extends ApiController
             $data['action'],
             Arr::only($data, ['paid_on', 'method', 'reference']),
             $request->user()?->getAuthIdentifier(),
+            $data['billing_numbers'] ?? null,
         );
 
         if ($data['download_sheet'] ?? false) {
@@ -307,6 +311,21 @@ class BillingController extends ApiController
         }
 
         $update();
+
+        return $this->noContent();
+    }
+
+    public function revertCutoff(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'customer_id' => ['required', 'string', 'max:26'],
+            'cutoff' => ['required', 'date_format:Y-m-d'],
+            'invoice_ids' => ['required', 'array', 'list'],
+            'invoice_ids.*' => ['required', 'ulid', 'distinct'],
+        ]);
+        $cutoff = BillingCutoff::forDate(Carbon::parse($data['cutoff'], BillingCutoff::TIMEZONE));
+        abort_unless($cutoff['start'] === $data['cutoff'], 422, 'Select a billing cutoff.');
+        $this->billing->revertCutoff($cutoff, $data['customer_id'] === 'unassigned' ? null : $data['customer_id'], $data['invoice_ids']);
 
         return $this->noContent();
     }
