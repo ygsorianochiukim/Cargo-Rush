@@ -78,6 +78,23 @@ beforeEach(function (): void {
 });
 
 describe('the delivery invoice', function (): void {
+    it('centers one date cell across all trips and store continuation rows for that day', function (): void {
+        $id = ($this->haul)();
+        $sheet = app(BillingSheet::class)->data(Invoice::where('trip_id', $id)->get());
+        $section = $sheet['sections']->sole();
+        $row = $section['rows']->sole();
+        $section['rows'] = collect([
+            [...$row, 'date' => '2026-12-16', 'plate' => 'FIRST', 'store_description' => null, 'stores' => range(1, 21)],
+            [...$row, 'date' => '2026-12-16', 'plate' => 'SECOND'],
+            [...$row, 'date' => '2026-12-17', 'plate' => 'THIRD'],
+        ]);
+        $sheet['sections'] = collect([$section]);
+        $html = view('pdf.billing-sheet', $sheet)->render();
+        expect($html)->toContain('class="center trip-date" rowspan="3">2026-12-16</td>',
+            'class="center trip-date" rowspan="1">2026-12-17</td>', 'rowspan="2">FIRST</td>');
+        expect(app(BillingSheet::class)->document($html)->output())->toStartWith('%PDF-');
+    });
+
     it('prints remarks without an additional zone or charge', function (): void {
         $id = ($this->haul)(['notes' => 'Use Gate 3']);
         $sheet = app(BillingSheet::class);
@@ -116,11 +133,11 @@ describe('the delivery invoice', function (): void {
         $sheet = app(BillingSheet::class);
         $invoices = fn () => Invoice::query()->where('trip_id', $id)->get();
 
-        expect($sheet->html($invoices()))->toContain('<td>17 CBM</td>');
+        expect($sheet->html($invoices()))->toContain('>17 CBM</td>');
         Trip::findOrFail($id)->update(['truck_size_id' => null]);
-        expect($sheet->html($invoices()))->toContain('<td>54 CBM</td>');
+        expect($sheet->html($invoices()))->toContain('>54 CBM</td>');
         $this->vehicle->update(['truck_size_id' => null]);
-        expect($sheet->html($invoices()))->toContain('<td>28 CBM</td>');
+        expect($sheet->html($invoices()))->toContain('>28 CBM</td>');
     });
 
     it('downloads a billing sheet with the destination and store description for each trip type', function (string $type, string $description): void {
@@ -175,7 +192,7 @@ describe('the delivery invoice', function (): void {
             ->and($section['due_cents'])->toBe(330_000)
             ->and($invoice->withholding_cents)->toBe(0);
         expect(view('pdf.billing-sheet', $sheet)->render())
-            ->toContain('<td>'.$destination.'</td>', '<td class="store-type">'.$description.'</td>')
+            ->toContain('>'.$destination.'</td>', '<td class="store-type">'.$description.'</td>')
             ->toContain('CargoRush Trucking Services', '<h1>Billing Invoice - RDC CDO</h1>', '<strong>TIN</strong> 008-123-456-000')
             ->toContain('<strong>Customer name</strong> Negros Fresh Mart', '<strong>TIN</strong> 004-987-654-000')
             ->toContain('<strong>Date</strong> '.Carbon::parse($section['rows']->sole()['billed_date'])->format('F j, Y'))
@@ -200,7 +217,7 @@ describe('the delivery invoice', function (): void {
             $this->patchJson($tripUrl, ['destination' => 'Iloilo'])->assertOk();
             $this->patchJson($tripUrl, ['warehouse_name' => null])->assertOk()->assertJsonPath('data.warehouse_name', null);
             $cleared = app(BillingSheet::class)->data(Invoice::query()->whereKey($invoice->id)->get());
-            expect(view('pdf.billing-sheet', $cleared)->render())->toContain('<td>ILOILO</td>', '<td class="store-type">SPECIAL TRIP</td>')
+            expect(view('pdf.billing-sheet', $cleared)->render())->toContain('>ILOILO</td>', '<td class="store-type">SPECIAL TRIP</td>')
                 ->not->toContain('NORTH WAREHOUSE');
         }
     })->with([
