@@ -67,34 +67,36 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
       { key: 'capacity_kg', label: 'Capacity (kg)', kind: 'number', required: true, min: 0, max: 60000 },
       {
         key: 'truck_category_id',
-        label: 'Truck category',
+        label: 'Primary truck category',
         kind: 'select',
         options: (current) => types()
           .filter((type) => type.status === 'active' || type.id === current)
           .map((type) => ({ value: type.id, label: type.name })),
-        hint: 'Picks the rate-card line, e.g. Freezer or Brand New Truck.',
       },
       {
         key: 'truck_size_id',
-        label: 'Truck size',
+        label: 'Primary truck size',
         kind: 'select',
         options: (current) => sizes()
           .filter((size) => size.status === 'active' || size.id === current)
           .map((size) => ({ value: size.id, label: `${size.name} · ${size.cbm} cbm` })),
-        hint: 'Leave empty for a standard 28 CBM truck. Rates use the selected size when configured.',
       },
       {
-        key: 'chiller_size', label: 'Chiller truck size (optional)', kind: 'select',
-        hint: 'Set the usable volume when this truck runs as a chiller.',
+        key: 'multiple_categories', label: 'Truck configuration', kind: 'checkbox',
+        placeholder: 'Use a second category and size', wide: true,
+      },
+      {
+        key: 'chiller_category', label: 'Secondary truck category', kind: 'select',
+        showWhen: (values) => values['multiple_categories'] === true, required: true,
+        options: (current, values) => types().filter((type) => type.id !== values?.['truck_category_id']
+          && (type.status === 'active' || type.id === current))
+          .map((type) => ({ value: type.id, label: type.name })),
+      },
+      {
+        key: 'chiller_size', label: 'Secondary truck size', kind: 'select',
+        showWhen: (values) => values['multiple_categories'] === true, required: true,
         options: (current) => sizes().filter((size) => size.status === 'active' || size.id === current)
           .map((size) => ({ value: size.id, label: `${size.name} · ${size.cbm} cbm` })),
-      },
-      {
-        key: 'chiller_category', label: 'Chiller truck class', kind: 'select',
-        showWhen: (values) => !!values['chiller_size'], required: (values) => !!values['chiller_size'],
-        options: (current) => types().filter((type) => type.status === 'active' || type.id === current)
-          .map((type) => ({ value: type.id, label: type.name })),
-        hint: 'Selecting this truck class on a trip uses the chiller size. Other classes use the regular truck size.',
       },
       { key: 'odometer_km', label: 'Odometer (km)', kind: 'number', min: 0 },
       {
@@ -103,19 +105,12 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
         kind: 'number',
         blank: '',
         min: 0,
-        hint: 'Leave blank if no service is scheduled. A new reading must be at or beyond the odometer.',
       },
       {
         key: 'driver_id',
         label: 'Assigned driver (optional)',
         kind: 'select',
         options: roster,
-        hint: (values) =>
-          values['arrangement'] === 'subcontracted'
-            ? 'The sub-contractor’s own driver, if they always send the same one. Add them on Drivers as sub-contractor’s crew first. A trip on this truck takes them by default, and the office can swap in somebody else for that trip. A company driver assigned here is not paid on the Crew Payroll for the days of the assignment.'
-            : isHired(values)
-              ? 'Who currently holds the keys. A trip on this truck takes them by default, and the office can swap in somebody else for that trip. While assigned to this hired truck, a company driver is not paid on the Crew Payroll — the dates of the assignment are kept, so days before and after still count.'
-              : 'Who currently holds the keys. A trip on this truck takes them by default, and the office can swap in somebody else for that trip. Leave it empty until somebody does.',
       },
       {
         key: 'status',
@@ -210,6 +205,7 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
       capacity_kg: vehicle.capacity_kg,
       truck_category_id: vehicle.truck_category_id ?? '',
       truck_size_id: vehicle.truck_size_id ?? '',
+      multiple_categories: !!vehicle.chiller_profile,
       chiller_size: vehicle.chiller_profile?.truck_size_id ?? '',
       chiller_category: vehicle.chiller_profile?.truck_category_id ?? '',
       odometer_km: vehicle.odometer_km,
@@ -242,7 +238,7 @@ export function vehicleSpec(owners: () => TruckOwner[] | null): RecordSpec<Vehic
         capacity_kg: Number(values['capacity_kg'] ?? 0),
         truck_category_id: values['truck_category_id'] || null,
         truck_size_id: values['truck_size_id'] || null,
-        chiller_profile: values['chiller_size'] ? {
+        chiller_profile: values['multiple_categories'] === true ? {
           truck_size_id: values['chiller_size'],
           truck_category_id: values['chiller_category'] || null,
         } : null,

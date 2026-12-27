@@ -93,7 +93,19 @@ it('keeps a manual base separate from the additional zone charge on edit', funct
         ->assertJsonPath('data.price_cents', 100_000);
 });
 
-it('rejects additional zones without notes or identical to the resolved primary zone', function (): void {
+it('books double D as two zone charges and keeps the total stable on edit', function (): void {
+    $zone = $this->postJson('/api/v1/pricing/zones', [
+        'name' => 'Zone D', 'code' => 'D', 'min_km' => 121, 'max_km' => 161,
+        'brackets' => [['label' => 'Current fleet', 'base_cents' => 900_000]],
+    ])->assertCreated()->json('data.id');
+    $id = ($this->book)(['pricing_zone_id' => $zone, 'additional_zone_id' => $zone, 'notes' => 'Second D stop'])
+        ->assertCreated()->assertJsonPath('data.additional_zone_cents', 900_000)
+        ->assertJsonPath('data.price_cents', 1_800_000)->json('data.id');
+    $this->patchJson("/api/v1/trips/{$id}", ['notes' => 'Gate 3'])->assertOk()
+        ->assertJsonPath('data.price_cents', 1_800_000);
+});
+
+it('rejects additional zones without notes or a repeated zone other than D', function (): void {
     ($this->book)(['additional_zone_id' => $this->b['id']])->assertUnprocessable()->assertJsonValidationErrors('notes');
     ($this->book)(['notes' => 'Extra', 'additional_zone_id' => $this->a1['id']])
         ->assertUnprocessable()->assertJsonValidationErrors('additional_zone_id');

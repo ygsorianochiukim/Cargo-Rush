@@ -711,9 +711,9 @@ describe('trip draft vehicle changes', () => {
     expect(component['crewDefaults']()?.driver_salary_cents).toBe(80_000);
   });
 
-  it('shows the second zone charge separately and clears it with the remarks', async () => {
+  it.each([['A', 'B'], ['D', 'D']])('previews %s plus %s and clears the second charge with the remarks', async (primary, additional) => {
     const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
-    const zones = ['A', 'B'].map((id, position): PricingZone => ({
+    const zones = ['A', 'B', 'D'].map((id, position): PricingZone => ({
       id, code: id, name: 'Zone ' + id, band: id, status: 'active', brackets: [],
       position, min_km: position * 40, max_km: (position + 1) * 40,
       diesel_baseline_cents: null, bracket_count: 0, notes: null,
@@ -736,7 +736,7 @@ describe('trip draft vehicle changes', () => {
     component['origin'].set({ place: 'Warehouse', lat: null, lng: null });
     component['destination'].set({ place: 'Store', lat: null, lng: null });
     component['addTripCategory']('Dry goods');
-    form.patchValue({ weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one', zone_id: 'A' });
+    form.patchValue({ weight_kg: 500, scheduled_at: '2026-12-01T08:00', vehicle_id: 'one', zone_id: primary });
     form.controls.zone_id.markAsDirty();
     form.controls.driver_id.setValue('manual-driver');
     component['helpers'].set(['helper', 'second-helper']);
@@ -749,8 +749,8 @@ describe('trip draft vehicle changes', () => {
     notes.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     expect(extra.closest('fieldset')?.disabled).toBe(false);
-    expect(extra.querySelector<HTMLOptionElement>('option[value="A"]')?.disabled).toBe(true);
-    extra.value = 'B';
+    expect(extra.querySelector<HTMLOptionElement>(`option[value="${primary}"]`)?.disabled).toBe(primary !== 'D');
+    extra.value = additional;
     extra.dispatchEvent(new Event('change'));
     fixture.detectChanges();
     expect(component['additionalZoneBlocked']()).toBe(true);
@@ -769,7 +769,7 @@ describe('trip draft vehicle changes', () => {
     form.controls.notes.setValue('  Use north gate  ');
     component['submit']();
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
-      notes: 'Use north gate', pricing_zone_id: 'A', additional_zone_id: null,
+      notes: 'Use north gate', pricing_zone_id: primary, additional_zone_id: null,
     }));
   });
 

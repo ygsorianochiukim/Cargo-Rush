@@ -74,6 +74,13 @@ it('books the same vehicle at 22 CBM for chilled trips and 28 CBM for dry trips 
     $dry = TruckCategory::firstOrCreate(['key' => 'dry-goods'], ['name' => 'Dry Goods']);
     $reefer = TruckCategory::firstOrCreate(['key' => 'freezer'], ['name' => 'Freezer / Reefer']);
     $profile = ['truck_category_id' => $reefer->id, 'truck_size_id' => $chiller->id];
+    $created = $this->actingAs($this->admin)->postJson('/api/v1/vehicles', [
+        'plate' => 'DUAL 123', 'model' => 'Refrigerated van', 'registration_no' => 'DUAL-123', 'capacity_kg' => 8500,
+        'truck_size_id' => $standard->id, 'truck_category_id' => $dry->id, 'chiller_profile' => $profile,
+    ])->assertCreated()->assertJsonPath('data.truck_size_id', $standard->id)
+        ->assertJsonPath('data.chiller_profile.truck_size_id', $chiller->id)->json('data.id');
+    $this->patchJson("/api/v1/vehicles/$created", ['truck_category_id' => $reefer->id])
+        ->assertUnprocessable()->assertJsonValidationErrors('truck_category_id');
     $this->actingAs($this->admin)->patchJson('/api/v1/vehicles/'.$this->vehicle->id, [
         'truck_size_id' => $standard->id, 'truck_category_id' => $dry->id, 'chiller_profile' => $profile,
     ])->assertOk()->assertJsonPath('data.chiller_profile.truck_category_id', $reefer->id);

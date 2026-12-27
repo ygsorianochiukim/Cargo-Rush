@@ -752,7 +752,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                     <option [value]="additionalZoneId()" disabled>Unavailable zone</option>
                   }
                   @for (zone of selectableZones(); track zone.id) {
-                    <option [value]="zone.id" [disabled]="zone.id === primaryZoneId()">{{ zone.name }} · {{ zone.band }}</option>
+                    <option [value]="zone.id" [disabled]="zone.id === excludedAdditionalZoneId()">{{ zone.name }} · {{ zone.band }}</option>
                   }
                 </select>
               </app-field>
@@ -761,7 +761,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
               }
               @if (additionalZoneId()) {
                 <div class="mt-2 text-sm" aria-live="polite">
-                  @if (!additionalZoneAvailable() || additionalZoneId() === primaryZoneId()) {
+                  @if (!additionalZoneAvailable() || additionalZoneId() === excludedAdditionalZoneId()) {
                     <p class="text-cr-red">Choose a different available zone.</p>
                   } @else if (additionalQuote(); as result) {
                     @if (result.cents === null) {
@@ -1602,8 +1602,12 @@ export class TripForm {
     };
   });
 
-  protected readonly primaryZoneId = computed(() => this.customTyped() || this.selectedCustomerRate() || this.tripType() === 'stock_transfer'
-    ? null : this.selectedPricingZoneId() ?? this.currentPreview()?.zone?.id);
+  protected readonly excludedAdditionalZoneId = computed(() => {
+    if (this.customTyped() || this.selectedCustomerRate() || this.tripType() === 'stock_transfer') return null;
+    const primary = this.selectedPricingZoneId() ?? this.currentPreview()?.zone?.id;
+    const zone = this.selectableZones().find(option => option.id === primary);
+    return zone?.code?.trim().toUpperCase() === 'D' ? null : primary;
+  });
   protected readonly additionalZoneAvailable = computed(() =>
     this.selectableZones().some(zone => zone.id === this.additionalZoneId()));
   protected readonly basePrice = computed(() => {
@@ -1617,7 +1621,7 @@ export class TripForm {
   });
   private readonly additionalRequest = computed<QuoteRequest | null>(() => {
     const id = this.additionalZoneId();
-    if (!this.open() || !this.hasNotes() || !id || !this.additionalZoneAvailable() || id === this.primaryZoneId()) return null;
+    if (!this.open() || !this.hasNotes() || !id || !this.additionalZoneAvailable() || id === this.excludedAdditionalZoneId()) return null;
     const truck = this.truckClass();
     return {
       pricing_zone_id: id,
