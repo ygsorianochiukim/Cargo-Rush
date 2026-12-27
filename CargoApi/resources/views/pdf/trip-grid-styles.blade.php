@@ -11,6 +11,7 @@
         .trips .zone-remarks { padding: 2pt 4pt; text-align: center; font-weight: bold; word-wrap: break-word; }
         .stock-transfer, .trips .store-type { background: #fff37a; }
         .trips .with-remarks td { background-color: #cffafe; }
+        .trips tr td.trip-date { background-color: white; vertical-align: middle; text-align: center; white-space: nowrap; }
         .trips .store-type { font-weight: bold; text-align: center; }
         .center { text-align: center; }
         .number { text-align: right; white-space: nowrap; }

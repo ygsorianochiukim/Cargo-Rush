@@ -127,7 +127,7 @@ it('keeps both company- and owner-paid trip fuel in history without posting eith
         ->assertJsonPath('data.amount_cents', $invoice->amount_cents);
     $this->getJson("{$billing}/document")->assertOk()->assertJsonPath('data.lines.0.fuel_paid_by_owner', true);
     expect(app(BillingSheet::class)->html(Invoice::whereKey($invoice->id)->get()))
-        ->toMatch('/<td>\d+ CBM<\/td>/')
+        ->toMatch('/<td\b[^>]*>\d+ CBM<\/td>/')
         ->not->toContain('KFuel paid by owner');
 
     $this->patchJson("{$history}/{$entries[0]['id']}", [...$companyFill, 'amount_cents' => 160_000])

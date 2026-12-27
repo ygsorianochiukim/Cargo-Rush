@@ -29,6 +29,14 @@ class InvoiceEmailService
         return filter_var($contact, FILTER_VALIDATE_EMAIL) ? $contact : null;
     }
 
+    /** @return list<string> */
+    public static function cc(Invoice $invoice, ?string $recipient): array
+    {
+        return collect($invoice->customer?->billing_cc_emails ?? [])
+            ->reject(fn (string $email): bool => strcasecmp($email, (string) $recipient) === 0)
+            ->values()->all();
+    }
+
     /** @param Collection<int, Invoice> $invoices */
     public function queueBilled(Collection $invoices, ?int $userId): void
     {
@@ -84,6 +92,7 @@ class InvoiceEmailService
             'detail' => $reason,
             'triggered_by' => $userId,
             'document' => $reason === null ? [
+                'cc' => self::cc($invoice, $recipient),
                 'billing_sheet_html' => $this->sheet->html($invoices),
                 'billing_cutoff' => $cutoff,
                 'customer_name' => $invoice->counterparty(),
