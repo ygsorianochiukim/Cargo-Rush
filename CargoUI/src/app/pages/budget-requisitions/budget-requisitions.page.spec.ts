@@ -7,6 +7,36 @@ import { FinanceService } from '../../services/finance/finance.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { BudgetRequisitionsPage } from './budget-requisitions.page';
 
+it('opens the loan details before an OIC decision', async () => {
+  const row = { id: 'loan-1', kind: 'loan', amount_cents: 50000, requester: { name: 'Ana Cruz' },
+    note: 'School supplies', loan_term: 3, rate_bp: 300 };
+  const decidePayrollRequest = vi.fn(() => of(undefined));
+  TestBed.configureTestingModule({ providers: [
+    { provide: ActivatedRoute, useValue: { snapshot: { data: { view: 'approvals' } } } },
+    { provide: IdentityService, useValue: { me: () => ({ permissions: ['finance.budget.approve'] }) } },
+    { provide: FinanceService, useValue: { decidePayrollRequest,
+      budgetRequisitions: () => of({ data: [], meta: { pending_payroll_requests: decidePayrollRequest.mock.calls.length ? [] : [row] } }) } },
+  ] });
+  const fixture = TestBed.createComponent(BudgetRequisitionsPage);
+  fixture.detectChanges();
+  await fixture.whenStable();
+  const page = fixture.nativeElement as HTMLElement;
+  const button = (label: string) => [...page.querySelectorAll('button')].find(item => item.textContent.trim() === label)!;
+  await vi.waitFor(() => {
+    fixture.detectChanges();
+    expect(button('Review')).toBeDefined();
+  });
+  expect(page.textContent).not.toContain('School supplies');
+  button('Review').click();
+  await fixture.whenStable();
+  expect(page.querySelector('[role="dialog"]')?.textContent).toContain('School supplies');
+  expect(decidePayrollRequest).not.toHaveBeenCalled();
+  button('Approve').click();
+  await fixture.whenStable();
+  expect(decidePayrollRequest).toHaveBeenCalledExactlyOnceWith('loan-1', 'approved');
+  expect(page.querySelector('[role="dialog"]')).toBeNull();
+});
+
 it.each([
   { transfer_destination: null, destination: 'Cash on hand', feedback: 'Budget request approved.' },
   { transfer_destination: 'checking', destination: 'Checking', feedback: 'Fund transfer approved and recorded in Cash Flow.' },
@@ -49,6 +79,44 @@ it.each([
     expect(page.textContent).toContain(feedback);
     expect(page.querySelector('button[aria-label="Approve Fleet fuel"]')).toBeNull();
   });
+});
+
+it('lets the requester receive an approved budget before entering a reference', async () => {
+  const request = { id: 'budget', title: 'Office cash', purpose: 'Payroll', amount_cents: 10000,
+    status: 'approved', can_receive: true, received_at: '', payment_reference: '', can_add_receipt_reference: false };
+  const recordBudgetReceipt = vi.fn((_id: string, reference: string | null) => {
+    request.can_receive = false;
+    request.received_at = '2026-12-27T08:00:00Z';
+    request.can_add_receipt_reference = reference === null;
+    request.payment_reference = reference ?? '';
+    return of(undefined);
+  });
+  TestBed.configureTestingModule({ providers: [
+    { provide: ActivatedRoute, useValue: { snapshot: { data: {} } } },
+    { provide: IdentityService, useValue: { can: () => true } },
+    { provide: FinanceService, useValue: { budgetRequisitions: () => of({ data: [{ ...request }] }), recordBudgetReceipt } },
+  ] });
+  const fixture = TestBed.createComponent(BudgetRequisitionsPage);
+  const page = fixture.nativeElement as HTMLElement;
+  const click = async (label: string) => {
+    const button = await vi.waitFor(() => {
+      fixture.detectChanges();
+      const element = Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === label);
+      expect(element).toBeDefined();
+      return element!;
+    });
+    button.click();
+  };
+  await click('Receive money');
+  await click('Confirm receipt');
+  expect(recordBudgetReceipt).toHaveBeenCalledWith('budget', null);
+  await click('Add reference');
+  fixture.detectChanges();
+  const input = page.querySelector<HTMLInputElement>('input[formControlName="reference"]')!;
+  input.value = 'RCPT-27';
+  input.dispatchEvent(new Event('input'));
+  await click('Save reference');
+  expect(recordBudgetReceipt).toHaveBeenCalledWith('budget', 'RCPT-27');
 });
 
 it('submits a transfer destination through the Treasury budget request form', () => {

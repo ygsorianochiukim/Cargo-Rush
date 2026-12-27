@@ -45,7 +45,7 @@ Under **Benefits → Payroll cutoff**, set any planned pay date overrides and en
 
 ## Budget approvals
 
-Save a private text channel under **Development → Automation Dashboard → Manage Discord bots → Budget approvals channel**. Give the bot access to view the channel, send messages, embed links, and read message history. Pending budget requests appear on the bot's next check, normally within a minute.
+Save a private text channel under **Development → Automation Dashboard → Manage Discord bots → Budget approvals channel**. Give the bot access to view the channel, send messages, embed links, and read message history. The bot checks for budget and transfer requests every five seconds. If someone decides a request before its first delivery, the bot posts the decision and reviewer in the channel.
 
 Each approver opens **Budget Approvals → Link Discord** in Cargo Rush, clicks **Link Cargo Rush** on a request in Discord, and pastes the one-time code in the dialog. The bot records **Approve** and **Decline** under the linked Cargo Rush account and updates the card when a request is decided in either app.
 

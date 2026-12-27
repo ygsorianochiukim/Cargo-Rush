@@ -76,6 +76,7 @@ use App\Domain\Marketing\Controllers\WebsiteQuotationController;
 use App\Domain\Marketing\Controllers\WebsiteQuoteRequestController;
 use App\Domain\Notification\Controllers\NotificationController;
 use App\Domain\Payroll\Controllers\CrewCutoffDeductionController;
+use App\Domain\Payroll\Controllers\PayrollFundRequestController;
 use App\Domain\Payroll\Controllers\CrewPayReportController;
 use App\Domain\Payroll\Controllers\DriverPayController;
 use App\Domain\Payroll\Controllers\EmartController;
@@ -351,6 +352,9 @@ Route::prefix('v1')->group(function (): void {
         Route::post('me/employee-link', [EmployeeController::class, 'linkOwnAdministratorLogin'])
             ->middleware('permission:hr.manage');
         Route::get('me/driver-pay', DriverPayController::class);
+        Route::get('me/cash-advances', [PayrollFundRequestController::class, 'mobile']);
+        Route::post('me/cash-advances', [PayrollFundRequestController::class, 'requestAdvance']);
+        Route::post('me/cash-advances/{fundRequest}/decision', [PayrollFundRequestController::class, 'decide'])->whereUlid('fundRequest');
         Route::prefix('me/emart')->middleware('permission:'.Permission::COOP_ACCESS)->group(function (): void {
             Route::get('/', [EmartController::class, 'overview']);
             Route::get('product', [EmartController::class, 'lookup']);
@@ -888,13 +892,18 @@ Route::prefix('v1')->group(function (): void {
         /* --------------------------------------------------------- Finance */
 
         Route::prefix('finance')->group(function (): void {
+            Route::prefix('fund-releases')->middleware('permission:'.Permission::FUND_RELEASE)->group(function (): void {
+                Route::get('/', [PayrollFundRequestController::class, 'approved']);
+                Route::get('periods', [PayrollController::class, 'periods']);
+                Route::post('{fundRequest}/release', [PayrollFundRequestController::class, 'disburse'])->whereUlid('fundRequest');
+            });
             Route::prefix('budget-requisitions')->group(function (): void {
+                Route::post('{requisition}/receive', [BudgetRequisitionController::class, 'receive'])->whereUlid('requisition');
+                Route::post('{requisition}/receipt-reference', [BudgetRequisitionController::class, 'receiptReference'])->whereUlid('requisition');
                 Route::middleware('permission:finance.view')->group(function (): void {
                     Route::get('/', [BudgetRequisitionController::class, 'index']);
                     Route::post('/', [BudgetRequisitionController::class, 'store']);
                     Route::post('{requisition}/reapply', [BudgetRequisitionController::class, 'reapply'])->whereUlid('requisition');
-                    Route::post('{requisition}/disburse', [BudgetRequisitionController::class, 'disburse'])->whereUlid('requisition');
-                    Route::post('{requisition}/cancel-disbursement', [BudgetRequisitionController::class, 'cancelDisbursement'])->whereUlid('requisition');
                 });
                 Route::middleware('permission:'.Permission::BUDGET_APPROVE)->group(function (): void {
                     Route::get('approvals', [BudgetRequisitionController::class, 'approvals']);
@@ -1022,6 +1031,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('cash-advances', [CrewCutoffDeductionController::class, 'cashAdvances']);
                 Route::get('loans', [CrewCutoffDeductionController::class, 'loans']);
                 Route::get('loans/requests', [PayrollController::class, 'loanRequests']);
+                Route::get('fund-requests', [PayrollFundRequestController::class, 'office']);
                 Route::get('lines/{line}/trip-history', [PayrollController::class, 'crewTripHistory']);
                 Route::get('cash-advances/employees', [CrewCutoffDeductionController::class, 'employees']);
                 Route::get('deduction-settings', [PayrollDeductionSettingsController::class, 'show']);
@@ -1048,6 +1058,8 @@ Route::prefix('v1')->group(function (): void {
                 Route::post('cutoff-requests', [PayrollCutoffRequestController::class, 'store']);
                 Route::post('crew-report/{employee}/deductions', [CrewCutoffDeductionController::class, 'store']);
                 Route::post('cash-advances/{employee}', [CrewCutoffDeductionController::class, 'storeCashAdvance']);
+                Route::post('fund-requests/employees/{employee}', [PayrollFundRequestController::class, 'requestForEmployee']);
+                Route::post('fund-requests/{fundRequest}/disburse', [PayrollFundRequestController::class, 'disburse'])->whereUlid('fundRequest');
                 Route::post('{run}/lines/{line}/loan-request', [PayrollController::class, 'loanRequest']);
                 Route::post('store-credits/employees/{employee}', [StoreCreditController::class, 'store']);
                 Route::delete('store-credits/{storeCredit}', [StoreCreditController::class, 'destroy']);

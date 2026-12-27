@@ -13,6 +13,7 @@ it.each([
   ['cash-advance', 'cash_advance', 'Advance record', 'Loan record'],
   ['loans', 'loan', 'Loan record', 'Advance record'],
 ])('shows only %s entries and records the amount for the selected cutoff', async (path, kind, visible, hidden) => {
+  const disburse = vi.fn(() => of(undefined));
   const write = vi.fn(() => of({}));
   const writeAdvance = vi.fn(() => of({}));
   const issue = vi.fn(() => of({}));
@@ -47,7 +48,13 @@ it.each([
         installments: [{ end: '2026-09-30', amount_cents: 30900, remaining_cents: 30900 }],
       }]),
       requestCrewTerms: issue,
-      recordCashAdvance: writeAdvance,
+      fundRequests: () => of([{ id: 'pending', employee: { first_name: 'Pending', last_name: 'Recipient' },
+        kind, amount_cents: 1000, status: 'pending' }, ...(disburse.mock.calls.length ? [] : [{
+        id: 'approved', employee: { first_name: 'Approved', last_name: 'Recipient' },
+        kind, amount_cents: 2500, status: 'approved',
+      }])]),
+      disburseFunds: disburse,
+      requestFunds: kind === 'cash_advance' ? writeAdvance : write,
     } },
     { provide: CrewPayReportService, useValue: {
       roster: () => of([{ employee_id: 'crew-id', name: 'Crew Member', employee_no: 'EMP-001' }]),
@@ -61,20 +68,67 @@ it.each([
   expect(element.textContent).toContain(visible);
   expect(element.textContent).not.toContain(hidden);
 
-  const person = element.querySelector<HTMLSelectElement>('select[name="employee"]')!;
-  const isAdvance = kind === 'cash_advance';
-  expect(person.textContent?.includes('Office Staff')).toBe(isAdvance);
-  expect(person.textContent).toContain('Crew Member');
-  expect(Array.from(element.querySelectorAll('thead th')).some((header) => header.textContent?.trim() === 'Position')).toBe(isAdvance);
-  if (isAdvance) {
-    const office = person.querySelector('option[value="office-id"]')!;
-    expect(person.classList.contains('cash-advance-picker')).toBe(true);
-    expect(office.querySelector('.employee-option-name')?.textContent).toBe('Office Staff · EMP-002');
-    expect(office.querySelector('.employee-option-position')?.textContent).toBe('Dispatcher');
-    expect(element.querySelector('tbody')?.textContent).toContain('Dispatcher');
+  const queueButton = () => Array.from(element.querySelectorAll('button')).find(button => button.textContent.includes('Cash Advance Disburse'));
+  if (kind === 'cash_advance') {
+    expect(element.textContent).not.toContain('Payroll Cutoff');
+    expect(element.textContent).not.toContain('Approved Recipient');
+    expect(element.querySelector('app-search-picker')).toBeNull();
+    expect(queueButton()?.textContent.trim()).toMatch(/Disburse\s+1$/);
+    queueButton()!.click();
+    await harness.fixture.whenStable();
+    expect(element.textContent).not.toContain('Pending Recipient');
+    expect(element.textContent).toContain('Approved Recipient');
+    expect(disburse).not.toHaveBeenCalled();
   }
-  person.value = isAdvance ? 'office-id' : 'crew-id';
-  person.dispatchEvent(new Event('change'));
+  Array.from(element.querySelectorAll('button')).find(button => button.textContent.trim() === 'Disburse')!.click();
+  await harness.fixture.whenStable();
+  const dialog = element.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain('Approved Recipient');
+  expect(disburse).not.toHaveBeenCalled();
+  const reference = dialog.querySelector<HTMLInputElement>('input[maxlength="120"]')!;
+  reference.value = 'PAY-10';
+  reference.dispatchEvent(new Event('input'));
+  await harness.fixture.whenStable();
+  Array.from(dialog.querySelectorAll('button')).find(button => button.textContent.trim() === 'Confirm disbursement')!.click();
+  await harness.fixture.whenStable();
+  expect(disburse).toHaveBeenCalledExactlyOnceWith('approved', '2026-09-01', '2026-09-15', 'PAY-10');
+  if (kind === 'cash_advance') {
+    expect(queueButton()?.disabled).toBe(true);
+    expect(queueButton()?.textContent.trim()).toMatch(/Disburse\s+0$/);
+    expect(element.textContent).not.toContain('Pending Recipient');
+    const action = (text: string) => Array.from(element.querySelectorAll('button')).find(button => button.textContent.trim() === text)!;
+    action('Cash Advance Requests').click();
+    await harness.fixture.whenStable();
+    expect(element.textContent).toContain('Pending Recipient');
+    action('Cash Advance Requests').click();
+    await harness.fixture.whenStable();
+    expect(element.textContent).not.toContain('Pending Recipient');
+    action('Request Cash Advance').click();
+    await harness.fixture.whenStable();
+  }
+  const isAdvance = kind === 'cash_advance';
+  const picker = element.querySelector('app-search-picker')!;
+  const search = picker.querySelector('input')!;
+  search.dispatchEvent(new Event('focus'));
+  await harness.fixture.whenStable();
+  expect(picker.textContent?.includes('Office Staff')).toBe(isAdvance);
+  expect(picker.textContent).toContain('Crew Member');
+  search.value = isAdvance ? 'dispatcher 002' : 'member 001';
+  search.dispatchEvent(new Event('input'));
+  await harness.fixture.whenStable();
+  const matches = picker.querySelectorAll('li button');
+  expect(matches.length).toBe(1);
+  expect(matches[0].textContent).toContain(isAdvance ? 'Office Staff' : 'Crew Member');
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+  await harness.fixture.whenStable();
+  expect(search.value).toContain(isAdvance ? 'EMP-002' : 'EMP-001');
+  expect(picker.querySelector('ul')).toBeNull();
+  search.dispatchEvent(new Event('click'));
+  await harness.fixture.whenStable();
+  expect(search.value).toBe('');
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await harness.fixture.whenStable();
+  expect(search.value).toContain(isAdvance ? 'Office Staff' : 'Crew Member');
   const amount = element.querySelector<HTMLInputElement>('input[name="amount"]')!;
   amount.value = '25.75';
   amount.dispatchEvent(new Event('input'));
@@ -93,7 +147,7 @@ it.each([
   element.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   await harness.fixture.whenStable();
 
-  const details = { amount_cents: 2575, from: '2026-09-01', to: '2026-09-15', note: null };
+  const details = { amount_cents: 2575, kind, note: null };
   if (isAdvance) {
     expect(writeAdvance).toHaveBeenCalledExactlyOnceWith('office-id', details);
     expect(write).not.toHaveBeenCalled();

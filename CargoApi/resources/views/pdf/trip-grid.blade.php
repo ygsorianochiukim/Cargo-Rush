@@ -66,7 +66,7 @@
                             <td class="center">{{ $loop->first ? $row['zone'] : '' }}</td>
                             @unless ($rental)<td class="center">{{ $loop->first ? $row['additional_zone'] : '' }}</td>@endunless
                             <td class="number">{{ $loop->first ? ($rental ? $row['display_rate'] : $money($row['rate_cents'])) : '' }}</td>
-                            <td>{{ $loop->first ? $row['size'] : '' }}@if ($loop->first && $row['fuel_paid_by_owner'])<div>KFuel paid by owner</div>@endif</td>
+                            <td>{{ $loop->first ? $row['size'] : '' }}</td>
                         </tr>
                     @endforeach
                 @endforeach

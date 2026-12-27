@@ -11,6 +11,7 @@ import type { BotSettings } from "./settings.js";
 
 const request = z.object({
   id: z.string(),
+  kind: z.enum(["cash_advance", "loan"]).optional(),
   status: z.enum(["pending", "approved", "declined"]),
   title: z.string(),
   purpose: z.string(),
@@ -27,12 +28,18 @@ const linkButton = "budget-approval:link";
 const linkModal = "budget-approval:link-code";
 const decisions = /^budget-approval:([0-9a-hjkmnp-tv-z]{26}):(approved|declined)$/i;
 
+function requestType(row: z.infer<typeof request>): string {
+  if (row.kind === "cash_advance") return "Cash advance";
+  if (row.kind === "loan") return "Loan";
+  return row.transfer_destination ? "Fund transfer" : "Budget request";
+}
+
 function card(row: z.infer<typeof request>) {
   const status = { pending: "Pending", approved: "Approved", declined: "Declined" }[row.status];
   const colors = { pending: 0xe0a32e, approved: 0x17854b, declined: 0xb42318 };
   const destination = row.transfer_destination;
   const embed = new EmbedBuilder()
-    .setTitle((destination ? "Fund transfer · " : "Budget request · ") + escapeMarkdown(row.title).slice(0, 235))
+    .setTitle(requestType(row) + " · " + escapeMarkdown(row.title).slice(0, 235))
     .setDescription(escapeMarkdown(row.purpose).slice(0, 4096))
     .setColor(colors[row.status])
     .addFields(
@@ -63,11 +70,11 @@ export async function deliverBudgetApprovals(client: Client, cargo: CargoClient,
   let failed = false;
   for (const row of data) {
     try {
-      if (row.status === "pending") {
+      if (!row.message_id) {
         const nonce = createHash("sha256").update(`budget:${channelId}:${row.id}`).digest("hex").slice(0, 24);
         const message = await channel.send({ ...card(row), nonce, enforceNonce: true });
         await cargo.budgetApprovalAction(`${row.id}/delivered`, { channel_id: channelId, message_id: message.id });
-      } else if (row.message_id) {
+      } else {
         await channel.messages.edit(row.message_id, card(row)).catch((error: unknown) => {
           if (!(error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMessage)) throw error;
         });
@@ -129,8 +136,7 @@ export async function reviewBudgetRequest(interaction: Interaction, cargo: Cargo
     return;
   }
 
-  const requestType = row.transfer_destination ? "Fund transfer" : "Budget request";
-  await interaction.editReply(`${requestType} ${row.status}.`);
+  await interaction.editReply(`${requestType(row)} ${row.status}.`);
   await interaction.message.edit(card(row))
     .then(() => cargo.budgetApprovalAction(`${id}/resolved`, identity))
     .catch(() => undefined); // The next sync will update the card after a temporary failure.

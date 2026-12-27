@@ -12,7 +12,7 @@ export const MobileTabs = createContext<readonly MobileTab[]>([]);
 
 const sections = [
   { title: 'Workspace', keys: ['account', 'home', 'dashboard', 'more'] },
-  { title: 'Salary & loans', keys: ['payslip', 'pay-history', 'loans'] },
+  { title: 'Salary & loans', keys: ['payslip', 'pay-history', 'loans', 'cash-advances'] },
   { title: 'Coop', keys: ['emart'] },
   { title: 'Shareholders', keys: ['shareholders'] },
   { title: 'Billing', keys: ['invoices', 'wallet'] },

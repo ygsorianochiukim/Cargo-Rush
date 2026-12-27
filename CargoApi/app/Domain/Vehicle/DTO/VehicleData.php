@@ -29,6 +29,7 @@ final class VehicleData extends Data
         public readonly ?string $truck_category_id = null,
         public readonly ?string $truck_size_id = null,
         public readonly ?int $rent_due_day = null,
+        public readonly ?array $chiller_profile = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -53,6 +54,7 @@ final class VehicleData extends Data
             owner_trucker_id: $attributes['owner_trucker_id'] ?? null,
             truck_category_id: $attributes['truck_category_id'] ?? null,
             truck_size_id: $attributes['truck_size_id'] ?? null,
+            chiller_profile: $attributes['chiller_profile'] ?? null,
             rent_due_day: isset($attributes['rent_due_day']) ? (int) $attributes['rent_due_day'] : null,
         );
     }
@@ -78,6 +80,7 @@ final class VehicleData extends Data
             'owner_trucker_id' => $this->owner_trucker_id,
             'truck_category_id' => $this->truck_category_id,
             'truck_size_id' => $this->truck_size_id,
+            'chiller_profile' => $this->chiller_profile,
         ];
     }
 }

@@ -29,13 +29,14 @@ class Vehicle extends Model
     protected $fillable = [
         'plate', 'model', 'registration_no', 'capacity_kg', 'status',
         'driver_id', 'truck_category_id', 'truck_size_id', 'odometer_km', 'next_service_km',
-        'arrangement', 'wheels', 'owner_name', 'owner_contact',
+        'chiller_profile', 'arrangement', 'wheels', 'owner_name', 'owner_contact',
         'rent_cents', 'rent_due_day', 'share_bp', 'owner_trucker_id',
     ];
 
     protected function casts(): array
     {
         return [
+            'chiller_profile' => 'array',
             'capacity_kg' => 'integer',
             'odometer_km' => 'integer',
             'next_service_km' => 'integer',
@@ -56,6 +57,16 @@ class Vehicle extends Model
     public function ownerPartner(): BelongsTo
     {
         return $this->belongsTo(Trucker::class, 'owner_trucker_id');
+    }
+
+    protected function getChillerSizeIdAttribute(): ?string
+    {
+        return $this->chiller_profile['truck_size_id'] ?? null;
+    }
+
+    public function chillerSize(): BelongsTo
+    {
+        return $this->belongsTo(TruckSize::class, 'chiller_size_id');
     }
 
     public function size(): BelongsTo

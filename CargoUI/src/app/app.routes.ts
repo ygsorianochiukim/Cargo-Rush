@@ -136,6 +136,13 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/payables/payables.page').then((m) => m.PayablesPage),
       },
       {
+        path: 'treasury/fund-releases',
+        title: 'Cash Advance and Loan Releases · Cargo Rush',
+        data: { title: 'Cash Advance and Loan Releases' },
+        canActivate: [() => inject(IdentityService).has('finance.funds.release') || inject(Router).createUrlTree(['/'])],
+        loadComponent: () => import('./pages/treasury/fund-releases.page').then((m) => m.FundReleasesPage),
+      },
+      {
         path: 'budget-requisitions',
         title: 'Budget Requests · Cargo Rush',
         data: { title: 'Budget Requests' },

@@ -425,13 +425,13 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             [class]="inputClass + ' cr-num'" />
         </app-field>
 
-        @if (canViewPricing() && customerPricingMode() !== 'location') {
+        @if (canViewPricing() && (customerPricingMode() !== 'location' || chosenVehicle()?.chiller_profile)) {
           <app-field
             [label]="customerPricingMode() === 'zone' ? 'Truck class' : 'Truck class and rate card'"
             [hint]="tripType() === 'stock_transfer' ? 'Stock transfer pricing uses the truck size.' : 'Rates use the selected class, vehicle size, and trip distance.'"
           >
             <select formControlName="truck_category_id" aria-label="Class of truck" [class]="inputClass">
-              <option value="">{{ chosenVehicle()?.truck_category_name ? 'Vehicle class · ' + chosenVehicle()?.truck_category_name : 'Use vehicle class' }}</option>
+              <option value="">{{ vehicleClassName() ? 'Vehicle class · ' + vehicleClassName() : 'Use vehicle class' }}</option>
               @if (savedTruckClassOption(); as category) {
                 <option [value]="category.id">{{ category.name }}</option>
               }
@@ -1489,14 +1489,19 @@ export class TripForm {
     return id ? (this.vehicles().find((v) => v.id === id) ?? null) : null;
   });
 
+  private readonly chillerProfile = computed(() => {
+    const vehicle = this.chosenVehicle();
+    const category = this.truckCategoryId() || vehicle?.truck_category_id;
+    return category && category === vehicle?.chiller_profile?.truck_category_id ? vehicle.chiller_profile : null;
+  });
+
   protected readonly vehiclePricingHint = computed(() => {
     const vehicle = this.chosenVehicle();
     if (!vehicle) return '';
 
-    const size = vehicle.truck_size_cbm == null
-      ? 'Truck size not set'
-      : `${vehicle.truck_size_cbm} CBM`;
-    return `${size} · ${vehicle.truck_category_name ?? 'Truck class not set'}`;
+    const cbm = this.chillerProfile() ? vehicle.chiller_size_cbm : vehicle.truck_size_cbm;
+    const size = cbm == null ? 'Truck size not set' : `${cbm} CBM`;
+    return `${size} · ${this.pricingClassName() ?? 'Truck class not set'}`;
   });
 
   protected readonly assignedDriver = computed(() => {
@@ -1529,9 +1534,10 @@ export class TripForm {
     const vehicle = this.chosenVehicle();
     const trip = this.trip();
     const saved = trip?.vehicle_id === this.vehicleId() ? trip : null;
+    const chiller = this.chillerProfile();
     return {
       category: this.truckCategoryId() || (vehicle ? vehicle.truck_category_id ?? null : saved?.truck_category_id ?? null),
-      size: vehicle ? vehicle.truck_size_id ?? null : saved?.truck_size_id ?? null,
+      size: chiller?.truck_size_id ?? (vehicle ? vehicle.truck_size_id ?? null : saved?.truck_size_id ?? null),
     };
   });
   protected readonly selectableZones = computed(() => pricingZonesForClass(this.zones(), this.truckClass().category));
@@ -1551,6 +1557,8 @@ export class TripForm {
       : 'Choose a vehicle with a truck size to use this rate card.';
   });
 
+  protected readonly vehicleClassName = computed(() =>
+    this.categoryName(this.chosenVehicle()?.truck_category_id ?? null));
   protected readonly pricingClassName = computed(() => this.categoryName(this.truckClass().category));
 
   private categoryName(id: string | null): string | null {

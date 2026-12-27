@@ -17,6 +17,8 @@ const ACTIVITY_LABELS: Record<string, string> = {
   supplier_payment_reversal: 'Supplier payment reversed',
   expense_payment: 'Expense paid',
   expense_payment_reversal: 'Expense payment reversed',
+  cash_advance_payout: 'Cash advance disbursed',
+  loan_payout: 'Loan disbursed',
   payroll_payment: 'Payroll paid',
   payroll_remittance: 'Payroll remittance',
   trip_allowance: 'Trip allowance',
