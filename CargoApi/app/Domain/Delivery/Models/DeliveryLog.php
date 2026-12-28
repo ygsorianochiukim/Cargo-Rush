@@ -24,7 +24,7 @@ class DeliveryLog extends Model
 
     protected $fillable = [
         'trip_id', 'delivered_at', 'pod_ref', 'pod_image_path', 'receiver_name', 'status',
-        'demurrage_minutes', 'fuel_litres', 'fuel_cost_cents', 'payment_source_id',
+        'dispatch_slip_number', 'demurrage_minutes', 'fuel_litres', 'fuel_cost_cents', 'payment_source_id',
     ];
 
     protected function casts(): array

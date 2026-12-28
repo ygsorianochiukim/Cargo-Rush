@@ -86,6 +86,17 @@ class DeliveryController extends ApiController
         return $this->item(new DeliveryLogResource($costs->updateToll($delivery, $data)));
     }
 
+    public function dispatchSlip(Request $request, DeliveryLog $delivery): JsonResponse
+    {
+        $this->assertTheirs($request, $delivery);
+        abort_unless($delivery->trip?->customer?->isSafeexpress(), 422, 'Dispatch slip numbers are available for Safe Express deliveries.');
+        $delivery->update($request->validate([
+            'dispatch_slip_number' => ['present', 'nullable', 'string', 'max:60'],
+        ]));
+
+        return $this->item(new DeliveryLogResource($delivery->refresh()));
+    }
+
     public function demurrage(Request $request, DeliveryLog $delivery): JsonResponse
     {
         $this->assertTheirs($request, $delivery);

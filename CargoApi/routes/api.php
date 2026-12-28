@@ -539,6 +539,8 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('permission:delivery.write');
         Route::patch('delivery-logs/{delivery}/toll', [DeliveryController::class, 'toll'])
             ->middleware('permission:trips.manage');
+        Route::patch('delivery-logs/{delivery}/dispatch-slip', [DeliveryController::class, 'dispatchSlip'])
+            ->middleware('permission:trips.manage');
         Route::patch('delivery-logs/{delivery}/demurrage', [DeliveryController::class, 'demurrage'])
             ->middleware('permission:trips.manage');
         Route::patch('delivery-logs/{delivery}/odometer', [DeliveryController::class, 'odometer'])

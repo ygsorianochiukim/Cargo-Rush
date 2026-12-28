@@ -51,6 +51,24 @@ import { allPages } from '../../services/shared/all-pages';
       size="md"
       [locked]="saving()">
       @if (editing(); as log) {
+        @if (log.dispatch_slip_number !== undefined) {
+          <section class="mb-4 border-b border-cr-line pb-4">
+            @if (canManageTrip()) {
+              <app-field label="Dispatch slip number">
+                <input type="text" maxlength="60" [formControl]="dispatchSlip" [class]="inputClass" />
+              </app-field>
+              <button type="button" (click)="saveDispatchSlip()" [disabled]="saving() || dispatchSlip.pristine || dispatchSlip.invalid"
+                class="mt-2 rounded-control border border-cr-line px-3 py-1.5 text-sm font-semibold text-cr-blue disabled:opacity-50">
+                Save dispatch slip number
+              </button>
+              @if (dispatchSlipSaved() && dispatchSlip.pristine) {
+                <span class="ml-2 text-sm" role="status">Dispatch slip number saved.</span>
+              }
+            } @else {
+              <p>Dispatch slip number: {{ log.dispatch_slip_number ?? 'Not recorded' }}</p>
+            }
+          </section>
+        }
         @if (log.demurrage_minutes !== undefined) {
           <section class="mb-4 border-b border-cr-line pb-4">
             @if (canManageTrip() && log.status === 'delivered') {
@@ -245,6 +263,8 @@ export class DeliveryLogsPage {
   protected readonly editing = signal<DeliveryLog | null>(null);
   protected readonly saving = signal(false);
   protected readonly failure = signal<string | null>(null);
+  protected readonly dispatchSlip = this.fb.nonNullable.control('', Validators.maxLength(60));
+  protected readonly dispatchSlipSaved = signal(false);
   protected readonly demurrageHours = this.fb.control<number | null>(null, [
     Validators.min(0), Validators.max(2147483647 / 60), Validators.pattern(/^\d+(\.\d{1,2})?$/),
   ]);
@@ -311,7 +331,8 @@ export class DeliveryLogsPage {
   protected readonly cutoffFor = (log: DeliveryLog) => log.billing_cutoff;
 
   protected readonly columns: Column<DeliveryLog>[] = [
-    { label: 'Reference', kind: 'strong', value: (l) => l.reference },
+    { label: 'Reference', kind: 'strong', value: (l) => l.reference,
+      sub: (l) => l.dispatch_slip_number ? `Dispatch slip ${l.dispatch_slip_number}` : null },
     { label: 'Customer', value: (l) => l.customer },
     { label: 'Driver', value: (l) => l.driver_name, sub: (l) => (l.helper_names.length > 0 ? l.helper_names.join(', ') : 'No helper') },
     {
@@ -335,6 +356,8 @@ export class DeliveryLogsPage {
     this.failure.set(
       log.status === 'delivered' ? null : 'Record fuel, toll and the ending odometer after delivery.',
     );
+    this.dispatchSlip.reset(log.dispatch_slip_number ?? '');
+    this.dispatchSlipSaved.set(false);
     this.demurrageHours.reset(this.hoursFromMinutes(log.demurrage_minutes));
     this.demurrageSaved.set(false);
     this.odometer.reset(log.end_odometer_km ?? null);
@@ -418,6 +441,26 @@ export class DeliveryLogsPage {
 
   protected hoursFromMinutes(minutes: number | null | undefined): number | null {
     return minutes == null ? null : Number((minutes / 60).toFixed(2));
+  }
+
+  protected saveDispatchSlip(): void {
+    const log = this.editing();
+    if (log?.dispatch_slip_number === undefined || !this.canManageTrip() || this.saving() || this.dispatchSlip.invalid) return;
+    this.saving.set(true);
+    this.failure.set(null);
+    this.deliveryApi.saveDispatchSlip(log.id, this.dispatchSlip.value.trim() || null).subscribe({
+      next: (saved) => {
+        this.all.update((rows) => rows?.map((row) => row.id === saved.id ? saved : row) ?? null);
+        this.editing.set(saved);
+        this.dispatchSlip.reset(saved.dispatch_slip_number ?? '');
+        this.dispatchSlipSaved.set(true);
+        this.saving.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.failure.set(error.error?.message ?? 'Could not save the dispatch slip number.');
+        this.saving.set(false);
+      },
+    });
   }
 
   protected saveDemurrage(): void {

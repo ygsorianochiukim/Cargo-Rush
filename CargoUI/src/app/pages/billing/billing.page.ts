@@ -644,6 +644,8 @@ export class BillingPage {
       sub: (i) => (i.direction === 'receivable' ? 'Receivable' : 'Payable'),
     },
     { label: 'Trip', kind: 'muted', value: (i) => i.trip_reference, sub: (i) => i.trip_fuel_paid_by_owner ? 'KFuel paid by owner' : null },
+    ...(this.directionRows()?.some((i) => i.dispatch_slip_number !== undefined)
+      ? [{ label: 'Dispatch slip number', value: (i: Invoice) => i.dispatch_slip_number ?? null }] : []),
     { label: 'Zone', value: (i) => i.trip_zone?.code ?? null, sub: (i) => i.trip_zone?.name ?? null },
     ...(this.selectedCutoff() === 'all' ? this.cutoffColumns : []),
     { label: 'Issued', kind: 'num', value: (i) => fmt.date(i.issued_at), date: (i) => i.issued_at },
