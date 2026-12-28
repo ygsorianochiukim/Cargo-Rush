@@ -13,6 +13,21 @@ beforeEach(function (): void {
     config(['cargo.customer_pricing_enabled' => true]);
 });
 
+it('saves and clears the Safeexpress demurrage fee separately from CDI pricing', function (): void {
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    $safe = Customer::create(['name' => 'Safe Express', 'contact' => 'Dispatch']);
+    $cdi = Customer::create(['name' => 'Convenience Distribution Inc. (CDI) - CDO', 'contact' => 'Dispatch']);
+    $path = fn ($customer) => "/api/v1/pricing/customers/{$customer->id}";
+    $fee = ['demurrage_hourly_cents' => 12550];
+    $this->getJson($path($safe).'/rates')->assertOk()->assertJsonPath('data.demurrage_hourly_cents', null);
+    $this->putJson($path($safe).'/demurrage-fee', $fee)->assertOk()->assertJsonPath('data.demurrage_hourly_cents', 12550);
+    $this->getJson($path($safe).'/rates')->assertOk()->assertJsonPath('data.demurrage_hourly_cents', 12550);
+    $this->putJson($path($safe).'/demurrage-fee', ['demurrage_hourly_cents' => -1])->assertUnprocessable();
+    $this->putJson($path($cdi).'/demurrage-fee', $fee)->assertNotFound();
+    $this->getJson($path($cdi).'/rates')->assertOk()->assertJsonMissingPath('data.demurrage_hourly_cents');
+    $this->putJson($path($safe).'/demurrage-fee', ['demurrage_hourly_cents' => null])->assertOk()->assertJsonPath('data.demurrage_hourly_cents', null);
+});
+
 it('loads the Safeexpress workbook routes and books them using the same diesel index as CDI', function (): void {
     $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
     zoneCard();

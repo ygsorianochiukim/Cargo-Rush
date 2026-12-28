@@ -37,6 +37,7 @@ class Invoice extends Model
     protected function casts(): array
     {
         return [
+            'demurrage' => 'array',
             'issued_at' => 'date',
             'due_at' => 'date',
             'amount_cents' => 'integer',

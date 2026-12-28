@@ -103,6 +103,24 @@
               <p class="mb-3 text-xs text-cr-ink-muted">Diesel {{ fmt.pesos(dieselCents, activeCard.currency) }}/L applies to these route rates.</p>
             }
           }
+          @if (activeCard.demurrage_hourly_cents !== undefined && !showingDrafts() && !editor()) {
+            <section class="mb-4 rounded-control border border-cr-line p-3">
+              <h3 class="text-sm font-semibold">Demurrage fee</h3>
+              <p class="mt-1 text-sm">{{ activeCard.demurrage_hourly_cents !== null ? fmt.pesos(activeCard.demurrage_hourly_cents, 'PHP') + ' per hour' : 'Not set' }}</p>
+              @if (canManage()) {
+                <details class="mt-2 text-sm">
+                  <summary class="cursor-pointer font-semibold text-cr-blue">Edit demurrage fee</summary>
+                  <form class="mt-3 flex flex-wrap items-end gap-3" (submit)="$event.preventDefault(); saveDemurrageFee(amount.value)">
+                    <label>Hourly fee (PHP)
+                      <input #amount type="number" min="0" step="0.01" max="1000000"
+                        [value]="activeCard.demurrage_hourly_cents !== null ? activeCard.demurrage_hourly_cents / 100 : ''" [class]="inputClass" />
+                    </label>
+                    <button type="submit" [disabled]="saving()" class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue">Save fee</button>
+                  </form>
+                </details>
+              }
+            </section>
+          }
           @if (message(); as notice) {
             <p class="mb-3 text-sm font-semibold text-cr-success" role="status">{{ notice }}</p>
           }

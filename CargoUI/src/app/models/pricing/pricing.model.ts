@@ -48,6 +48,7 @@ interface PricingCrewRates {
 }
 
 export interface CustomerRateCard {
+  demurrage_hourly_cents?: number | null;
   currency: string;
   trip_origin?: GeoPoint | null;
   can_edit_route_crew?: boolean;

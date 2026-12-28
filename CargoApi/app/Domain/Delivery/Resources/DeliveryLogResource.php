@@ -21,6 +21,7 @@ class DeliveryLogResource extends ApiResource
             'trip_id' => $this->trip_id,
             'reference' => $this->trip?->reference,
             'customer' => $this->trip?->customer?->name,
+            'demurrage_minutes' => $this->when($this->trip?->customer?->isSafeexpress() === true, $this->demurrage_minutes),
             'destination' => $this->trip?->destination,
             'driver_name' => $this->trip?->driver?->name,
             'helper_names' => $this->trip?->helpers->pluck('name')->all() ?? [],

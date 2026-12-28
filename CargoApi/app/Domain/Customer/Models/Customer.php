@@ -43,6 +43,7 @@ class Customer extends Model
             'withholds_tax' => 'boolean',
             'withholding_rate_bp' => 'integer',
             'customer_rate_fuel' => 'array',
+            'demurrage_hourly_cents' => 'integer',
         ];
     }
 
