@@ -6,6 +6,7 @@ use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\Payment;
+use App\Domain\Customer\Models\Customer;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Identity\Models\User;
 use App\Domain\Identity\Services\AccessService;
@@ -289,6 +290,8 @@ it('replaces five-day alerts with tenant-scoped billing and payment reminders on
     $createInvoice([], '2026-11-30 16:00:00');
     $createInvoice(['billed_at' => '2026-11-27'], '2026-11-15 16:30:00');
     $createInvoice(['billed_at' => '2026-12-07'], '2026-11-25 16:30:00');
+    $safe = Customer::create(['name' => 'Safe Express', 'contact' => 'Dispatch']);
+    $createInvoice(['customer_id' => $safe->id]);
     $this->asCompany($this->makeCompany('Other Receivables Company'), $createInvoice);
 
     $this->withToken($assistant->issueToken());
@@ -296,6 +299,10 @@ it('replaces five-day alerts with tenant-scoped billing and payment reminders on
         ->getJson('/api/v1/assistant/finance-activity?'.http_build_query(compact('kind', 'day') + ['timezone' => 'UTC']))
         ->assertOk();
 
+    $activity('2026-11-12')->assertJsonCount(1, 'data.events')
+        ->assertJsonPath('data.events.0.start', '2026-11-04')
+        ->assertJsonPath('data.events.0.end', '2026-11-10')
+        ->assertJsonPath('data.events.0.invoice_count', 1);
     $activity('2026-11-16')->assertJsonCount(0, 'data.events');
     foreach (['2026-11-17', '2026-11-18'] as $day) {
         $activity($day)

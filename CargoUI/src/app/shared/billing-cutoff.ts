@@ -8,7 +8,7 @@ export function groupByCutoff<T>(rows: readonly T[], cutoffFor: CutoffForRow<T> 
 
   for (const row of rows) {
     const cutoff = cutoffFor?.(row);
-    const key = cutoff?.start ?? '';
+    const key = cutoff ? `${cutoff.start}/${cutoff.end}` : '';
     let group = groups.get(key);
     if (!group) {
       group = { key, label: cutoff ? `Cut-off ${cutoffRange(cutoff.start, cutoff.end)}` : 'No cut-off', rows: [] };

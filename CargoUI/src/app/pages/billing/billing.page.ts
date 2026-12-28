@@ -331,7 +331,9 @@ export class BillingPage {
       .map((period) => ({
         value: period.start,
         label: cutoffRange(period.start, period.end),
-        hint: `${Number(period.start.slice(-2))}th–${Number(period.end.slice(-2))}th trip cutoff`,
+        hint: Date.parse(period.end) - Date.parse(period.start) === 6 * 86_400_000
+          ? 'Wednesday through Tuesday'
+          : `${Number(period.start.slice(-2))}th–${Number(period.end.slice(-2))}th trip cutoff`,
         schedule: {
           billing: cutoffRange(period.billing_from, period.billing_to),
           payment: cutoffDate(period.payment_target),
