@@ -19,6 +19,19 @@
         .totals { width: 31%; margin: 6pt 0 0 auto; page-break-inside: avoid; }
         .totals td { border: 0.5pt solid #332d37; padding: 2pt 5pt; }
         .totals .due { background: #fff37a; font-weight: bold; }
+        .freight { table-layout: fixed; font-size: 8pt; }
+        .freight th, .freight td { border: 0.6pt solid #444; padding: 5pt 4pt; text-align: center; overflow-wrap: break-word; }
+        .freight th { background: #f0f0ee; font-size: 7pt; text-transform: uppercase; }
+        .freight tr, .footer { page-break-inside: avoid; }
+        .freight .remarks { text-align: left; }
+        .freight .number { text-align: right; white-space: nowrap; }
+        .footer { margin-top: 7pt; }
+        .signature { width: 32%; padding-right: 4%; vertical-align: top; }
+        .signature-line { width: 85%; margin-top: 24pt; border-bottom: 0.6pt solid #444; }
+        .footer .totals { width: 100%; margin: 0; }
+        .footer .totals td { border: 0; padding: 2pt 4pt; }
+        .footer .totals .due { background: transparent; font-weight: bold; border-top: 0.8pt solid #444; }
+        .footer .due .number { background: #ffe66a; }
     </style>
 </head>
 <body>
@@ -43,10 +56,12 @@
             <p class="issuer-name">{{ $isCargoRush ? 'CargoRush Trucking Services' : $issuer?->name }}</p>
             <p>{{ $issuer?->address ?: '-' }}</p>
             <p><strong>TIN</strong> {{ $issuer?->tin ?: '-' }}</p>
-            <h1>{{ $isCargoRush ? 'Billing Invoice - RDC CDO' : 'Billing Invoice' }}</h1>
-            @if ($first['pending'])
-                <p>Pending billing · For review</p>
-            @endif
+            @unless ($customer?->isSafeexpress())
+                <h1>{{ $isCargoRush ? 'Billing Invoice - RDC CDO' : 'Billing Invoice' }}</h1>
+                @if ($first['pending'])
+                    <p>Pending billing · For review</p>
+                @endif
+            @endunless
         </header>
         <table class="meta"><tr>
             <td>
@@ -60,14 +75,18 @@
                 <p><strong>Covered dates</strong> {{ $formatDate($cutoff['start']) }} to {{ $formatDate($cutoff['end']) }}</p>
             </td>
         </tr></table>
-        @include('pdf.trip-grid', ['rental' => false])
-        <table class="totals">
-            <tr><td>Subtotal before VAT</td><td class="number">{{ $money($section['subtotal_cents']) }}</td></tr>
-            <tr><td>VAT</td><td class="number">{{ $money($section['vat_cents']) }}</td></tr>
-            <tr><td>Invoice total</td><td class="number">{{ $money($section['total_cents']) }}</td></tr>
-            <tr><td>Less {{ $section['deduction_percent'] }}% of subtotal before VAT</td><td class="number">({{ $money($section['deduction_cents']) }})</td></tr>
-            <tr class="due"><td>Amount due</td><td class="number">{{ $money($section['due_cents']) }}</td></tr>
-        </table>
+        @if ($customer?->isSafeexpress())
+            @include('pdf.safeexpress-freight')
+        @else
+            @include('pdf.trip-grid', ['rental' => false])
+            <table class="totals">
+                <tr><td>Subtotal before VAT</td><td class="number">{{ $money($section['subtotal_cents']) }}</td></tr>
+                <tr><td>VAT</td><td class="number">{{ $money($section['vat_cents']) }}</td></tr>
+                <tr><td>Invoice total</td><td class="number">{{ $money($section['total_cents']) }}</td></tr>
+                <tr><td>Less {{ $section['deduction_percent'] }}% of subtotal before VAT</td><td class="number">({{ $money($section['deduction_cents']) }})</td></tr>
+                <tr class="due"><td>Amount due</td><td class="number">{{ $money($section['due_cents']) }}</td></tr>
+            </table>
+        @endif
     </section>
 @endforeach
 </body>

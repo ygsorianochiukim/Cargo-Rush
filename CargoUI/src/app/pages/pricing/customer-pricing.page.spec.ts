@@ -450,3 +450,32 @@ it('edits crew rates in a saved CDI rate snapshot', async () => {
     crew_rates: { driver_salary_cents: 50000, helper_salary_cents: 45000, allowance_cents: 15000 },
   }), 'transferred-band');
 });
+
+it('saves a Safeexpress demurrage fee and displays its hourly rate', async () => {
+  let fee: number | null = null;
+  const save = vi.fn((_id: string, cents: number) => {
+    fee = cents;
+    return of({ demurrage_hourly_cents: fee });
+  });
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([]),
+    { provide: IdentityService, useValue: { can: () => true } },
+    { provide: PricingService, useValue: {
+      customerOptions: () => of({ data: [{ id: 'safe', name: 'Safeexpress', contact: '' }] }),
+      customerRates: () => of({ currency: 'PHP', demurrage_hourly_cents: fee, rates: [] }),
+      saveDemurrageFee: save,
+    } },
+  ] });
+  const fixture = TestBed.createComponent(CustomerPricingPage);
+  await fixture.whenStable();
+  fixture.componentInstance['chooseCustomer']('safe');
+  await fixture.whenStable();
+  const page = fixture.nativeElement as HTMLElement;
+  const details = page.querySelector('details')!;
+  details.open = true;
+  details.querySelector('input')!.value = '50';
+  details.querySelector('button')!.click();
+  await fixture.whenStable();
+  expect(save).toHaveBeenCalledWith('safe', 5000);
+  expect(page.textContent).toContain('50.00 per hour');
+});

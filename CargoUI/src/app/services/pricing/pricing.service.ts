@@ -50,6 +50,10 @@ export class PricingService {
     return this.api.blobResponse(`pricing/customers/${customerId}/rates/rate-card.pdf`);
   }
 
+  saveDemurrageFee(customerId: string, cents: number | null): Observable<{ demurrage_hourly_cents: number | null }> {
+    return this.api.put<{ demurrage_hourly_cents: number | null }>(`pricing/customers/${customerId}/demurrage-fee`, { demurrage_hourly_cents: cents });
+  }
+
   saveCustomerFuelPreference(customerId: string, preference: CustomerFuelPreference): Observable<CustomerFuelPreferenceResult> {
     return this.api.put<CustomerFuelPreferenceResult>(`pricing/customers/${customerId}/fuel-preference`, preference);
   }

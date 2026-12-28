@@ -78,6 +78,29 @@ beforeEach(function (): void {
 });
 
 describe('the delivery invoice', function (): void {
+    it('uses the freight layout only for the Safeexpress section in a mixed billing sheet', function (): void {
+        $this->customer->update(['name' => 'Convenience Distribution Inc. (CDI) - CDO']);
+        $safe = Customer::create(['name' => 'Safe Express', 'contact' => 'Dispatch']);
+        $ids = [($this->haul)(), ($this->haul)(['customer_id' => $safe->id])];
+        $sheet = app(BillingSheet::class);
+        $html = $sheet->html(Invoice::whereIn('trip_id', $ids)->get());
+        $dom = new DOMDocument;
+        @$dom->loadHTML($html);
+        $sections = (new DOMXPath($dom))->query('//section');
+        expect($sections->length)->toBe(2);
+        foreach ($sections as $section) {
+            $text = $section->textContent;
+            if (str_contains($text, $safe->name)) {
+                expect($text)->toContain('Quoted rate', 'Truck type / capacity', 'Received by')
+                    ->not->toContain('Store description', 'Additional Zone', 'No. of drops', 'Billing Invoice', 'For review');
+            } else {
+                expect($text)->toContain($this->customer->name, 'Billing Invoice', 'For review', 'Store description', 'Additional Zone', 'No. of drops')
+                    ->not->toContain('Quoted rate', 'Received by');
+            }
+        }
+        expect($sheet->document($html)->output())->toStartWith('%PDF-');
+    });
+
     it('centers one date cell across all trips and store continuation rows for that day', function (): void {
         $id = ($this->haul)();
         $sheet = app(BillingSheet::class)->data(Invoice::where('trip_id', $id)->get());
@@ -224,6 +247,40 @@ describe('the delivery invoice', function (): void {
         ['stock_transfer', 'BACOLOD TO ILOILO'],
         ['special', 'SPECIAL TRIP'],
     ]);
+
+    it('totals Safeexpress demurrage by trip and preserves the billed hours and rate on reprint', function (): void {
+        $this->customer->update(['name' => 'Safe Express']);
+        $first = ($this->haul)(['price_cents' => 10000]);
+        $second = ($this->haul)(['price_cents' => 20000]);
+        Trip::findOrFail($first)->deliveryLog()->update(['demurrage_minutes' => 90]);
+        Trip::findOrFail($second)->deliveryLog()->update(['demurrage_minutes' => 15]);
+        $invoices = Invoice::whereIn('trip_id', [$first, $second])->get();
+        $payload = ['invoice_ids' => $invoices->modelKeys(), 'action' => 'billed'];
+        $this->actingAs($this->admin)->postJson('/api/v1/billing/trip-status', $payload)->assertUnprocessable();
+        $this->customer->forceFill(['demurrage_hourly_cents' => 12550])->save();
+        $sheet = app(BillingSheet::class);
+        $preview = $sheet->data($invoices)['sections']->sole();
+        expect($preview['demurrage_minutes'])->toBe(105)
+            ->and($preview['demurrage_cents'])->toBe(21963)
+            ->and($preview['subtotal_cents'])->toBe(51963)
+            ->and($preview['due_cents'])->toBe(57160)
+            ->and($invoices->fresh()->sum('net_amount_cents'))->toBe(30000);
+        $this->postJson('/api/v1/billing/trip-status', $payload)->assertNoContent();
+        $this->customer->forceFill(['demurrage_hourly_cents' => 50000])->save();
+        Trip::findOrFail($first)->deliveryLog()->update(['demurrage_minutes' => 0]);
+        $this->postJson('/api/v1/billing/trip-status', $payload)->assertNoContent();
+        $billed = $invoices->fresh();
+        expect($billed->sum('amount_cents'))->toBe(58199)
+            ->and($sheet->html($billed))->toContain('Demurrage (1.75 hours)', '125.50', '219.63', '571.60');
+
+        $cutoff = $preview['rows']->first()['cutoff'];
+        $this->postJson('/api/v1/billing/revert-cutoff', [
+            'invoice_ids' => $invoices->modelKeys(), 'customer_id' => $this->customer->id, 'cutoff' => $cutoff['start'],
+        ])->assertNoContent();
+        expect($invoices->fresh()->sum('net_amount_cents'))->toBe(30000);
+        $this->postJson('/api/v1/billing/trip-status', $payload)->assertNoContent();
+        expect($invoices->fresh()->sum('net_amount_cents'))->toBe(42500);
+    });
 
     it('charges VAT on the grouped invoice subtotal and keeps pending trip charges at the quoted rate', function (): void {
         $first = ($this->haul)(['price_cents' => 1004]);

@@ -51,6 +51,24 @@ import { allPages } from '../../services/shared/all-pages';
       size="md"
       [locked]="saving()">
       @if (editing(); as log) {
+        @if (log.demurrage_minutes !== undefined) {
+          <section class="mb-4 border-b border-cr-line pb-4">
+            @if (canManageTrip() && log.status === 'delivered') {
+              <app-field label="Demurrage hours" [error]="demurrageHours.invalid ? 'Enter nonnegative hours with up to two decimal places.' : null">
+                <input type="number" min="0" step="0.01" [formControl]="demurrageHours" [class]="inputClass" />
+              </app-field>
+              <button type="button" (click)="saveDemurrage()" [disabled]="saving() || demurrageHours.invalid || demurrageHours.pristine"
+                class="mt-2 rounded-control border border-cr-line px-3 py-1.5 text-sm font-semibold text-cr-blue disabled:opacity-50">
+                Save demurrage hours
+              </button>
+              @if (demurrageSaved() && demurrageHours.pristine) {
+                <span class="ml-2 text-sm" role="status">Demurrage hours saved.</span>
+              }
+            } @else {
+              <p>Demurrage hours: {{ hoursFromMinutes(log.demurrage_minutes) ?? 'Not recorded' }}</p>
+            }
+          </section>
+        }
         <section aria-labelledby="trip-fuel-history" class="space-y-3">
           <div class="flex items-center justify-between gap-3">
             <h3 id="trip-fuel-history" class="text-sm font-semibold">Fuel history</h3>
@@ -227,6 +245,10 @@ export class DeliveryLogsPage {
   protected readonly editing = signal<DeliveryLog | null>(null);
   protected readonly saving = signal(false);
   protected readonly failure = signal<string | null>(null);
+  protected readonly demurrageHours = this.fb.control<number | null>(null, [
+    Validators.min(0), Validators.max(2147483647 / 60), Validators.pattern(/^\d+(\.\d{1,2})?$/),
+  ]);
+  protected readonly demurrageSaved = signal(false);
   protected readonly odometerSaved = signal(false);
   protected readonly fuelSaved = signal(false);
   protected readonly history = signal<DeliveryFuelEntry[] | null>(null);
@@ -313,6 +335,8 @@ export class DeliveryLogsPage {
     this.failure.set(
       log.status === 'delivered' ? null : 'Record fuel, toll and the ending odometer after delivery.',
     );
+    this.demurrageHours.reset(this.hoursFromMinutes(log.demurrage_minutes));
+    this.demurrageSaved.set(false);
     this.odometer.reset(log.end_odometer_km ?? null);
     this.resetToll(log);
     this.tollSaved.set(false);
@@ -387,6 +411,31 @@ export class DeliveryLogsPage {
       },
       error: (error: HttpErrorResponse) => {
         this.failure.set(error.error?.message ?? 'Could not save the toll.');
+        this.saving.set(false);
+      },
+    });
+  }
+
+  protected hoursFromMinutes(minutes: number | null | undefined): number | null {
+    return minutes == null ? null : Number((minutes / 60).toFixed(2));
+  }
+
+  protected saveDemurrage(): void {
+    const log = this.editing();
+    if (log?.demurrage_minutes === undefined || log.status !== 'delivered' || !this.canManageTrip() || this.demurrageHours.invalid || this.saving()) return;
+    this.saving.set(true);
+    this.failure.set(null);
+    const hours = this.demurrageHours.value;
+    this.deliveryApi.saveDemurrage(log.id, hours === null ? null : Math.round(hours * 60)).subscribe({
+      next: (saved) => {
+        this.all.update((rows) => rows?.map((row) => row.id === saved.id ? saved : row) ?? null);
+        this.editing.set(saved);
+        this.demurrageHours.reset(this.hoursFromMinutes(saved.demurrage_minutes));
+        this.demurrageSaved.set(true);
+        this.saving.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.failure.set(error.error?.message ?? 'Could not save demurrage hours.');
         this.saving.set(false);
       },
     });

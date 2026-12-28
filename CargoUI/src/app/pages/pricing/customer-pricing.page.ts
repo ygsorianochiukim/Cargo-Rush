@@ -184,6 +184,12 @@ export class CustomerPricingPage {
     dieselBaseline: [null as number | null, [Validators.min(0.01), Validators.max(1000)]],
   });
 
+  protected saveDemurrageFee(amount: string): void {
+    if (!this.canManage() || this.saving() || this.rateCard()?.card?.demurrage_hourly_cents === undefined) return;
+    const value = amount === '' ? null : Math.round(Number(amount) * 100);
+    this.write(this.pricing.saveDemurrageFee(this.customerId(), value), 'Demurrage fee saved.');
+  }
+
   protected reloadCustomers(): void {
     this.directoryVersion.update((version) => version + 1);
   }

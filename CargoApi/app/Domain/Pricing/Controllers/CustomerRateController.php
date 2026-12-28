@@ -46,6 +46,7 @@ class CustomerRateController extends ApiController
         return $this->payload([
             'currency' => $rates->currency(),
             'trip_origin' => $customer->tripOrigin(),
+            ...($customer->isSafeexpress() ? ['demurrage_hourly_cents' => $customer->demurrage_hourly_cents] : []),
             'can_edit_route_crew' => $canManage && $customer->isSafeexpress(),
             'uses_eisenlink_default' => $entries->isEmpty() && $customer->isEisenlink(),
             'uses_company_zones' => $entries->isEmpty() && $customer->isCdiCdo(),
@@ -56,6 +57,17 @@ class CustomerRateController extends ApiController
                 'draft_rates' => $query->where('is_draft', true)->get()->map(fn (CustomerRate $rate): array => $this->row($rate, true))->all(),
             ] : []),
         ]);
+    }
+
+    public function saveDemurrageFee(Request $request, Customer $customer): JsonResponse
+    {
+        abort_unless($customer->isSafeexpress(), 404);
+        $data = $request->validate([
+            'demurrage_hourly_cents' => ['present', 'nullable', 'integer', 'between:0,100000000'],
+        ]);
+        $customer->forceFill($data)->saveOrFail();
+
+        return $this->payload(['demurrage_hourly_cents' => $customer->demurrage_hourly_cents]);
     }
 
     public function saveFuelPreference(Request $request, Customer $customer, PricingService $pricing): JsonResponse

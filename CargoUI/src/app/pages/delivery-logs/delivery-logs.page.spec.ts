@@ -24,6 +24,7 @@ it('saves a toll in cents and allows a receipt to be added later', () => {
   const page = fixture.nativeElement as HTMLElement;
   page.querySelector<HTMLButtonElement>('[aria-label="Open delivery log"]')!.click();
   fixture.detectChanges();
+  expect(page.textContent).not.toContain('Demurrage hours');
   const enter = (name: string, value: string) => {
     const input = page.querySelector<HTMLInputElement>(`[formControlName="${name}"]`)!;
     input.value = value;
@@ -37,4 +38,32 @@ it('saves a toll in cents and allows a receipt to be added later', () => {
   enter('receipt', ' 00123 ');
   expect(saveToll).toHaveBeenLastCalledWith('log1', 12550, '00123');
   expect(page.textContent).toContain('Toll updated.');
+});
+
+it('opens existing Safeexpress demurrage in hours and saves fractional hours as minutes', () => {
+  const log = {
+    id: 'safe1', status: 'delivered', customer: 'Safeexpress', reference: 'TR-2',
+    helper_names: [], demurrage_minutes: 75, fuel_litres: null,
+  };
+  const saveDemurrage = vi.fn((_id: string, minutes: number | null) => of({ ...log, demurrage_minutes: minutes }));
+  TestBed.configureTestingModule({ providers: [
+    { provide: DeliveryService, useValue: { list: () => of({ data: [log] }), fuelHistory: () => of([]), saveDemurrage } },
+    { provide: IdentityService, useValue: { can: (permission: string) => permission === 'trips.manage' } },
+    { provide: PaymentSourceService, useValue: {} },
+  ] });
+  const fixture = TestBed.createComponent(DeliveryLogsPage);
+  fixture.detectChanges();
+  const page = fixture.nativeElement as HTMLElement;
+  page.querySelector<HTMLButtonElement>('[aria-label="Open delivery log"]')!.click();
+  fixture.detectChanges();
+  const save = Array.from(page.querySelectorAll('button')).find(button => button.textContent.includes('Save demurrage hours'))!;
+  const input = save.closest('section')!.querySelector('input')!;
+  expect(input.value).toBe('1.25');
+  input.value = '2.5';
+  input.dispatchEvent(new Event('input'));
+  fixture.detectChanges();
+  save.click();
+  fixture.detectChanges();
+  expect(saveDemurrage).toHaveBeenCalledWith('safe1', 150);
+  expect(input.value).toBe('2.5');
 });
