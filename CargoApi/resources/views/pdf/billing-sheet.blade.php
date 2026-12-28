@@ -14,6 +14,7 @@
         table { border-collapse: collapse; width: 100%; }
         .meta { margin-bottom: 4pt; }
         .meta td { width: 68%; vertical-align: top; }
+        .billing-recipient { display: inline-block; vertical-align: top; }
         .meta .right { width: 32%; }
         @include('pdf.trip-grid-styles')
         .totals { width: 31%; margin: 6pt 0 0 auto; page-break-inside: avoid; }
@@ -65,8 +66,15 @@
         </header>
         <table class="meta"><tr>
             <td>
-                <p><strong>Customer name</strong> {{ $first['invoice']->counterparty() }}</p>
-                <p><strong>Address</strong> {{ $customer?->address ?: '-' }}</p>
+                @if ($customer?->isSafeexpress())
+                    @php
+                        $recipientLines = preg_split('/\s+(?=SYSU ACCOUNT OPERATION\s*$)/i', trim($customer->address ?: $first['invoice']->counterparty()), 2);
+                    @endphp
+                    <p><strong>Bill To:</strong> <span class="billing-recipient">{{ $recipientLines[0] }}@isset($recipientLines[1])<br>{{ $recipientLines[1] }}@endisset</span></p>
+                @else
+                    <p><strong>Customer name</strong> {{ $first['invoice']->counterparty() }}</p>
+                    <p><strong>Address</strong> {{ $customer?->address ?: '-' }}</p>
+                @endif
                 <p><strong>TIN</strong> {{ $customer?->tin ?: '-' }}</p>
             </td>
             <td class="right">
