@@ -180,6 +180,26 @@ it('downloads the full cutoff as billing sheets without changing its invoices or
     $this->actingAs($otherAdmin)->getJson($url)->assertNotFound();
 });
 
+it('downloads complete Safeexpress weeks across a year boundary', function (): void {
+    $this->travelTo(now()->setDate(2027, 1, 7));
+    $address = 'dispatch@example.com';
+    $first = ($this->invoice)($address, date: '2026-12-29T16:00:00Z');
+    $last = ($this->invoice)($address, $first->customer, '2027-01-05T15:59:59Z');
+    ($this->invoice)($address, $first->customer, '2026-12-29T15:59:59Z');
+    ($this->invoice)($address, $first->customer, '2027-01-05T16:00:00Z');
+    $first->customer->update(['name' => 'Safe-Express']);
+    $ids = [];
+    View::composer('pdf.billing-sheet', static function ($view) use (&$ids): void {
+        $ids = $view->getData()['sections']->sole()['rows']->pluck('invoice.id')->all();
+    });
+
+    $url = '/api/v1/billing/cutoff.pdf?cutoff=2027-01-02';
+    foreach ([$url, $url.'&customer_id='.$first->customer_id] as $download) {
+        $this->getJson($download)->assertOk();
+        expect($ids)->toBe([$first->id, $last->id]);
+    }
+});
+
 it('queues the downloaded billing sheet layout once and records the confirmed send', function (): void {
     Bus::fake([SendInvoiceEmail::class]);
     $url = config('services.invoice_email.webhook_url');

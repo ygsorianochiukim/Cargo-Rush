@@ -27,10 +27,11 @@ class BillingFuelController extends ApiController
     public function index(Request $request): JsonResponse
     {
         $input = $request->validate(['cutoff' => ['sometimes', 'date_format:Y-m-d']]);
-        $reviews = BillingFuelReview::query()->where('customer_id', $this->customerId($request))->withCount('changes')->latest('id');
+        $customerId = $this->customerId($request);
+        $reviews = BillingFuelReview::query()->where('customer_id', $customerId)->withCount('changes')->latest('id');
 
         if (isset($input['cutoff'])) {
-            $cutoff = $this->fuel->cutoff($input['cutoff']);
+            $cutoff = $this->fuel->cutoff($input['cutoff'], $customerId);
 
             return $this->payload($reviews->where('cutoff_start', $cutoff['start'])->get()->all());
         }
@@ -51,7 +52,7 @@ class BillingFuelController extends ApiController
     {
         $input = $request->validate(['action' => ['required', 'in:approve,dismiss'], ...$this->rowRules('sometimes')]);
         if (isset($input['rows'])) {
-            $this->fuel->checkRows($input['rows'], $this->fuel->cutoff($review->cutoff_start));
+            $this->fuel->checkRows($input['rows'], $this->fuel->cutoff($review->cutoff_start, $review->customer_id), $review->customer_id);
         }
 
         return $this->payload($this->fuel->resolve($review, $input['action'], $request->user()->getAuthIdentifier(), $input['rows'] ?? null)->toArray());
@@ -72,13 +73,13 @@ class BillingFuelController extends ApiController
             ...$this->rowRules('sometimes'),
         ]);
         $customerId = $this->customerId($request, required: true);
-        $cutoff = $this->fuel->cutoff($input['cutoff']);
+        $cutoff = $this->fuel->cutoff($input['cutoff'], $customerId);
         $image = $input['image'] ?? null;
         $rows = $input['rows'] ?? Validator::make(
             ['rows' => $reader->read($image, $cutoff)],
             $this->rowRules('required'),
         )->validate()['rows'];
-        $this->fuel->checkRows($rows, $cutoff);
+        $this->fuel->checkRows($rows, $cutoff, $customerId);
 
         $review = $this->fuel->submitFromBilling([
             'customer_id' => $customerId,

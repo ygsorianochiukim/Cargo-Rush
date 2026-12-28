@@ -94,17 +94,18 @@ it('applies validated image prices to eligible invoices when uploaded from Billi
 
 it('keeps same-cutoff customer prices, review history and invoice changes separate', function (): void {
     $path = '/api/v1/billing/fuel-reviews';
-    $cutoff = ['cutoff' => '2026-11-16'];
     $ids = [];
     foreach (['CDI' => 8600, 'Contis' => 7800, 'SafeExpress' => 7400] as $name => $price) {
         $customer = Customer::create(['name' => $name, 'contact' => 'Dispatch']);
+        $start = $customer->isSafeexpress() ? '2026-11-18' : '2026-11-16';
+        $cutoff = ['cutoff' => $start];
         $ids[$name] = ($this->trip)('CDO', '2026-11-20', ['customer_id' => $customer->id]);
         $rows = [['date' => '2026-11-20', 'cdo_cents' => $price, 'butuan_cents' => $price]];
         $this->postJson($path, [...$cutoff, 'rows' => $rows])->assertUnprocessable()->assertJsonValidationErrors('customer_id');
         $review = $this->postJson($path, [...$cutoff, 'rows' => $rows, 'customer_id' => $customer->id])
             ->assertCreated()->json('data.id');
         $this->postJson("$path/$review", ['action' => 'approve'])->assertOk()->assertJsonPath('data.changes_count', 1);
-        $this->getJson("$path?cutoff=2026-11-16&customer_id=$customer->id")->assertOk()
+        $this->getJson("$path?cutoff=$start&customer_id=$customer->id")->assertOk()
             ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $review);
         $this->postJson("$path/reapply", [...$cutoff, 'customer_id' => $customer->id])->assertOk()->assertJsonPath('data.changes_count', 0);
     }

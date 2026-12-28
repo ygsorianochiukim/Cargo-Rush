@@ -122,12 +122,18 @@ class BillingController extends ApiController
             'cutoff' => ['required', 'date_format:Y-m-d'],
             'customer_id' => ['sometimes', 'required', 'string', 'max:26'],
         ]);
-        $cutoff = BillingCutoff::forDate(Carbon::parse($data['cutoff'], BillingCutoff::TIMEZONE));
-        $invoices = BillingCutoff::receivables($cutoff)
-            ->when(isset($data['customer_id']), fn ($query) => $query->where(
-                'customer_id', $data['customer_id'] === 'unassigned' ? null : $data['customer_id'],
-            ))
-            ->where('status', '!=', StatusValue::Cancelled->value)
+        $cutoff = BillingCutoff::forAccount($data['cutoff'], $data['customer_id'] ?? null);
+        $query = BillingCutoff::receivables($cutoff);
+        if (isset($data['customer_id'])) {
+            $query->where('customer_id', $data['customer_id'] === 'unassigned' ? null : $data['customer_id']);
+        } elseif ($weeklyIds = BillingCutoff::weeklyCustomerIds()) {
+            $weekly = BillingCutoff::forDate(Carbon::parse($data['cutoff'], BillingCutoff::TIMEZONE), weekly: true);
+            $regular = $query->where(fn ($q) => $q->whereNull('customer_id')->orWhereNotIn('customer_id', $weeklyIds));
+            $weeklyTrips = BillingCutoff::receivables($weekly)->whereIn('customer_id', $weeklyIds);
+            $query = Invoice::query()->where(fn ($q) => $q->whereIn('id', $regular->select('id'))
+                ->orWhereIn('id', $weeklyTrips->select('id')));
+        }
+        $invoices = $query->where('status', '!=', StatusValue::Cancelled->value)
             ->with('trip.deliveryLog')
             ->orderBy('id')
             ->get();
@@ -135,6 +141,8 @@ class BillingController extends ApiController
         abort_if($invoices->isEmpty(), 404, 'There are no active trip invoices for this cutoff.');
 
         $customer = isset($data['customer_id']) ? Str::slug($invoices->first()->counterparty()).'-' : '';
+        $periods = $invoices->loadMissing('customer')->map(BillingCutoff::forInvoice(...));
+        $cutoff = ['start' => $periods->min('start'), 'end' => $periods->max('end')];
         $filename = "billing-cutoff-{$customer}{$cutoff['start']}-to-{$cutoff['end']}.pdf";
 
         return $sheet->document($sheet->html($invoices))->download($filename);
@@ -233,7 +241,7 @@ class BillingController extends ApiController
         $rows = $trips->getCollection()->map(static fn (Trip $trip): array => [
             ...$trip->only(['id', 'reference', 'customer_id', 'origin', 'destination', 'scheduled_at', 'status', 'price_cents', 'currency']),
             'customer' => $trip->customer?->name ?? 'Unknown',
-            'scheduled_cutoff' => $trip->scheduled_at ? BillingCutoff::forDate($trip->scheduled_at) : null,
+            'scheduled_cutoff' => $trip->scheduled_at ? BillingCutoff::forDate($trip->scheduled_at, $trip->customer?->isSafeexpress() ?? false) : null,
         ]);
 
         return $this->payload($rows->all(), [
@@ -323,7 +331,7 @@ class BillingController extends ApiController
             'invoice_ids' => ['required', 'array', 'list'],
             'invoice_ids.*' => ['required', 'ulid', 'distinct'],
         ]);
-        $cutoff = BillingCutoff::forDate(Carbon::parse($data['cutoff'], BillingCutoff::TIMEZONE));
+        $cutoff = BillingCutoff::forAccount($data['cutoff'], $data['customer_id'] ?? null);
         abort_unless($cutoff['start'] === $data['cutoff'], 422, 'Select a billing cutoff.');
         $this->billing->revertCutoff($cutoff, $data['customer_id'] === 'unassigned' ? null : $data['customer_id'], $data['invoice_ids']);
 

@@ -381,7 +381,11 @@ describe('the delivery invoice', function (): void {
     it('uses the Manila delivery date for the same cutoff on the list, document, and export', function (
         string $utcDay,
         array $dates,
+        bool $weekly = false,
     ): void {
+        if ($weekly) {
+            $this->customer->update(['name' => 'Safe Express']);
+        }
         $this->travelTo(Carbon::parse("{$utcDay} 16:30:00 UTC"));
         ($this->haul)(['scheduled_at' => "{$utcDay}T15:30:00Z"]);
 
@@ -399,6 +403,8 @@ describe('the delivery invoice', function (): void {
         expect($matching)->toContain($invoice->number, implode(',', $cutoff))
             ->and($other)->not->toContain($invoice->number);
     })->with([
+        'Safeexpress Tuesday' => ['2027-01-04', ['2026-12-30', '2027-01-05', '2027-01-07', '2027-01-08', '2027-01-19'], true],
+        'Safeexpress Wednesday' => ['2027-01-05', ['2027-01-06', '2027-01-12', '2027-01-14', '2027-01-15', '2027-01-29'], true],
         '6 to 15' => ['2026-12-05', ['2026-12-06', '2026-12-15', '2026-12-17', '2026-12-18', '2026-12-29']],
         '16 to 25' => ['2026-12-15', ['2026-12-16', '2026-12-25', '2026-12-27', '2026-12-28', '2027-01-09']],
         '26 to 5' => ['2026-12-25', ['2026-12-26', '2027-01-05', '2027-01-07', '2027-01-08', '2027-01-19']],
