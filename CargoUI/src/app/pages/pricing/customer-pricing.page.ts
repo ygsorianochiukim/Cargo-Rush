@@ -85,10 +85,39 @@ export class CustomerPricingPage {
       catchError(() => of({ id, card: null, failed: true })),
     ) : of(null)),
   ), { initialValue: null });
-  protected readonly rateCard = computed(() => {
+  protected readonly activeCardId = signal('');
+  protected readonly creatingCard = signal(false);
+  protected readonly customerCard = computed(() => {
     const result = this.rateResult();
     return result?.id === this.customerId() ? result : null;
   });
+  protected readonly namedCard = computed(() => this.customerCard()?.card?.named_cards?.find(card => card.id === this.activeCardId()));
+  protected readonly rateCard = computed(() => {
+    const result = this.customerCard();
+    const named = this.namedCard();
+    if (!result?.card || !named) return result;
+    return { ...result, card: { currency: result.card.currency, rates: named.rates } };
+  });
+
+  protected chooseCard(id: string): void {
+    this.activeCardId.set(id);
+    this.creatingCard.set(false);
+    this.editor.set(null);
+    this.actionError.set(null);
+    this.message.set(null);
+    this.showingDrafts.set(false);
+    this.selectedGroupId.set(null);
+  }
+
+  protected createCard(name: string): void {
+    const trimmed = name.trim();
+    if (!trimmed || !this.canManage() || this.saving() || !this.customerCard()?.card?.named_cards) return;
+    this.write(this.pricing.createCustomerRateCard(this.customerId(), trimmed), card => {
+      this.chooseCard(card.id);
+      return 'Rate card created.';
+    });
+  }
+
   protected readonly savedFuelPreference = signal<CustomerFuelPreferenceResult | null>(null);
   protected readonly fuelPreference = computed(() => this.savedFuelPreference() ?? this.rateCard()?.card?.fuel_preference);
   protected readonly fuelPreview = computed(() => {
@@ -110,7 +139,7 @@ export class CustomerPricingPage {
   protected readonly canCopyBands = computed(() =>
     this.canManage() && (this.rateCard()?.card?.rates.some((rate) => rate.zoned && !rate.copied_band && !rate.transferred_band) ?? false));
   protected readonly showingDrafts = signal(false);
-  protected readonly canDownloadCard = computed(() => this.hasCdiBands() && !this.showingDrafts()
+  protected readonly canDownloadCard = computed(() => (this.hasCdiBands() || !!this.namedCard()?.rates.length) && !this.showingDrafts()
     && (this.canManage() || this.identity.has('pricing.view')));
   protected readonly downloadingCard = signal(false);
   protected readonly cardDownloadError = signal<string | null>(null);
@@ -202,6 +231,7 @@ export class CustomerPricingPage {
   protected chooseCustomer(id: string): void {
     if (id === this.customerId() || this.saving()) return;
     this.savedFuelPreference.set(null);
+    this.chooseCard('');
     this.customerId.set(id);
     this.showingDrafts.set(false);
     this.showBandDetails.set(false);
@@ -257,6 +287,7 @@ export class CustomerPricingPage {
     }
 
     this.write(this.pricing.saveCustomerRate(id, {
+      ...(!editing.rateId && this.activeCardId() ? { rate_card_id: this.activeCardId() } : {}),
       label: label.trim(), amount_cents: Math.round(amount * 100), notes: notes.trim() || null,
       ...(editing.editCrew ? { crew_rates: {
         driver_salary_cents: driver === null ? null : Math.round(driver * 100),
@@ -299,11 +330,14 @@ export class CustomerPricingPage {
 
     this.downloadingCard.set(true);
     this.cardDownloadError.set(null);
-    this.pricing.downloadCdiRateCard(customerId).pipe(
+    const card = this.namedCard();
+    const slug = [this.bandName(), card?.name].filter(Boolean).join('-').toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const download = card ? this.pricing.downloadCdiRateCard(customerId, card.id) : this.pricing.downloadCdiRateCard(customerId);
+    download.pipe(
       takeUntilDestroyed(this.destroy),
       finalize(() => this.downloadingCard.set(false)),
     ).subscribe({
-      next: (file) => saveDownload(file, `cargorush-${this.bandName().toLowerCase().replace(/[^a-z0-9]/g, '')}-trucking-rate-card.pdf`),
+      next: (file) => saveDownload(file, `cargorush-${slug}-trucking-rate-card.pdf`),
       error: () => {
         if (this.customerId() === customerId) this.cardDownloadError.set('Could not download the rate card. Try again.');
       },

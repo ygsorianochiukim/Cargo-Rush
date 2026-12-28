@@ -1275,6 +1275,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('rate-card.pdf', [CustomerRateController::class, 'downloadCdiSheet'])->middleware('permission:pricing.view,pricing.manage');
                 Route::middleware('permission:pricing.manage')->group(function (): void {
                     Route::post('/', [CustomerRateController::class, 'store']);
+                    Route::post('cards', [CustomerRateController::class, 'createCard']);
                     Route::post('copy-bands', [CustomerRateController::class, 'copyBands']);
                     Route::post('initialize-cdi-card', [CustomerRateController::class, 'initializeCdiCard']);
                     Route::post('{rate}/publish', [CustomerRateController::class, 'publishDraft']);

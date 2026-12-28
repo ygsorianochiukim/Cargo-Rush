@@ -78,6 +78,17 @@
                 <tr class="total"><th scope="row">Estimated total</th><td class="number">{{ $money($quote['total']) }}</td></tr>
             </tbody>
         </table>
+    @elseif (isset($namedRates))
+        <table class="rates">
+            <thead><tr><th scope="col">Rate name</th><th scope="col">Notes</th><th scope="col" class="number">Amount</th></tr></thead>
+            <tbody>
+            @forelse ($namedRates as $rate)
+                <tr><th scope="row">{{ $rate->label }}</th><td>{{ $rate->notes }}</td><td class="number">{{ $money($rate->amount_cents) }}</td></tr>
+            @empty
+                <tr><td colspan="3">No rates recorded for this card.</td></tr>
+            @endforelse
+            </tbody>
+        </table>
     @elseif (isset($cdiBands))
         @include('pricing.cdi-band-rates')
     @elseif (isset($truckRates))

@@ -4,6 +4,7 @@ import { Timestamped } from '../shared/envelope.model';
 import type { TripType } from '../trip/trip.model';
 
 export interface CustomerRatePayload {
+  rate_card_id?: string;
   label: string;
   amount_cents: number;
   notes: string | null;
@@ -48,6 +49,7 @@ interface PricingCrewRates {
 }
 
 export interface CustomerRateCard {
+  named_cards?: { id: string; name: string; rates: CustomerRate[] }[];
   demurrage_hourly_cents?: number | null;
   currency: string;
   trip_origin?: GeoPoint | null;

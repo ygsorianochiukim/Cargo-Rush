@@ -38,7 +38,7 @@ class CustomerRateController extends ApiController
         $user = $request->user();
         $canManage = $user->hasPermission('pricing.manage');
         $canSeeCrewRates = $canManage || $user->hasPermission('pricing.view');
-        $query = $customer->rates()
+        $query = $customer->rates()->whereNull('rate_card_id')
             ->when($canSeeCrewRates, fn ($query) => $query->with('sourceBracket:id,driver_salary_cents,helper_salary_cents,allowance_cents'))
             ->orderBy('label')->orderBy('id');
         $entries = (clone $query)->bookable()->get();
@@ -49,6 +49,12 @@ class CustomerRateController extends ApiController
             ...($customer->isSafeexpress() ? ['demurrage_hourly_cents' => $customer->demurrage_hourly_cents] : []),
             'can_edit_route_crew' => $canManage && $customer->isSafeexpress(),
             'uses_eisenlink_default' => $entries->isEmpty() && $customer->isEisenlink(),
+            ...($customer->isCdiCdo() ? ['named_cards' => $customer->rateCards()->orderBy('name')
+                ->with(['rates' => fn ($query) => $query->bookable()->orderBy('label')->orderBy('id')])
+                ->get()->map(fn ($card) => [
+                    'id' => $card->id, 'name' => $card->name,
+                    'rates' => $card->rates->map(fn ($rate) => $this->row($rate, $canSeeCrewRates))->all(),
+                ])->all()] : []),
             'uses_company_zones' => $entries->isEmpty() && $customer->isCdiCdo(),
             'fuel_preference' => $customer->rateFuelPreference(),
             'fuel_preview' => $pricing->customerRateFuelPreview($customer, $entries),
@@ -88,13 +94,23 @@ class CustomerRateController extends ApiController
         ]);
     }
 
-    public function downloadCdiSheet(Customer $customer, Tenant $tenant, FreightDocuments $documents): Response
+    public function downloadCdiSheet(Request $request, Customer $customer, Tenant $tenant, FreightDocuments $documents): Response
     {
         $slug = $customer->isCdiCdo() ? 'cdi' : Str::slug($customer->name);
         $company = $tenant->company();
         abort_if($company === null, 403);
 
-        return response($documents->cdiSheet($company, $customer), 200, [
+        $cardId = $request->validate(['card_id' => ['sometimes', 'required', 'ulid']])['card_id'] ?? null;
+        if ($cardId !== null) {
+            abort_unless($customer->isCdiCdo(), 404);
+            $card = $customer->rateCards()->findOrFail($cardId);
+            $slug .= '-'.Str::slug($card->name);
+            $pdf = $documents->namedCardSheet($company, $customer, $card);
+        } else {
+            $pdf = $documents->cdiSheet($company, $customer);
+        }
+
+        return response($pdf, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'attachment; filename="cargorush-'.$slug.'-trucking-rate-card.pdf"',
             'Cache-Control' => 'private, no-store',
@@ -129,9 +145,32 @@ class CustomerRateController extends ApiController
         return $this->noContent();
     }
 
+    public function createCard(Request $request, Customer $customer): JsonResponse
+    {
+        abort_unless($customer->isCdiCdo(), 404);
+        $name = $request->validate(['name' => ['required', 'string', 'max:100']])['name'];
+        $card = DB::transaction(function () use ($customer, $name) {
+            $customer = Customer::query()->lockForUpdate()->findOrFail($customer->id);
+            if ($customer->rateCards()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->exists()) {
+                throw ValidationException::withMessages(['name' => 'A CDI rate card already has this name.']);
+            }
+
+            return $customer->rateCards()->create(['name' => $name]);
+        });
+
+        return $this->item(new JsonResource($card->only(['id', 'name'])), status: 201);
+    }
+
     public function store(Request $request, Customer $customer): JsonResponse
     {
-        $rate = $customer->rates()->create($this->validated($request));
+        $data = $this->validated($request);
+        $rate = $customer->rates()->make($data);
+        if ($request->has('rate_card_id')) {
+            abort_unless($customer->isCdiCdo(), 404);
+            $id = $request->validate(['rate_card_id' => ['required', 'ulid']])['rate_card_id'];
+            $rate->rate_card_id = $customer->rateCards()->findOrFail($id)->id;
+        }
+        $rate->saveOrFail();
 
         return $this->item(new JsonResource($this->row($rate, true)), status: 201);
     }
@@ -187,7 +226,7 @@ class CustomerRateController extends ApiController
         DB::transaction(function () use ($customer, $rate): void {
             Customer::query()->lockForUpdate()->findOrFail($customer->id);
             $entry = $customer->rates()->lockForUpdate()->findOrFail($rate);
-            if (isset($entry->zone_rate['company_band']) && $customer->rates()->bookable()->count() === 1) {
+            if (isset($entry->zone_rate['company_band']) && $customer->rates()->whereNull('rate_card_id')->bookable()->count() === 1) {
                 throw ValidationException::withMessages(['rates' => 'Keep at least one active band rate to retain its separate card.']);
             }
             $entry->delete();

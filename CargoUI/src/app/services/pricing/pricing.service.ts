@@ -46,8 +46,9 @@ export class PricingService {
     return this.api.get<CustomerRateCard>(`pricing/customers/${customerId}/rates`);
   }
 
-  downloadCdiRateCard(customerId: string): Observable<HttpResponse<Blob>> {
-    return this.api.blobResponse(`pricing/customers/${customerId}/rates/rate-card.pdf`);
+  downloadCdiRateCard(customerId: string, cardId?: string): Observable<HttpResponse<Blob>> {
+    const query = cardId ? '?card_id=' + encodeURIComponent(cardId) : '';
+    return this.api.blobResponse(`pricing/customers/${customerId}/rates/rate-card.pdf${query}`);
   }
 
   saveDemurrageFee(customerId: string, cents: number | null): Observable<{ demurrage_hourly_cents: number | null }> {
@@ -56,6 +57,10 @@ export class PricingService {
 
   saveCustomerFuelPreference(customerId: string, preference: CustomerFuelPreference): Observable<CustomerFuelPreferenceResult> {
     return this.api.put<CustomerFuelPreferenceResult>(`pricing/customers/${customerId}/fuel-preference`, preference);
+  }
+
+  createCustomerRateCard(customerId: string, name: string): Observable<{ id: string; name: string }> {
+    return this.api.post<{ id: string; name: string }>(`pricing/customers/${customerId}/rates/cards`, { name });
   }
 
   saveCustomerRate(customerId: string, payload: CustomerRatePayload, rateId?: string): Observable<CustomerRate> {
