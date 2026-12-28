@@ -1,16 +1,17 @@
 <table class="freight" aria-label="TRIP BILLING">
     <thead><tr>
         <th style="width:4%">Count</th>
-        <th style="width:11%">Trip reference</th>
-        <th style="width:10%">Delivery date</th>
-        <th style="width:9%">Truck type / capacity</th>
+        <th style="width:9%">Trip reference</th>
+        <th style="width:8%">Dispatch slip number</th>
+        <th style="width:9%">Delivery date</th>
+        <th style="width:8%">Truck type / capacity</th>
         <th style="width:7%">Plate #</th>
-        <th style="width:12%">Destination</th>
+        <th style="width:10%">Destination</th>
         <th style="width:8%">Quoted rate</th>
         <th style="width:6%">Demurrage hours</th>
         <th style="width:7%">Fee per hour</th>
         <th style="width:8%">Demurrage fee</th>
-        <th style="width:9%">Remarks</th>
+        <th style="width:7%">Remarks</th>
         <th style="width:9%">Total before VAT</th>
     </tr></thead>
     <tbody>
@@ -18,6 +19,7 @@
         <tr>
             <td>{{ $loop->iteration }}</td>
             <td>{{ $row['reference'] }}</td>
+            <td style="word-wrap: break-word">{{ $row['invoice']->trip->deliveryLog?->dispatch_slip_number ?? '-' }}</td>
             <td>{{ $formatDate($row['date']) }}</td>
             <td>@if ($row['truck_type']){{ $row['truck_type'] }}<br>@endif{{ $row['size'] }}</td>
             <td>{{ $row['plate'] }}</td>

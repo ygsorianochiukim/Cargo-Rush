@@ -158,7 +158,9 @@ class BillingController extends ApiController
             : '';
         $filename = sprintf('invoices-%s%s.csv', $customer, now()->format('Y-m-d'));
 
-        return response()->streamDownload(function () use ($invoices, $selectedCutoff): void {
+        $includeSlip = $request->filled('customer_id') && $invoices->first()?->customer?->isSafeexpress();
+
+        return response()->streamDownload(function () use ($invoices, $selectedCutoff, $includeSlip): void {
             $out = fopen('php://output', 'wb');
 
             fwrite($out, "\xEF\xBB\xBF");
@@ -170,6 +172,7 @@ class BillingController extends ApiController
                 'VAT treatment', 'Paid on',
                 'Cutoff start', 'Cutoff end', 'Billing from', 'Billing through', 'Recommended payment date', 'Trip billing status',
                 'KFuel remarks',
+                ...($includeSlip ? ['Dispatch slip number'] : []),
             ]);
 
             foreach ($invoices as $invoice) {
@@ -203,6 +206,7 @@ class BillingController extends ApiController
                     $cutoff['payment_target'] ?? null,
                     $invoice->tripBillingStatus(),
                     $invoice->trip?->deliveryLog?->fuel_paid_by_owner ? 'Paid by owner' : '',
+                    ...($includeSlip ? [$this->slipForCsv($invoice->trip?->deliveryLog?->dispatch_slip_number)] : []),
                 ]);
             }
 
@@ -211,6 +215,11 @@ class BillingController extends ApiController
             'Content-Type' => 'text/csv; charset=UTF-8',
             'Cache-Control' => 'no-store',
         ]);
+    }
+
+    private function slipForCsv(?string $number): ?string
+    {
+        return $number !== null && preg_match('/^[=+@-]/', $number) ? "'".$number : $number;
     }
 
     private function pesos(?int $cents): string

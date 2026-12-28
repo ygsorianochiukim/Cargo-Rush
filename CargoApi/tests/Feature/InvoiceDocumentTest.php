@@ -82,6 +82,20 @@ describe('the delivery invoice', function (): void {
         $this->customer->update(['name' => 'Convenience Distribution Inc. (CDI) - CDO']);
         $safe = Customer::create(['name' => 'Safe Express', 'contact' => 'Dispatch']);
         $ids = [($this->haul)(), ($this->haul)(['customer_id' => $safe->id])];
+        $this->actingAs($this->admin);
+        [$cdiLog, $safeLog] = array_map(fn ($id) => Trip::findOrFail($id)->deliveryLog, $ids);
+        $slip = ['dispatch_slip_number' => '0017-SE'];
+        $this->patchJson("/api/v1/delivery-logs/{$safeLog->id}/dispatch-slip", $slip)->assertOk()
+            ->assertJsonPath('data.dispatch_slip_number', '0017-SE');
+        $this->patchJson("/api/v1/delivery-logs/{$cdiLog->id}/dispatch-slip", $slip)->assertUnprocessable();
+        $this->getJson("/api/v1/delivery-logs/{$cdiLog->id}")->assertOk()->assertJsonMissingPath('data.dispatch_slip_number');
+        $this->getJson("/api/v1/billing?customer_id={$safe->id}")->assertOk()->assertJsonPath('data.0.dispatch_slip_number', '0017-SE');
+        $this->getJson("/api/v1/billing?customer_id={$this->customer->id}")->assertOk()->assertJsonMissingPath('data.0.dispatch_slip_number');
+        expect($this->get("/api/v1/billing/export?customer_id={$safe->id}")->assertOk()->streamedContent())->toContain('Dispatch slip number', '0017-SE');
+        expect($this->get("/api/v1/billing/export?customer_id={$this->customer->id}")->assertOk()->streamedContent())->not->toContain('Dispatch slip number');
+        $safeInvoice = Invoice::where('trip_id', $ids[1])->sole();
+        $line = $this->getJson("/api/v1/billing/{$safeInvoice->id}/document")->assertOk()->json('data.lines.0.description');
+        expect($line)->toContain('Dispatch slip number: 0017-SE');
         $sheet = app(BillingSheet::class);
         $html = $sheet->html(Invoice::whereIn('trip_id', $ids)->get());
         $dom = new DOMDocument;
@@ -91,11 +105,11 @@ describe('the delivery invoice', function (): void {
         foreach ($sections as $section) {
             $text = $section->textContent;
             if (str_contains($text, $safe->name)) {
-                expect($text)->toContain('Quoted rate', 'Truck type / capacity', 'Received by')
+                expect($text)->toContain('Dispatch slip number', '0017-SE', 'Quoted rate', 'Truck type / capacity', 'Received by')
                     ->not->toContain('Store description', 'Additional Zone', 'No. of drops', 'Billing Invoice', 'For review');
             } else {
                 expect($text)->toContain($this->customer->name, 'Billing Invoice', 'For review', 'Store description', 'Additional Zone', 'No. of drops')
-                    ->not->toContain('Quoted rate', 'Received by');
+                    ->not->toContain('Dispatch slip number', '0017-SE', 'Quoted rate', 'Received by');
             }
         }
         expect($sheet->document($html)->output())->toStartWith('%PDF-');

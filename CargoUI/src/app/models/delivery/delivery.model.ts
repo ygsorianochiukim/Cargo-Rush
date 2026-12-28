@@ -13,6 +13,7 @@ export interface DeliveryLog extends Timestamped {
   driver_name: string | null;
   helper_names: string[];
   delivered_at: string | null;
+  dispatch_slip_number?: string | null;
   demurrage_minutes?: number | null;
   end_odometer_km: number | null;
   end_odometer_from_photo: boolean;
