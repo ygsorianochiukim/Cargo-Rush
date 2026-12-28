@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Billing\Support;
 
 use App\Domain\Billing\Models\Invoice;
+use App\Domain\Customer\Models\Customer;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Trip\Models\Trip;
 use Carbon\CarbonImmutable;
@@ -45,7 +46,9 @@ class BillingCutoff
             return null;
         }
 
-        return self::forTrip($invoice->trip);
+        $date = $invoice->trip->deliveryLog?->delivered_at ?? $invoice->trip->scheduled_at;
+
+        return $date === null ? null : self::forDate($date, $invoice->customer?->isSafeexpress() ?? false);
     }
 
     /** @return array{start: string, end: string, billing_from: string, billing_to: string, payment_target: string}|null */
@@ -53,7 +56,7 @@ class BillingCutoff
     {
         $date = $trip->deliveryLog?->delivered_at ?? $trip->scheduled_at;
 
-        return $date === null ? null : self::forDate($date);
+        return $date === null ? null : self::forDate($date, $trip->customer?->isSafeexpress() ?? false);
     }
 
     public static function tripDay(Trip $trip): ?string
@@ -63,10 +66,24 @@ class BillingCutoff
         return $date?->copy()->setTimezone(self::TIMEZONE)->toDateString();
     }
 
+    public static function weeklyCustomerIds(): array
+    {
+        return Customer::query()->get(['id', 'name'])->filter->isSafeexpress()->modelKeys();
+    }
+
+    public static function forAccount(string $date, ?string $customerId): array
+    {
+        $customer = $customerId === null ? null : Customer::find($customerId);
+
+        return self::forDate(CarbonImmutable::parse($date, self::TIMEZONE), $customer?->isSafeexpress() ?? false);
+    }
+
     /** @return array{start: string, end: string, billing_from: string, billing_to: string, payment_target: string} */
-    public static function forDate(CarbonInterface $date): array
+    public static function forDate(CarbonInterface $date, bool $weekly = false): array
     {
         $day = CarbonImmutable::instance($date)->setTimezone(self::TIMEZONE)->startOfDay();
+        // Use the existing payment calendar for the day the trip cutoff closes.
+        $day = $weekly ? $day->endOfWeek(CarbonInterface::TUESDAY)->startOfDay() : $day;
         $month = $day->startOfMonth();
 
         [$start, $end] = match (true) {
@@ -76,18 +93,22 @@ class BillingCutoff
             default => [$month->day(26), $month->addMonth()->day(5)],
         };
 
-        $billingTo = $end->addDays(3);
         $paymentDate = match ($end->day) {
             5 => $end->day(19),
             15 => $end->day(min(29, $end->daysInMonth)),
             25 => $end->startOfMonth()->addMonth()->day(9),
         };
 
+        if ($weekly) {
+            $end = $day;
+            $start = $end->subDays(6);
+        }
+
         return [
             'start' => $start->toDateString(),
             'end' => $end->toDateString(),
             'billing_from' => $end->addDays(2)->toDateString(),
-            'billing_to' => $billingTo->toDateString(),
+            'billing_to' => $end->addDays(3)->toDateString(),
             'payment_target' => $paymentDate->toDateString(),
         ];
     }

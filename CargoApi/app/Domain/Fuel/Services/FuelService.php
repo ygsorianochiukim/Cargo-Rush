@@ -79,7 +79,7 @@ class FuelService
                     'fuel_paid_by_owner' => (bool) $log->fuel_paid_by_owner,
                     'currency' => $log->trip?->currency ?? 'PHP',
                     'delivered_at' => $log->delivered_at?->toIso8601String(),
-                    'billing_cutoff' => $date === null ? null : BillingCutoff::forDate($date),
+                    'billing_cutoff' => $date === null ? null : BillingCutoff::forDate($date, $log->trip?->customer?->isSafeexpress() ?? false),
                     'posted_on' => $log->posted_on?->toDateString(),
                 ];
             })

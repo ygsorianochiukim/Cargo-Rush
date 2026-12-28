@@ -20,7 +20,7 @@ class LedgerEntryResource extends ApiResource
             'truck_label' => $this->truck?->label,
             'truck_plate' => $this->truck?->plate,
             'date' => $this->date?->toDateString(),
-            'billing_cutoff' => $this->date === null ? null : BillingCutoff::forDate($this->date),
+            'billing_cutoff' => $this->date === null ? null : BillingCutoff::forDate($this->date, $this->customer?->isSafeexpress() ?? false),
             'trip_income_cents' => $this->trip_income_cents,
             'fuel_cents' => $this->fuel_cents,
             'driver_salary_cents' => $this->driver_salary_cents,

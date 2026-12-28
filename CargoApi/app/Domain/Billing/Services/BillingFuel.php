@@ -10,7 +10,6 @@ use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Trip\Models\Trip;
 use App\Domain\Trip\Services\TripService;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,9 +18,9 @@ class BillingFuel
 {
     public function __construct(private readonly PricingService $pricing, private readonly TripService $trips) {}
 
-    public function cutoff(string $date): array
+    public function cutoff(string $date, ?string $customerId = null): array
     {
-        return BillingCutoff::forDate(CarbonImmutable::parse($date, BillingCutoff::TIMEZONE));
+        return BillingCutoff::forAccount($date, $customerId);
     }
 
     public function invoices(array $cutoff): Builder
@@ -66,7 +65,7 @@ class BillingFuel
             'rows' => $rows,
         ]);
 
-        $this->applyToCutoff($this->cutoff($review->cutoff_start), [$review], $review->customer_id);
+        $this->applyToCutoff($this->cutoff($review->cutoff_start, $review->customer_id), [$review], $review->customer_id);
 
         return $review->loadCount('changes');
     }
@@ -74,7 +73,7 @@ class BillingFuel
     public function reapply(string $cutoffStart, ?string $customerId = null): int
     {
         return DB::transaction(function () use ($cutoffStart, $customerId): int {
-            $cutoff = $this->cutoff($cutoffStart);
+            $cutoff = $this->cutoff($cutoffStart, $customerId);
             $approved = $this->approved($cutoff['start'], $customerId)->lockForUpdate()->get();
 
             return $approved->isEmpty() ? 0 : $this->applyToCutoff($cutoff, $approved, $customerId);
@@ -90,9 +89,11 @@ class BillingFuel
 
         $own = $this->customerReviews($cutoff['start'])->where('customer_id', $invoice->customer_id)->exists();
         $customerId = $own ? $invoice->customer_id : null;
-        $reviews = BillingFuelReview::query()->where('customer_id', $customerId)->where('cutoff_start', $cutoff['start']);
+        // Company-wide fuel uploads follow the company calendar.
+        $start = $own ? $cutoff['start'] : $this->cutoff(BillingCutoff::tripDay($invoice->trip))['start'];
+        $reviews = BillingFuelReview::query()->where('customer_id', $customerId)->where('cutoff_start', $start);
         abort_if($reviews->where('status', 'pending')->exists(), 422, 'Review or dismiss the uploaded fuel prices for this cutoff before marking it billed.');
-        $approved = $this->approved($cutoff['start'], $customerId)->get();
+        $approved = $this->approved($start, $customerId)->get();
         if ($approved->isNotEmpty()) {
             $this->apply($invoice, $approved);
         }
@@ -117,11 +118,15 @@ class BillingFuel
         $invoices = $this->invoices($cutoff);
         if ($customerId !== null) {
             $invoices->where('customer_id', $customerId);
-        } else {
-            $invoices->whereNotIn('customer_id', $this->customerReviews($cutoff['start'])->select('customer_id'));
         }
-        $invoices->lockForUpdate()->chunkById(100, function ($invoices) use ($reviews, &$changed): void {
+        $invoices->with(['customer:id,name', 'trip.deliveryLog'])->lockForUpdate()->chunkById(100, function ($invoices) use ($reviews, $customerId, &$changed): void {
             foreach ($invoices as $invoice) {
+                if ($customerId === null) {
+                    $period = BillingCutoff::forInvoice($invoice);
+                    if ($period && $this->customerReviews($period['start'])->where('customer_id', $invoice->customer_id)->exists()) {
+                        continue;
+                    }
+                }
                 $changed += (int) $this->apply($invoice, $reviews);
             }
         });
@@ -190,11 +195,11 @@ class BillingFuel
         return true;
     }
 
-    public function checkRows(array $rows, array $cutoff): void
+    public function checkRows(array $rows, array $cutoff, ?string $customerId = null): void
     {
         foreach ($rows as $row) {
             if ($row['date'] < $cutoff['start'] || $row['date'] > $cutoff['end']) {
-                $actual = $this->cutoff($row['date']);
+                $actual = $this->cutoff($row['date'], $customerId);
                 throw ValidationException::withMessages([
                     'rows' => "The fuel date {$row['date']} falls outside the selected cutoff. Select {$actual['start']} to {$actual['end']} or submit one cutoff at a time.",
                 ]);
