@@ -172,7 +172,7 @@ class BillingController extends ApiController
                 'VAT treatment', 'Paid on',
                 'Cutoff start', 'Cutoff end', 'Billing from', 'Billing through', 'Recommended payment date', 'Trip billing status',
                 'KFuel remarks',
-                ...($includeSlip ? ['Dispatch slip number'] : []),
+                ...($includeSlip ? ['Dispatch slip number', 'Total drops', 'Charged drops', 'Drop fee'] : []),
             ]);
 
             foreach ($invoices as $invoice) {
@@ -181,6 +181,7 @@ class BillingController extends ApiController
                     continue;
                 }
 
+                $drops = $includeSlip ? $invoice->dropChargeDetails() : null;
                 fputcsv($out, [
                     $invoice->number,
                     $invoice->direction->value,
@@ -206,7 +207,10 @@ class BillingController extends ApiController
                     $cutoff['payment_target'] ?? null,
                     $invoice->tripBillingStatus(),
                     $invoice->trip?->deliveryLog?->fuel_paid_by_owner ? 'Paid by owner' : '',
-                    ...($includeSlip ? [$this->slipForCsv($invoice->trip?->deliveryLog?->dispatch_slip_number)] : []),
+                    ...($includeSlip ? [
+                        $this->slipForCsv($invoice->trip?->deliveryLog?->dispatch_slip_number),
+                        $drops['count'], $drops['charged'], $this->pesos($drops['charge_cents']),
+                    ] : []),
                 ]);
             }
 

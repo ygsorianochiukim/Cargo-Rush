@@ -150,6 +150,7 @@ class InvoicePrintable implements Printable
         $paid = (int) $totals['paid_cents'] > 0;
         $withheld = (int) $totals['withholding_cents'] > 0;
 
+        $safeexpress = $doc['bill_to']['safeexpress'] ?? false;
         $values = [
             ...Format::companyValues(),
             'document.title' => (string) $doc['document']['title'],
@@ -159,8 +160,9 @@ class InvoicePrintable implements Printable
             'document.due_at' => Format::date($doc['document']['due_at']),
             'document.terms' => $doc['document']['terms_days'] !== null ? $doc['document']['terms_days'].' days' : '',
             'document.currency' => (string) $currency,
-            'customer.name' => (string) $doc['bill_to']['name'],
-            'customer.address' => (string) ($doc['bill_to']['address'] ?? ''),
+            'customer.name' => $safeexpress ? '' : (string) $doc['bill_to']['name'],
+            'customer.address' => trim(($doc['bill_to']['address'] ?? '').($safeexpress ? "\nSYSU ACCOUNT OPERATION" : '')),
+            ...($safeexpress ? ['company.contact_name' => 'ALBERTO ATAMOSA - OIC'] : []),
             'customer.contact' => (string) ($doc['bill_to']['contact'] ?? ''),
             'customer.tin' => (string) ($doc['bill_to']['tin'] ?? ''),
             'customer.vat' => (string) ($doc['bill_to']['vat_treatment_label'] ?? ''),

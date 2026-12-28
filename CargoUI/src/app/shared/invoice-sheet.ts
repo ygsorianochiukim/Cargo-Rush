@@ -116,9 +116,14 @@ import { StatusPill } from './status-pill';
       <section class="grid grid-cols-1 gap-6 border-b border-cr-ink/10 py-6 sm:grid-cols-2">
         <div>
           <h2 class="cr-meta">{{ l.billed_to }}</h2>
-          <p class="mt-1 text-[15px] font-semibold">{{ d.bill_to.name }}</p>
+          @if (!d.bill_to.safeexpress) {
+            <p class="mt-1 text-[15px] font-semibold">{{ d.bill_to.name }}</p>
+          }
           @if (d.bill_to.address) {
             <p class="text-[13px] text-cr-ink-muted">{{ d.bill_to.address }}</p>
+          }
+          @if (d.bill_to.safeexpress) {
+            <p class="whitespace-nowrap text-[13px]">SYSU ACCOUNT OPERATION</p>
           }
           @if (d.bill_to.contact) {
             <p class="text-[13px] text-cr-ink-muted">{{ d.bill_to.contact }}</p>
@@ -344,10 +349,10 @@ import { StatusPill } from './status-pill';
           class="cr-signature mt-auto grid grid-cols-1 gap-8 border-t border-cr-ink/10 pt-6 sm:grid-cols-2"
         >
           <div>
-            <p class="cr-meta">{{ l.issued_by }}</p>
+            <p class="cr-meta">{{ d.bill_to.safeexpress ? 'Submitted by' : l.issued_by }}</p>
             <div class="mt-8 border-t border-cr-ink/30 pt-1">
               <p class="text-[12px] text-cr-ink-muted">
-                {{ d.issuer.contact_name ?? d.issuer.name }}
+                {{ d.bill_to.safeexpress ? 'ALBERTO ATAMOSA - OIC' : (d.issuer.contact_name ?? d.issuer.name) }}
               </p>
             </div>
           </div>

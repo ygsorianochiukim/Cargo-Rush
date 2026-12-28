@@ -100,3 +100,35 @@ it('opens existing Safeexpress demurrage in hours and saves fractional hours as 
   expect(saveDemurrage).toHaveBeenCalledWith('safe1', 150);
   expect(input.value).toBe('2.5');
 });
+
+it('saves whole drop counts for a delivered Safe Express trip', () => {
+  const log = {
+    id: 'safe1', status: 'delivered', customer: 'Safeexpress', reference: 'TR-2',
+    helper_names: [], drop_count: 3, fuel_litres: null,
+  };
+  const saveDrops = vi.fn((_id: string, count: number | null) => of({ ...log, drop_count: count }));
+  TestBed.configureTestingModule({ providers: [
+    { provide: DeliveryService, useValue: { list: () => of({ data: [log] }), fuelHistory: () => of([]), saveDrops } },
+    { provide: IdentityService, useValue: { can: (permission: string) => permission === 'trips.manage' } },
+    { provide: PaymentSourceService, useValue: {} },
+  ] });
+  const fixture = TestBed.createComponent(DeliveryLogsPage);
+  fixture.detectChanges();
+  const page = fixture.nativeElement as HTMLElement;
+  page.querySelector<HTMLButtonElement>('[aria-label="Open delivery log"]')!.click();
+  fixture.detectChanges();
+  const save = Array.from(page.querySelectorAll('button')).find(button => button.textContent.includes('Save total drops'))!;
+  const input = save.closest('section')!.querySelector('input')!;
+  expect(input.value).toBe('3');
+  input.value = '2.5';
+  input.dispatchEvent(new Event('input'));
+  fixture.detectChanges();
+  expect(save.disabled).toBe(true);
+  input.value = '5';
+  input.dispatchEvent(new Event('input'));
+  fixture.detectChanges();
+  save.click();
+  fixture.detectChanges();
+  expect(saveDrops).toHaveBeenCalledWith('safe1', 5);
+  expect(input.value).toBe('5');
+});

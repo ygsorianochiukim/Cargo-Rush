@@ -32,6 +32,10 @@ export class DeliveryService {
     return this.api.patch<DeliveryLog>(`delivery-logs/${id}/dispatch-slip`, { dispatch_slip_number: number });
   }
 
+  saveDrops(id: string, count: number | null): Observable<DeliveryLog> {
+    return this.api.patch<DeliveryLog>(`delivery-logs/${id}/drops`, { drop_count: count });
+  }
+
   saveDemurrage(id: string, minutes: number | null): Observable<DeliveryLog> {
     return this.api.patch<DeliveryLog>(`delivery-logs/${id}/demurrage`, { demurrage_minutes: minutes });
   }

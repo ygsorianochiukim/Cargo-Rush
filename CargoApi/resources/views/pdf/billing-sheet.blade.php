@@ -67,10 +67,8 @@
         <table class="meta"><tr>
             <td>
                 @if ($customer?->isSafeexpress())
-                    @php
-                        $recipientLines = preg_split('/\s+(?=SYSU ACCOUNT OPERATION\s*$)/i', trim($customer->address ?: $first['invoice']->counterparty()), 2);
-                    @endphp
-                    <p><strong>Bill To:</strong> <span class="billing-recipient">{{ $recipientLines[0] }}@isset($recipientLines[1])<br>{{ $recipientLines[1] }}@endisset</span></p>
+                    <p><strong>Bill To:</strong> {{ $customer->safeexpressBillingAddress() }}</p>
+                    <p style="white-space: nowrap">SYSU ACCOUNT OPERATION</p>
                 @else
                     <p><strong>Customer name</strong> {{ $first['invoice']->counterparty() }}</p>
                     <p><strong>Address</strong> {{ $customer?->address ?: '-' }}</p>

@@ -38,6 +38,7 @@ class Invoice extends Model
     {
         return [
             'demurrage' => 'array',
+            'drop_charge' => 'array',
             'issued_at' => 'date',
             'due_at' => 'date',
             'amount_cents' => 'integer',
@@ -135,6 +136,18 @@ class Invoice extends Model
         $paid = $this->paidCents();
 
         return $paid > 0 && $paid < $this->dueCents();
+    }
+
+    public function dropChargeDetails(): array
+    {
+        if ($this->drop_charge !== null) {
+            return $this->drop_charge;
+        }
+
+        $count = $this->tripBillingStatus() === 'pending' ? $this->trip?->deliveryLog?->drop_count : null;
+        $charged = max(0, (int) $count - 3);
+
+        return ['count' => $count, 'charged' => $charged, 'charge_cents' => $charged * 35_000];
     }
 
     public function tripBillingStatus(): ?string

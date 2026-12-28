@@ -53,6 +53,7 @@ class InvoiceResource extends ApiResource
             'currency' => $this->currency,
             'trip_id' => $this->trip_id,
             'trip_reference' => $trip?->reference,
+            'drop_charge' => $this->when($trip !== null && $this->customer?->isSafeexpress(), fn () => $this->resource->dropChargeDetails()),
             'dispatch_slip_number' => $this->when($trip !== null && $this->customer?->isSafeexpress(), fn () => $trip->deliveryLog?->dispatch_slip_number),
             'trip_zone' => $code === null ? null : ['code' => $code, 'name' => $name],
             'trip_diesel_price_cents' => $trip?->diesel_price_cents,

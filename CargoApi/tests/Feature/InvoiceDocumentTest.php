@@ -104,9 +104,9 @@ describe('the delivery invoice', function (): void {
         expect($sections->length)->toBe(2);
         foreach ($sections as $section) {
             $text = $section->textContent;
-            if (str_contains($text, $safe->name)) {
+            if (str_contains($text, 'SYSU ACCOUNT OPERATION')) {
                 expect($text)->toContain('Dispatch slip number', '0017-SE', 'Quoted rate', 'Truck type / capacity', 'Received by')
-                    ->not->toContain('Store description', 'Additional Zone', 'No. of drops', 'Billing Invoice', 'For review');
+                    ->not->toContain($safe->name, 'Store description', 'Additional Zone', 'No. of drops', 'Billing Invoice', 'For review');
             } else {
                 expect($text)->toContain($this->customer->name, 'Billing Invoice', 'For review', 'Store description', 'Additional Zone', 'No. of drops')
                     ->not->toContain('Dispatch slip number', '0017-SE', 'Quoted rate', 'Received by');
@@ -261,6 +261,29 @@ describe('the delivery invoice', function (): void {
         ['stock_transfer', 'BACOLOD TO ILOILO'],
         ['special', 'SPECIAL TRIP'],
     ]);
+
+    it('includes three drops per Safe Express trip and freezes the excess fee at billing', function (): void {
+        $this->customer->update(['name' => 'Safe Express', 'address' => 'Safe Express, Warehouse 12 SYSU ACCOUNT OPERATION']);
+        $ids = [($this->haul)(['price_cents' => 10000]), ($this->haul)(['price_cents' => 20000])];
+        $this->actingAs($this->admin);
+        foreach ([3, 5] as $index => $count) {
+            $log = Trip::findOrFail($ids[$index])->deliveryLog;
+            $this->patchJson("/api/v1/delivery-logs/{$log->id}/drops", ['drop_count' => $count])
+                ->assertOk()->assertJsonPath('data.drop_count', $count);
+        }
+        $invoices = Invoice::whereIn('trip_id', $ids)->get();
+        $sheet = app(BillingSheet::class);
+        $section = $sheet->data($invoices)['sections']->sole();
+        expect($section['charged_drops'])->toBe(2)
+            ->and($section['drop_cents'])->toBe(70000)
+            ->and($section['subtotal_cents'])->toBe(100000);
+        $this->postJson('/api/v1/billing/trip-status', ['invoice_ids' => $invoices->modelKeys(), 'action' => 'billed'])->assertNoContent();
+        $log->update(['drop_count' => 8]);
+        $billed = $invoices->fresh();
+        expect($billed->sum('net_amount_cents'))->toBe(100000)
+            ->and($sheet->html($billed))->toContain('Warehouse 12</p>', 'SYSU ACCOUNT OPERATION</p>', '2 charged drops', '700.00', 'ALBERTO ATAMOSA - OIC')
+            ->not->toContain('Safe Express');
+    });
 
     it('totals Safeexpress demurrage by trip and preserves the billed hours and rate on reprint', function (): void {
         $this->customer->update(['name' => 'Safe Express']);

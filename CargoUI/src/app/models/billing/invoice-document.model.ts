@@ -13,6 +13,7 @@ export interface InvoiceIssuer {
 }
 
 export interface InvoiceBillTo {
+  safeexpress?: boolean;
   name: string;
   customer_id: string | null;
   address: string | null;

@@ -73,6 +73,13 @@ class Customer extends Model
         return strcasecmp(trim($this->name), 'Convenience Distribution Inc. (CDI) - CDO') === 0;
     }
 
+    public function safeexpressBillingAddress(): string
+    {
+        $address = preg_replace('/^safe?[- ]?express\b[\s,:-]*/i', '', trim((string) $this->address));
+
+        return trim(preg_replace('/\bSYSU\s+ACCOUNT\s+OPERATION\s*$/i', '', $address), " \t\n\r,");
+    }
+
     public function isSafeexpress(): bool
     {
         // Match the account names accepted by the Safeexpress workbook importer.
