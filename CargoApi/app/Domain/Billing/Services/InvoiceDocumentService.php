@@ -226,7 +226,7 @@ class InvoiceDocumentService
         $slip = $invoice->customer?->isSafeexpress() ? $trip->deliveryLog?->dispatch_slip_number : null;
         if ($invoice->customer?->isSafeexpress()) {
             $drops = $invoice->dropChargeDetails();
-            $description .= "\nTotal drops: ".($drops['count'] ?? '-')." | Charged drops: ".$drops['charged']." | Drop fee: PHP ".number_format($drops['charge_cents'] / 100, 2);
+            $description .= "\nTotal drops: ".($drops['count'] ?? '-').' | Charged drops: '.$drops['charged'].' | Drop fee: PHP '.number_format($drops['charge_cents'] / 100, 2);
         }
         if ($slip !== null) {
             $description .= "\nDispatch slip number: ".$slip;
