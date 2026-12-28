@@ -43,7 +43,7 @@ class CdiCustomerRateSeeder extends Seeder
 
         return DB::transaction(function () use ($customer, $dryRun, $independent): array {
             $target = Customer::query()->lockForUpdate()->findOrFail($customer->id);
-            if ($independent && (! $target->isCdiCdo() || $target->rates()->bookable()->exists())) {
+            if ($independent && (! $target->isCdiCdo() || $target->rates()->whereNull('rate_card_id')->bookable()->exists())) {
                 throw new RuntimeException('Only CDI CDO without active customer rates can copy the company rate card.');
             }
             if (! $independent && $target->rates()->whereNotNull('zone_rate->company_band')->exists()) {

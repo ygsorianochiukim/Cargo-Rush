@@ -255,7 +255,7 @@ class PricingService
     /** @return array{?CustomerRate, ?string} */
     public function matchCustomerRate(string $customerId, int $distanceM, ?string $truckCategoryId, ?string $truckSizeId): array
     {
-        $rates = CustomerRate::query()->bookable()->where('customer_id', $customerId)->get();
+        $rates = CustomerRate::query()->bookable()->whereNull('rate_card_id')->where('customer_id', $customerId)->get();
         if ($rates->isEmpty()) {
             return [null, null];
         }

@@ -479,3 +479,49 @@ it('saves a Safeexpress demurrage fee and displays its hourly rate', async () =>
   expect(save).toHaveBeenCalledWith('safe', 5000);
   expect(page.textContent).toContain('50.00 per hour');
 });
+
+it('creates a named CDI card and saves its rate separately from the default card', async () => {
+  const named: { id: string; name: string; rates: CustomerRate[] }[] = [];
+  const create = vi.fn((_id: string, name: string) => {
+    const card = { id: 'cold', name, rates: [] };
+    named.push(card);
+    return of(card);
+  });
+  const save = vi.fn((_id: string, data: CustomerRatePayload) => {
+    const rate = { ...data, id: 'r1' };
+    named[0].rates.push(rate);
+    return of(rate);
+  });
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([]),
+    { provide: IdentityService, useValue: { can: () => true, has: () => true } },
+    { provide: PricingService, useValue: {
+      customerOptions: () => of({ data: [{ id: 'cdi', name: 'CDI', contact: '' }] }),
+      customerRates: () => of({ currency: 'PHP', rates: [], named_cards: named }),
+      createCustomerRateCard: create, saveCustomerRate: save,
+    } },
+  ] });
+  const fixture = TestBed.createComponent(CustomerPricingPage);
+  await fixture.whenStable();
+  const component = fixture.componentInstance;
+  component['chooseCustomer']('cdi');
+  await fixture.whenStable();
+  const page = fixture.nativeElement as HTMLElement;
+  const button = (label: string) => Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === label)!;
+  button('New rate card').click();
+  await fixture.whenStable();
+  page.querySelector<HTMLInputElement>('input[placeholder="e.g. Refrigerated"]')!.value = 'Refrigerated';
+  button('Create card').click();
+  await fixture.whenStable();
+  expect(create).toHaveBeenCalledWith('cdi', 'Refrigerated');
+  button('Add rate').click();
+  await fixture.whenStable();
+  component['form'].patchValue({ label: 'City delivery', amount: 4500 });
+  component['save']();
+  await fixture.whenStable();
+  expect(save).toHaveBeenCalledWith('cdi', expect.objectContaining({ rate_card_id: 'cold', amount_cents: 450000 }), undefined);
+  expect(page.textContent).toContain('City delivery');
+  component['chooseCard']('');
+  await fixture.whenStable();
+  expect(page.textContent).not.toContain('City delivery');
+});

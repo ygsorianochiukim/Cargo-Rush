@@ -566,6 +566,16 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
 
           <div class="mt-3 grid gap-3" [class]="showCompanyZone() ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
             @if (customerRates()?.card; as card) {
+              @if (bookingCards().length && tripType() !== 'stock_transfer') {
+                <app-field label="CDI rate card">
+                  <select #cardPicker aria-label="CDI rate card" [class]="inputClass" (change)="chooseBookingCard(cardPicker.value)">
+                    <option value="" [selected]="!bookingCard()">Default CDI rates</option>
+                    @for (named of bookingCards(); track named.id) {
+                      <option [value]="named.id" [selected]="bookingCard()?.id === named.id">{{ named.name }}</option>
+                    }
+                  </select>
+                </app-field>
+              }
               @if (customerPricingMode() !== 'location' && (canPrice() || !manuallyPriced()) && (card.rates.length || savedCustomerRate())) {
                 <app-field
                   [label]="customerPricingMode() === 'zone' ? 'Pricing zone' : 'Pricing rate'"
@@ -574,7 +584,9 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                   [class]="editing() ? 'sm:col-span-3' : ''"
                 >
                   <select formControlName="customer_rate_id" [attr.aria-label]="customerPricingMode() === 'zone' ? 'Pricing zone' : 'Pricing rate'" [class]="inputClass">
-                    @if (editing() && !customerPricingOnly()) {
+                    @if (bookingCard()) {
+                      <option value="" disabled>Select a rate</option>
+                    } @else if (editing() && !customerPricingOnly()) {
                       <option value="" disabled>Select a rate</option>
                       <option [value]="DEFAULT_RATE">Company Bands</option>
                     } @else {
@@ -1233,10 +1245,30 @@ export class TripForm {
       catchError(() => of({ id, card: null, failed: true })),
     ) : of(null)),
   ), { initialValue: null });
-  protected readonly customerRates = computed(() => {
+  private readonly chosenCardId = signal<string | null>(null);
+  private readonly baseCustomerRates = computed(() => {
     const result = this.customerRateResult();
     return result?.id === this.ratesCustomerId() ? result : null;
   });
+  protected readonly bookingCards = computed(() => this.baseCustomerRates()?.card?.named_cards?.filter(card => card.rates.length) ?? []);
+  protected readonly bookingCard = computed(() => {
+    const id = this.chosenCardId();
+    return id === null ? this.bookingCards().find(card => card.rates.some(rate => rate.id === this.trip()?.customer_rate_id))
+      : this.bookingCards().find(card => card.id === id);
+  });
+  protected readonly customerRates = computed(() => {
+    const result = this.baseCustomerRates();
+    const named = this.bookingCard();
+    return named && result?.card ? { ...result, card: { ...result.card, rates: named.rates, uses_company_zones: false } } : result;
+  });
+  protected chooseBookingCard(id: string): void {
+    this.chosenCardId.set(id);
+    const rates = this.bookingCard()?.rates;
+    const field = this.form.controls.customer_rate_id;
+    field.markAsDirty();
+    field.setValue(rates?.length === 1 ? rates[0].id : '');
+  }
+
   protected readonly fixedOrigin = computed(() => this.editing() ? null : this.customerRates()?.card?.trip_origin);
   protected readonly deliveryStoresEnabled = computed(() => {
     if (this.tripType() !== 'normal') return false;
@@ -1344,6 +1376,8 @@ export class TripForm {
     const trip = this.trip();
     if (!trip?.customer_rate_id || trip.price_cents === null || trip.customer_id !== this.ratesCustomerId()) return null;
 
+    const bookedCard = this.bookingCards().find(card => card.rates.some(rate => rate.id === trip.customer_rate_id));
+    if (bookedCard?.id !== this.bookingCard()?.id) return null;
     return {
       id: trip.customer_rate_id,
       label: trip.customer_rate_label ?? 'Booked customer rate',
@@ -1368,6 +1402,7 @@ export class TripForm {
   });
 
   protected readonly needsCustomerRate = computed(() => {
+    if (this.bookingCard() && !this.selectedCustomerRate()) return true;
     if (this.customerHasNoRates()) return !this.canPrice() || !this.customTyped();
     if (!this.customerPricingOnly()) return false;
     const quote = this.currentPreview();
@@ -1576,7 +1611,8 @@ export class TripForm {
     const tripType = this.tripType();
     const customerRate = this.selectedCustomerRate();
     const customerPricing = this.customerPricingOnly();
-    const quotedRate = customerRate && (customerPricing || customerRate.zoned || customerRate.route_fuel) ? customerRate : null;
+    if (this.bookingCard() && !customerRate) return null;
+    const quotedRate = customerRate && (this.bookingCard() || customerPricing || customerRate.zoned || customerRate.route_fuel) ? customerRate : null;
     if (customerPricing && !this.customerRates()?.card?.rates.length) return null;
     if (this.customerPricingMode() === 'location' && !this.selectedRateDestination()?.rates.some((rate) => rate.id === quotedRate?.id)) return null;
 
@@ -1824,6 +1860,7 @@ export class TripForm {
           if (this.origin() === previous.origin) this.origin.set(BLANK_LOCATION);
           if (this.destination() === previous.destination) this.destination.set(BLANK_LOCATION);
           this.importedRouteLocations = {};
+          this.chosenCardId.set(null);
           this.rateDestinationId.set('');
           this.form.controls.customer_rate_id.reset(trip?.customer_id === id ? trip.customer_rate_id ?? DEFAULT_RATE : '');
           if (!trip) {
@@ -1940,6 +1977,7 @@ export class TripForm {
     });
 
     this.resetting = true;
+    this.chosenCardId.set(null);
     this.form.reset({
       origin: t?.origin ?? '',
       destination: t?.destination ?? '',

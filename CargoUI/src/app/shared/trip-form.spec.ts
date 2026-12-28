@@ -139,6 +139,27 @@ describe('trip draft vehicle changes', () => {
     expect(create.mock.lastCall?.[0]).not.toHaveProperty('customer_rate_id');
   });
 
+  it('selects rates from a named CDI card and clears the selection when returning to default rates', async () => {
+    const named = { id: 'cold', name: 'Refrigerated', rates: [{ id: 'chilled', label: 'Local run', amount_cents: 450000, notes: null }] };
+    const fixture = mount(undefined, {}, {
+      customerRates: () => of({ currency: 'PHP', rates: [], named_cards: [named], uses_company_zones: true }),
+    }, true, true, false, true);
+    const component = fixture.componentInstance;
+    component['form'].patchValue({ customer_id: 'cdi', vehicle_id: 'one' });
+    await fixture.whenStable();
+    const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('[aria-label="CDI rate card"]')!;
+    select.value = 'cold';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(component['selectedCustomerRate']()?.id).toBe('chilled');
+    expect(component['customerPricingOnly']()).toBe(true);
+    select.value = '';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(component['selectedCustomerRate']()).toBeNull();
+    expect(component['customerRates']()?.card?.uses_company_zones).toBe(true);
+  });
+
   it('shows company pricing zones for CDI when its customer rate card is empty', async () => {
     const create = vi.fn((_payload: TripPayload) => of({ id: 'new-trip' }));
     const zone = { id: 'zone-a', code: 'A1', name: 'Zone A1', band: '0–40 km' };

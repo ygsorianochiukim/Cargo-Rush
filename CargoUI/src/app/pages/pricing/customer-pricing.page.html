@@ -50,7 +50,27 @@
     }
 
     @if (customer(); as selected) {
-      <app-card [heading]="hasCdiBands() ? bandName() + ' company bands' : selected.name + ' rate card'" icon="tag">
+      @if (customerCard()?.card?.named_cards; as cards) {
+        <div class="flex flex-wrap items-end gap-3">
+          <app-field label="CDI rate card">
+            <select #named aria-label="CDI rate card" [class]="inputClass" [disabled]="saving()" (change)="chooseCard(named.value)">
+              <option value="" [selected]="!activeCardId()">Default CDI rates</option>
+              @for (card of cards; track card.id) { <option [value]="card.id" [selected]="activeCardId() === card.id">{{ card.name }}</option> }
+            </select>
+          </app-field>
+          @if (canManage() && !creatingCard()) {
+            <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue" [disabled]="saving()" (click)="creatingCard.set(true)">New rate card</button>
+          }
+        </div>
+        @if (creatingCard()) {
+          <form class="flex flex-wrap items-end gap-3" (submit)="$event.preventDefault(); createCard(cardName.value)">
+            <app-field label="Card name"><input #cardName [class]="inputClass" required maxlength="100" placeholder="e.g. Refrigerated" /></app-field>
+            <button class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface" [disabled]="saving()">Create card</button>
+            <button type="button" [disabled]="saving()" (click)="creatingCard.set(false)">Cancel</button>
+          </form>
+        }
+      }
+      <app-card [heading]="namedCard()?.name ?? (hasCdiBands() ? bandName() + ' company bands' : selected.name + ' rate card')" icon="tag">
         <div card-actions class="ml-auto flex flex-wrap justify-end gap-2">
           @if (canDownloadCard()) {
             <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
@@ -311,7 +331,7 @@
           } @else if (showingDrafts()) {
             <p class="text-sm text-cr-ink-muted">No draft rates for this customer.</p>
           } @else {
-            <p class="text-sm text-cr-ink-muted">No rates recorded for this customer.</p>
+            <p class="text-sm text-cr-ink-muted">{{ namedCard() ? 'No rates recorded for this card.' : 'No rates recorded for this customer.' }}</p>
           }
         } @else {
           <app-skeleton-rows [count]="2" />

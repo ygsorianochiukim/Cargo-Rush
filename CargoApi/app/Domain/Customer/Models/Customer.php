@@ -9,6 +9,7 @@ use App\Domain\Billing\Models\PaymentAllocation;
 use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Identity\Models\User;
 use App\Domain\Pricing\Models\CustomerRate;
+use App\Domain\Pricing\Models\CustomerRateCard;
 use App\Domain\Shared\Enums\InvoiceDirection;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Enums\VatTreatment;
@@ -50,6 +51,11 @@ class Customer extends Model
     public function isPinned(): bool
     {
         return $this->latitude !== null && $this->longitude !== null;
+    }
+
+    public function rateCards(): HasMany
+    {
+        return $this->hasMany(CustomerRateCard::class);
     }
 
     public function rates(): HasMany

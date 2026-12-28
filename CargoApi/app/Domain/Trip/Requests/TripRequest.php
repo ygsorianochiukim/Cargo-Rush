@@ -178,7 +178,7 @@ class TripRequest extends ApiFormRequest
             return;
         }
 
-        if (CustomerRate::query()->bookable()->where('customer_id', $customerId)->exists()) {
+        if (CustomerRate::query()->bookable()->whereNull('rate_card_id')->where('customer_id', $customerId)->exists()) {
             $validator->errors()->add('customer_rate_id', 'Choose a rate from the selected customer’s rate card.');
         }
     }
