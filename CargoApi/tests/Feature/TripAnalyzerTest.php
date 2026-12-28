@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Assistant\Models\AssistantSetting;
+use App\Domain\Customer\Models\Customer;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Identity\Models\User;
 use App\Domain\Pricing\Models\DieselPrice;
@@ -52,6 +53,23 @@ it('saves an optional pre-trip reading without setting the driver reading', func
         ->assertUnprocessable()->assertJsonValidationErrors('pre_trip_odometer_km');
     $this->patchJson("/api/v1/trips/{$id}", ['pre_trip_odometer_km' => null])
         ->assertOk()->assertJsonPath('data.pre_trip_odometer_km', null);
+});
+
+it('records optional whole minutes of demurrage only for delivered Safeexpress logs', function (): void {
+    $customer = Customer::create(['name' => 'Safe Express', 'contact' => 'Dispatch']);
+    $trip = ($this->pastTrip)(['customer_id' => $customer->id]);
+    $log = DeliveryLog::create(['trip_id' => $trip->id, 'status' => StatusValue::Delivered, 'delivered_at' => now()]);
+    $url = "/api/v1/delivery-logs/{$log->id}";
+    $this->patchJson("$url/demurrage", ['demurrage_minutes' => 1.5])->assertJsonValidationErrors('demurrage_minutes');
+    $this->patchJson("$url/demurrage", ['demurrage_minutes' => 75])->assertOk()->assertJsonPath('data.demurrage_minutes', 75);
+    $this->getJson($url)->assertOk()->assertJsonPath('data.demurrage_minutes', 75);
+    $this->patchJson("$url/demurrage", ['demurrage_minutes' => null])->assertOk()->assertJsonPath('data.demurrage_minutes', null);
+    $log->update(['status' => StatusValue::Assigned]);
+    $this->patchJson("$url/demurrage", ['demurrage_minutes' => 15])->assertUnprocessable();
+    $log->update(['status' => StatusValue::Delivered]);
+    $customer->update(['name' => 'CDI']);
+    $this->patchJson("$url/demurrage", ['demurrage_minutes' => 15])->assertUnprocessable();
+    $this->getJson($url)->assertOk()->assertJsonMissingPath('data.demurrage_minutes');
 });
 
 it('shows ending readings in delivery logs and preserves photo readings', function (): void {

@@ -9,6 +9,7 @@ use App\Domain\Customer\Models\Customer;
 use App\Domain\Marketing\Services\MarketingBrand;
 use App\Domain\Marketing\Services\MarketingContact;
 use App\Domain\Pricing\Models\CustomerRate;
+use App\Domain\Pricing\Models\CustomerRateCard;
 use App\Domain\Pricing\Models\FreightRate;
 use App\Domain\Pricing\Models\FreightService;
 use App\Domain\Pricing\Models\PricingBracket;
@@ -68,9 +69,17 @@ class FreightDocuments
         ], public: true);
     }
 
+    public function namedCardSheet(Company $company, Customer $customer, CustomerRateCard $card): string
+    {
+        return $this->render($company, $card->name.' Rate Card', 'Rate card', [
+            'account' => $customer->name,
+            'namedRates' => $card->rates()->bookable()->orderBy('label')->orderBy('id')->get(),
+        ]);
+    }
+
     public function cdiSheet(Company $company, Customer $customer): string
     {
-        $rates = $customer->rates()->bookable()->orderBy('label')->orderBy('id')->get();
+        $rates = $customer->rates()->whereNull('rate_card_id')->bookable()->orderBy('label')->orderBy('id')->get();
         if ($rates->isEmpty() && $customer->isCdiCdo()) {
             $rows = PricingZone::query()->active()->inBandOrder()->with('brackets')->get()
                 ->flatMap(fn (PricingZone $zone) => $zone->brackets->map(fn (PricingBracket $bracket) => $this->cdiBandRow($zone, $bracket, $bracket->label)));

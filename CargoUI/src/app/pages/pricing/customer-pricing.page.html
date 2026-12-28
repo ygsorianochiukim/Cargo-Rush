@@ -50,7 +50,27 @@
     }
 
     @if (customer(); as selected) {
-      <app-card [heading]="hasCdiBands() ? bandName() + ' company bands' : selected.name + ' rate card'" icon="tag">
+      @if (customerCard()?.card?.named_cards; as cards) {
+        <div class="flex flex-wrap items-end gap-3">
+          <app-field label="CDI rate card">
+            <select #named aria-label="CDI rate card" [class]="inputClass" [disabled]="saving()" (change)="chooseCard(named.value)">
+              <option value="" [selected]="!activeCardId()">Default CDI rates</option>
+              @for (card of cards; track card.id) { <option [value]="card.id" [selected]="activeCardId() === card.id">{{ card.name }}</option> }
+            </select>
+          </app-field>
+          @if (canManage() && !creatingCard()) {
+            <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue" [disabled]="saving()" (click)="creatingCard.set(true)">New rate card</button>
+          }
+        </div>
+        @if (creatingCard()) {
+          <form class="flex flex-wrap items-end gap-3" (submit)="$event.preventDefault(); createCard(cardName.value)">
+            <app-field label="Card name"><input #cardName [class]="inputClass" required maxlength="100" placeholder="e.g. Refrigerated" /></app-field>
+            <button class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface" [disabled]="saving()">Create card</button>
+            <button type="button" [disabled]="saving()" (click)="creatingCard.set(false)">Cancel</button>
+          </form>
+        }
+      }
+      <app-card [heading]="namedCard()?.name ?? (hasCdiBands() ? bandName() + ' company bands' : selected.name + ' rate card')" icon="tag">
         <div card-actions class="ml-auto flex flex-wrap justify-end gap-2">
           @if (canDownloadCard()) {
             <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
@@ -102,6 +122,24 @@
             @if (activeGroup()?.rows?.[0]?.rate?.route_fuel && fuelPreview()?.price_per_litre_cents; as dieselCents) {
               <p class="mb-3 text-xs text-cr-ink-muted">Diesel {{ fmt.pesos(dieselCents, activeCard.currency) }}/L applies to these route rates.</p>
             }
+          }
+          @if (activeCard.demurrage_hourly_cents !== undefined && !showingDrafts() && !editor()) {
+            <section class="mb-4 rounded-control border border-cr-line p-3">
+              <h3 class="text-sm font-semibold">Demurrage fee</h3>
+              <p class="mt-1 text-sm">{{ activeCard.demurrage_hourly_cents !== null ? fmt.pesos(activeCard.demurrage_hourly_cents, 'PHP') + ' per hour' : 'Not set' }}</p>
+              @if (canManage()) {
+                <details class="mt-2 text-sm">
+                  <summary class="cursor-pointer font-semibold text-cr-blue">Edit demurrage fee</summary>
+                  <form class="mt-3 flex flex-wrap items-end gap-3" (submit)="$event.preventDefault(); saveDemurrageFee(amount.value)">
+                    <label>Hourly fee (PHP)
+                      <input #amount type="number" min="0" step="0.01" max="1000000"
+                        [value]="activeCard.demurrage_hourly_cents !== null ? activeCard.demurrage_hourly_cents / 100 : ''" [class]="inputClass" />
+                    </label>
+                    <button type="submit" [disabled]="saving()" class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue">Save fee</button>
+                  </form>
+                </details>
+              }
+            </section>
           }
           @if (message(); as notice) {
             <p class="mb-3 text-sm font-semibold text-cr-success" role="status">{{ notice }}</p>
@@ -293,7 +331,7 @@
           } @else if (showingDrafts()) {
             <p class="text-sm text-cr-ink-muted">No draft rates for this customer.</p>
           } @else {
-            <p class="text-sm text-cr-ink-muted">No rates recorded for this customer.</p>
+            <p class="text-sm text-cr-ink-muted">{{ namedCard() ? 'No rates recorded for this card.' : 'No rates recorded for this customer.' }}</p>
           }
         } @else {
           <app-skeleton-rows [count]="2" />

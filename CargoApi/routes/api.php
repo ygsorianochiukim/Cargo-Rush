@@ -539,6 +539,8 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('permission:delivery.write');
         Route::patch('delivery-logs/{delivery}/toll', [DeliveryController::class, 'toll'])
             ->middleware('permission:trips.manage');
+        Route::patch('delivery-logs/{delivery}/demurrage', [DeliveryController::class, 'demurrage'])
+            ->middleware('permission:trips.manage');
         Route::patch('delivery-logs/{delivery}/odometer', [DeliveryController::class, 'odometer'])
             ->middleware('permission:trips.manage');
 
@@ -1264,6 +1266,8 @@ Route::prefix('v1')->group(function (): void {
             Route::get('trucking-charges', [RouteQuotationController::class, 'truckingCharges'])
                 ->middleware('permission:pricing.view,pricing.manage,trips.manage');
             Route::get('customers', [CustomerRateController::class, 'customers'])->middleware('permission:pricing.view');
+            Route::put('customers/{customer}/demurrage-fee', [CustomerRateController::class, 'saveDemurrageFee'])
+                ->middleware('permission:pricing.manage');
             Route::put('customers/{customer}/fuel-preference', [CustomerRateController::class, 'saveFuelPreference'])
                 ->middleware('permission:pricing.manage');
             Route::prefix('customers/{customer}/rates')->group(function (): void {
@@ -1271,6 +1275,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('rate-card.pdf', [CustomerRateController::class, 'downloadCdiSheet'])->middleware('permission:pricing.view,pricing.manage');
                 Route::middleware('permission:pricing.manage')->group(function (): void {
                     Route::post('/', [CustomerRateController::class, 'store']);
+                    Route::post('cards', [CustomerRateController::class, 'createCard']);
                     Route::post('copy-bands', [CustomerRateController::class, 'copyBands']);
                     Route::post('initialize-cdi-card', [CustomerRateController::class, 'initializeCdiCard']);
                     Route::post('{rate}/publish', [CustomerRateController::class, 'publishDraft']);

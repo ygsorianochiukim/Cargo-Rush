@@ -13,6 +13,47 @@ beforeEach(function (): void {
     config(['cargo.customer_pricing_enabled' => true]);
 });
 
+it('keeps CDI named cards separate and books the rate explicitly selected from a card', function (): void {
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    $cdi = Customer::create(['name' => 'Convenience Distribution Inc. (CDI) - CDO', 'contact' => 'Dispatch']);
+    $other = Customer::create(['name' => 'Safeexpress', 'contact' => 'Dispatch']);
+    $url = "/api/v1/pricing/customers/{$cdi->id}/rates";
+    $card = $this->postJson("$url/cards", ['name' => 'Refrigerated'])->assertCreated()->json('data.id');
+    $this->postJson("$url/cards", ['name' => 'refrigerated'])->assertUnprocessable();
+    $this->postJson("$url/cards", ['name' => 'Dry goods'])->assertCreated();
+    $rate = ['label' => 'City delivery', 'amount_cents' => 450000, 'rate_card_id' => $card];
+    $id = $this->postJson($url, $rate)->assertCreated()->json('data.id');
+    $this->getJson($url)->assertOk()->assertJsonCount(0, 'data.rates')->assertJsonPath('data.uses_company_zones', true)
+        ->assertJsonPath('data.named_cards.0.name', 'Dry goods')->assertJsonCount(0, 'data.named_cards.0.rates')
+        ->assertJsonPath('data.named_cards.1.rates.0.id', $id);
+    $this->get("$url/rate-card.pdf?card_id=$card")->assertOk()->assertDownload('cargorush-cdi-refrigerated-trucking-rate-card.pdf');
+    $quote = ['customer_id' => $cdi->id, 'customer_rate_id' => $id, 'distance_km' => 15];
+    $this->postJson('/api/v1/pricing/quote', $quote)->assertOk()->assertJsonPath('data.cents', 450000);
+    $this->postJson("/api/v1/pricing/customers/{$other->id}/rates", $rate)->assertNotFound();
+    $this->postJson("/api/v1/pricing/customers/{$other->id}/rates/cards", ['name' => 'Other'])->assertNotFound();
+    $this->putJson("$url/$id", ['label' => 'Updated city rate', 'amount_cents' => 475000])->assertOk();
+    $this->getJson($url)->assertOk()->assertJsonPath('data.named_cards.1.rates.0.amount_cents', 475000);
+    $this->postJson('/api/v1/trips', [
+        'customer_id' => $cdi->id, 'customer_rate_id' => $id, 'origin' => 'CDO', 'destination' => 'Iligan',
+        'cargo' => 'Boxes', 'weight_kg' => 100, 'scheduled_at' => now()->addDay()->toIso8601String(),
+    ])->assertCreated()->assertJsonPath('data.customer_rate_id', $id)->assertJsonPath('data.price_cents', 475000);
+});
+
+it('saves and clears the Safeexpress demurrage fee separately from CDI pricing', function (): void {
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    $safe = Customer::create(['name' => 'Safe Express', 'contact' => 'Dispatch']);
+    $cdi = Customer::create(['name' => 'Convenience Distribution Inc. (CDI) - CDO', 'contact' => 'Dispatch']);
+    $path = fn ($customer) => "/api/v1/pricing/customers/{$customer->id}";
+    $fee = ['demurrage_hourly_cents' => 12550];
+    $this->getJson($path($safe).'/rates')->assertOk()->assertJsonPath('data.demurrage_hourly_cents', null);
+    $this->putJson($path($safe).'/demurrage-fee', $fee)->assertOk()->assertJsonPath('data.demurrage_hourly_cents', 12550);
+    $this->getJson($path($safe).'/rates')->assertOk()->assertJsonPath('data.demurrage_hourly_cents', 12550);
+    $this->putJson($path($safe).'/demurrage-fee', ['demurrage_hourly_cents' => -1])->assertUnprocessable();
+    $this->putJson($path($cdi).'/demurrage-fee', $fee)->assertNotFound();
+    $this->getJson($path($cdi).'/rates')->assertOk()->assertJsonMissingPath('data.demurrage_hourly_cents');
+    $this->putJson($path($safe).'/demurrage-fee', ['demurrage_hourly_cents' => null])->assertOk()->assertJsonPath('data.demurrage_hourly_cents', null);
+});
+
 it('loads the Safeexpress workbook routes and books them using the same diesel index as CDI', function (): void {
     $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
     zoneCard();

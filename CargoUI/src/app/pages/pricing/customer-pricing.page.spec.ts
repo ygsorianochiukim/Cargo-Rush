@@ -450,3 +450,78 @@ it('edits crew rates in a saved CDI rate snapshot', async () => {
     crew_rates: { driver_salary_cents: 50000, helper_salary_cents: 45000, allowance_cents: 15000 },
   }), 'transferred-band');
 });
+
+it('saves a Safeexpress demurrage fee and displays its hourly rate', async () => {
+  let fee: number | null = null;
+  const save = vi.fn((_id: string, cents: number) => {
+    fee = cents;
+    return of({ demurrage_hourly_cents: fee });
+  });
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([]),
+    { provide: IdentityService, useValue: { can: () => true } },
+    { provide: PricingService, useValue: {
+      customerOptions: () => of({ data: [{ id: 'safe', name: 'Safeexpress', contact: '' }] }),
+      customerRates: () => of({ currency: 'PHP', demurrage_hourly_cents: fee, rates: [] }),
+      saveDemurrageFee: save,
+    } },
+  ] });
+  const fixture = TestBed.createComponent(CustomerPricingPage);
+  await fixture.whenStable();
+  fixture.componentInstance['chooseCustomer']('safe');
+  await fixture.whenStable();
+  const page = fixture.nativeElement as HTMLElement;
+  const details = page.querySelector('details')!;
+  details.open = true;
+  details.querySelector('input')!.value = '50';
+  details.querySelector('button')!.click();
+  await fixture.whenStable();
+  expect(save).toHaveBeenCalledWith('safe', 5000);
+  expect(page.textContent).toContain('50.00 per hour');
+});
+
+it('creates a named CDI card and saves its rate separately from the default card', async () => {
+  const named: { id: string; name: string; rates: CustomerRate[] }[] = [];
+  const create = vi.fn((_id: string, name: string) => {
+    const card = { id: 'cold', name, rates: [] };
+    named.push(card);
+    return of(card);
+  });
+  const save = vi.fn((_id: string, data: CustomerRatePayload) => {
+    const rate = { ...data, id: 'r1' };
+    named[0].rates.push(rate);
+    return of(rate);
+  });
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([]),
+    { provide: IdentityService, useValue: { can: () => true, has: () => true } },
+    { provide: PricingService, useValue: {
+      customerOptions: () => of({ data: [{ id: 'cdi', name: 'CDI', contact: '' }] }),
+      customerRates: () => of({ currency: 'PHP', rates: [], named_cards: named }),
+      createCustomerRateCard: create, saveCustomerRate: save,
+    } },
+  ] });
+  const fixture = TestBed.createComponent(CustomerPricingPage);
+  await fixture.whenStable();
+  const component = fixture.componentInstance;
+  component['chooseCustomer']('cdi');
+  await fixture.whenStable();
+  const page = fixture.nativeElement as HTMLElement;
+  const button = (label: string) => Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === label)!;
+  button('New rate card').click();
+  await fixture.whenStable();
+  page.querySelector<HTMLInputElement>('input[placeholder="e.g. Refrigerated"]')!.value = 'Refrigerated';
+  button('Create card').click();
+  await fixture.whenStable();
+  expect(create).toHaveBeenCalledWith('cdi', 'Refrigerated');
+  button('Add rate').click();
+  await fixture.whenStable();
+  component['form'].patchValue({ label: 'City delivery', amount: 4500 });
+  component['save']();
+  await fixture.whenStable();
+  expect(save).toHaveBeenCalledWith('cdi', expect.objectContaining({ rate_card_id: 'cold', amount_cents: 450000 }), undefined);
+  expect(page.textContent).toContain('City delivery');
+  component['chooseCard']('');
+  await fixture.whenStable();
+  expect(page.textContent).not.toContain('City delivery');
+});
