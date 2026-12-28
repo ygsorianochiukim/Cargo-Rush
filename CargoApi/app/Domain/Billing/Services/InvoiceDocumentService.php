@@ -27,7 +27,7 @@ class InvoiceDocumentService
             'trip.driver:id,name',
             'trip.vehicle:id,plate',
             'trip.customer:id,name',
-            'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner',
+            'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,dispatch_slip_number',
             'allocations.payment.recordedBy:id,name',
         ]);
 
@@ -218,8 +218,14 @@ class InvoiceDocumentService
             ]];
         }
 
+        $description = sprintf('Hauling: %s to %s', $trip->origin, $trip->destination);
+        $slip = $invoice->customer?->isSafeexpress() ? $trip->deliveryLog?->dispatch_slip_number : null;
+        if ($slip !== null) {
+            $description .= "\nDispatch slip number: ".$slip;
+        }
+
         return [[
-            'description' => sprintf('Hauling: %s to %s', $trip->origin, $trip->destination),
+            'description' => $description,
             'fuel_paid_by_owner' => (bool) $trip->deliveryLog?->fuel_paid_by_owner,
             'reference' => $trip->reference,
             'origin' => $trip->origin,

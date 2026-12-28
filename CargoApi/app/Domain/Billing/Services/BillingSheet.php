@@ -47,7 +47,7 @@ class BillingSheet
     public function data(Collection $invoices): array
     {
         $invoices->loadMissing([
-            'customer:id,name,address,tin,demurrage_hourly_cents', 'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,demurrage_minutes',
+            'customer:id,name,address,tin,demurrage_hourly_cents', 'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,demurrage_minutes,dispatch_slip_number',
             'trip.truckCategory:id,name', 'trip.vehicle.truckCategory:id,name', 'trip.truckerVehicle.category:id,name',
             'trip.vehicle:id,plate,truck_size_id,truck_category_id', 'trip.vehicle.size:id,cbm',
             'trip.truckerVehicle:id,plate,truck_size_id,truck_category_id', 'trip.truckerVehicle.size:id,cbm',

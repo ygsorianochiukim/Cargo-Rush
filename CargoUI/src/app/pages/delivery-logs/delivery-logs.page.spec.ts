@@ -25,6 +25,7 @@ it('saves a toll in cents and allows a receipt to be added later', () => {
   page.querySelector<HTMLButtonElement>('[aria-label="Open delivery log"]')!.click();
   fixture.detectChanges();
   expect(page.textContent).not.toContain('Demurrage hours');
+  expect(page.textContent).not.toContain('Dispatch slip number');
   const enter = (name: string, value: string) => {
     const input = page.querySelector<HTMLInputElement>(`[formControlName="${name}"]`)!;
     input.value = value;
@@ -38,6 +39,38 @@ it('saves a toll in cents and allows a receipt to be added later', () => {
   enter('receipt', ' 00123 ');
   expect(saveToll).toHaveBeenLastCalledWith('log1', 12550, '00123');
   expect(page.textContent).toContain('Toll updated.');
+});
+
+it('saves a Safe Express dispatch slip as text and reloads it on reopen', () => {
+  const log = {
+    id: 'safe1', status: 'assigned', customer: 'Safe Express', reference: 'TR-2',
+    helper_names: [], fuel_litres: null, dispatch_slip_number: null,
+  };
+  const saveDispatchSlip = vi.fn((id: string, slip: string) => of({ ...log, id, dispatch_slip_number: slip }));
+  TestBed.configureTestingModule({ providers: [
+    { provide: DeliveryService, useValue: { list: () => of({ data: [log] }), fuelHistory: () => of([]), saveDispatchSlip } },
+    { provide: IdentityService, useValue: { can: (permission: string) => permission === 'trips.manage' } },
+    { provide: PaymentSourceService, useValue: {} },
+  ] });
+  const fixture = TestBed.createComponent(DeliveryLogsPage);
+  const page = fixture.nativeElement as HTMLElement;
+  fixture.detectChanges();
+  const open = () => page.querySelector<HTMLButtonElement>('[aria-label="Open delivery log"]')!.click();
+  const button = (label: string) => Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === label)!;
+  open();
+  fixture.detectChanges();
+  const input = page.querySelector<HTMLInputElement>('input[maxlength="60"]')!;
+  input.value = ' 0017-SE ';
+  input.dispatchEvent(new Event('input'));
+  fixture.detectChanges();
+  button('Save dispatch slip number').click();
+  fixture.detectChanges();
+  expect(saveDispatchSlip).toHaveBeenCalledWith('safe1', '0017-SE');
+  button('Close').click();
+  fixture.detectChanges();
+  open();
+  fixture.detectChanges();
+  expect(page.querySelector<HTMLInputElement>('input[maxlength="60"]')!.value).toBe('0017-SE');
 });
 
 it('opens existing Safeexpress demurrage in hours and saves fractional hours as minutes', () => {

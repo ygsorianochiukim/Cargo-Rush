@@ -28,6 +28,10 @@ export class DeliveryService {
       : this.api.patch<DeliveryLog>(`${path}/${entry.id ?? 'legacy'}`, payload);
   }
 
+  saveDispatchSlip(id: string, number: string | null): Observable<DeliveryLog> {
+    return this.api.patch<DeliveryLog>(`delivery-logs/${id}/dispatch-slip`, { dispatch_slip_number: number });
+  }
+
   saveDemurrage(id: string, minutes: number | null): Observable<DeliveryLog> {
     return this.api.patch<DeliveryLog>(`delivery-logs/${id}/demurrage`, { demurrage_minutes: minutes });
   }

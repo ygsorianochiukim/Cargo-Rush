@@ -57,6 +57,7 @@ export interface Invoice extends Timestamped {
   direction: InvoiceDirection;
   status: StatusValue;
   trip_id: string | null;
+  dispatch_slip_number?: string | null;
   trip_reference: string | null;
   trip_zone?: { code: string; name: string } | null;
   trip_diesel_price_cents?: number | null;
