@@ -6,6 +6,7 @@ use App\Domain\Assistant\Models\AssistantSetting;
 use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\Payment;
+use App\Domain\Customer\Models\Customer;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Identity\Models\User;
 use App\Domain\Identity\Services\AccessService;
@@ -289,7 +290,7 @@ it('replaces five-day alerts with tenant-scoped billing and payment reminders on
     $createInvoice([], '2026-11-30 16:00:00');
     $createInvoice(['billed_at' => '2026-11-27'], '2026-11-15 16:30:00');
     $createInvoice(['billed_at' => '2026-12-07'], '2026-11-25 16:30:00');
-    $safe = \App\Domain\Customer\Models\Customer::create(['name' => 'Safe Express', 'contact' => 'Dispatch']);
+    $safe = Customer::create(['name' => 'Safe Express', 'contact' => 'Dispatch']);
     $createInvoice(['customer_id' => $safe->id]);
     $this->asCompany($this->makeCompany('Other Receivables Company'), $createInvoice);
 
