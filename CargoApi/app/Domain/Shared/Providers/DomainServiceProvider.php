@@ -30,6 +30,7 @@ use App\Domain\Hr\Models\Applicant;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Hr\Models\LeaveRequest;
 use App\Domain\Hr\Models\UndertimeRequest;
+use App\Domain\Hr\Services\EmployeeService;
 use App\Domain\Identity\Console\CreateUserCommand;
 use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\Role;
@@ -145,6 +146,12 @@ class DomainServiceProvider extends ServiceProvider
 
         $this->autoPosting();
         $this->changeLog();
+
+        User::updated(static function (User $user): void {
+            if ($user->usesInternalDriverLogin() && $user->wasChanged(['name', 'phone'])) {
+                app(EmployeeService::class)->syncFromCrewAccount($user);
+            }
+        });
 
         foreach (self::BINDINGS as $parameter => $model) {
             Route::model($parameter, $model);

@@ -11,6 +11,7 @@ use App\Domain\Hr\Models\Contract;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Hr\Repositories\EmployeeRepository;
 use App\Domain\Identity\Models\Position;
+use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\EmploymentType;
 use App\Domain\Shared\Enums\PayBasis;
@@ -183,11 +184,10 @@ class EmployeeService extends CrudService
                 $this->accounts->revokeSessions($employee->user);
             }
 
-            if ($employee->user !== null && ($data->first_name !== null || $data->last_name !== null)) {
-                $employee->user->forceFill(['name' => $employee->fullName()])->save();
-            }
-
-            $this->linkDriverRecord($employee->refresh(), $licence);
+            $nameGiven = $data->first_name !== null || $data->last_name !== null;
+            $contactGiven = array_key_exists('contact', $attributes);
+            $this->syncAccount($employee, $nameGiven, $contactGiven);
+            $this->linkDriverRecord($employee->refresh(), $licence, $nameGiven, $contactGiven);
             $employee->refresh();
             $primary = $employee->primaryPayrollScope();
             $startPositionPay = $positionChanged && ($primary === $previousScope || ! $employee->contractsForPayroll($primary)->exists());
@@ -233,7 +233,7 @@ class EmployeeService extends CrudService
         return $employee;
     }
 
-    public function syncCrew(Driver $driver): void
+    public function syncCrew(Driver $driver, bool $nameGiven, bool $contactGiven): void
     {
         $employee = Employee::query()->where('driver_id', $driver->id)->first();
 
@@ -243,18 +243,79 @@ class EmployeeService extends CrudService
             return;
         }
 
-        [$first, $last] = $this->splitName($driver->name);
-
-        $changes = ['first_name' => $first, 'last_name' => $last];
-
-        if ($driver->contact !== null && $driver->contact !== '') {
-            $changes['contact'] = $driver->contact;
+        if ($driver->company_id !== $employee->company_id || ($driver->user_id && $driver->user_id !== $employee->user_id)) {
+            return;
         }
 
-        $employee->fill($changes);
+        if ($nameGiven && $driver->name !== $employee->fullName()) {
+            [$employee->first_name, $employee->last_name] = $this->splitName($driver->name);
+        }
+        if ($contactGiven) {
+            $employee->contact = $driver->contact ?? '';
+        }
 
         if ($employee->isDirty()) {
             $employee->save();
+        }
+
+        if ($employee->user?->usesInternalDriverLogin()) {
+            $this->syncAccount($employee, $nameGiven, $contactGiven);
+        }
+    }
+
+    private function syncAccount(Employee $employee, bool $nameGiven, bool $contactGiven): void
+    {
+        $user = $employee->user;
+        if (! $user || $user->company_id !== $employee->company_id) {
+            return;
+        }
+        if ($nameGiven) {
+            $user->name = $employee->fullName();
+        }
+        if ($contactGiven && $user->usesInternalDriverLogin()) {
+            $user->phone = $employee->contact === '' ? null : $employee->contact;
+        }
+        if ($user->isDirty(['name', 'phone'])) {
+            $user->save();
+        }
+    }
+
+    public function syncFromCrewAccount(User $user): void
+    {
+        $employee = $user->employee()->where('company_id', $user->company_id)->first();
+        if (! $employee || $employee->contactLoginRole()?->value !== $user->role) {
+            return;
+        }
+
+        $nameChanged = $user->wasChanged('name');
+        $phoneChanged = $user->wasChanged('phone');
+        if ($nameChanged && $employee->fullName() !== $user->name) {
+            [$employee->first_name, $employee->last_name] = $this->splitName($user->name);
+        }
+        if ($phoneChanged) {
+            $employee->contact = $user->phone ?? '';
+        }
+        if ($employee->isDirty()) {
+            $employee->save();
+        }
+        $this->syncFleetProfile($employee, $nameChanged, $phoneChanged);
+    }
+
+    private function syncFleetProfile(Employee $employee, bool $nameGiven, bool $contactGiven): void
+    {
+        $driver = $employee->driver;
+        if (! $driver || $driver->company_id !== $employee->company_id
+            || ($driver->user_id && $driver->user_id !== $employee->user_id)) {
+            return;
+        }
+        if ($nameGiven) {
+            $driver->name = $employee->fullName();
+        }
+        if ($contactGiven) {
+            $driver->contact = $employee->contact === '' ? null : $employee->contact;
+        }
+        if ($driver->isDirty()) {
+            $driver->save();
         }
     }
 
@@ -272,12 +333,10 @@ class EmployeeService extends CrudService
         return [implode(' ', $parts), $last];
     }
 
-    private function linkDriverRecord(Employee $employee, ?LicenceData $licence): void
+    private function linkDriverRecord(Employee $employee, ?LicenceData $licence, bool $nameGiven = true, bool $contactGiven = true): void
     {
         $role = $employee->assignedCrewRole();
-        if ($employee->driver !== null) {
-            $employee->driver->forceFill(['name' => $employee->fullName()])->save();
-        }
+        $this->syncFleetProfile($employee, $nameGiven, $contactGiven);
 
         if ($role === CrewRole::Helper) {
             if ($employee->driver_id === null) {
