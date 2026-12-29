@@ -612,10 +612,12 @@ It clears the local test password setting. Remove the SHA after verification.
 A rerun of the same commit is safe.
 
 For manual setup, preview the active CargoRush crew roster on the live server.
+Run Artisan as the deployment account (`deploy` by default). Re-enter
+`current` after each release so the shell uses the active copy of the API.
 
 ```bash
-cd /var/www/cargo-rush/production/current/CargoApi
-php8.5 artisan cargo:preview-crew-logins
+cd -P /var/www/cargo-rush/production/current/CargoApi
+sudo -u deploy php8.5 artisan cargo:preview-crew-logins
 ```
 
 The preview is read-only and works with sign-in disabled. It lists employee
@@ -629,9 +631,9 @@ Set `CARGO_INTERNAL_DRIVER_SIGN_IN=true` in
 unset. Run the following from the same directory.
 
 ```bash
-php8.5 artisan config:cache
-php8.5 artisan db:seed --class=LiveCrewAccountsSeeder --force
-php8.5 artisan cargo:preview-crew-logins
+sudo -u deploy php8.5 artisan config:cache
+sudo -u deploy php8.5 artisan db:seed --class=LiveCrewAccountsSeeder --force
+sudo -u deploy php8.5 artisan cargo:preview-crew-logins
 ```
 
 The final preview should show zero accounts to create unless new staff were
@@ -642,3 +644,23 @@ a shared password or prints credentials.
 HR opens **People → Employees → Manage access → Issue temporary password**
 for each new login. The employee has 24 hours to sign in with a unique
 mobile number or their employee number and set a personal password.
+
+### Supervised first sign-in for a crew group
+
+Prefer individual HR passwords. A shared password lets anyone who knows it
+and a login identifier claim a pending account. For supervised onboarding,
+preview the number of eligible logins and only apply when the crew is ready.
+
+```bash
+cd -P /var/www/cargo-rush/production/current/CargoApi
+sudo -u deploy php8.5 artisan cargo:seed-crew-passwords
+sudo -u deploy php8.5 artisan cargo:seed-crew-passwords --apply
+```
+
+Enter a fresh temporary password twice at the hidden prompts. Keep it out of
+shell arguments, environment files and deployment logs. Each account receives
+a separately hashed password that expires in one hour. No session is issued
+until the employee sets a different personal password of at least eight
+characters. The command skips personal passwords and all previously issued
+passwords, including expired ones. HR can issue individual replacements for
+anyone who misses the window. Routine deployments never run this command.

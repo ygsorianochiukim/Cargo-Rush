@@ -52,29 +52,40 @@ class StaffAccountService
         return $password;
     }
 
-    // Apply the local first password only to previously seeded, unissued crew accounts.
-    public function initializeCrewPassword(Employee $employee): bool
+    public function canInitializeCrewPassword(Employee $employee): bool
     {
-        return DB::transaction(function () use ($employee): bool {
+        $role = $employee->contactLoginRole();
+        $user = $employee->user;
+        if (! config('cargo.internal_driver_sign_in') || ! $role || ! $user
+            || $employee->company?->code !== DriverContact::CREW_COMPANY || ! $employee->company->isActive()
+            || $user->company_id !== $employee->company_id || ! $user->usesInternalDriverLogin()
+            || ! $user->must_change_password || $user->temporary_password_expires_at !== null
+            || $user->role !== $role->value || $user->developer_access || ! $this->hasLoginIdentifier($employee, $user)) {
+            return false;
+        }
+
+        $driver = $employee->driver;
+
+        return ! $driver || ($driver->user_id === $user->id && $driver->role === $role && $driver->status !== StatusValue::Inactive);
+    }
+
+    // Only the interactive crew setup command supplies a password outside local development.
+    public function initializeCrewPassword(Employee $employee, #[\SensitiveParameter] ?string $temporaryPassword = null): bool
+    {
+        return DB::transaction(function () use ($employee, $temporaryPassword): bool {
             $current = Employee::query()->lockForUpdate()->findOrFail($employee->id);
-            $password = $this->localCrewPassword($current);
-            if (! $password || ! config('cargo.internal_driver_sign_in') || $current->contact !== $employee->contact
-                || $current->user_id !== $employee->user_id) {
+            $current->setRelation('user', $current->user()->lockForUpdate()->first());
+            $current->setRelation('driver', $current->driver()->lockForUpdate()->first());
+            $password = $temporaryPassword ?? $this->localCrewPassword($current);
+            if (! $password || $current->contact !== $employee->contact || $current->employee_no !== $employee->employee_no
+                || $current->user_id !== $employee->user_id || ! $this->canInitializeCrewPassword($current)) {
                 return false;
             }
 
-            $user = $current->user()->lockForUpdate()->first();
-            if (! $user || ! $user->usesInternalDriverLogin() || ! $user->must_change_password
-                || $user->temporary_password_expires_at !== null || $user->role !== $current->contactLoginRole()->value
-                || $user->developer_access || ! $this->hasLoginIdentifier($current, $user)) {
-                return false;
-            }
-            if ($current->driver && ($current->driver->user_id !== $user->id
-                || $current->driver->role !== $current->contactLoginRole() || $current->driver->status === StatusValue::Inactive)) {
-                return false;
-            }
-
-            $user->forceFill(['password' => $password, 'temporary_password_expires_at' => now()->addDay()])->saveOrFail();
+            $current->user->forceFill([
+                'password' => $password,
+                'temporary_password_expires_at' => $temporaryPassword === null ? now()->addDay() : now()->addHour(),
+            ])->saveOrFail();
 
             return true;
         });
