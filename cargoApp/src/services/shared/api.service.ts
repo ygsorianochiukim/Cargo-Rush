@@ -39,6 +39,15 @@ function resolveBaseUrl(): string {
 /** Exposed so an error message can name the address that failed. */
 export const apiBaseUrl = resolveBaseUrl();
 
+/** Keep development API overrides separate from the local session and queued GPS fixes. */
+export function apiStorageKey(key: string): string {
+  if (!__DEV__ || !process.env.EXPO_PUBLIC_API_URL?.trim()) return key;
+
+  // SecureStore keys allow alphanumerics, dots, hyphens and underscores.
+  const scope = apiBaseUrl.replace(/[^a-zA-Z0-9.-]/g, c => '_' + c.charCodeAt(0).toString(16));
+  return key + '.' + scope;
+}
+
 const BASE = `${apiBaseUrl}/api/v1`;
 
 /** A failed call, carrying the status and the API's own error shape. */

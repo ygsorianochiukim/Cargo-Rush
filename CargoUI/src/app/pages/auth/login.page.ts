@@ -20,6 +20,7 @@ export class LoginPage {
   private readonly route = inject(ActivatedRoute);
   private readonly fb = inject(FormBuilder);
 
+  protected readonly setup = signal(false);
   protected readonly submitting = signal(false);
   protected readonly failure = signal<string | null>(null);
 
@@ -29,12 +30,15 @@ export class LoginPage {
   protected readonly form = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
     password: ['', Validators.required],
+    new_password: [''],
+    new_password_confirmation: [''],
   });
 
   protected errorFor(name: string): string | null {
     const control = this.form.get(name);
     if (!control || control.valid || !(control.touched || control.dirty)) return null;
     if (control.hasError('required')) return 'This field is required.';
+    if (control.hasError('minlength')) return 'Use at least 8 characters.';
     if (control.hasError('email')) return 'Enter a valid email address.';
 
     return 'Check this value.';
@@ -43,6 +47,8 @@ export class LoginPage {
   private messageFor(error: HttpErrorResponse): string {
     if (error.status === 422) {
       return (
+        error.error?.errors?.new_password?.[0] ??
+        error.error?.errors?.password?.[0] ??
         error.error?.errors?.email?.[0] ??
         error.error?.message ??
         'These credentials do not match our records.'
@@ -68,17 +74,29 @@ export class LoginPage {
     return error.error?.message ?? `The server refused that request (${error.status}).`;
   }
 
+  protected cancelSetup(): void {
+    this.form.reset({ email: this.form.controls.email.value });
+    this.failure.set(null);
+    this.setup.set(false);
+  }
+
   protected submit(): void {
+    if (this.submitting()) return;
     if (this.form.invalid) {
       this.form.markAllAsTouched();
 
       return;
     }
 
+    const values = this.form.getRawValue();
+    if (this.setup() && values.new_password !== values.new_password_confirmation) {
+      this.failure.set('The passwords do not match.');
+      return;
+    }
     this.submitting.set(true);
     this.failure.set(null);
 
-    this.identity.login(this.form.getRawValue()).subscribe({
+    this.identity.login(this.setup() ? values : { email: values.email, password: values.password }).subscribe({
       next: () => {
         this.identity.loadNavigation().subscribe();
 
@@ -87,6 +105,10 @@ export class LoginPage {
       },
       error: (error: HttpErrorResponse) => {
         this.submitting.set(false);
+        if (error.status === 409 && error.error?.code === 'password_change_required') {
+          this.setup.set(true);
+          return;
+        }
         this.failure.set(this.messageFor(error));
       },
     });

@@ -9,6 +9,15 @@ import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 export class EmployeeService {
   private readonly api = inject(ApiService);
 
+  // Keep one-time credentials out of roster records and consume them on save.
+  private readonly issued = new WeakMap<Employee, StaffCredentials>();
+
+  takeCredentials(employee: Employee): StaffCredentials | undefined {
+    const credentials = this.issued.get(employee);
+    this.issued.delete(employee);
+    return credentials;
+  }
+
   list(query?: ListQuery): Observable<Envelope<Employee[]>> {
     return this.api.envelope<Employee[]>('employees', query);
   }
@@ -24,7 +33,13 @@ export class EmployeeService {
   save(form: FormData, id?: string): Observable<Employee> {
     return id
       ? this.api.postForm<Employee>(`employees/${id}`, form)
-      : this.api.postForm<Employee>('employees', form);
+      : this.api.postEnvelope<Employee>('employees', form).pipe(
+          map(({ data, meta }) => {
+            const credentials = meta?.['credentials'] as StaffCredentials | undefined;
+            if (credentials) this.issued.set(data, credentials);
+            return data;
+          }),
+        );
   }
 
   remove(id: string): Observable<void> {
@@ -37,7 +52,7 @@ export class EmployeeService {
 
   createAccount(
     id: string,
-    payload: { email: string; role: string; password?: string },
+    payload: { email: string; role: string },
   ): Observable<{ employee: Employee; credentials: StaffCredentials | null }> {
     return this.api.postEnvelope<Employee>(`employees/${id}/account`, payload).pipe(
       map((envelope) => ({
@@ -55,8 +70,14 @@ export class EmployeeService {
     return this.api.post<Employee>(`employees/${id}/admin-login`, {});
   }
 
-  enableDriverLogin(id: string): Observable<Employee> {
-    return this.api.post<Employee>(`employees/${id}/driver-login`, {});
+  issuePassword(id: string, reset: boolean) {
+    const action = reset ? 'temporary-password' : 'driver-login';
+    return this.api.postEnvelope<Employee>('employees/' + id + '/' + action, {}).pipe(
+      map(({ data, meta }) => ({
+        employee: data,
+        credentials: meta?.['credentials'] as StaffCredentials,
+      })),
+    );
   }
 
   modules(id: string): Observable<ModuleState> {

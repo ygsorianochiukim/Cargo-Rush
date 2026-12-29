@@ -6,6 +6,13 @@ namespace App\Domain\Identity\Support;
 
 final class DriverContact
 {
+    public const CREW_COMPANY = 'cargorush-trucking-services';
+
+    public static function isEmployeeNumber(?string $identifier): bool
+    {
+        return preg_match('/^EMP-[0-9]{4,26}$/iD', trim($identifier ?? '')) === 1;
+    }
+
     public static function isValid(?string $contact): bool
     {
         return preg_match('/^\+?(?:[ ().-]*[0-9]){7,15}[ ().-]*$/D', trim($contact ?? '')) === 1;

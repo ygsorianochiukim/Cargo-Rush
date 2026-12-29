@@ -7,6 +7,7 @@ namespace App\Domain\Hr\Models;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
+use App\Domain\Identity\Support\DriverContact;
 use App\Domain\Payroll\Models\StoreCredit;
 use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\EmploymentType;
@@ -199,6 +200,12 @@ class Employee extends Model
     public function isActive(): bool
     {
         return $this->status === StatusValue::Active;
+    }
+
+    public function canUseEmployeeNumber(): bool
+    {
+        return DriverContact::isEmployeeNumber($this->employee_no) && $this->contactLoginRole() !== null
+            && $this->company?->code === DriverContact::CREW_COMPANY;
     }
 
     public function contactLoginRole(): ?CrewRole

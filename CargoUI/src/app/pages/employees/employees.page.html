@@ -143,6 +143,10 @@
                 </td>
                 <td class="px-4 py-3">
                   {{ employee.has_account ? employee.role_label : 'No account' }}
+                  @if (employee.password_setup; as setup) {
+                    <p class="mt-1 text-xs font-semibold" [class.text-cr-warning]="setup !== 'pending'"
+                      [class.text-cr-ink-muted]="setup === 'pending'">{{ passwordStatus[setup] }}</p>
+                  }
                   @if (employee.account_email && employee.account_email !== employee.email) {
                     <p class="break-all text-xs text-cr-ink-muted">{{ employee.account_email }}</p>
                   }
@@ -241,7 +245,8 @@
 
 @if (subject(); as employee) {
   <app-modal
-    [(open)]="accessOpen"
+    [open]="accessOpen()"
+    (openChange)="accessOpen.set($event); credentials.set(null)"
     [title]="employee.full_name"
     subtitle="Login, role and modules"
     icon="profile"
@@ -259,18 +264,31 @@
 
     @if (credentials(); as creds) {
       <div class="mb-4 rounded-control bg-cr-success-bg px-3 py-3">
-        <p class="text-[13px] font-semibold text-cr-success">Account created</p>
+        <p class="text-[13px] font-semibold text-cr-success">Temporary password issued</p>
         <dl class="mt-2 space-y-1 text-[13px]">
-          <div class="flex justify-between gap-3">
-            <dt class="text-cr-ink-muted">Email</dt>
-            <dd class="cr-num">{{ creds.email }}</dd>
-          </div>
+          @if (employee.employee_number_login) {
+            <div class="flex justify-between gap-3">
+              <dt class="text-cr-ink-muted">Employee number</dt>
+              <dd class="cr-num">{{ employee.employee_no }}</dd>
+            </div>
+          } @else if (creds.contact && (employee.internal_driver_login || employee.role === 'employee')) {
+            <div class="flex justify-between gap-3">
+              <dt class="text-cr-ink-muted">Contact number</dt>
+              <dd class="cr-num">{{ creds.contact }}</dd>
+            </div>
+          }
+          @if (creds.email) {
+            <div class="flex justify-between gap-3">
+              <dt class="text-cr-ink-muted">Email</dt>
+              <dd class="cr-num">{{ creds.email }}</dd>
+            </div>
+          }
           <div class="flex justify-between gap-3">
             <dt class="text-cr-ink-muted">Password</dt>
             <dd class="cr-num font-semibold">{{ creds.password }}</dd>
           </div>
         </dl>
-        <p class="mt-2 text-[12px] text-cr-ink-muted">Not shown again — write it down.</p>
+        <p class="mt-2 text-[12px] text-cr-ink-muted">Shown once. Give this password privately to the employee. It expires in 24 hours and must be changed at sign-in.</p>
       </div>
     }
 
@@ -293,12 +311,12 @@
       }
       @if (employee.can_enable_driver_login) {
         <div class="mb-4 rounded-control border border-cr-line p-3">
-          <p class="text-[13px] text-cr-ink">In CargoApp, choose Driver / Helper and enter {{ employee.full_name }} and {{ employee.contact }}.</p>
+          <p class="text-[13px] text-cr-ink">Create a CargoApp login for {{ employee.employee_number_login ? employee.employee_no : employee.contact }} and give the employee a temporary password.</p>
           <button
             type="button"
             class="mt-2 h-9 rounded-control border border-cr-blue px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-60"
             [disabled]="busy()"
-            (click)="enableDriverLogin()"
+            (click)="issuePassword()"
           >
             Enable contact sign-in
           </button>
@@ -322,16 +340,24 @@
           </select>
         </app-field>
 
-        <app-field label="Password" hint="Blank uses the standard one.">
-          <input type="text" formControlName="password" [class]="inputClass" />
-        </app-field>
       </form>
     } @else {
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        @if (!credentials()) {
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-control bg-cr-tint p-3 sm:col-span-2">
+            <span class="text-[13px] font-medium">
+              {{ employee.password_setup ? passwordStatus[employee.password_setup] : 'Password set' }}
+            </span>
+            @if (employee.can_reset_password) {
+              <button type="button" class="min-h-9 rounded-control border border-cr-blue px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-surface"
+                [disabled]="busy()" (click)="issuePassword(true)">Issue temporary password</button>
+            }
+          </div>
+        }
         <app-field [label]="employee.internal_driver_login ? 'Sign-in method' : 'Sign-in email'">
           <input
             type="text"
-            [value]="employee.internal_driver_login ? 'Contact number and full name' : (employee.account_email ?? '')"
+            [value]="employee.employee_number_login ? employee.employee_no + ' and password' : employee.internal_driver_login ? 'Contact number and password' : (employee.account_email ?? '')"
             readonly
             [class]="inputClass + ' bg-cr-tint'"
           />
@@ -342,6 +368,8 @@
             <select [formControl]="$any(accountForm.get('role'))" [class]="inputClass">
               @if (employee.internal_driver_login && employee.role === 'helper') {
                 <option value="helper" disabled>Helper</option>
+              } @else if (employee.role === 'employee') {
+                <option value="employee" disabled>Employee</option>
               }
               @for (role of roles(); track role.value) {
                 <option [value]="role.value">{{ role.label }}</option>
@@ -410,7 +438,7 @@
         type="button"
         class="h-10 rounded-control px-4 text-[14px] font-semibold text-cr-ink transition-colors hover:bg-cr-tint disabled:opacity-50"
         [disabled]="busy()"
-        (click)="accessOpen.set(false)"
+        (click)="accessOpen.set(false); credentials.set(null)"
       >
         Close
       </button>

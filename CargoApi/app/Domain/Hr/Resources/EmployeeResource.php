@@ -6,6 +6,7 @@ namespace App\Domain\Hr\Resources;
 
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Hr\Services\PhotoStore;
+use App\Domain\Identity\Support\DriverContact;
 use App\Domain\Shared\Enums\PayrollScope;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use Illuminate\Http\Request;
@@ -75,8 +76,17 @@ class EmployeeResource extends ApiResource
             'user_id' => $this->user_id,
             'account_email' => $this->user?->usesInternalDriverLogin() ? null : $this->user?->email,
             'internal_driver_login' => $this->user?->usesInternalDriverLogin() ?? false,
+            'employee_number_login' => config('cargo.internal_driver_sign_in') && $this->canUseEmployeeNumber()
+                && (! $this->user_id || ($this->user?->usesInternalDriverLogin() && $this->user->role === $this->contactLoginRole()->value)),
             'can_enable_driver_login' => config('cargo.internal_driver_sign_in') === true
-                && $this->user_id === null && $this->contactLoginRole() !== null,
+                && $this->user_id === null && $this->isActive() && (DriverContact::isValid($this->contact) || $this->canUseEmployeeNumber()),
+            'password_setup' => match (true) {
+                ! $this->user?->must_change_password => null,
+                $this->user->temporary_password_expires_at === null => 'unissued',
+                $this->user->temporary_password_expires_at->isPast() => 'expired',
+                default => 'pending',
+            },
+            'can_reset_password' => $this->isActive() && $request->user() && $this->user?->canReceiveStaffPasswordFrom($request->user()),
             'has_account' => $this->user_id !== null,
             'role' => $this->user?->role,
             'role_label' => $this->user?->roleLabel(),

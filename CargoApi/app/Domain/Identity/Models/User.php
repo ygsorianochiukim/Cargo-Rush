@@ -51,6 +51,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'must_change_password' => 'boolean',
+            'temporary_password_expires_at' => 'datetime',
             'chooses_carrier' => 'boolean',
             'developer_access' => 'boolean',
             'portal_access' => 'array',
@@ -122,6 +123,18 @@ class User extends Authenticatable
     public function usesInternalDriverLogin(): bool
     {
         return str_ends_with($this->email, self::INTERNAL_DRIVER_EMAIL_SUFFIX);
+    }
+
+    public function canReceiveStaffPasswordFrom(self $actor): bool
+    {
+        if ($this->is($actor) || $this->developer_access || $this->systemRole() === Role::Administrator
+            || in_array($this->systemRole(), self::EXTERNAL_ROLES, true)) {
+            return false;
+        }
+
+        return $actor->systemRole() === Role::Administrator
+            || $this->role === 'employee'
+            || ($this->usesInternalDriverLogin() && in_array($this->role, ['driver', 'helper'], true));
     }
 
     public function trucker(): HasOne

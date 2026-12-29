@@ -9,12 +9,15 @@ use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Tenancy\Models\Company;
+use Database\Seeders\CrewAccountsSeeder;
+use Database\Seeders\LiveCrewAccountsSeeder;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\PositionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function (): void {
@@ -53,19 +56,262 @@ beforeEach(function (): void {
         ]);
 });
 
+it('previews live crew without writes and seeds unissued logins without local defaults', function (): void {
+    $this->company->forceFill(['code' => 'cargorush-trucking-services'])->save();
+    $this->app['env'] = 'local';
+    $default = 'Local-fixture-only';
+    config(['cargo.internal_driver_sign_in' => false, 'cargo.hr.local_crew_initial_password' => $default]);
+    $driver = Employee::findOrFail(($this->register)()->assertCreated()->json('data.id'));
+    $helper = Employee::findOrFail(($this->register)([
+        'first_name' => 'Ana', 'contact' => '09175550102', 'position_id' => $this->helperJob->id,
+    ])->assertCreated()->json('data.id'));
+    $conflict = Employee::findOrFail(($this->register)([
+        'first_name' => 'Gino', 'contact' => '09175550103', 'email' => $this->admin->email,
+    ])->assertCreated()->json('data.id'));
+    $shared = Employee::findOrFail(($this->register)([
+        'first_name' => 'Lena', 'contact' => '09175550104',
+    ])->assertCreated()->json('data.id'));
+    $this->asCompany($this->makeCompany('Second fleet'), function (): void {
+        $other = User::factory()->create(['role' => Role::Dispatcher]);
+        Employee::create([...$this->form, 'user_id' => $other->id, 'employee_no' => 'EMP-9001',
+            'contact' => '+63 917 555 0104', 'status' => 'active']);
+    });
+    $before = User::count();
+    $this->artisan('cargo:preview-crew-logins')
+        ->expectsOutputToContain('sign-in is disabled')
+        ->expectsOutput($driver->employee_no.' driver create')
+        ->expectsOutput($helper->employee_no.' helper create')
+        ->expectsOutput($conflict->employee_no.' driver skip (conflict)')
+        ->expectsOutput($shared->employee_no.' driver skip (conflict)')
+        ->expectsOutputToContain('Would create 1 driver and 1 helper accounts.')
+        ->assertSuccessful();
+    $this->artisan('cargo:preview-crew-logins', ['--summary' => true])
+        ->doesntExpectOutputToContain($driver->employee_no)
+        ->doesntExpectOutputToContain($helper->employee_no)
+        ->expectsOutputToContain('Would create 1 driver and 1 helper accounts.')
+        ->assertSuccessful();
+    expect(User::count())->toBe($before)
+        ->and($driver->refresh()->user_id)->toBeNull()
+        ->and($helper->refresh()->driver->user_id)->toBeNull();
+    expect(fn () => $this->seed(LiveCrewAccountsSeeder::class))->toThrow(RuntimeException::class, 'Enable CARGO_INTERNAL_DRIVER_SIGN_IN');
+
+    config(['cargo.internal_driver_sign_in' => true]);
+    $this->artisan('db:seed', ['--class' => 'LiveCrewAccountsSeeder', '--force' => true])->assertSuccessful();
+    expect(User::count())->toBe($before + 2)->and($conflict->refresh()->user_id)->toBeNull()
+        ->and($shared->refresh()->user_id)->toBeNull();
+    foreach ([$driver, $helper] as $employee) {
+        $user = $employee->refresh()->user;
+        expect($user->must_change_password)->toBeTrue()
+            ->and($user->temporary_password_expires_at)->toBeNull()
+            ->and(Hash::check($default, $user->password))->toBeFalse();
+    }
+    $issued = $this->actingAs($this->admin)->postJson('/api/v1/employees/'.$helper->id.'/temporary-password')->assertOk();
+    expect($issued->json('meta.credentials.password'))->not->toBe($default);
+    $hashes = User::query()->orderBy('id')->pluck('password', 'id')->all();
+    $this->seed(LiveCrewAccountsSeeder::class);
+    expect(User::query()->orderBy('id')->pluck('password', 'id')->all())->toBe($hashes)
+        ->and($driver->refresh()->user->temporary_password_expires_at)->toBeNull();
+    $this->artisan('cargo:preview-crew-logins')->expectsOutputToContain('Existing 2.')->assertSuccessful();
+});
+
+it('initializes local crew only once and still requires a personal password', function (): void {
+    $this->company->forceFill(['code' => 'cargorush-trucking-services'])->save();
+    config(['cargo.internal_driver_sign_in' => false]);
+    $id = ($this->register)(['position_id' => $this->helperJob->id])->assertCreated()->json('data.id');
+    $first = 'Local-crew!1234';
+    config(['cargo.internal_driver_sign_in' => true, 'cargo.hr.local_crew_initial_password' => $first]);
+    $this->seed(CrewAccountsSeeder::class);
+    $employee = Employee::findOrFail($id);
+    expect($employee->user->temporary_password_expires_at)->toBeNull();
+
+    $this->app['env'] = 'local';
+    $this->seed(CrewAccountsSeeder::class);
+    $login = ['contact' => $employee->contact, 'password' => $first, 'device_name' => 'test-phone'];
+    $this->postJson('/api/v1/driver-login', $login)->assertStatus(409)
+        ->assertJsonPath('code', 'password_change_required')->assertJsonMissingPath('meta.token');
+    $until = $employee->user->refresh()->temporary_password_expires_at;
+    expect(abs($until->timestamp - now()->addDay()->timestamp))->toBeLessThan(3);
+    $this->travel(1)->hours();
+    $this->seed(CrewAccountsSeeder::class);
+    expect($employee->user->refresh()->temporary_password_expires_at->equalTo($until))->toBeTrue();
+    $personal = 'my personal crew passphrase';
+    $this->postJson('/api/v1/driver-login', [...$login, 'new_password' => $personal, 'new_password_confirmation' => $personal])
+        ->assertCreated()->assertJsonPath('data.role', 'helper');
+    $this->seed(CrewAccountsSeeder::class);
+    $this->postJson('/api/v1/driver-login', $login)->assertUnprocessable();
+    $this->postJson('/api/v1/driver-login', [...$login, 'password' => $personal])->assertCreated();
+
+    $new = ($this->register)(['first_name' => 'Leon', 'contact' => '09175550102', 'position_id' => $this->helperJob->id]);
+    $new->assertCreated()->assertJsonPath('meta.credentials.password', $first);
+    $reset = $this->actingAs($this->admin)->postJson('/api/v1/employees/'.$new->json('data.id').'/temporary-password')->assertOk();
+    expect($reset->json('meta.credentials.password'))->not->toBe($first);
+});
+
+it('seeds only eligible CargoRush crew and defers the first password to HR', function (): void {
+    $this->company->forceFill(['code' => 'cargorush-trucking-services'])->save();
+    config(['cargo.internal_driver_sign_in' => false]);
+    $add = function (string $first, ?string $contact, array $fields = []): Employee {
+        $grant = ($this->register)(['first_name' => $first, 'contact' => $contact, ...$fields])->assertCreated();
+
+        return Employee::findOrFail($grant->json('data.id'));
+    };
+    $driver = $add('Marco', '09175550101');
+    $helper = $add('Lina', '09175550102', ['position_id' => $this->helperJob->id]);
+    $missing = $add('Sam', '09175550106', ['position_id' => $this->helperJob->id]);
+    $missing->update(['contact' => '']);
+    $missing->driver->delete();
+    $shared = [$add('Jane', '09175550105'), $add('Luis', '+63 917 555 0105')];
+    $skip = [
+        $add('Jade', '09175550103', ['status' => 'inactive']),
+        $add('Jin', '09175550104', ['position_id' => $this->officeJob->id]),
+    ];
+    $other = $this->makeCompany('Other company');
+    $outside = $this->asCompany($other, fn () => Employee::create([
+        ...$this->form, 'employee_no' => 'EMP-001', 'contact' => '09175550109', 'status' => 'active',
+    ]));
+
+    config(['cargo.internal_driver_sign_in' => true]);
+    $this->seed(CrewAccountsSeeder::class);
+    foreach ($skip as $employee) {
+        expect($employee->refresh()->user_id)->toBeNull();
+    }
+    expect($this->asCompany($other, fn () => $outside->refresh()->user_id))->toBeNull();
+    expect($missing->refresh()->driver)->toBeNull()
+        ->and(Driver::withTrashed()->findOrFail($missing->driver_id)->user_id)->toBeNull();
+    foreach ([$missing, ...$shared] as $crew) {
+        $crew->refresh();
+        $issued = $this->actingAs($this->admin)->postJson('/api/v1/employees/'.$crew->id.'/temporary-password')
+            ->assertOk()->assertJsonPath('data.employee_number_login', true);
+        $login = ['contact' => strtolower($crew->employee_no), 'device_name' => 'phone', 'password' => $issued->json('meta.credentials.password')];
+        $this->postJson('/api/v1/driver-login', $login)->assertStatus(409)->assertJsonMissingPath('meta.token');
+        if ($crew->contact) {
+            $this->postJson('/api/v1/driver-login', [...$login, 'contact' => $crew->contact])->assertUnprocessable();
+        }
+        $this->postJson('/api/v1/driver-login', [...$login, 'new_password' => 'my new personal passphrase',
+            'new_password_confirmation' => 'my new personal passphrase'])->assertCreated()->assertJsonPath('data.id', $crew->user_id);
+    }
+    expect($driver->refresh()->user->role)->toBe('driver')
+        ->and($helper->refresh()->user->role)->toBe('helper')
+        ->and($helper->driver->user_id)->toBe($helper->user_id)
+        ->and($helper->user->must_change_password)->toBeTrue()
+        ->and($helper->user->temporary_password_expires_at)->toBeNull();
+
+    $path = '/api/v1/employees/'.$helper->id;
+    $this->actingAs($this->admin)->getJson($path)->assertOk()->assertJsonPath('data.password_setup', 'unissued');
+    $this->actingAs($helper->user)->getJson('/api/v1/navigation')->assertUnauthorized();
+    $this->travel(2)->days();
+    $issued = $this->actingAs($this->admin)->postJson($path.'/temporary-password')
+        ->assertOk()->assertJsonPath('data.password_setup', 'pending');
+    $credentials = ['contact' => $helper->contact, 'device_name' => 'mobile', 'password' => $issued->json('meta.credentials.password')];
+    $this->postJson('/api/v1/driver-login', $credentials)->assertStatus(409);
+    $this->postJson('/api/v1/driver-login', [...$credentials, 'new_password' => 'a new helper passphrase',
+        'new_password_confirmation' => 'a new helper passphrase'])->assertCreated();
+    $hash = $helper->user->refresh()->password;
+    $count = User::count();
+    $this->seed(CrewAccountsSeeder::class);
+    expect(User::count())->toBe($count)
+        ->and($helper->refresh()->user->password)->toBe($hash)
+        ->and($helper->user->must_change_password)->toBeFalse()
+        ->and($helper->user->tokens()->count())->toBe(1);
+});
+
+it('keeps email and contact sign-in on a single account and protects privileged logins', function (): void {
+    config(['cargo.internal_driver_sign_in' => true]);
+    $email = 'employee@example.test';
+    $grant = ($this->register)(['position_id' => $this->officeJob->id, 'email' => $email])
+        ->assertCreated()->assertJsonPath('meta.credentials.email', $email);
+    $employee = Employee::findOrFail($grant->json('data.id'));
+    $credentials = ['device_name' => 'phone', 'password' => $grant->json('meta.credentials.password')];
+    $this->postJson('/api/v1/login', [...$credentials, 'email' => $email])->assertStatus(409);
+    $this->postJson('/api/v1/driver-login', [...$credentials, 'contact' => '09175550101'])->assertStatus(409);
+    $employee->user->forceFill(['role' => Role::Administrator])->save();
+    $this->actingAs($this->admin)->postJson('/api/v1/employees/'.$employee->id.'/temporary-password')->assertForbidden();
+    $this->actingAs($this->admin)->getJson('/api/v1/employees/'.$employee->id)->assertJsonPath('data.can_reset_password', false);
+});
+
+it('requires at least eight characters when replacing a temporary crew password', function (): void {
+    config(['cargo.internal_driver_sign_in' => true]);
+    $grant = ($this->register)(['position_id' => $this->helperJob->id])->assertCreated();
+    $login = ['contact' => '09175550101', 'device_name' => 'phone', 'password' => $grant->json('meta.credentials.password')];
+    $this->postJson('/api/v1/driver-login', [...$login, 'new_password' => 'abcdefg', 'new_password_confirmation' => 'abcdefg'])
+        ->assertUnprocessable()->assertJsonValidationErrors('new_password')->assertJsonMissingPath('meta.token');
+    $this->postJson('/api/v1/driver-login', [...$login, 'new_password' => 'abcdefgh', 'new_password_confirmation' => 'abcdefgh'])
+        ->assertCreated()->assertJsonStructure(['meta' => ['token']]);
+    $this->postJson('/api/v1/driver-login', [...$login, 'password' => 'abcdefgh'])->assertCreated();
+});
+
+it('requires a unique personal password before an office employee can sign in', function (): void {
+    config(['cargo.internal_driver_sign_in' => true]);
+    $grant = ($this->register)(['position_id' => $this->officeJob->id])
+        ->assertCreated()->assertJsonPath('data.role', 'employee')->assertJsonPath('data.password_setup', 'pending');
+    $employee = Employee::findOrFail($grant->json('data.id'));
+    $login = ['contact' => '09175550101', 'device_name' => 'office', 'password' => $grant->json('meta.credentials.password')];
+    $this->getJson('/api/v1/employees/'.$employee->id)->assertOk()->assertJsonMissingPath('meta.credentials')
+        ->assertJsonPath('data.can_reset_password', true);
+    $path = '/api/v1/driver-login';
+    $personal = 'my new office passphrase';
+    $this->postJson($path, [...$login, 'new_password' => $personal, 'new_password_confirmation' => 'mismatch'])
+        ->assertUnprocessable()->assertJsonValidationErrors('new_password');
+    $this->postJson($path, [...$login, 'new_password' => $login['password'], 'new_password_confirmation' => $login['password']])
+        ->assertUnprocessable()->assertJsonValidationErrors('new_password');
+    expect($employee->user->tokens()->count())->toBe(0);
+    $this->postJson($path, [...$login, 'new_password' => $personal, 'new_password_confirmation' => $personal])
+        ->assertCreated()->assertJsonPath('data.permissions', [])->assertJsonPath('data.can_access_payroll', true);
+    $this->postJson($path, $login)->assertUnprocessable();
+    $this->postJson($path, [...$login, 'password' => $personal])->assertCreated();
+    expect($employee->user->refresh()->temporary_password_expires_at)->toBeNull()
+        ->and($employee->user->must_change_password)->toBeFalse();
+});
+
+it('expires temporary credentials and lets HR replace them and revoke all sessions', function (): void {
+    config(['cargo.internal_driver_sign_in' => true]);
+    $grant = ($this->register)()->assertCreated();
+    $employee = Employee::findOrFail($grant->json('data.id'));
+    $login = ['contact' => '09175550101', 'device_name' => 'phone', 'password' => $grant->json('meta.credentials.password')];
+    $path = '/api/v1/employees/'.$employee->id;
+    $this->travel(25)->hours();
+    $this->postJson('/api/v1/driver-login', $login)->assertUnprocessable()->assertJsonValidationErrors('password');
+    $this->actingAs($this->admin)->getJson($path)->assertOk()->assertJsonPath('data.password_setup', 'expired');
+    $reset = $this->postJson($path.'/temporary-password')->assertOk()->assertJsonPath('data.password_setup', 'pending');
+    expect($reset->json('meta.credentials.password'))->not->toBe($login['password']);
+    $this->postJson('/api/v1/driver-login', $login)->assertUnprocessable()->assertJsonValidationErrors('contact');
+    $personal = 'a new personal passphrase';
+    $this->postJson('/api/v1/driver-login', [...$login, 'password' => $reset->json('meta.credentials.password'),
+        'new_password' => $personal, 'new_password_confirmation' => $personal])->assertCreated();
+    expect($employee->user->tokens()->count())->toBe(1);
+    $this->actingAs($this->admin)->postJson($path.'/temporary-password')->assertOk();
+    expect($employee->user->tokens()->count())->toBe(0);
+    $this->postJson('/api/v1/driver-login', [...$login, 'password' => $personal])->assertUnprocessable();
+});
+
+it('skips inactive and duplicate contacts and blocks deactivated logins', function (): void {
+    config(['cargo.internal_driver_sign_in' => true]);
+    $grant = ($this->register)(['position_id' => $this->officeJob->id])->assertCreated();
+    $employee = Employee::findOrFail($grant->json('data.id'));
+    $duplicate = ($this->register)(['first_name' => 'Lina', 'position_id' => $this->officeJob->id, 'contact' => '+639175550101'])
+        ->assertCreated()->assertJsonMissingPath('meta.credentials')->assertJsonPath('data.has_account', false);
+    $this->postJson('/api/v1/employees/'.$duplicate->json('data.id').'/driver-login')->assertUnprocessable();
+    ($this->register)(['first_name' => 'Jade', 'status' => 'inactive', 'contact' => '09175550102'])
+        ->assertCreated()->assertJsonMissingPath('meta.credentials');
+    $employee->update(['status' => 'inactive']);
+    $this->postJson('/api/v1/driver-login', ['contact' => '09175550101', 'device_name' => 'phone',
+        'password' => $grant->json('meta.credentials.password')])->assertUnprocessable();
+    $this->actingAs($this->admin)->postJson('/api/v1/employees/'.$employee->id.'/temporary-password')->assertUnprocessable();
+});
+
 it('enables helper contact sign-in for personal payroll without driver permissions', function (): void {
     config(['cargo.internal_driver_sign_in' => true]);
-    $id = ($this->register)(['position_id' => $this->helperJob->id])
-        ->assertCreated()->assertJsonPath('data.can_enable_driver_login', true)->json('data.id');
-    $credentials = ['contact' => '+63 917 555 0101', 'name' => 'marco reyes', 'device_name' => 'pixel-9'];
-    $this->postJson('/api/v1/driver-login', $credentials)->assertUnprocessable();
-    $grant = $this->actingAs($this->admin)->postJson("/api/v1/employees/{$id}/driver-login")
-        ->assertCreated()->assertJsonPath('data.role', 'helper');
-    $employee = Employee::findOrFail($id);
+    $grant = ($this->register)(['position_id' => $this->helperJob->id])
+        ->assertCreated()->assertJsonPath('data.role', 'helper')->assertJsonPath('data.password_setup', 'pending');
+    $employee = Employee::findOrFail($grant->json('data.id'));
     expect($employee->driver->isHelper())->toBeTrue()
         ->and($employee->driver->user_id)->toBe($grant->json('data.user_id'));
 
-    $this->postJson('/api/v1/driver-login', $credentials)->assertCreated()
+    $credentials = ['contact' => '+63 917 555 0101', 'device_name' => 'pixel-9', 'password' => $grant->json('meta.credentials.password')];
+    $this->postJson('/api/v1/driver-login', $credentials)->assertStatus(409)->assertJsonMissingPath('meta.token');
+    expect($employee->user->tokens()->count())->toBe(0);
+    $personal = 'my personal passphrase';
+    $this->postJson('/api/v1/driver-login', [...$credentials, 'new_password' => $personal, 'new_password_confirmation' => $personal])->assertCreated()
         ->assertJsonPath('data.id', $employee->user_id)
         ->assertJsonPath('data.role', 'helper')
         ->assertJsonPath('data.permissions', [])
@@ -73,6 +319,7 @@ it('enables helper contact sign-in for personal payroll without driver permissio
         ->assertJsonPath('data.has_fleet_trips', false)
         ->assertJsonPath('data.can_manage_delivery_stores', false);
 
+    $credentials['password'] = $personal;
     $employee->update(['position_id' => $this->officeJob->id]);
     $this->postJson('/api/v1/driver-login', $credentials)->assertUnprocessable();
 });
@@ -382,17 +629,16 @@ describe('giving an employee a login', function (): void {
         expect($response->json('data.has_account'))->toBeTrue();
         expect($response->json('data.role'))->toBe('driver');
         expect($response->json('meta.credentials.email'))->toBe('marco@cargorush.ph');
-        expect($response->json('meta.credentials.password'))->toBe('cargorush123');
+        expect($response->json('meta.credentials.password'))->toHaveLength(18);
+        $this->getJson("/api/v1/employees/{$this->employee->id}")->assertJsonMissingPath('meta.credentials');
     });
 
     it('lets the new account sign in', function (): void {
-        ($this->giveAccount)();
-
-        $this->postJson('/api/v1/login', [
-            'email' => 'marco@cargorush.ph',
-            'password' => 'cargorush123',
-            'device_name' => 'pixel-8',
-        ])->assertCreated();
+        $grant = ($this->giveAccount)();
+        $credentials = ['email' => 'marco@cargorush.ph', 'password' => $grant->json('meta.credentials.password'), 'device_name' => 'pixel-8'];
+        $this->postJson('/api/v1/login', $credentials)->assertStatus(409)->assertJsonPath('code', 'password_change_required');
+        $this->postJson('/api/v1/login', [...$credentials, 'new_password' => 'sufficiently long phrase', 'new_password_confirmation' => 'sufficiently long phrase'])->assertCreated();
+        $this->postJson('/api/v1/login', $credentials)->assertUnprocessable();
     });
 
     it('lets the office enable contact sign-in for an active HR driver without a fleet record', function (): void {
@@ -410,9 +656,10 @@ describe('giving an employee a login', function (): void {
             ->assertJsonPath('data.has_account', true)
             ->assertJsonPath('data.internal_driver_login', true)
             ->assertJsonPath('data.account_email', null)
-            ->assertJsonMissingPath('meta.credentials');
+            ->assertJsonStructure(['meta' => ['credentials' => ['password', 'expires_at']]]);
 
-        $this->postJson('/api/v1/driver-login', $credentials)
+        $this->postJson('/api/v1/driver-login', [...$credentials, 'password' => $grant->json('meta.credentials.password'),
+            'new_password' => 'driver personal password', 'new_password_confirmation' => 'driver personal password'])
             ->assertCreated()
             ->assertJsonPath('data.role', 'driver')
             ->assertJsonPath('data.id', $grant->json('data.user_id'));
@@ -468,9 +715,18 @@ describe('role and module assignment', function (): void {
     beforeEach(function (): void {
         $this->employee = Employee::findOrFail(($this->register)()->json('data.id'));
 
-        $this->actingAs($this->admin)->postJson("/api/v1/employees/{$this->employee->id}/account", [
+        $grant = $this->actingAs($this->admin)->postJson("/api/v1/employees/{$this->employee->id}/account", [
             'email' => 'ana@cargorush.ph',
             'role' => Role::Dispatcher->value,
+        ])->assertCreated();
+
+        $this->actingAs($this->employee->refresh()->user)->getJson('/api/v1/navigation')->assertUnauthorized();
+        $this->postJson('/api/v1/login', [
+            'email' => 'ana@cargorush.ph',
+            'password' => $grant->json('meta.credentials.password'),
+            'new_password' => 'new dispatcher passphrase',
+            'new_password_confirmation' => 'new dispatcher passphrase',
+            'device_name' => 'dispatcher',
         ])->assertCreated();
 
         $this->employee->refresh();

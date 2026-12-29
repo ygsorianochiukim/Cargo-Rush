@@ -31,7 +31,7 @@ declare(strict_types=1);
  */
 return [
 
-    // Contact and name sign-in is for APIs restricted to the internal app network.
+    // Enables employee contact/password sign-in and automatic login creation on HR registration.
     'internal_driver_sign_in' => env('CARGO_INTERNAL_DRIVER_SIGN_IN', false),
 
     /*
@@ -771,14 +771,8 @@ return [
         'photo_max_kb' => (int) env('HR_PHOTO_MAX_KB', 4096),
         /** A CV is a PDF or a scan; a few megabytes covers both. */
         'resume_max_kb' => (int) env('HR_RESUME_MAX_KB', 8192),
-        /**
-         * The password a staff account is created with from the roster.
-         *
-         * The same trade as the customer portal's, made for the same reason:
-         * somebody adding a new hire has to be able to hand them credentials
-         * that afternoon. It is a starting password, not a secret — the create
-         * response prints it once, and the account is expected to change it.
-         */
+        'local_crew_initial_password' => env('LOCAL_CREW_INITIAL_PASSWORD'),
+        // Retain the old value only to block it on the new mobile login.
         'default_password' => (string) env('STAFF_DEFAULT_PASSWORD', 'cargorush123'),
     ],
 ];

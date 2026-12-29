@@ -3,10 +3,11 @@ import { Platform } from 'react-native';
 
 import { GpsPingPayload } from '@/models/gps/gps.model';
 
+import { apiStorageKey } from '../shared/api.service';
 import { LatLng } from './geometry';
 
-const SESSION_KEY = 'cargorush.tracking.session';
-const QUEUE_KEY = 'cargorush.tracking.queue';
+const SESSION_KEY = apiStorageKey('cargorush.tracking.session');
+const QUEUE_KEY = apiStorageKey('cargorush.tracking.queue');
 
 /**
  * What a background task needs to know to report a position.

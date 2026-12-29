@@ -23,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
         DomainServiceProvider::class,
     ])
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->trimStrings(except: ['new_password', 'new_password_confirmation']);
         /**
          * Two changes to the API group, and both are about ordering.
          *
@@ -92,7 +93,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['page_access_token', 'apiToken']);
+        $exceptions->dontFlash(['page_access_token', 'apiToken', 'new_password', 'new_password_confirmation']);
         // Both clients speak JSON only; an HTML error page would be unusable
         // in either one.
         $exceptions->shouldRenderJsonWhen(

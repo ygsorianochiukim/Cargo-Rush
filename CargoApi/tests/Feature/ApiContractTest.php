@@ -62,17 +62,17 @@ describe('authentication', function (): void {
         expect($wrongPassword->json('errors.email'))->toBe($noSuchUser->json('errors.email'));
     });
 
-    it('matches a driver by contact number and name when internal sign-in is enabled', function (): void {
+    it('matches a driver by contact number and password when internal sign-in is enabled', function (): void {
         config(['cargo.internal_driver_sign_in' => true]);
         $this->driver->driver()->update(['contact' => '(0917) 123-4567']);
 
         $credentials = [
             'contact' => '+63 917 123 4567',
-            'name' => 'marco  reyes',
+            'password' => 'password',
             'device_name' => 'pixel-8',
         ];
 
-        $this->postJson('/api/v1/driver-login', [...$credentials, 'name' => 'Wrong Name'])
+        $this->postJson('/api/v1/driver-login', [...$credentials, 'password' => 'incorrect'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('contact');
 
