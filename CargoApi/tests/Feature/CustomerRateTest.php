@@ -39,6 +39,50 @@ it('keeps CDI named cards separate and books the rate explicitly selected from a
     ])->assertCreated()->assertJsonPath('data.customer_rate_id', $id)->assertJsonPath('data.price_cents', 475000);
 });
 
+it('adds independent CDI bands to both cards and quotes the selected distance rate', function (): void {
+    $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
+    $cdi = Customer::create(['name' => 'Convenience Distribution Inc. (CDI) - CDO', 'contact' => 'Dispatch']);
+    $other = Customer::create(['name' => 'Safeexpress', 'contact' => 'Dispatch']);
+    $url = "/api/v1/pricing/customers/{$cdi->id}/rates";
+    $card = $this->postJson("$url/cards", ['name' => 'Card 2'])->assertCreated()->json('data.id');
+    $rate = [
+        'label' => 'Local fleet', 'amount_cents' => 300000,
+        'band' => ['code' => 'a1', 'min_km' => 0, 'max_km' => 40],
+        'band_pricing' => ['per_km_cents' => 100, 'per_kg_cents' => 0, 'minimum_cents' => 0,
+            'diesel_step_cents' => 1400, 'diesel_baseline_cents' => 8200],
+        'crew_rates' => ['driver_salary_cents' => 50000, 'helper_salary_cents' => 40000, 'allowance_cents' => null],
+    ];
+    $this->postJson("/api/v1/pricing/customers/{$other->id}/rates", $rate)->assertNotFound();
+    $default = $this->postJson($url, $rate)->assertCreated()->assertJsonPath('data.zone.code', 'A1')
+        ->assertJsonPath('data.zone.max_km', 40)->json('data.id');
+    $this->postJson("$url/cards/$card/copy-default-bands")->assertOk()->assertJsonPath('data.added', 1);
+    $this->postJson("$url/cards/$card/copy-default-bands")->assertUnprocessable();
+    $copy = $this->getJson($url)->assertOk()->assertJsonCount(1, 'data.rates')
+        ->assertJsonPath('data.named_cards.0.rates.0.crew_rates.driver_salary_cents', 50000)
+        ->assertJsonPath('data.named_cards.0.rates.0.band_pricing.diesel_step_cents', 1400)
+        ->json('data.named_cards.0.rates.0.id');
+    expect($copy)->not->toBe($default);
+    $this->putJson("$url/$copy", ['label' => 'Adjusted', 'amount_cents' => 420000])->assertOk();
+    $this->postJson($url, [...$rate, 'rate_card_id' => $card])->assertUnprocessable();
+    $second = [...$rate, 'rate_card_id' => $card, 'band' => ['code' => 'B', 'min_km' => 41, 'max_km' => null]];
+    $this->postJson($url, [...$second, 'band' => [...$second['band'], 'max_km' => 40]])->assertUnprocessable();
+    $id = $this->postJson($url, $second)->assertCreated()->assertJsonPath('data.zone.band', '41 km and beyond')->json('data.id');
+    $this->getJson($url)->assertOk()->assertJsonPath('data.rates.0.amount_cents', 300000)
+        ->assertJsonCount(2, 'data.named_cards.0.rates')
+        ->assertJsonPath("data.named_cards.0.fuel_preview.adjusted_base_cents.$copy", 420000);
+    $this->get("$url/rate-card.pdf?card_id=$card")->assertOk()->assertDownload();
+    $this->postJson('/api/v1/pricing/quote', ['customer_id' => $cdi->id, 'distance_km' => 40])
+        ->assertOk()->assertJsonPath('data.customer_rate_id', $default)->assertJsonPath('data.cents', 304000);
+    $this->postJson('/api/v1/pricing/quote', ['customer_id' => $cdi->id, 'customer_rate_id' => $id, 'distance_km' => 50])
+        ->assertOk()->assertJsonPath('data.cents', 305000);
+    $this->postJson('/api/v1/trips', [
+        'customer_id' => $cdi->id, 'customer_rate_id' => $id, 'origin' => 'CDO', 'destination' => 'Iligan',
+        'cargo' => 'Boxes', 'weight_kg' => 100, 'distance_total_m' => 50000, 'scheduled_at' => now()->addDay()->toIso8601String(),
+    ])->assertCreated()->assertJsonPath('data.customer_rate_id', $id)->assertJsonPath('data.price_cents', 305000);
+    $this->deleteJson("$url/$copy")->assertNoContent();
+    $this->deleteJson("$url/$default")->assertUnprocessable();
+});
+
 it('saves and clears the Safeexpress demurrage fee separately from CDI pricing', function (): void {
     $this->actingAs(User::factory()->create(['role' => Role::Administrator]));
     $safe = Customer::create(['name' => 'Safe Express', 'contact' => 'Dispatch']);

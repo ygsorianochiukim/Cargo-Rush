@@ -14,7 +14,8 @@
         table { border-collapse: collapse; width: 100%; }
         .meta { margin-bottom: 4pt; }
         .meta td { width: 68%; vertical-align: top; }
-        .billing-recipient { display: inline-block; vertical-align: top; }
+        .meta .recipient td { width: auto; padding: 0; vertical-align: top; }
+        .meta .recipient .bill-label { width: 33pt; }
         .meta .right { width: 32%; }
         @include('pdf.trip-grid-styles')
         .totals { width: 31%; margin: 6pt 0 0 auto; page-break-inside: avoid; }
@@ -28,7 +29,7 @@
         .freight .number { text-align: right; white-space: nowrap; }
         .footer { margin-top: 7pt; }
         .signature { width: 32%; padding-right: 4%; vertical-align: top; }
-        .signature-line { width: 85%; margin-top: 24pt; border-bottom: 0.6pt solid #444; }
+        .signature-line { width: 85%; margin-top: 10pt; height: 14pt; line-height: 9pt; border-bottom: 0.6pt solid #444; text-align: center; font-weight: bold; }
         .footer .totals { width: 100%; margin: 0; }
         .footer .totals td { border: 0; padding: 2pt 4pt; }
         .footer .totals .due { background: transparent; font-weight: bold; border-top: 0.8pt solid #444; }
@@ -70,7 +71,10 @@
                     @php
                         $recipientLines = preg_split('/\s+(?=SYSU ACCOUNT OPERATION\s*$)/i', trim($customer->address ?: $first['invoice']->counterparty()), 2);
                     @endphp
-                    <p><strong>Bill To:</strong> <span class="billing-recipient">{{ $recipientLines[0] }}@isset($recipientLines[1])<br>{{ $recipientLines[1] }}@endisset</span></p>
+                    <table class="recipient"><tr>
+                        <td class="bill-label"><strong>Bill To:</strong></td>
+                        <td>{{ $recipientLines[0] }}@isset($recipientLines[1])<br>{{ $recipientLines[1] }}@endisset</td>
+                    </tr></table>
                 @else
                     <p><strong>Customer name</strong> {{ $first['invoice']->counterparty() }}</p>
                     <p><strong>Address</strong> {{ $customer?->address ?: '-' }}</p>

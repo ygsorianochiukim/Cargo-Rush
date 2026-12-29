@@ -69,17 +69,16 @@ class FreightDocuments
         ], public: true);
     }
 
-    public function namedCardSheet(Company $company, Customer $customer, CustomerRateCard $card): string
+    public function cdiSheet(Company $company, Customer $customer, ?CustomerRateCard $card = null): string
     {
-        return $this->render($company, $card->name.' Rate Card', 'Rate card', [
-            'account' => $customer->name,
-            'namedRates' => $card->rates()->bookable()->orderBy('label')->orderBy('id')->get(),
-        ]);
-    }
-
-    public function cdiSheet(Company $company, Customer $customer): string
-    {
-        $rates = $customer->rates()->whereNull('rate_card_id')->bookable()->orderBy('label')->orderBy('id')->get();
+        $rates = $customer->rates()->where('rate_card_id', $card?->id)->bookable()->orderBy('label')->orderBy('id')->get();
+        $fixed = $rates->reject(fn (CustomerRate $rate): bool => isset($rate->zone_rate['company_band']));
+        if ($card && $fixed->count() === $rates->count()) {
+            return $this->render($company, $card->name.' Rate Card', 'Rate card', [
+                'account' => $customer->name,
+                'namedRates' => $fixed,
+            ]);
+        }
         if ($rates->isEmpty() && $customer->isCdiCdo()) {
             $rows = PricingZone::query()->active()->inBandOrder()->with('brackets')->get()
                 ->flatMap(fn (PricingZone $zone) => $zone->brackets->map(fn (PricingBracket $bracket) => $this->cdiBandRow($zone, $bracket, $bracket->label)));
@@ -102,9 +101,12 @@ class FreightDocuments
 
         $vatRateBp = $this->taxes->on(0, $customer)->vat_rate_bp;
 
-        return $this->render($company, ($customer->isCdiCdo() ? 'CDI' : $customer->name).' Trucking Rate Card', 'Rate card', [
+        $title = $card?->name ?? ($customer->isCdiCdo() ? 'CDI' : $customer->name);
+
+        return $this->render($company, $title.' Trucking Rate Card', 'Rate card', [
             'account' => $customer->name,
             'cdiBands' => $rows,
+            'namedRates' => $card && $fixed->isNotEmpty() ? $fixed : null,
             'cdiFuelMode' => $fuel['mode'],
             'cdiDieselPrice' => match ($fuel['mode']) {
                 'none' => null,

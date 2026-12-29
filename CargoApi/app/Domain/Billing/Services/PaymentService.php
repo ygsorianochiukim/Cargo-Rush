@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
 
 class PaymentService
 {
-    public function __construct(private readonly RateBook $rates, private readonly CashFlowFunds $funds, private readonly InvoiceDemurrage $demurrage) {}
+    public function __construct(private readonly RateBook $rates, private readonly CashFlowFunds $funds, private readonly SafeexpressCharges $charges) {}
 
     /**
      * @param  array<string, mixed>  $attributes
@@ -174,8 +174,8 @@ class PaymentService
 
     private function finalizeTripVat(Invoice $invoice): void
     {
-        $this->demurrage->apply($invoice);
-        if ($invoice->isDirty('demurrage')) {
+        $this->charges->apply($invoice);
+        if ($invoice->isDirty(['demurrage', 'drop_charge'])) {
             $invoice->save();
         }
 

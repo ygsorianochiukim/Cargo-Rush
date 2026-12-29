@@ -646,6 +646,12 @@ export class BillingPage {
     { label: 'Trip', kind: 'muted', value: (i) => i.trip_reference, sub: (i) => i.trip_fuel_paid_by_owner ? 'KFuel paid by owner' : null },
     ...(this.directionRows()?.some((i) => i.dispatch_slip_number !== undefined)
       ? [{ label: 'Dispatch slip number', value: (i: Invoice) => i.dispatch_slip_number ?? null }] : []),
+    ...(this.directionRows()?.some((i) => i.drop_count !== undefined)
+      ? [{
+          label: 'Number of drops', kind: 'num' as const,
+          value: (i: Invoice) => i.drop_count == null ? null : String(i.drop_count),
+          sub: (i: Invoice) => i.drop_fee_cents ? `${fmt.money(i.drop_fee_cents, i.currency)} extra` : null,
+        }] : []),
     { label: 'Zone', value: (i) => i.trip_zone?.code ?? null, sub: (i) => i.trip_zone?.name ?? null },
     ...(this.selectedCutoff() === 'all' ? this.cutoffColumns : []),
     { label: 'Issued', kind: 'num', value: (i) => fmt.date(i.issued_at), date: (i) => i.issued_at },

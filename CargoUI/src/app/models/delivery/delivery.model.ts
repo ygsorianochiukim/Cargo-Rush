@@ -15,6 +15,7 @@ export interface DeliveryLog extends Timestamped {
   delivered_at: string | null;
   dispatch_slip_number?: string | null;
   demurrage_minutes?: number | null;
+  drop_count?: number | null;
   end_odometer_km: number | null;
   end_odometer_from_photo: boolean;
   pod_ref: string | null;

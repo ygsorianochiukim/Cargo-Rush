@@ -69,6 +69,25 @@ import { allPages } from '../../services/shared/all-pages';
             }
           </section>
         }
+        @if (log.drop_count !== undefined) {
+          <section class="mb-4 border-b border-cr-line pb-4">
+            @if (canManageTrip() && log.status === 'delivered') {
+              <app-field label="Number of drops" [error]="dropCount.invalid ? 'Enter a whole number from 0 to 65,535.' : null">
+                <input type="number" min="0" max="65535" step="1" [formControl]="dropCount" [class]="inputClass" />
+              </app-field>
+              <p class="mt-1 text-xs text-cr-ink-muted">The first 3 drops are included. Each additional drop costs ₱350.</p>
+              <button type="button" (click)="saveDrops()" [disabled]="saving() || dropCount.invalid || dropCount.pristine"
+                class="mt-2 rounded-control border border-cr-line px-3 py-1.5 text-sm font-semibold text-cr-blue disabled:opacity-50">
+                Save number of drops
+              </button>
+              @if (dropsSaved() && dropCount.pristine) {
+                <span class="ml-2 text-sm" role="status">Number of drops saved.</span>
+              }
+            } @else {
+              <p>Number of drops: {{ log.drop_count ?? 'Not recorded' }}</p>
+            }
+          </section>
+        }
         @if (log.demurrage_minutes !== undefined) {
           <section class="mb-4 border-b border-cr-line pb-4">
             @if (canManageTrip() && log.status === 'delivered') {
@@ -265,6 +284,10 @@ export class DeliveryLogsPage {
   protected readonly failure = signal<string | null>(null);
   protected readonly dispatchSlip = this.fb.nonNullable.control('', Validators.maxLength(60));
   protected readonly dispatchSlipSaved = signal(false);
+  protected readonly dropCount = this.fb.control<number | null>(null, [
+    Validators.min(0), Validators.max(65535), Validators.pattern(/^\d+$/),
+  ]);
+  protected readonly dropsSaved = signal(false);
   protected readonly demurrageHours = this.fb.control<number | null>(null, [
     Validators.min(0), Validators.max(2147483647 / 60), Validators.pattern(/^\d+(\.\d{1,2})?$/),
   ]);
@@ -333,7 +356,8 @@ export class DeliveryLogsPage {
   protected readonly columns: Column<DeliveryLog>[] = [
     { label: 'Reference', kind: 'strong', value: (l) => l.reference,
       sub: (l) => l.dispatch_slip_number ? `Dispatch slip ${l.dispatch_slip_number}` : null },
-    { label: 'Customer', value: (l) => l.customer },
+    { label: 'Customer', value: (l) => l.customer,
+      sub: (l) => l.drop_count == null ? null : `${l.drop_count} ${l.drop_count === 1 ? 'drop' : 'drops'}` },
     { label: 'Driver', value: (l) => l.driver_name, sub: (l) => (l.helper_names.length > 0 ? l.helper_names.join(', ') : 'No helper') },
     {
       label: 'Delivered',
@@ -358,6 +382,8 @@ export class DeliveryLogsPage {
     );
     this.dispatchSlip.reset(log.dispatch_slip_number ?? '');
     this.dispatchSlipSaved.set(false);
+    this.dropCount.reset(log.drop_count ?? null);
+    this.dropsSaved.set(false);
     this.demurrageHours.reset(this.hoursFromMinutes(log.demurrage_minutes));
     this.demurrageSaved.set(false);
     this.odometer.reset(log.end_odometer_km ?? null);
@@ -458,6 +484,26 @@ export class DeliveryLogsPage {
       },
       error: (error: HttpErrorResponse) => {
         this.failure.set(error.error?.message ?? 'Could not save the dispatch slip number.');
+        this.saving.set(false);
+      },
+    });
+  }
+
+  protected saveDrops(): void {
+    const log = this.editing();
+    if (log?.drop_count === undefined || log.status !== 'delivered' || !this.canManageTrip() || this.dropCount.invalid || this.saving()) return;
+    this.saving.set(true);
+    this.failure.set(null);
+    this.deliveryApi.saveDrops(log.id, this.dropCount.value).subscribe({
+      next: (saved) => {
+        this.all.update((rows) => rows?.map((row) => row.id === saved.id ? saved : row) ?? null);
+        this.editing.set(saved);
+        this.dropCount.reset(saved.drop_count ?? null);
+        this.dropsSaved.set(true);
+        this.saving.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.failure.set(error.error?.message ?? 'Could not save the number of drops.');
         this.saving.set(false);
       },
     });

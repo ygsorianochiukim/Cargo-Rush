@@ -38,6 +38,7 @@ class Invoice extends Model
     {
         return [
             'demurrage' => 'array',
+            'drop_charge' => 'array',
             'issued_at' => 'date',
             'due_at' => 'date',
             'amount_cents' => 'integer',

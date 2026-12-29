@@ -8,6 +8,7 @@ use App\Domain\Billing\Services\PricingService;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Pricing\Models\CustomerRate;
 use App\Domain\Pricing\Models\PricingZone;
+use App\Domain\Pricing\Services\CdiBands;
 use App\Domain\Pricing\Services\CustomerRateDrafts;
 use App\Domain\Pricing\Services\FreightDocuments;
 use App\Domain\Shared\Http\Controllers\ApiController;
@@ -53,6 +54,7 @@ class CustomerRateController extends ApiController
                 ->with(['rates' => fn ($query) => $query->bookable()->orderBy('label')->orderBy('id')])
                 ->get()->map(fn ($card) => [
                     'id' => $card->id, 'name' => $card->name,
+                    'fuel_preview' => $pricing->customerRateFuelPreview($customer, $card->rates),
                     'rates' => $card->rates->map(fn ($rate) => $this->row($rate, $canSeeCrewRates))->all(),
                 ])->all()] : []),
             'uses_company_zones' => $entries->isEmpty() && $customer->isCdiCdo(),
@@ -105,7 +107,7 @@ class CustomerRateController extends ApiController
             abort_unless($customer->isCdiCdo(), 404);
             $card = $customer->rateCards()->findOrFail($cardId);
             $slug .= '-'.Str::slug($card->name);
-            $pdf = $documents->namedCardSheet($company, $customer, $card);
+            $pdf = $documents->cdiSheet($company, $customer, $card);
         } else {
             $pdf = $documents->cdiSheet($company, $customer);
         }
@@ -161,9 +163,30 @@ class CustomerRateController extends ApiController
         return $this->item(new JsonResource($card->only(['id', 'name'])), status: 201);
     }
 
-    public function store(Request $request, Customer $customer): JsonResponse
+    public function copyDefaultBands(Customer $customer, string $card, CdiBands $bands): JsonResponse
+    {
+        return $this->payload(['added' => $bands->copyDefault($customer, $card)]);
+    }
+
+    public function store(Request $request, Customer $customer, CdiBands $bands): JsonResponse
     {
         $data = $this->validated($request);
+        if ($request->hasAny(['band', 'band_pricing'])) {
+            abort_unless($customer->isCdiCdo(), 404);
+            $input = $request->validate([
+                'rate_card_id' => ['sometimes', 'required', 'ulid'],
+                'band' => ['required', 'array:code,min_km,max_km,truck_category_id,truck_size_id'],
+                'band.code' => ['required', 'string', 'max:20', 'alpha_dash:ascii'],
+                'band.min_km' => ['required', 'integer', 'between:0,100000'],
+                'band.max_km' => ['nullable', 'integer', 'gte:band.min_km', 'max:100000'],
+                'band.truck_category_id' => ['nullable', 'ulid'],
+                'band.truck_size_id' => ['nullable', 'ulid'],
+            ]);
+            $rate = $bands->create($customer, $input['rate_card_id'] ?? null, $data, $input['band'],
+                $this->bandPrices($request), $request->has('crew_rates') ? $this->crewRates($request) : []);
+
+            return $this->item(new JsonResource($this->row($rate, true)), status: 201);
+        }
         $rate = $customer->rates()->make($data);
         if ($request->has('rate_card_id')) {
             abort_unless($customer->isCdiCdo(), 404);
@@ -183,12 +206,7 @@ class CustomerRateController extends ApiController
             $editableBand = $rules !== null && ($entry->isTransferredBand() || $entry->copied_from_rate_id !== null);
             $editableRoute = $rules === null && $entry->route_fuel !== null && $customer->isSafeexpress();
             if (($editableBand || $editableRoute) && $request->has('crew_rates')) {
-                $crew = $request->validate([
-                    'crew_rates' => ['required', 'array:driver_salary_cents,helper_salary_cents,allowance_cents'],
-                    'crew_rates.driver_salary_cents' => ['nullable', 'integer', 'between:0,100000000'],
-                    'crew_rates.helper_salary_cents' => ['nullable', 'integer', 'between:0,100000000'],
-                    'crew_rates.allowance_cents' => ['nullable', 'integer', 'between:0,200000000'],
-                ])['crew_rates'];
+                $crew = $this->crewRates($request);
                 if ($editableRoute) {
                     $route = $entry->route_fuel;
                     $route['crew_rates'] = array_replace($route['crew_rates'] ?? [], array_map(
@@ -201,14 +219,7 @@ class CustomerRateController extends ApiController
             }
             if ($request->has('band_pricing')) {
                 abort_unless(isset($rules['company_band']), 422, 'Select an independent band to edit these prices.');
-                $band = $request->validate([
-                    'band_pricing' => ['required', 'array:per_km_cents,per_kg_cents,minimum_cents,diesel_step_cents,diesel_baseline_cents'],
-                    'band_pricing.per_km_cents' => ['required', 'integer', 'between:0,100000000'],
-                    'band_pricing.per_kg_cents' => ['required', 'integer', 'between:0,100000000'],
-                    'band_pricing.minimum_cents' => ['required', 'integer', 'between:0,100000000'],
-                    'band_pricing.diesel_step_cents' => ['required', 'integer', 'between:0,100000000'],
-                    'band_pricing.diesel_baseline_cents' => ['required', 'integer', 'between:1,100000'],
-                ])['band_pricing'];
+                $band = $this->bandPrices($request);
                 $rules['diesel_baseline_cents'] = (int) $band['diesel_baseline_cents'];
                 unset($band['diesel_baseline_cents']);
                 $rules['bracket'] = array_replace($rules['bracket'], array_map('intval', $band));
@@ -226,13 +237,35 @@ class CustomerRateController extends ApiController
         DB::transaction(function () use ($customer, $rate): void {
             Customer::query()->lockForUpdate()->findOrFail($customer->id);
             $entry = $customer->rates()->lockForUpdate()->findOrFail($rate);
-            if (isset($entry->zone_rate['company_band']) && $customer->rates()->whereNull('rate_card_id')->bookable()->count() === 1) {
+            if ($entry->rate_card_id === null && isset($entry->zone_rate['company_band']) && $customer->rates()->whereNull('rate_card_id')->bookable()->count() === 1) {
                 throw ValidationException::withMessages(['rates' => 'Keep at least one active band rate to retain its separate card.']);
             }
             $entry->delete();
         });
 
         return $this->noContent();
+    }
+
+    private function crewRates(Request $request): array
+    {
+        return $request->validate([
+            'crew_rates' => ['required', 'array:driver_salary_cents,helper_salary_cents,allowance_cents'],
+            'crew_rates.driver_salary_cents' => ['nullable', 'integer', 'between:0,100000000'],
+            'crew_rates.helper_salary_cents' => ['nullable', 'integer', 'between:0,100000000'],
+            'crew_rates.allowance_cents' => ['nullable', 'integer', 'between:0,200000000'],
+        ])['crew_rates'];
+    }
+
+    private function bandPrices(Request $request): array
+    {
+        return $request->validate([
+            'band_pricing' => ['required', 'array:per_km_cents,per_kg_cents,minimum_cents,diesel_step_cents,diesel_baseline_cents'],
+            'band_pricing.per_km_cents' => ['required', 'integer', 'between:0,100000000'],
+            'band_pricing.per_kg_cents' => ['required', 'integer', 'between:0,100000000'],
+            'band_pricing.minimum_cents' => ['required', 'integer', 'between:0,100000000'],
+            'band_pricing.diesel_step_cents' => ['required', 'integer', 'between:0,100000000'],
+            'band_pricing.diesel_baseline_cents' => ['required', 'integer', 'between:1,100000'],
+        ])['band_pricing'];
     }
 
     private function validated(Request $request): array
@@ -265,6 +298,7 @@ class CustomerRateController extends ApiController
                 'name' => $zone->name,
                 'band' => $zone->band(),
                 'min_km' => $zone->min_km,
+                'max_km' => $zone->max_km === null ? null : $zone->max_km - 1,
                 'truck_category_id' => $rate->zone_rate['truck_category_id'] ?? null,
                 'truck_size_id' => $rate->zone_rate['bracket']['truck_size_id'] ?? null,
             ];
