@@ -89,6 +89,8 @@ export interface CompanyRateOverrides {
 }
 
 export interface Credentials {
+  new_password?: string;
+  new_password_confirmation?: string;
   email: string;
   password: string;
   device_name?: string;

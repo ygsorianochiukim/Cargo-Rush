@@ -5,6 +5,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map, merge, tap } from 'rxjs';
 
+import { Confirm } from '../../shared/confirm';
 import { Employee, ModuleState, RosterOverview, StaffCredentials, UnlinkedEmployeeLogin } from '../../models/hr/hr.model';
 import { employeeSpec } from '../../services/hr/employee.form';
 import { EmployeeService } from '../../services/hr/employee.service';
@@ -55,6 +56,11 @@ export class EmployeesPage {
   private readonly dialog = inject(RecordDialog);
 
   protected readonly fmt = fmt;
+  protected readonly passwordStatus: Record<NonNullable<Employee['password_setup']>, string> = {
+    unissued: 'First password not yet issued',
+    pending: 'Awaiting password change',
+    expired: 'Temporary password expired',
+  };
 
   protected readonly inputClass =
     'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none';
@@ -117,6 +123,7 @@ export class EmployeesPage {
       },
     });
   }
+  private readonly confirm = inject(Confirm);
   protected readonly accessOpen = signal(false);
   protected readonly subject = signal<Employee | null>(null);
 
@@ -131,7 +138,6 @@ export class EmployeesPage {
   protected readonly accountForm = this.fb.group({
     email: ['', [Validators.required, Validators.email]],
     role: ['dispatcher', Validators.required],
-    password: [''],
   });
 
   protected readonly roles = signal<{ value: string; label: string }[]>([]);
@@ -140,6 +146,12 @@ export class EmployeesPage {
     if (this.profileId === null) {
       this.refreshOverview();
       const saved = this.dialog.savedFor(this.spec).pipe(tap((employee) => {
+        const credentials = this.employeesApi.takeCredentials(employee);
+        if (credentials) {
+          this.openAccess(employee);
+          this.credentials.set(credentials);
+          return;
+        }
         const setupEmail = this.dialog.defaults()['email'];
         if (setupEmail && setupEmail === this.identity.me()?.email) this.openAccess(employee);
       }));
@@ -234,7 +246,6 @@ export class EmployeesPage {
     this.accountForm.reset({
       email: employee.email ?? '',
       role: employee.role ?? this.roles()[0]?.value ?? '',
-      password: '',
     });
 
     if (employee.has_account) this.loadModules(employee);
@@ -264,13 +275,12 @@ export class EmployeesPage {
     this.busy.set(true);
     this.accessError.set(null);
 
-    const { email, role, password } = this.accountForm.getRawValue();
+    const { email, role } = this.accountForm.getRawValue();
 
     this.employeesApi
       .createAccount(employee.id, {
         email: String(email),
         role: String(role),
-        ...(password ? { password: String(password) } : {}),
       })
       .subscribe({
         next: (result) => {
@@ -337,19 +347,27 @@ export class EmployeesPage {
     });
   }
 
-  protected enableDriverLogin(): void {
+  protected async issuePassword(reset = false): Promise<void> {
     const employee = this.subject();
-    if (!employee?.can_enable_driver_login || this.busy()) return;
+    if (!employee || this.busy() || !(reset ? employee.can_reset_password : employee.can_enable_driver_login)) return;
+    if (reset && employee.password_setup !== 'unissued' && !(await this.confirm.ask({
+      title: 'Issue a new temporary password?',
+      body: employee.full_name + ' will be signed out on all devices. Their current password will stop working immediately.',
+      confirmLabel: 'Issue password',
+      danger: true,
+    }))) return;
+    if (!this.accessOpen() || this.subject()?.id !== employee.id || this.busy()) return;
 
     this.busy.set(true);
     this.accessError.set(null);
 
-    this.employeesApi.enableDriverLogin(employee.id).subscribe({
-      next: (updated) => {
+    this.employeesApi.issuePassword(employee.id, reset).subscribe({
+      next: ({ employee: updated, credentials }) => {
         this.busy.set(false);
         this.subject.set(updated);
         this.accountForm.controls.role.setValue(updated.role ?? 'driver');
-        this.accessNotice.set('Contact sign-in enabled with the number and full name on file.');
+        this.accessNotice.set(null);
+        this.credentials.set(credentials);
         this.list.refresh();
         this.refreshOverview();
         this.loadModules(updated);

@@ -1770,8 +1770,8 @@ Route::prefix('v1')->group(function (): void {
             Route::match(['put', 'patch'], 'employees/{employee}', [EmployeeController::class, 'update']);
             Route::delete('employees/{employee}', [EmployeeController::class, 'destroy']);
 
-            // The account is a separate action from the record: plenty of staff
-            // have no login, and access is granted by the office.
+            Route::post('employees/{employee}/temporary-password', [EmployeeController::class, 'resetPassword'])
+                ->middleware('throttle:10,1');
             Route::post('employees/{employee}/account', [EmployeeController::class, 'createAccount']);
             Route::post('employees/{employee}/admin-login', [EmployeeController::class, 'linkAdministrator']);
             Route::post('employees/{employee}/driver-login', [EmployeeController::class, 'enableDriverLogin']);

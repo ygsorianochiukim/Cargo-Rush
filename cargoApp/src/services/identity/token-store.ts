@@ -4,9 +4,11 @@ import { Platform } from 'react-native';
 
 import { Me } from '@/models/identity/identity.model';
 
-const TOKEN_KEY = 'cargorush.token';
-const REMEMBER_KEY = 'cargorush.remember';
-const ME_KEY = 'cargorush.me';
+import { apiStorageKey } from '../shared/api.service';
+
+const TOKEN_KEY = apiStorageKey('cargorush.token');
+const REMEMBER_KEY = apiStorageKey('cargorush.remember');
+const ME_KEY = apiStorageKey('cargorush.me');
 const DEVICE_KEY = 'cargorush.device';
 
 /**

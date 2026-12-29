@@ -31,6 +31,7 @@ class EmployeeService extends CrudService
         private readonly EmployeeRepository $employees,
         private readonly PhotoStore $photos,
         private readonly ContractService $contracts,
+        private readonly StaffAccountService $accounts,
     ) {}
 
     protected function repository(): Repository
@@ -178,6 +179,9 @@ class EmployeeService extends CrudService
 
             $attributes = $this->withPositionLabel($this->withoutRepeatedPosition($attributes, $employee));
             $employee->update($attributes);
+            if (! $employee->isActive() && $employee->user !== null) {
+                $this->accounts->revokeSessions($employee->user);
+            }
 
             if ($employee->user !== null && ($data->first_name !== null || $data->last_name !== null)) {
                 $employee->user->forceFill(['name' => $employee->fullName()])->save();

@@ -8,9 +8,9 @@
       [formGroup]="form"
       (ngSubmit)="submit()"
       class="rounded-panel bg-cr-surface p-6 shadow-panel">
-      <h1 class="text-[16px] font-semibold">Sign in</h1>
+      <h1 class="text-[16px] font-semibold">{{ setup() ? 'Create your password' : 'Sign in' }}</h1>
       <p class="mt-1 text-[14px] text-cr-ink-muted">
-        Use your Cargo Rush account to reach the back office.
+        {{ setup() ? 'Choose a new password of 8 to 72 characters to finish signing in.' : 'Use your Cargo Rush account to reach the back office.' }}
       </p>
 
       @if (failure(); as message) {
@@ -22,36 +22,52 @@
       }
 
       <div class="mt-5 flex flex-col gap-4">
-        <app-field label="Email" required [error]="errorFor('email')">
-          <input
-            type="email"
-            formControlName="email"
-            autocomplete="username"
-            [class]="inputClass"
-            placeholder="you@cargorush.ph" />
-        </app-field>
+        @if (setup()) {
+          <app-field label="New password" required [error]="errorFor('new_password')">
+            <input type="password" formControlName="new_password" required minlength="8" maxlength="72"
+              autocomplete="new-password" [class]="inputClass" />
+          </app-field>
+          <app-field label="Confirm new password" required [error]="errorFor('new_password_confirmation')">
+            <input type="password" formControlName="new_password_confirmation" required
+              autocomplete="new-password" [class]="inputClass" />
+          </app-field>
+        } @else {
+          <app-field label="Email" required [error]="errorFor('email')">
+            <input
+              type="email"
+              formControlName="email"
+              autocomplete="username"
+              [class]="inputClass"
+              placeholder="you@cargorush.ph" />
+          </app-field>
 
-        <app-field label="Password" required [error]="errorFor('password')">
-          <input
-            type="password"
-            formControlName="password"
-            autocomplete="current-password"
-            [class]="inputClass"
-            placeholder="••••••••" />
-        </app-field>
+          <app-field label="Password" required [error]="errorFor('password')">
+            <input
+              type="password"
+              formControlName="password"
+              autocomplete="current-password"
+              [class]="inputClass"
+              placeholder="••••••••" />
+          </app-field>
+        }
       </div>
 
       <div class="mt-2 text-right">
-        <a routerLink="/forgot-password" class="text-[13px] font-medium text-cr-blue hover:underline">
-          Forgotten your password?
-        </a>
+        @if (setup()) {
+          <button type="button" [disabled]="submitting()" (click)="cancelSetup()"
+            class="text-[13px] font-medium text-cr-blue hover:underline">Back to sign in</button>
+        } @else {
+          <a routerLink="/forgot-password" class="text-[13px] font-medium text-cr-blue hover:underline">
+            Forgotten your password?
+          </a>
+        }
       </div>
 
       <button
         type="submit"
         class="mt-6 h-10 w-full rounded-control bg-cr-blue text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
         [disabled]="submitting()">
-        {{ submitting() ? 'Signing in…' : 'Sign in' }}
+        {{ submitting() ? 'Signing in…' : setup() ? 'Save password and sign in' : 'Sign in' }}
       </button>
 
       <p class="mt-4 text-center text-[13px] text-cr-ink-muted">

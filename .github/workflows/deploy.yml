@@ -266,6 +266,7 @@ jobs:
           QUOTATIONS_URL: ${{ vars.QUOTATIONS_URL }}
           MARKETING_FACEBOOK_TEST_PAGE_TOKEN: ${{ secrets.MARKETING_FACEBOOK_TEST_PAGE_TOKEN }}
           MARKETING_DISCORD_REVIEWER_ID: ${{ vars.MARKETING_DISCORD_REVIEWER_ID }}
+          CARGO_INTERNAL_DRIVER_SIGN_IN: ${{ vars.CARGO_INTERNAL_DRIVER_SIGN_IN }}
           ENV_OVERRIDES: ${{ secrets.ENV_OVERRIDES }}
         run: |
           set -euo pipefail
@@ -373,6 +374,13 @@ jobs:
               printf 'MARKETING_DISCORD_REVIEWER_ID=%s\n' "$MARKETING_DISCORD_REVIEWER_ID"
             fi
             printf '%s\n' "$ENV_OVERRIDES" | tr -d '\r'
+            # An explicit environment switch takes precedence over an old override.
+            case "$CARGO_INTERNAL_DRIVER_SIGN_IN" in
+              true|false) echo "CARGO_INTERNAL_DRIVER_SIGN_IN=$CARGO_INTERNAL_DRIVER_SIGN_IN" ;;
+              '') ;;
+              *) echo "::error::Invalid driver sign-in setting" >&2; exit 1 ;;
+            esac
+            echo "LOCAL_CREW_INITIAL_PASSWORD="
           } > env.overrides
 
           # Names only. Values can be secrets, and this log is readable by
@@ -401,6 +409,7 @@ jobs:
           SSH_PORT: ${{ vars.SSH_PORT || '22' }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
           RELEASE: ${{ github.run_number }}-${{ github.sha }}
+          SEED_CREW: ${{ github.ref_name == 'main' && vars.CREW_SEED_COMMIT == github.sha && 'yes' || 'no' }}
           DISCORD_BOT: ${{ vars.DISCORD_BOT || 'off' }}
           APP_URL: ${{ vars.APP_URL }}
           MARKETING_URL: ${{ vars.MARKETING_URL }}
@@ -433,7 +442,7 @@ jobs:
             grep -Fq 'name=\"cargo-marketing-origin\" content=\"${MARKETING_URL%/}\"' CargoUI/browser/index.html
             grep -Fq 'name=\"cargo-app-origin\" content=\"${APP_URL%/}\"' CargoMarketing/browser/index.html
             grep -Fq 'name=\"cargo-app-origin\" content=\"${APP_URL%/}\"' CargoShareholders/browser/index.html
-            DISCORD_BOT='$DISCORD_BOT' bin/release.sh '$DEPLOY_PATH' '$RELEASE'
+            SEED_CREW='$SEED_CREW' DISCORD_BOT='$DISCORD_BOT' bin/release.sh '$DEPLOY_PATH' '$RELEASE'
           "
 
       - name: Smoke test

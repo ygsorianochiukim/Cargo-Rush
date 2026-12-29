@@ -209,7 +209,8 @@ class DomainServiceProvider extends ServiceProvider
 
             $contact = $request->input('contact');
             if ($request->routeIs('driver-login')) {
-                $number = is_string($contact) ? DriverContact::digits($contact) : '';
+                $contact = is_string($contact) ? trim($contact) : '';
+                $number = DriverContact::isEmployeeNumber($contact) ? strtoupper($contact) : DriverContact::digits($contact);
 
                 return [
                     Limit::perMinute(5)->by('driver:'.$number),

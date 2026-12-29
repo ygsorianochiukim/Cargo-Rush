@@ -18,6 +18,7 @@ use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class EmployeeController extends ApiController
 {
@@ -47,13 +48,13 @@ class EmployeeController extends ApiController
 
     public function store(EmployeeRequest $request): JsonResponse
     {
-        $employee = $this->employees->register(
-            $request->toData(),
-            $request->photo(),
-            $request->toLicence(),
-        );
+        return DB::transaction(function () use ($request): JsonResponse {
+            $employee = $this->employees->register($request->toData(), $request->photo(), $request->toLicence());
+            $credentials = $this->accounts->provision($employee);
 
-        return $this->item(new EmployeeResource($employee), status: 201);
+            return $this->item(new EmployeeResource($employee->refresh()), $credentials ? ['credentials' => $credentials] : [], 201)
+                ->header('Cache-Control', 'no-store');
+        });
     }
 
     public function update(EmployeeRequest $request, Employee $employee): JsonResponse
@@ -65,7 +66,12 @@ class EmployeeController extends ApiController
 
     public function destroy(Employee $employee): JsonResponse
     {
-        $this->employees->delete($employee);
+        DB::transaction(function () use ($employee): void {
+            if ($employee->user !== null) {
+                $this->accounts->revokeSessions($employee->user);
+            }
+            $this->employees->delete($employee);
+        });
 
         return $this->noContent();
     }
@@ -107,14 +113,13 @@ class EmployeeController extends ApiController
             employee: $employee,
             email: (string) $request->input('email'),
             role: $request->role(),
-            password: $request->input('password'),
         );
 
         return $this->item(
             new EmployeeResource($employee->refresh()->load(['user', 'driver'])),
             ['credentials' => $credentials],
             status: 201,
-        );
+        )->header('Cache-Control', 'no-store');
     }
 
     public function linkOwnAdministratorLogin(Request $request): JsonResponse
@@ -143,9 +148,18 @@ class EmployeeController extends ApiController
 
     public function enableDriverLogin(Employee $employee): JsonResponse
     {
-        $this->accounts->enableDriverLogin($employee);
+        $credentials = $this->accounts->enableDriverLogin($employee);
 
-        return $this->item(new EmployeeResource($employee->refresh()->load(['user', 'driver'])), status: 201);
+        return $this->item(new EmployeeResource($employee->refresh()->load(['user', 'driver'])), ['credentials' => $credentials], 201)
+            ->header('Cache-Control', 'no-store');
+    }
+
+    public function resetPassword(Request $request, Employee $employee): JsonResponse
+    {
+        $credentials = $this->accounts->resetTemporaryPassword($employee, $request->user());
+
+        return $this->item(new EmployeeResource($employee->refresh()->load(['user', 'driver'])), ['credentials' => $credentials])
+            ->header('Cache-Control', 'no-store');
     }
 
     public function modules(Employee $employee): JsonResponse

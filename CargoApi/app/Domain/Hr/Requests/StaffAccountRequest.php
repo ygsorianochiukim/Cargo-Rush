@@ -22,7 +22,7 @@ class StaffAccountRequest extends ApiFormRequest
                     ->whereNull('deleted_at'),
                 Rule::notIn([SystemRole::Customer->value]),
             ],
-            'password' => ['sometimes', 'string', 'min:8', 'max:72'],
+            'password' => ['prohibited'],
         ];
     }
 

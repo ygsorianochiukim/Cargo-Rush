@@ -9,9 +9,9 @@ use App\Domain\Identity\Support\DriverContact;
 use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Repositories\Repository;
+use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class UserRepository extends Repository
 {
@@ -35,52 +35,70 @@ class UserRepository extends Repository
         return $this->query()->where('email', $email)->first();
     }
 
-    public function findDriverByContactAndName(string $contact, string $name): ?User
+    public function emailTaken(string $email): bool
+    {
+        return app(Tenant::class)->across(fn () => User::query()->where('email', $email)->exists());
+    }
+
+    public function contactAvailable(string $contact, ?User $except = null): bool
+    {
+        return app(Tenant::class)->across(fn () => ! $this->contactQuery($contact)
+            ->when($except, fn ($query) => $query->whereKeyNot($except->id))->exists());
+    }
+
+    public function contactInOtherCompany(string $contact, string $companyId): bool
+    {
+        return app(Tenant::class)->across(fn () => $this->contactQuery($contact)
+            ->where('users.company_id', '<>', $companyId)->exists());
+    }
+
+    private function contactQuery(string $contact): Builder
     {
         $variants = DriverContact::storedVariants($contact);
-        $name = Str::lower(Str::squish($name));
 
-        $users = $this->query()
-            ->with(['driver:id,user_id,name,role,licence_no,licence_expiry,status', 'truckerDriver', 'employee.jobPosition'])
+        return $this->query()
+            ->with(['employee.jobPosition', 'truckerDriver'])
             ->where(function (Builder $query) use ($variants): void {
                 $query->where(function (Builder $query) use ($variants): void {
-                    $query->where('role', Role::Driver->value)
+                    $query->portalAccounts()->whereHas('employee', fn (Builder $employee) => $this->whereContact($employee, 'contact', $variants)->onStaff());
+                })->orWhere(function (Builder $query) use ($variants): void {
+                    $query->where('role', Role::Driver->value)->whereDoesntHave('employee', fn ($e) => $e->withTrashed())
                         ->where('email', 'not like', '%'.User::INTERNAL_DRIVER_EMAIL_SUFFIX)
                         ->whereHas('driver', fn (Builder $driver) => $this->whereContact($driver, 'contact', $variants));
-                })->orWhere(function (Builder $query) use ($variants): void {
-                    $query->whereIn('role', CrewRole::values())
-                        ->where('email', 'like', '%'.User::INTERNAL_DRIVER_EMAIL_SUFFIX)
-                        ->whereHas('employee', fn (Builder $employee) => $this->whereContact($employee, 'contact', $variants));
                 })->orWhere(function (Builder $query) use ($variants): void {
                     $query->where('role', Role::TruckerDriver->value)
                         ->where('email', 'not like', '%'.User::INTERNAL_DRIVER_EMAIL_SUFFIX)
                         ->whereHas('truckerDriver', fn (Builder $driver) => $this->whereContact($driver, 'phone', $variants));
                 });
-            })
-            ->reorder()
-            ->lazyById();
+            });
+    }
 
-        $match = null;
-        foreach ($users as $user) {
-            $recordName = match (true) {
-                $user->usesInternalDriverLogin() => $user->employee?->contactLoginRole()?->value === $user->role
-                    && ($user->driver === null || $user->driver->role->value === $user->role)
-                        ? $user->employee->fullName() : null,
-                $user->role === Role::Driver->value => $user->driver?->name,
-                default => $user->truckerDriver?->name,
-            };
-            if ($recordName === null || Str::lower(Str::squish($recordName)) !== $name) {
-                continue;
-            }
+    public function findByContact(string $contact): ?User
+    {
+        // Employee numbers are only unique within a company.
+        $query = DriverContact::isEmployeeNumber($contact)
+            ? $this->query()->with('employee.jobPosition')
+                ->whereIn('role', CrewRole::values())
+                ->where('email', 'like', '%'.User::INTERNAL_DRIVER_EMAIL_SUFFIX)
+                ->whereHas('company', fn (Builder $company) => $company->active()->where('code', DriverContact::CREW_COMPANY))
+                ->whereHas('employee', fn (Builder $employee) => $employee->onStaff()
+                    ->whereColumn('employees.company_id', 'users.company_id')
+                    ->where('employee_no', strtoupper(trim($contact))))
+            : $this->contactQuery($contact);
+        $users = $query->limit(2)->get();
 
-            if ($match !== null) {
-                return null;
-            }
-
-            $match = $user;
+        // Never choose between accounts sharing a number, including across companies.
+        if ($users->count() !== 1) {
+            return null;
+        }
+        $user = $users->first();
+        if ($user->usesInternalDriverLogin() && in_array($user->role, CrewRole::values(), true)
+            && ($user->employee?->contactLoginRole()?->value !== $user->role
+                || ($user->driver && $user->driver->role->value !== $user->role))) {
+            return null;
         }
 
-        return $match;
+        return $user;
     }
 
     /** @param list<string> $variants */

@@ -7,9 +7,11 @@ namespace App\Domain\Identity\Controllers;
 use App\Domain\Identity\Repositories\UserRepository;
 use App\Domain\Identity\Resources\MeResource;
 use App\Domain\Identity\Services\AuthService;
+use App\Domain\Identity\Support\DriverContact;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 class DriverLoginController extends ApiController
@@ -21,18 +23,24 @@ class DriverLoginController extends ApiController
 
     public function __invoke(Request $request): JsonResponse
     {
-        abort_unless(config('cargo.internal_driver_sign_in') === true, 403, 'Driver and helper sign-in is unavailable.');
+        abort_unless(config('cargo.internal_driver_sign_in') === true, 403, 'Contact sign-in is unavailable.');
 
         $credentials = $request->validate([
-            'contact' => ['required', 'string', 'max:40', 'regex:/^\+?(?:[ ().-]*[0-9]){7,15}[ ().-]*$/D'],
-            'name' => ['required', 'string', 'max:160'],
+            'contact' => ['bail', 'required', 'string', 'max:40', static function (string $attribute, string $value, \Closure $fail): void {
+                if (! DriverContact::isValid($value) && ! DriverContact::isEmployeeNumber($value)) {
+                    $fail('Enter your contact number or employee number, for example EMP-0001.');
+                }
+            }],
+            'password' => ['required', 'string', 'max:255'],
             'device_name' => ['required', 'string', 'max:80'],
         ]);
 
-        $user = $this->users->findDriverByContactAndName($credentials['contact'], $credentials['name']);
-        if ($user === null || ! $user->company?->isActive()) {
+        $user = $this->users->findByContact($credentials['contact']);
+        if ($user === null || ! $user->company?->isActive()
+            || $credentials['password'] === config('cargo.hr.default_password')
+            || ! Hash::check($credentials['password'], $user->password)) {
             throw ValidationException::withMessages([
-                'contact' => ['Check your registered number and full name. If both are correct, ask the office to enable contact sign-in for you.'],
+                'contact' => ['Check your number and password. If you share a mobile number, use your employee number.'],
             ]);
         }
 

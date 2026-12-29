@@ -4,6 +4,7 @@ use App\Domain\Billing\Services\ScheduledBillingNotifications;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Finance\Services\OwnerDocumentEmails;
 use App\Domain\Hr\Models\JobInterview;
+use App\Domain\Hr\Services\StaffAccountService;
 use App\Domain\Marketing\Jobs\PublishMarketingDraft;
 use App\Domain\Marketing\Jobs\ReviseMarketingDraft;
 use App\Domain\Marketing\Jobs\SyncMarketingInsights;
@@ -11,11 +12,24 @@ use App\Domain\Marketing\Models\MarketingDraft;
 use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\Tenant;
 use App\Domain\Trucker\Services\OwnerTripPushes;
+use Database\Seeders\LiveCrewAccountsSeeder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Str;
+
+Artisan::command('cargo:preview-crew-logins {--summary : Only print totals}', function (Tenant $tenant, StaffAccountService $accounts, LiveCrewAccountsSeeder $seeder): int {
+    try {
+        $seeder->setCommand($this)->preview($tenant, $accounts, (bool) $this->option('summary'));
+    } catch (RuntimeException $error) {
+        $this->error($error->getMessage());
+
+        return 1;
+    }
+
+    return 0;
+})->purpose('Preview the live driver and helper logins without writing accounts');
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());

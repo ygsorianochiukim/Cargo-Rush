@@ -15,7 +15,7 @@ class PasswordService
 {
     public function sendResetLink(string $email): void
     {
-        if (Str::endsWith(Str::lower($email), User::INTERNAL_OWNER_EMAIL_SUFFIX)) {
+        if (Str::endsWith(Str::lower($email), [User::INTERNAL_OWNER_EMAIL_SUFFIX, User::INTERNAL_DRIVER_EMAIL_SUFFIX])) {
             return;
         }
 
@@ -28,6 +28,7 @@ class PasswordService
         $status = Password::broker()->reset(
             ['email' => $email, 'token' => $token, 'password' => $password],
             function (User $user) use ($password): void {
+                abort_if($user->must_change_password, 403, 'Contact the office for a new temporary password.');
                 $user->forceFill([
                     'password' => $password,
                     'remember_token' => Str::random(60),
@@ -49,6 +50,7 @@ class PasswordService
     /** @throws ValidationException */
     public function change(User $user, string $current, string $password): void
     {
+        abort_if($user->temporary_password_expires_at !== null, 403, 'Complete password setup at sign-in.');
         if (! Hash::check($current, $user->password)) {
             throw ValidationException::withMessages([
                 'current_password' => ['That is not your current password.'],

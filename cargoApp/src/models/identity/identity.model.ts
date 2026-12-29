@@ -216,7 +216,11 @@ export interface NavItem {
   badge?: number | null;
 }
 
-export type LoginDetails = { email: string; password: string } | { contact: string; name: string };
+export type LoginDetails = ({ email: string } | { contact: string }) & {
+  password: string;
+  new_password?: string;
+  new_password_confirmation?: string;
+};
 
 export type Credentials = LoginDetails & {
   /** Always sent from here: the handset wants a bearer token, not a cookie. */

@@ -9,8 +9,10 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Identity\Repositories\UserRepository;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -43,6 +45,39 @@ class AuthService
     public function startSession(User $user, ?string $deviceName, Request $request): ?string
     {
         $this->enterCompany($user);
+        $employee = $user->employee()->withTrashed()->first();
+        if ($employee && ($employee->trashed() || ! $employee->isActive())) {
+            abort(403, 'This employee account is inactive. Contact HR.');
+        }
+        if ($user->usesInternalDriverLogin() && $user->must_change_password && $user->temporary_password_expires_at === null) {
+            abort(403, 'Ask HR to issue your first temporary password.');
+        }
+        if ($user->temporary_password_expires_at !== null) {
+            abort_unless($user->must_change_password && $employee !== null, 403);
+            if ($user->temporary_password_expires_at->isPast()) {
+                throw ValidationException::withMessages(['password' => 'This temporary password expired. Ask HR for a new one.']);
+            }
+            if (! $request->has('new_password')) {
+                throw new HttpResponseException(response()->json([
+                    'code' => 'password_change_required', 'message' => 'Create a personal password to continue.',
+                ], 409));
+            }
+            $next = $request->validate([
+                'new_password' => ['required', 'string', 'min:8', 'max:72', 'confirmed', 'different:password'],
+            ])['new_password'];
+            if (strlen($next) > 72 || str_contains($next, "\0") || $next === config('cargo.hr.default_password')) {
+                throw ValidationException::withMessages(['new_password' => 'Choose another password up to 72 bytes long.']);
+            }
+
+            DB::transaction(function () use ($user, $request, $next): void {
+                $current = User::query()->lockForUpdate()->findOrFail($user->id);
+                abort_unless($current->must_change_password && $current->temporary_password_expires_at?->isFuture()
+                    && Hash::check((string) $request->input('password'), $current->password), 422, 'Request a new temporary password from HR.');
+                $current->forceFill(['password' => $next, 'must_change_password' => false, 'temporary_password_expires_at' => null])->saveOrFail();
+                $current->tokens()->delete();
+                $user->refresh();
+            });
+        }
 
         return $this->establish($user, $deviceName, $request);
     }

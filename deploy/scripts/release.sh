@@ -160,6 +160,16 @@ log "Rebuilding caches"
 "$PHP" artisan view:cache
 "$PHP" artisan event:cache
 
+# Opt in for one production commit. Never log employee identifiers in Actions.
+if [ "$ENV_NAME" = production ] && [ "${SEED_CREW:-no}" = yes ]; then
+  log "Previewing live crew accounts"
+  "$PHP" artisan cargo:preview-crew-logins --summary --no-interaction
+  log "Preparing live crew accounts for HR"
+  "$PHP" artisan db:seed --class='Database\Seeders\LiveCrewAccountsSeeder' --force --no-interaction
+  log "Checking remaining crew accounts"
+  "$PHP" artisan cargo:preview-crew-logins --summary --no-interaction
+fi
+
 # ---------------------------------------------------------------------------
 # Flip. `ln -sfn` into a temp name then `mv -T` is the atomic part: a rename
 # over an existing symlink either happened or did not, so no request ever sees

@@ -7,6 +7,53 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Employee sign-in while SMS is unavailable
+
+Deploy CargoApi, CargoUI and the updated CargoApp together. Run `php artisan migrate`,
+set `CARGO_INTERNAL_DRIVER_SIGN_IN=true` and refresh cached configuration if used.
+Older mobile builds that send a full name cannot use contact sign-in.
+
+In **People → Employees**, registration creates a login for active employees with
+an eligible sign-in identifier and no conflicting account. HR sees a unique
+temporary password once. Give it privately to the employee after verifying their
+identity. It expires after 24 hours. The employee chooses a personal password
+of at least 8 characters before receiving access. No SMS is sent.
+
+- For existing staff without accounts, use **Create login → Enable contact sign-in**.
+- For a lost or expired password, use **Manage access → Issue temporary password**.
+  This ends existing mobile and database-backed web sessions. Some roles require
+  an administrator to issue a password.
+- Existing personal passwords are preserved. The old `STAFF_DEFAULT_PASSWORD`
+  is blocked on contact sign-in.
+- In CargoApp, CargoRush drivers and helpers can use their employee number
+  (for example `EMP-0001`) or a unique mobile number. Employees who share a
+  mobile number should use their individual employee numbers.
+
+### Create existing driver and helper logins
+
+For production, follow the [live crew login instructions](../deploy/README.md#live-driver-and-helper-logins).
+Use `php artisan cargo:preview-crew-logins` to review the live roster before
+running `php artisan db:seed --class=LiveCrewAccountsSeeder --force`.
+The live seeder always leaves the first password for HR to issue.
+
+From `CargoApi`, run `php artisan db:seed --class=CrewAccountsSeeder` for
+`cargorush-trucking-services`. This is a separate, repeatable operation. It
+skips inactive staff, existing logins, records without a usable identifier,
+and conflicting account or fleet details. A missing or shared mobile number
+is fine when a crew member has a valid employee number. The seeder leaves
+archived fleet records untouched.
+
+The seeder prints counts only. By default, each new login stays locked until HR uses
+**People → Employees → Manage access → Issue temporary password**.
+The 24-hour window starts when HR issues the password.
+
+For local CargoRush testing, set `LOCAL_CREW_INITIAL_PASSWORD` in the ignored
+`CargoApi/.env` and rerun the seeder. Only `APP_ENV=local` uses this value.
+It applies to new internal crew accounts and existing unissued ones.
+The 24-hour window starts immediately. Rerunning does not renew it or
+overwrite an issued password. HR resets still generate unique passwords.
+Keep this setting empty outside the local test environment.
+
 ## Install CargoRush pricing on another installation
 
 Run the normal migrations and company setup first. The target must be an active

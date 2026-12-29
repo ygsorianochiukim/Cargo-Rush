@@ -11,6 +11,17 @@ apart either way), driven entirely by which branch you push to.
 `cargoApp` (Expo) is not part of this. It ships through EAS to the Play Store
 and has its own `eas.json`.
 
+## Promotion rules
+
+Open a pull request from a `feature/*` branch in this repository into `staging`.
+Wait for CI, merge the PR, and verify the staging deployment. Open a second
+PR from `staging` into `main` to promote that tested revision to production.
+
+GitHub requires the `Feature into staging` and `Staging into main` checks on
+their respective target branches. Both checks validate the PR source and CI
+results. Production also requires a successful deployment of the PR head to
+the `staging` environment. Direct pushes are blocked for both targets.
+
 ## How a deploy works
 
 A push runs `.github/workflows/deploy.yml`:
@@ -579,9 +590,55 @@ to `storage/logs` rather than sent until you put real SMTP credentials in
 `shared/.env` and change `MAIL_MAILER`. Run `php artisan config:cache` after
 editing that file, or the change will not take effect.
 
-**Seeders never run automatically.** `release.sh` runs `migrate --force` and
-nothing else. A fresh staging database is empty; seed it by hand once:
+**Company accounts are seeded separately.** The release refreshes shared
+permissions, navigation and the rate book. For a fresh staging database,
+run the initial setup once.
 
 ```bash
 cd /var/www/cargo-rush/staging/current/CargoApi && php8.5 artisan db:seed --force
 ```
+
+## Live driver and helper logins
+
+Deploy the password-based CargoApi, CargoUI and CargoApp first. The normal
+release runs the migration for temporary password expiry. Leave sign-in
+disabled on any older release that accepts a name in place of a password.
+
+The production GitHub Environment variable `CARGO_INTERNAL_DRIVER_SIGN_IN`
+sets the API switch on deploy. To run the seeder for a single release, set
+`CREW_SEED_COMMIT` to the full SHA being pushed to `main`. The workflow previews
+totals, seeds, then checks the remaining totals before activating the release.
+It clears the local test password setting. Remove the SHA after verification.
+A rerun of the same commit is safe.
+
+For manual setup, preview the active CargoRush crew roster on the live server.
+
+```bash
+cd /var/www/cargo-rush/production/current/CargoApi
+php8.5 artisan cargo:preview-crew-logins
+```
+
+The preview is read-only and works with sign-in disabled. It lists employee
+numbers and roles for proposed changes and skips. Review conflicts against
+the employee and fleet records. Only the company with code
+`cargorush-trucking-services` is eligible. The source is the live roster.
+No local employees or passwords are imported.
+
+Set `CARGO_INTERNAL_DRIVER_SIGN_IN=true` in
+`/var/www/cargo-rush/production/shared/.env`. Keep `LOCAL_CREW_INITIAL_PASSWORD`
+unset. Run the following from the same directory.
+
+```bash
+php8.5 artisan config:cache
+php8.5 artisan db:seed --class=LiveCrewAccountsSeeder --force
+php8.5 artisan cargo:preview-crew-logins
+```
+
+The final preview should show zero accounts to create unless new staff were
+added. The seeder skips existing logins, uses a transaction per employee and
+can be rerun after fixing conflicts or an interrupted run. It never issues
+a shared password or prints credentials.
+
+HR opens **People → Employees → Manage access → Issue temporary password**
+for each new login. The employee has 24 hours to sign in with a unique
+mobile number or their employee number and set a personal password.

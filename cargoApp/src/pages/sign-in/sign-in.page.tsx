@@ -32,10 +32,13 @@ export function SignInPage() {
   const insets = useSafeAreaInsets();
   const { signIn } = useSession();
 
-  const [useContact, setUseContact] = useState(false);
+  const [useContact, setUseContact] = useState(true);
   const [email, setEmail] = useState('');
   const [contact, setContact] = useState('');
-  const [name, setName] = useState('');
+  const [setup, setSetup] = useState(false);
+  const [nextPassword, setNextPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const confirmInput = useRef<TextInput>(null);
   const [secret, setSecret] = useState('');
   const [visible, setVisible] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -60,23 +63,40 @@ export function SignInPage() {
    */
   const [remember, setRemember] = useState(true);
 
-  const ready = useContact
-    ? contact.trim().length > 0 && name.trim().length > 0
-    : email.trim().length > 0 && secret.length > 0;
+  const ready = setup ? !!nextPassword && !!confirmation : !!(useContact ? contact : email).trim() && !!secret;
+
+  const cancelSetup = () => {
+    setSetup(false);
+    setNextPassword('');
+    setConfirmation('');
+    setSecret('');
+    setFailure(null);
+    setVisible(false);
+  };
 
   const submit = async () => {
     if (!ready || busy) return;
 
+    if (setup && (nextPassword.length < 8 || nextPassword !== confirmation || nextPassword === secret)) {
+      setFailure(nextPassword !== confirmation ? 'Passwords do not match.' : 'Use a different password with at least 8 characters.');
+      return;
+    }
     setBusy(true);
     setFailure(null);
 
     try {
-      const credentials = useContact
-        ? { contact: contact.trim(), name: name.trim() }
-        : { email: email.trim(), password: secret };
-      await signIn(credentials, remember);
+      await signIn({
+        ...(useContact ? { contact: contact.trim() } : { email: email.trim() }),
+        password: secret,
+        ...(setup ? { new_password: nextPassword, new_password_confirmation: confirmation } : {}),
+      }, remember);
     } catch (error) {
-      setFailure(messageFor(error));
+      if (error instanceof ApiRequestError && error.status === 409 && error.body.code === 'password_change_required') {
+        setVisible(false);
+        setSetup(true);
+      } else {
+        setFailure(messageFor(error));
+      }
       setBusy(false);
     }
     // No `setBusy(false)` on success: the tabs replace this screen, and
@@ -99,15 +119,15 @@ export function SignInPage() {
         </View>}
 
         <View style={styles.card}>
-          <Text accessibilityRole="header" style={styles.heading}>Welcome back</Text>
-          <Text style={styles.sub}>{useContact ? 'Use your registered number and full name.' : 'Sign in with your Cargo Rush account.'}</Text>
-          <View accessibilityRole="tablist" style={styles.methods}>
-            {['Email', 'Driver / Helper'].map((label, index) => {
-              const selected = useContact === (index === 1);
+          <Text accessibilityRole="header" style={styles.heading}>{setup ? 'Create your password' : 'Welcome back'}</Text>
+          <Text style={styles.sub}>{setup ? 'Choose a personal password with at least 8 characters.' : useContact ? 'Use your contact number or employee number.' : 'Sign in with your Cargo Rush account.'}</Text>
+          {!setup && <View accessibilityRole="tablist" style={styles.methods}>
+            {['Driver / Helper', 'Email'].map((label, index) => {
+              const selected = useContact === (index === 0);
               return <Pressable key={label} accessibilityRole="tab" accessibilityState={{ selected }}
                 disabled={busy} onPress={() => {
                   if (selected) return;
-                  setUseContact(index === 1);
+                  setUseContact(index === 0);
                   setSecret('');
                   setVisible(false);
                   setFailure(null);
@@ -115,7 +135,7 @@ export function SignInPage() {
                 <Text style={[styles.methodText, selected && styles.selectedText]}>{label}</Text>
               </Pressable>;
             })}
-          </View>
+          </View>}
 
           {failure ? (
             <Text style={styles.failure} accessibilityLiveRegion="polite" accessibilityRole="alert">
@@ -123,46 +143,52 @@ export function SignInPage() {
             </Text>
           ) : null}
 
-          {useContact ? (
+          {setup ? (
             <>
-              <Text style={styles.label}>Contact number</Text>
-              <TextInput
-                placeholder="Enter contact number"
-                placeholderTextColor={Brand.inkMuted}
-                value={contact}
-                onChangeText={setContact}
-                keyboardType="phone-pad"
-                autoComplete="tel"
-                maxLength={40}
-                accessibilityLabel="Contact number"
-                style={styles.input}
-              />
-              <Text style={[styles.label, { marginTop: Spacing.three }]}>Full name</Text>
-              <TextInput
-                placeholder="Enter full name"
-                placeholderTextColor={Brand.inkMuted}
-                value={name}
-                onChangeText={setName}
-                autoCapitalize="words"
-                autoComplete="name"
-                autoCorrect={false}
-                maxLength={160}
-                accessibilityLabel="Full name"
-                returnKeyType="go"
-                onSubmitEditing={submit}
-                style={styles.input}
-              />
+              <Text style={styles.label}>New password</Text>
+              <TextInput value={nextPassword} onChangeText={setNextPassword} secureTextEntry
+                autoCapitalize="none" autoCorrect={false} autoComplete="new-password" maxLength={72}
+                accessibilityLabel="New password" style={styles.input} returnKeyType="next"
+                onSubmitEditing={() => confirmInput.current?.focus()} />
+              <Text style={styles.label}>Confirm new password</Text>
+              <TextInput ref={confirmInput} value={confirmation} onChangeText={setConfirmation} secureTextEntry
+                autoCapitalize="none" autoCorrect={false} autoComplete="new-password" maxLength={72}
+                accessibilityLabel="Confirm new password" style={styles.input} returnKeyType="go" onSubmitEditing={submit} />
+              <Pressable accessibilityRole="button" disabled={busy} onPress={cancelSetup} style={styles.toggleLink}>
+                <Text style={styles.methodText}>Back to sign in</Text>
+              </Pressable>
             </>
           ) : (
             <>
-              <Text style={styles.label}>Email address</Text>
-              <View style={styles.frame}>
-                <FieldIcon name="user" color={Brand.inkMuted} />
-                <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false}
-                  keyboardType="email-address" textContentType="username" placeholder="Enter email address"
-                  placeholderTextColor={Brand.inkMuted} accessibilityLabel="Email address" style={styles.inner}
-                  returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => password.current?.focus()} />
-              </View>
+              {useContact ? (
+                <>
+                  <Text style={styles.label}>Contact or employee number</Text>
+                  <TextInput
+                    placeholder="Mobile number or EMP-0001"
+                    placeholderTextColor={Brand.inkMuted}
+                    value={contact}
+                    onChangeText={setContact}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    autoComplete="username"
+                    returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => password.current?.focus()}
+                    maxLength={40}
+                    accessibilityLabel="Contact or employee number"
+                    style={styles.input}
+                  />
+                </>
+              ) : (
+                <>
+                  <Text style={styles.label}>Email address</Text>
+                  <View style={styles.frame}>
+                    <FieldIcon name="user" color={Brand.inkMuted} />
+                    <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false}
+                      keyboardType="email-address" textContentType="username" placeholder="Enter email address"
+                      placeholderTextColor={Brand.inkMuted} accessibilityLabel="Email address" style={styles.inner}
+                      returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => password.current?.focus()} />
+                  </View>
+                </>
+              )}
               <Text style={styles.label}>Password</Text>
               <View style={styles.frame}>
                 <FieldIcon name="lock" color={Brand.inkMuted} />
@@ -175,6 +201,7 @@ export function SignInPage() {
                   <FieldIcon name={visible ? 'hide' : 'show'} color={visible ? Brand.blue : Brand.inkMuted} />
                 </Pressable>
               </View>
+              {useContact && <Text style={styles.sub}>First sign-in or forgot your password? Ask HR for a temporary password.</Text>}
             </>
           )}
 
@@ -199,7 +226,7 @@ export function SignInPage() {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Sign in"
+            accessibilityLabel={setup ? 'Save password and sign in' : 'Sign in'}
             accessibilityState={{ disabled: !ready || busy }}
             disabled={!ready || busy}
             onPress={submit}
@@ -211,7 +238,7 @@ export function SignInPage() {
             {busy ? (
               <ActivityIndicator color={Brand.surface} />
             ) : (
-              <Text style={styles.submitText}>Sign in</Text>
+              <Text style={styles.submitText}>{setup ? 'Save password and sign in' : 'Sign in'}</Text>
             )}
           </Pressable>
         </View>
@@ -236,7 +263,7 @@ function messageFor(error: unknown): string {
       return (
         error.fieldErrors['email']?.[0] ??
         error.fieldErrors['contact']?.[0] ??
-        error.fieldErrors['name']?.[0] ??
+        error.fieldErrors['new_password']?.[0] ?? error.fieldErrors['password']?.[0] ??
         error.body.message ??
         'These credentials do not match our records.'
       );
@@ -256,7 +283,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#eef5fe' },
   scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 18 },
   brand: { alignItems: 'center', width: '100%', gap: 12, marginBottom: 12 },
-  art: { width: '100%', maxWidth: 345, aspectRatio: 360 / 136 },
+  art: { width: '100%', maxWidth: 255, aspectRatio: 360 / 136 },
   card: { backgroundColor: Brand.surface, width: '100%', maxWidth: 440, borderRadius: 22, padding: 22,
     boxShadow: '0 8px 24px rgba(28,70,118,0.08)' },
   heading: { fontSize: 26, fontWeight: '700', color: Brand.ink, letterSpacing: -0.5 },
@@ -269,6 +296,7 @@ const styles = StyleSheet.create({
   frame: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, paddingLeft: 14,
     backgroundColor: '#f8fafd', borderColor: '#b8c8dc', marginTop: 7 },
   inner: { flex: 1, minHeight: 50, paddingHorizontal: 12, fontSize: 16, color: Brand.ink },
+  toggleLink: { minHeight: Hit.min, justifyContent: 'center', alignItems: 'center' },
   toggle: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 
   failure: {
