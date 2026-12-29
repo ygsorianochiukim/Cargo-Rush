@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
+import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Image, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   runOnJS,
@@ -43,10 +44,8 @@ export type SplashPageProps = {
  * the dashboard of somebody who was already signed in. A held brand screen
  * spends that time saying whose app this is.
  *
- * The background is `Brand.tint`, which is also the background of sign-in and
- * of every screen behind it, and matches the native splash configured in
- * `app.json`. So the whole launch is one colour from the launcher icon to the
- * first screen, with no white flash at either seam.
+ * Keep the same centered image and white canvas as the native splash in
+ * app.json. Only the name, caption and progress bar animate into view.
  *
  * The floor on the hold is deliberate. Restoring usually finishes in
  * milliseconds — on a warm start with no token, immediately — and a brand
@@ -149,9 +148,17 @@ export function SplashPage({ leaving, onIntroDone, onHidden }: SplashPageProps) 
       pointerEvents={leaving ? 'none' : 'auto'}
       accessibilityViewIsModal
       accessibilityLabel="Cargo Rush is starting">
+      <Image
+        source={require('@/assets/images/splash-icon.png')}
+        style={styles.logo}
+        resizeMode="contain"
+        fadeDuration={0}
+        onLoadEnd={SplashScreen.hide}
+        accessible={false}
+      />
       <View style={styles.centre}>
         <Animated.View style={lockupStyle}>
-          <Wordmark size={34} tagline={false} />
+          <Wordmark variant="name" size={28} tagline={false} />
         </Animated.View>
 
         <Animated.Text style={[styles.tagline, captionStyle]}>
@@ -175,15 +182,23 @@ export function SplashPage({ leaving, onIntroDone, onHidden }: SplashPageProps) 
 
 const styles = StyleSheet.create({
   root: {
-    backgroundColor: Brand.tint,
+    backgroundColor: Brand.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  centre: { alignItems: 'center', paddingHorizontal: Spacing.four },
+  logo: { width: 180, height: 180 },
+
+  centre: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: 72,
+    alignItems: 'center',
+    paddingHorizontal: Spacing.four,
+  },
 
   tagline: {
-    marginTop: Spacing.three,
+    marginTop: Spacing.two,
     fontSize: 13,
     fontWeight: '500',
     letterSpacing: 0.6,
@@ -195,7 +210,7 @@ const styles = StyleSheet.create({
     width: 132,
     height: 3,
     borderRadius: 999,
-    backgroundColor: Brand.surface,
+    backgroundColor: Brand.tint,
     overflow: 'hidden',
   },
 
