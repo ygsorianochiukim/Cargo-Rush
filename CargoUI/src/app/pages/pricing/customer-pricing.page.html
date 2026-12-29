@@ -81,6 +81,14 @@
               <button type="button" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50"
                 [disabled]="saving()" (click)="initializeCdiCard()">{{ saving() ? 'Copying rates…' : 'Enable CDI band editing' }}</button>
             } @else if (!showingDrafts()) {
+              @if (canCopyDefaultBands()) {
+                <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+                  [disabled]="saving()" (click)="copyDefaultBands()">Copy default bands</button>
+              }
+              @if (customerCard()?.card?.named_cards) {
+                <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+                  [disabled]="saving()" (click)="addBand()">Add band</button>
+              }
               @if (!rateCardHome && canCopyBands()) {
                 <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-50"
                   [disabled]="saving()" (click)="copyBands()">Copy bands to all customers</button>
@@ -117,6 +125,9 @@
               class="mb-3 inline-block text-sm font-semibold text-cr-blue hover:underline">Company crew rates by band</a>
           }
           @if (!showingDrafts() && hasFuelRates() && fuelPreference(); as preference) {
+            @if (namedCard()) {
+              <p class="mb-2 text-xs text-cr-ink-muted">The fuel preference applies to all CDI cards. Band prices and crew pay are separate for each card.</p>
+            }
             <app-customer-fuel-preference [customerId]="selected.id" [preference]="preference"
               [editable]="canManage()" [currency]="activeCard.currency" (preferenceSaved)="savedFuelPreference.set($event)" />
             @if (activeGroup()?.rows?.[0]?.rate?.route_fuel && fuelPreview()?.price_per_litre_cents; as dieselCents) {
@@ -149,7 +160,45 @@
           }
           @if (editor(); as editing) {
               <form class="mb-4 space-y-3 rounded-control border border-cr-line p-3" [formGroup]="form" (ngSubmit)="save()">
-                <h3 class="text-sm font-semibold">{{ editing.editBand ? 'Edit band rate' : editing.rateId ? 'Edit customer rate' : 'Add customer rate' }}</h3>
+                <h3 class="text-sm font-semibold">{{ editing.editBand ? (editing.rateId ? 'Edit band rate' : 'Add band') : editing.rateId ? 'Edit customer rate' : 'Add customer rate' }}</h3>
+                @if (editing.editBand && !editing.rateId) {
+                  <p class="text-xs text-cr-ink-muted">Enter a new code or select an existing band to add another truck rate. Leave the end blank for unlimited distance.</p>
+                  <div class="grid gap-3 sm:grid-cols-3">
+                    <app-field label="Band code" required [error]="form.controls.code.touched && form.controls.code.invalid ? 'Use letters, numbers, hyphens or underscores.' : null">
+                      <input #bandCode [class]="inputClass" formControlName="code" list="cdi-band-codes" maxlength="20" placeholder="e.g. A1" required
+                        (change)="fillBandRange(bandCode.value)" />
+                      <datalist id="cdi-band-codes">
+                        @for (zone of existingBands(); track zone.code) {
+                          <option [value]="zone.code">{{ zone.band }}</option>
+                        }
+                      </datalist>
+                    </app-field>
+                    <app-field label="From (km)" required>
+                      <input type="number" [class]="inputClass" formControlName="minKm" min="0" max="100000" step="1" required />
+                    </app-field>
+                    <app-field label="Through (km)">
+                      <input type="number" [class]="inputClass" formControlName="maxKm" min="0" max="100000" step="1" placeholder="No limit" />
+                    </app-field>
+                  </div>
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <app-field label="Truck class">
+                      <select [class]="inputClass" formControlName="category">
+                        <option value="">All classes</option>
+                        @for (category of truckOptions()?.categories; track category.id) {
+                          <option [value]="category.id">{{ category.name }}</option>
+                        }
+                      </select>
+                    </app-field>
+                    <app-field label="Truck size">
+                      <select [class]="inputClass" formControlName="size">
+                        <option value="">All sizes</option>
+                        @for (size of truckOptions()?.sizes; track size.id) {
+                          <option [value]="size.id">{{ size.name }}</option>
+                        }
+                      </select>
+                    </app-field>
+                  </div>
+                }
                 <div class="grid gap-3 sm:grid-cols-[2fr_1fr]">
                   <app-field label="Rate name" required>
                     <input [class]="inputClass" formControlName="label" maxlength="160" placeholder="e.g. CDO to Butuan · 28 CBM" [readOnly]="saving()" />
@@ -189,7 +238,7 @@
                 </app-field>
                 <div class="flex gap-2">
                   <button type="submit" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50"
-                    [disabled]="form.invalid || saving()">{{ saving() ? 'Saving…' : 'Save rate' }}</button>
+                    [disabled]="form.invalid || saving() || (editing.editBand && !editing.rateId && !truckOptions())">{{ saving() ? 'Saving…' : 'Save rate' }}</button>
                   <button type="button" class="rounded-control px-3 py-2 text-sm font-semibold hover:bg-cr-tint" [disabled]="saving()" (click)="cancelEdit()">Cancel</button>
                 </div>
               </form>

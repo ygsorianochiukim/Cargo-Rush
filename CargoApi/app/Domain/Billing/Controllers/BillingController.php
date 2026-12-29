@@ -10,6 +10,7 @@ use App\Domain\Billing\Resources\InvoiceResource;
 use App\Domain\Billing\Services\BillingService;
 use App\Domain\Billing\Services\BillingSheet;
 use App\Domain\Billing\Services\InvoiceDocumentService;
+use App\Domain\Billing\Services\SafeexpressCharges;
 use App\Domain\Billing\Services\StatementOfAccountService;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Customer\Models\Customer;
@@ -34,6 +35,7 @@ class BillingController extends ApiController
 {
     public function __construct(
         private readonly BillingService $billing,
+        private readonly SafeexpressCharges $charges,
         private readonly InvoiceDocumentService $documents,
         private readonly StatementOfAccountService $statements,
     ) {}
@@ -158,9 +160,9 @@ class BillingController extends ApiController
             : '';
         $filename = sprintf('invoices-%s%s.csv', $customer, now()->format('Y-m-d'));
 
-        $includeSlip = $request->filled('customer_id') && $invoices->first()?->customer?->isSafeexpress();
+        $includeSafeexpress = $request->filled('customer_id') && $invoices->first()?->customer?->isSafeexpress();
 
-        return response()->streamDownload(function () use ($invoices, $selectedCutoff, $includeSlip): void {
+        return response()->streamDownload(function () use ($invoices, $selectedCutoff, $includeSafeexpress): void {
             $out = fopen('php://output', 'wb');
 
             fwrite($out, "\xEF\xBB\xBF");
@@ -172,7 +174,7 @@ class BillingController extends ApiController
                 'VAT treatment', 'Paid on',
                 'Cutoff start', 'Cutoff end', 'Billing from', 'Billing through', 'Recommended payment date', 'Trip billing status',
                 'KFuel remarks',
-                ...($includeSlip ? ['Dispatch slip number'] : []),
+                ...($includeSafeexpress ? ['Dispatch slip number', 'Number of drops', 'Extra drop fee'] : []),
             ]);
 
             foreach ($invoices as $invoice) {
@@ -181,6 +183,7 @@ class BillingController extends ApiController
                     continue;
                 }
 
+                $invoice = $this->charges->preview($invoice);
                 fputcsv($out, [
                     $invoice->number,
                     $invoice->direction->value,
@@ -206,7 +209,11 @@ class BillingController extends ApiController
                     $cutoff['payment_target'] ?? null,
                     $invoice->tripBillingStatus(),
                     $invoice->trip?->deliveryLog?->fuel_paid_by_owner ? 'Paid by owner' : '',
-                    ...($includeSlip ? [$this->slipForCsv($invoice->trip?->deliveryLog?->dispatch_slip_number)] : []),
+                    ...($includeSafeexpress ? [
+                        $this->slipForCsv($invoice->trip?->deliveryLog?->dispatch_slip_number),
+                        $invoice->drop_charge['count'] ?? null,
+                        $this->pesos($invoice->drop_charge['charge_cents'] ?? 0),
+                    ] : []),
                 ]);
             }
 
@@ -262,12 +269,14 @@ class BillingController extends ApiController
     {
         $page = $this->billing->paginate($this->filters($request), $this->perPage($request));
 
+        $page->through($this->charges->preview(...));
+
         return $this->collection(InvoiceResource::collection($page), $page);
     }
 
     public function show(Invoice $invoice): JsonResponse
     {
-        return $this->item(new InvoiceResource($invoice));
+        return $this->item(new InvoiceResource($this->charges->preview($invoice)));
     }
 
     public function store(InvoiceRequest $request): JsonResponse

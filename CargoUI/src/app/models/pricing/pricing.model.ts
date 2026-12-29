@@ -5,6 +5,13 @@ import type { TripType } from '../trip/trip.model';
 
 export interface CustomerRatePayload {
   rate_card_id?: string;
+  band?: {
+    code: string;
+    min_km: number;
+    max_km: number | null;
+    truck_category_id: string | null;
+    truck_size_id: string | null;
+  };
   label: string;
   amount_cents: number;
   notes: string | null;
@@ -37,6 +44,7 @@ export interface CustomerRate extends CustomerRatePayload {
     name: string;
     band: string;
     min_km: number;
+    max_km?: number | null;
     truck_category_id?: string | null;
     truck_size_id?: string | null;
   };
@@ -49,7 +57,7 @@ interface PricingCrewRates {
 }
 
 export interface CustomerRateCard {
-  named_cards?: { id: string; name: string; rates: CustomerRate[] }[];
+  named_cards?: { id: string; name: string; rates: CustomerRate[]; fuel_preview?: CustomerRateFuelPreview | null }[];
   demurrage_hourly_cents?: number | null;
   currency: string;
   trip_origin?: GeoPoint | null;

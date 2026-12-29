@@ -3,12 +3,12 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signa
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { catchError, finalize, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { catchError, finalize, forkJoin, map, Observable, of, startWith, switchMap } from 'rxjs';
 
 import { MoneyInput } from '../../shared/money-input';
-import { CustomerFuelPreferenceResult, CustomerRate } from '../../models/pricing/pricing.model';
+import { CustomerFuelPreferenceResult, CustomerRate, TruckCategory, TruckSize } from '../../models/pricing/pricing.model';
 import { IdentityService } from '../../services/identity/identity.service';
-import { PricingService } from '../../services/pricing/pricing.service';
+import { PricingService, RateCardService } from '../../services/pricing/pricing.service';
 import { allPages } from '../../services/shared/all-pages';
 import { Card } from '../../shared/card';
 import { Confirm } from '../../shared/confirm';
@@ -50,6 +50,7 @@ const rateGroupOrder = new Intl.Collator(undefined, { numeric: true });
 })
 export class CustomerPricingPage {
   private readonly pricing = inject(PricingService);
+  private readonly rateCards = inject(RateCardService);
   private readonly identity = inject(IdentityService);
   private readonly confirm = inject(Confirm);
   private readonly destroy = inject(DestroyRef);
@@ -96,11 +97,23 @@ export class CustomerPricingPage {
     const result = this.customerCard();
     const named = this.namedCard();
     if (!result?.card || !named) return result;
-    return { ...result, card: { currency: result.card.currency, rates: named.rates } };
+    return { ...result, card: { currency: result.card.currency, rates: named.rates,
+      fuel_preference: result.card.fuel_preference, fuel_preview: named.fuel_preview } };
   });
+  protected readonly canCopyDefaultBands = computed(() => !!this.namedCard()
+    && !this.namedCard()?.rates.some(rate => rate.zoned)
+    && this.customerCard()?.card?.rates.some(rate => rate.band_pricing));
+
+  protected copyDefaultBands(): void {
+    const card = this.namedCard();
+    if (!card || !this.canManage() || !this.canCopyDefaultBands() || this.saving()) return;
+    this.write(this.pricing.copyDefaultCdiBands(this.customerId(), card.id), ({ added }) =>
+      `Copied ${added} rates to ${card.name}. You can edit them under Band details.`);
+  }
 
   protected chooseCard(id: string): void {
     this.activeCardId.set(id);
+    this.showBandDetails.set(false);
     this.creatingCard.set(false);
     this.editor.set(null);
     this.actionError.set(null);
@@ -183,6 +196,8 @@ export class CustomerPricingPage {
     this.rateGroups().length > 1 || this.rateGroups().some(({ id }) => id !== FIXED_RATES && id !== ROUTE_RATES));
   protected readonly cdiBandRates = computed(() => this.showingDrafts() || !this.hasCdiBands() ? []
     : this.rateGroups().flatMap((group) => group.rows.map(({ rate }) => rate).filter((rate) => rate.band_pricing)));
+  protected readonly existingBands = computed(() => this.rateGroups()
+    .flatMap(group => group.rows[0]?.rate.band_pricing && group.rows[0].rate.zone ? [group.rows[0].rate.zone] : []));
   protected readonly canQuoteCdi = computed(() => this.identity.has('pricing.view') || this.identity.can('trips.manage'));
   protected readonly activeGroup = computed(() =>
     this.rateGroups().find(({ id }) => id === this.selectedGroupId()) ?? this.rateGroups().at(0));
@@ -194,12 +209,18 @@ export class CustomerPricingPage {
   });
 
   protected readonly editor = signal<{ rateId?: string; usesBaseAmount?: boolean; editCrew?: 'route' | 'band'; editBand?: boolean } | null>(null);
+  protected readonly truckOptions = signal<{ categories: TruckCategory[]; sizes: TruckSize[] } | null>(null);
   protected readonly saving = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly actionError = signal<string | null>(null);
   protected readonly inputClass = 'w-full rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-[14px] text-cr-ink focus:border-cr-blue focus:outline-none';
 
   protected readonly form = inject(FormBuilder).nonNullable.group({
+    code: ['', [Validators.maxLength(20), Validators.pattern(/^[a-zA-Z0-9_-]+$/)]],
+    minKm: [null as number | null, [Validators.min(0), Validators.max(100000), Validators.pattern(/^\d+$/)]],
+    maxKm: [null as number | null, [Validators.min(0), Validators.max(100000), Validators.pattern(/^\d+$/)]],
+    category: [''],
+    size: [''],
     label: ['', [Validators.required, Validators.maxLength(160)]],
     amount: [null as number | null, [Validators.required, Validators.min(0), Validators.max(1_000_000), Validators.pattern(/^\d+(\.\d{1,2})?$/)]],
     notes: ['', Validators.maxLength(1000)],
@@ -242,6 +263,29 @@ export class CustomerPricingPage {
     this.message.set(null);
   }
 
+  protected fillBandRange(code: string): void {
+    const band = this.existingBands().find(zone => zone.code.toUpperCase() === code.trim().toUpperCase());
+    if (band) this.form.patchValue({ minKm: band.min_km, maxKm: band.max_km ?? null });
+  }
+
+  protected addBand(): void {
+    if (!this.canManage() || !this.customerCard()?.card?.named_cards || this.saving()) return;
+    const example = this.cdiBandRates()[0] ?? this.customerCard()?.card?.rates.find(rate => rate.band_pricing);
+    const baseline = example?.band_pricing?.diesel_baseline_cents;
+    this.form.reset({ minKm: 0, perKm: 0, perKg: 0, minimum: 0, dieselStep: 0,
+      dieselBaseline: baseline ? baseline / 100 : null });
+    this.message.set(null);
+    this.actionError.set(null);
+    this.editor.set({ usesBaseAmount: true, editBand: true, editCrew: 'band' });
+    if (!this.truckOptions()) {
+      forkJoin([this.rateCards.truckCategories(true), this.rateCards.truckSizes(true)])
+        .pipe(takeUntilDestroyed(this.destroy)).subscribe({
+          next: ([categories, sizes]) => this.truckOptions.set({ categories: categories.data, sizes: sizes.data }),
+          error: () => this.actionError.set('Could not load truck options. Cancel and reopen Add band to retry.'),
+        });
+    }
+  }
+
   protected editRate(rate?: CustomerRate): void {
     const crew = rate?.crew_rates;
     const band = rate?.band_pricing;
@@ -276,7 +320,13 @@ export class CustomerPricingPage {
     const editing = this.editor();
     const id = this.customerId();
     if (!editing || !id || !this.canManage() || this.form.invalid || this.saving()) return;
-    const { label, amount, notes, driver, helper, allowance, perKm, perKg, minimum, dieselStep, dieselBaseline } = this.form.getRawValue();
+    const { label, amount, notes, driver, helper, allowance, perKm, perKg, minimum, dieselStep, dieselBaseline,
+      code, minKm, maxKm, category, size } = this.form.getRawValue();
+    const addingBand = editing.editBand && !editing.rateId;
+    if (addingBand && (!code || minKm === null || (maxKm !== null && maxKm < minKm))) {
+      this.actionError.set('Enter a band code and a starting distance. The end must be at least the start.');
+      return;
+    }
     if (!label.trim() || amount === null) {
       this.actionError.set('Enter a rate name and amount.');
       return;
@@ -287,6 +337,10 @@ export class CustomerPricingPage {
     }
 
     this.write(this.pricing.saveCustomerRate(id, {
+      ...(addingBand && minKm !== null ? { band: {
+        code: code.toUpperCase(), min_km: minKm, max_km: maxKm,
+        truck_category_id: category || null, truck_size_id: size || null,
+      } } : {}),
       ...(!editing.rateId && this.activeCardId() ? { rate_card_id: this.activeCardId() } : {}),
       label: label.trim(), amount_cents: Math.round(amount * 100), notes: notes.trim() || null,
       ...(editing.editCrew ? { crew_rates: {
@@ -301,7 +355,10 @@ export class CustomerPricingPage {
         diesel_step_cents: Math.round((dieselStep ?? 0) * 100),
         diesel_baseline_cents: Math.round((dieselBaseline ?? 0) * 100),
       } } : {}),
-    }, editing.rateId), 'Rate saved.', editing.rateId ? undefined : FIXED_RATES);
+    }, editing.rateId), () => {
+      if (!editing.rateId && (addingBand || this.hasCdiBands())) this.showBandDetails.set(true);
+      return addingBand ? 'Band rate saved.' : 'Rate saved.';
+    }, editing.rateId ? undefined : addingBand ? `zone:${code.toUpperCase()}` : FIXED_RATES);
   }
 
   protected chooseRateView(drafts: boolean): void {

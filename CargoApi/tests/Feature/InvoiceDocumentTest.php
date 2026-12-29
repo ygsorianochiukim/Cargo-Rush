@@ -88,6 +88,8 @@ describe('the delivery invoice', function (): void {
         $this->patchJson("/api/v1/delivery-logs/{$safeLog->id}/dispatch-slip", $slip)->assertOk()
             ->assertJsonPath('data.dispatch_slip_number', '0017-SE');
         $this->patchJson("/api/v1/delivery-logs/{$cdiLog->id}/dispatch-slip", $slip)->assertUnprocessable();
+        $this->patchJson("/api/v1/delivery-logs/{$cdiLog->id}/drops", ['drop_count' => 5])->assertUnprocessable();
+        $this->getJson("/api/v1/delivery-logs/{$cdiLog->id}")->assertJsonMissingPath('data.drop_count');
         $this->getJson("/api/v1/delivery-logs/{$cdiLog->id}")->assertOk()->assertJsonMissingPath('data.dispatch_slip_number');
         $this->getJson("/api/v1/billing?customer_id={$safe->id}")->assertOk()->assertJsonPath('data.0.dispatch_slip_number', '0017-SE');
         $this->getJson("/api/v1/billing?customer_id={$this->customer->id}")->assertOk()->assertJsonMissingPath('data.0.dispatch_slip_number');
@@ -106,10 +108,11 @@ describe('the delivery invoice', function (): void {
             $text = $section->textContent;
             if (str_contains($text, $safe->name)) {
                 expect($text)->toContain('Dispatch slip number', '0017-SE', 'Quoted rate', 'Truck type / capacity', 'Received by')
-                    ->not->toContain('Store description', 'Additional Zone', 'No. of drops', 'Billing Invoice', 'For review');
+                    ->toContain('No. of drops', 'Extra drop fee', 'ALBERTO ATAMOSA - OIC')
+                    ->not->toContain('Store description', 'Additional Zone', 'Billing Invoice', 'For review');
             } else {
                 expect($text)->toContain($this->customer->name, 'Billing Invoice', 'For review', 'Store description', 'Additional Zone', 'No. of drops')
-                    ->not->toContain('Dispatch slip number', '0017-SE', 'Quoted rate', 'Received by');
+                    ->not->toContain('Dispatch slip number', '0017-SE', 'Quoted rate', 'Received by', 'Extra drop fee', 'ALBERTO ATAMOSA - OIC');
             }
         }
         expect($sheet->document($html)->output())->toStartWith('%PDF-');
@@ -261,6 +264,55 @@ describe('the delivery invoice', function (): void {
         ['stock_transfer', 'BACOLOD TO ILOILO'],
         ['special', 'SPECIAL TRIP'],
     ]);
+
+    it('includes three drops per Safeexpress trip and freezes the excess charge until billing is reverted', function (): void {
+        $this->customer->update(['name' => 'Safe Express', 'address' => 'SAFEXPRESS, INC - CAGAYAN DE ORO CITY, SYSU ACCOUNT OPERATION']);
+        $this->customer->forceFill(['demurrage_hourly_cents' => 35000])->save();
+        $first = ($this->haul)(['price_cents' => 100000]);
+        $second = ($this->haul)(['price_cents' => 200000]);
+        $log = Trip::findOrFail($second)->deliveryLog;
+        $log->update(['dispatch_slip_number' => '10146067', 'demurrage_minutes' => 60]);
+        $this->actingAs($this->admin);
+        $url = "/api/v1/delivery-logs/{$log->id}/drops";
+        foreach ([-1, 1.5, 65536] as $invalid) {
+            $this->patchJson($url, ['drop_count' => $invalid])->assertJsonValidationErrors('drop_count');
+        }
+        $this->patchJson($url, ['drop_count' => 5])->assertOk()->assertJsonPath('data.drop_count', 5);
+        Trip::findOrFail($first)->deliveryLog()->update(['drop_count' => 3]);
+        $invoices = Invoice::whereIn('trip_id', [$first, $second])->get();
+        $invoice = $invoices->firstWhere('trip_id', $second);
+        $list = $this->getJson("/api/v1/billing?customer_id={$this->customer->id}")->assertOk()->json('data');
+        expect(collect($list)->firstWhere('trip_id', $first)['drop_fee_cents'])->toBe(0)
+            ->and(collect($list)->firstWhere('trip_id', $second))->toMatchArray([
+                'drop_count' => 5, 'drop_fee_cents' => 70000, 'net_amount_cents' => 305000,
+            ]);
+        $sheet = app(BillingSheet::class);
+        $preview = $sheet->data($invoices)['sections']->sole();
+        expect($preview)->toMatchArray([
+            'extra_drops' => 2, 'drop_cents' => 70000, 'demurrage_cents' => 35000,
+            'subtotal_cents' => 405000, 'vat_cents' => 48600, 'due_cents' => 445500,
+        ])->and($invoice->fresh()->drop_charge)->toBeNull();
+        $payload = ['invoice_ids' => $invoices->modelKeys(), 'action' => 'billed'];
+        $this->postJson('/api/v1/billing/trip-status', $payload)->assertNoContent();
+        $this->patchJson($url, ['drop_count' => 4])->assertOk();
+        $this->postJson('/api/v1/billing/trip-status', $payload)->assertNoContent();
+        $billed = $invoices->fresh();
+        expect($billed->sum('amount_cents'))->toBe(453600)
+            ->and($invoice->fresh()->drop_charge['count'])->toBe(5)
+            ->and($sheet->html($billed))->toContain('Extra drops (2)', '700.00', '3,000.00', '4,455.00')
+            ->not->toContain('2 × 350.00');
+        $document = $this->getJson("/api/v1/billing/{$invoice->id}/document")->assertOk()->json('data');
+        expect($document['lines'][0]['description'])->toContain('Number of drops: 5 (2 extra, PHP 700.00)');
+        $this->getJson("/api/v1/billing/{$invoice->id}")->assertOk()->assertJsonPath('data.drop_count', 5);
+        expect($this->get("/api/v1/billing/export?customer_id={$this->customer->id}")->streamedContent())->toContain('10146067,5,700.00');
+        $this->postJson('/api/v1/billing/revert-cutoff', [
+            'invoice_ids' => $invoices->modelKeys(), 'customer_id' => $this->customer->id, 'cutoff' => $preview['rows']->first()['cutoff']['start'],
+        ])->assertNoContent();
+        expect($invoices->fresh()->sum('net_amount_cents'))->toBe(300000)
+            ->and($sheet->data($invoices->fresh())['sections']->sole()['drop_cents'])->toBe(35000);
+        $this->patchJson($url, ['drop_count' => null])->assertOk()->assertJsonPath('data.drop_count', null);
+        expect($sheet->data($invoices->fresh())['sections']->sole()['drop_cents'])->toBe(0);
+    });
 
     it('totals Safeexpress demurrage by trip and preserves the billed hours and rate on reprint', function (): void {
         $this->customer->update(['name' => 'Safe Express']);

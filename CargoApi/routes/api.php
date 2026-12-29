@@ -543,6 +543,8 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('permission:trips.manage');
         Route::patch('delivery-logs/{delivery}/demurrage', [DeliveryController::class, 'demurrage'])
             ->middleware('permission:trips.manage');
+        Route::patch('delivery-logs/{delivery}/drops', [DeliveryController::class, 'drops'])
+            ->middleware('permission:trips.manage');
         Route::patch('delivery-logs/{delivery}/odometer', [DeliveryController::class, 'odometer'])
             ->middleware('permission:trips.manage');
 
@@ -1277,6 +1279,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('rate-card.pdf', [CustomerRateController::class, 'downloadCdiSheet'])->middleware('permission:pricing.view,pricing.manage');
                 Route::middleware('permission:pricing.manage')->group(function (): void {
                     Route::post('/', [CustomerRateController::class, 'store']);
+                    Route::post('cards/{card}/copy-default-bands', [CustomerRateController::class, 'copyDefaultBands']);
                     Route::post('cards', [CustomerRateController::class, 'createCard']);
                     Route::post('copy-bands', [CustomerRateController::class, 'copyBands']);
                     Route::post('initialize-cdi-card', [CustomerRateController::class, 'initializeCdiCard']);

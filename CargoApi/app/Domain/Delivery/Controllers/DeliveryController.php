@@ -109,6 +109,18 @@ class DeliveryController extends ApiController
         return $this->item(new DeliveryLogResource($delivery->refresh()));
     }
 
+    public function drops(Request $request, DeliveryLog $delivery): JsonResponse
+    {
+        $this->assertTheirs($request, $delivery);
+        abort_unless($delivery->trip?->customer?->isSafeexpress(), 422, 'Drop counts are available for Safeexpress deliveries.');
+        abort_unless($delivery->status === StatusValue::Delivered, 422, 'Record the number of drops after delivery.');
+        $delivery->update($request->validate([
+            'drop_count' => ['present', 'nullable', 'integer', 'between:0,65535'],
+        ]));
+
+        return $this->item(new DeliveryLogResource($delivery->refresh()));
+    }
+
     public function odometer(Request $request, DeliveryLog $delivery): JsonResponse
     {
         $this->assertTheirs($request, $delivery);
