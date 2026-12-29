@@ -25,7 +25,8 @@ function invoice(id: string, customer: string, amount: number): Invoice {
 
 it('keeps customer invoices, payments, selections, downloads and email history separate within the same cutoff', async () => {
   const cdi = invoice('cdi', 'CDI', 150_000);
-  const safe = { ...invoice('safe', 'Safeexpress', 390_000), drop_count: 5, drop_fee_cents: 70_000 };
+  const safe = { ...invoice('safe', 'Safeexpress', 390_000), drop_count: 5, drop_fee_cents: 70_000,
+    stripping_box_count: 3, stripping_rate_cents: 1255, stripping_fee_cents: 3765 };
   const payable = { ...invoice('supplier', 'Supplier', 80_000), direction: 'payable', customer_id: null,
     trip_id: null, billing_cutoff: null, billing_status: null };
   const downloadCutoff = vi.fn(() => NEVER);
@@ -56,6 +57,7 @@ it('keeps customer invoices, payments, selections, downloads and email history s
   expect(selector.value).toBe('cdi');
   expect(page['rows']()).toEqual([cdi]);
   expect(page['columns']().some(column => column.label === 'Number of drops')).toBe(false);
+  expect(page['columns']().some(column => column.label === 'Stripping')).toBe(false);
   page['selectRows']([cdi], true);
   expect(page['billedSelection']()).toEqual([cdi]);
   page['openRevertPrompt']();
@@ -69,6 +71,9 @@ it('keeps customer invoices, payments, selections, downloads and email history s
   const drops = page['columns']().find(column => column.label === 'Number of drops')!;
   expect(drops.value?.(safe)).toBe('5');
   expect(drops.sub?.(safe)).toBe('₱700 extra');
+  const stripping = page['columns']().find(column => column.label === 'Stripping')!;
+  expect(stripping.value?.(safe)).toBe('₱37.65');
+  expect(stripping.sub?.(safe)).toBe('3 boxes × ₱12.55');
   expect(page['receivable']()).toBe(390_000);
   expect(page['payable']()).toBe(0);
   expect(page['groupedInvoices']().map((row) => row.customer)).toEqual(['Safeexpress']);

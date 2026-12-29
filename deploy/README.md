@@ -637,9 +637,9 @@ sudo -u deploy php8.5 artisan cargo:preview-crew-logins
 ```
 
 The final preview should show zero accounts to create unless new staff were
-added. The seeder skips existing logins, uses a transaction per employee and
-can be rerun after fixing conflicts or an interrupted run. It never issues
-a shared password or prints credentials.
+added. Check the separate count of accounts awaiting a first password in the
+output from `LiveCrewAccountsSeeder`. Existing accounts can still need a password.
+Rerunning the account seeder skips existing logins and never issues passwords.
 
 HR opens **People → Employees → Manage access → Issue temporary password**
 for each new login. The employee has 24 hours to sign in with a unique
@@ -654,13 +654,18 @@ preview the number of eligible logins and only apply when the crew is ready.
 ```bash
 cd -P /var/www/cargo-rush/production/current/CargoApi
 sudo -u deploy php8.5 artisan cargo:seed-crew-passwords
-sudo -u deploy php8.5 artisan cargo:seed-crew-passwords --apply
+sudo -u deploy php8.5 artisan db:seed --class=CrewDefaultPasswordSeeder --force
 ```
 
-Enter a fresh temporary password twice at the hidden prompts. Keep it out of
+The first command previews the eligible count. The seeder runs the same
+interactive setup as `cargo:seed-crew-passwords --apply`. Use either method once.
+Enter a fresh temporary password of at least 12 characters and at most 72 bytes
+twice at the hidden prompts. The legacy staff default is blocked. Keep it out of
 shell arguments, environment files and deployment logs. Each account receives
 a separately hashed password that expires in one hour. No session is issued
 until the employee sets a different personal password of at least eight
 characters. The command skips personal passwords and all previously issued
 passwords, including expired ones. HR can issue individual replacements for
-anyone who misses the window. Routine deployments never run this command.
+anyone who misses the window. Routine deployments never issue group passwords.
+Run the preview again to verify the remaining count. If an employee still
+cannot sign in, check their password status in **People → Employees → Manage access**.

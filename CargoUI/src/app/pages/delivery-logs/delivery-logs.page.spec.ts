@@ -26,6 +26,7 @@ it('saves a toll in cents and allows a receipt to be added later', () => {
   fixture.detectChanges();
   expect(page.textContent).not.toContain('Demurrage hours');
   expect(page.textContent).not.toContain('Number of drops');
+  expect(page.textContent).not.toContain('Stripping');
   expect(page.textContent).not.toContain('Dispatch slip number');
   const enter = (name: string, value: string) => {
     const input = page.querySelector<HTMLInputElement>(`[formControlName="${name}"]`)!;
@@ -113,6 +114,56 @@ it('validates Safeexpress drops and reopens the saved count', () => {
   enter('');
   button('Save number of drops').click();
   expect(saveDrops).toHaveBeenLastCalledWith('safe1', null);
+});
+
+it('validates stripping, calculates the total in cents, reopens it and clears both fields', () => {
+  const log = {
+    id: 'safe1', status: 'delivered', customer: 'Safe Express', reference: 'TR-2',
+    helper_names: [], stripping_box_count: null, stripping_rate_cents: null, fuel_litres: null,
+  };
+  const saveStripping = vi.fn((_id: string, boxes: number | null, cents: number | null) =>
+    of({ ...log, stripping_box_count: boxes, stripping_rate_cents: cents }));
+  TestBed.configureTestingModule({ providers: [
+    { provide: DeliveryService, useValue: { list: () => of({ data: [log] }), fuelHistory: () => of([]), saveStripping } },
+    { provide: IdentityService, useValue: { can: (permission: string) => permission === 'trips.manage' } },
+    { provide: PaymentSourceService, useValue: {} },
+  ] });
+  const fixture = TestBed.createComponent(DeliveryLogsPage);
+  const page = fixture.nativeElement as HTMLElement;
+  fixture.detectChanges();
+  const input = (name: string) => page.querySelector<HTMLInputElement>(`[formControlName="${name}"]`)!;
+  const button = (label: string) => Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === label)!;
+  const click = (element: HTMLElement) => { element.click(); fixture.detectChanges(); };
+  const open = () => click(page.querySelector<HTMLButtonElement>('[aria-label="Open delivery log"]')!);
+  const enter = (name: string, value: string) => {
+    input(name).value = value;
+    input(name).dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+  open();
+  expect(input('boxes')).toBeNull();
+  click(input('enabled'));
+  expect(button('Save stripping').disabled).toBe(true);
+  enter('boxes', '3.5');
+  enter('rate', '12.55');
+  expect(button('Save stripping').disabled).toBe(true);
+  enter('boxes', '3');
+  enter('rate', '12.555');
+  expect(button('Save stripping').disabled).toBe(true);
+  enter('rate', '12.55');
+  expect(page.textContent).toContain('₱37.65');
+  click(button('Save stripping'));
+  expect(saveStripping).toHaveBeenCalledWith('safe1', 3, 1255);
+  click(button('Close'));
+  open();
+  expect(input('enabled').checked).toBe(true);
+  expect(input('boxes').value).toBe('3');
+  expect(input('rate').value).toBe('12.55');
+  click(input('enabled'));
+  expect(input('rate')).toBeNull();
+  click(button('Remove stripping'));
+  expect(saveStripping).toHaveBeenLastCalledWith('safe1', null, null);
+  expect(page.textContent).toContain('Stripping removed.');
 });
 
 it('opens existing Safeexpress demurrage in hours and saves fractional hours as minutes', () => {

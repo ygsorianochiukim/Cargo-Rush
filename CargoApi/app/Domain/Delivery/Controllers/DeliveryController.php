@@ -121,6 +121,19 @@ class DeliveryController extends ApiController
         return $this->item(new DeliveryLogResource($delivery->refresh()));
     }
 
+    public function stripping(Request $request, DeliveryLog $delivery): JsonResponse
+    {
+        $this->assertTheirs($request, $delivery);
+        abort_unless($delivery->trip?->customer?->isSafeexpress(), 422, 'Stripping is available for SafeExpress deliveries.');
+        abort_unless($delivery->status === StatusValue::Delivered, 422, 'Record stripping after delivery.');
+        $delivery->update($request->validate([
+            'stripping_box_count' => ['present', 'nullable', 'required_with:stripping_rate_cents', 'integer', 'between:1,65535'],
+            'stripping_rate_cents' => ['present', 'nullable', 'required_with:stripping_box_count', 'integer', 'between:1,100000000'],
+        ]));
+
+        return $this->item(new DeliveryLogResource($delivery->refresh()));
+    }
+
     public function odometer(Request $request, DeliveryLog $delivery): JsonResponse
     {
         $this->assertTheirs($request, $delivery);

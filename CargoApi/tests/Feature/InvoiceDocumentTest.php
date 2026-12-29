@@ -90,6 +90,11 @@ describe('the delivery invoice', function (): void {
         $this->patchJson("/api/v1/delivery-logs/{$cdiLog->id}/dispatch-slip", $slip)->assertUnprocessable();
         $this->patchJson("/api/v1/delivery-logs/{$cdiLog->id}/drops", ['drop_count' => 5])->assertUnprocessable();
         $this->getJson("/api/v1/delivery-logs/{$cdiLog->id}")->assertJsonMissingPath('data.drop_count');
+        $this->patchJson("/api/v1/delivery-logs/{$cdiLog->id}/stripping", [
+            'stripping_box_count' => 3, 'stripping_rate_cents' => 250,
+        ])->assertUnprocessable();
+        $this->getJson("/api/v1/delivery-logs/{$cdiLog->id}")->assertJsonMissingPath('data.stripping_box_count')
+            ->assertJsonMissingPath('data.stripping_rate_cents');
         $this->getJson("/api/v1/delivery-logs/{$cdiLog->id}")->assertOk()->assertJsonMissingPath('data.dispatch_slip_number');
         $this->getJson("/api/v1/billing?customer_id={$safe->id}")->assertOk()->assertJsonPath('data.0.dispatch_slip_number', '0017-SE');
         $this->getJson("/api/v1/billing?customer_id={$this->customer->id}")->assertOk()->assertJsonMissingPath('data.0.dispatch_slip_number');
@@ -264,6 +269,55 @@ describe('the delivery invoice', function (): void {
         ['stock_transfer', 'BACOLOD TO ILOILO'],
         ['special', 'SPECIAL TRIP'],
     ]);
+
+    it('validates stripping and freezes the SafeExpress box count and rate only when billed', function (): void {
+        $this->customer->update(['name' => 'Safe Express']);
+        $id = ($this->haul)(['price_cents' => 100000]);
+        $log = Trip::findOrFail($id)->deliveryLog;
+        $invoice = Invoice::where('trip_id', $id)->sole();
+        $url = "/api/v1/delivery-logs/{$log->id}/stripping";
+        $input = ['stripping_box_count' => 12, 'stripping_rate_cents' => 1250];
+        $clear = ['stripping_box_count' => null, 'stripping_rate_cents' => null];
+        $this->actingAs($this->marco)->patchJson($url, $input)->assertForbidden();
+        $this->actingAs($this->admin);
+        $log->update(['status' => StatusValue::InTransit]);
+        $this->patchJson($url, $input)->assertUnprocessable();
+        $log->update(['status' => StatusValue::Delivered]);
+        foreach (['stripping_box_count' => 65536, 'stripping_rate_cents' => 100000001] as $field => $over) {
+            foreach ([0, -1, 1.5, null, $over] as $invalid) {
+                $this->patchJson($url, [...$input, $field => $invalid])->assertJsonValidationErrors($field);
+            }
+        }
+
+        $this->patchJson($url, $input)->assertOk()->assertJsonFragment($input);
+        $this->getJson("/api/v1/delivery-logs/{$log->id}")->assertOk()->assertJsonFragment($input);
+        $billing = "/api/v1/billing?customer_id={$this->customer->id}";
+        $this->getJson($billing)->assertOk()->assertJsonPath('data.0.stripping_fee_cents', 15000)
+            ->assertJsonPath('data.0.net_amount_cents', 115000);
+        $sheet = app(BillingSheet::class);
+        $preview = $sheet->data(Invoice::whereKey($invoice->id)->get())['sections']->sole();
+        expect($preview)->toMatchArray([
+            'stripping_boxes' => 12, 'stripping_cents' => 15000, 'subtotal_cents' => 115000,
+            'vat_cents' => 13800, 'due_cents' => 126500,
+        ])->and($invoice->fresh()->stripping_charge)->toBeNull();
+        $this->patchJson($url, $clear)->assertOk()->assertJsonFragment($clear);
+        $this->getJson($billing)->assertJsonPath('data.0.net_amount_cents', 100000);
+        $this->patchJson($url, $input)->assertOk();
+        $bill = ['invoice_ids' => [$invoice->id], 'action' => 'billed'];
+        $this->postJson('/api/v1/billing/trip-status', $bill)->assertNoContent();
+        $this->patchJson($url, ['stripping_box_count' => 1, 'stripping_rate_cents' => 299])->assertOk();
+        $this->postJson('/api/v1/billing/trip-status', $bill)->assertNoContent();
+        $this->getJson("/api/v1/billing/{$invoice->id}")->assertOk()->assertJsonFragment($input)
+            ->assertJsonPath('data.amount_cents', 128800);
+        expect($sheet->html(Invoice::whereKey($invoice->id)->get()))->toContain('Stripping (12 boxes)', '12 boxes × 12.50', '150.00')
+            ->and(($this->document)()['lines'][0]['description'])->toContain('Stripping for 12 boxes at PHP 12.50 each (PHP 150.00)')
+            ->and($this->get("/api/v1/billing/export?customer_id={$this->customer->id}")->streamedContent())->toContain(',12,12.50,150.00');
+        $this->postJson('/api/v1/billing/revert-cutoff', [
+            'invoice_ids' => [$invoice->id], 'customer_id' => $this->customer->id, 'cutoff' => $preview['rows']->first()['cutoff']['start'],
+        ])->assertNoContent();
+        expect($invoice->fresh()->net_amount_cents)->toBe(100000)->and($invoice->fresh()->stripping_charge)->toBeNull();
+        $this->getJson($billing)->assertJsonPath('data.0.net_amount_cents', 100299);
+    });
 
     it('includes three drops per Safeexpress trip and freezes the excess charge until billing is reverted', function (): void {
         $this->customer->update(['name' => 'Safe Express', 'address' => 'SAFEXPRESS, INC - CAGAYAN DE ORO CITY, SYSU ACCOUNT OPERATION']);

@@ -60,6 +60,9 @@ export interface Invoice extends Timestamped {
   dispatch_slip_number?: string | null;
   drop_count?: number | null;
   drop_fee_cents?: number;
+  stripping_box_count?: number | null;
+  stripping_rate_cents?: number | null;
+  stripping_fee_cents?: number;
   trip_reference: string | null;
   trip_zone?: { code: string; name: string } | null;
   trip_diesel_price_cents?: number | null;

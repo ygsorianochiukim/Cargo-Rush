@@ -8,6 +8,8 @@ use App\Domain\Billing\Models\Invoice;
 
 final class SafeexpressCharges
 {
+    public const SNAPSHOTS = ['demurrage', 'drop_charge', 'stripping_charge'];
+
     private const INCLUDED_DROPS = 3;
 
     private const EXTRA_DROP_CENTS = 35_000;
@@ -25,9 +27,13 @@ final class SafeexpressCharges
 
     public function apply(Invoice $invoice, bool $preview = false): void
     {
-        // Older snapshots have only demurrage. Never add new charges to those invoices.
-        if ($invoice->demurrage !== null || $invoice->drop_charge !== null
-            || $invoice->tripBillingStatus() !== 'pending' || ! $invoice->customer?->isSafeexpress()) {
+        // An older invoice may have only some of these snapshots. Never add charges to it.
+        foreach (self::SNAPSHOTS as $field) {
+            if ($invoice->{$field} !== null) {
+                return;
+            }
+        }
+        if ($invoice->tripBillingStatus() !== 'pending' || ! $invoice->customer?->isSafeexpress()) {
             return;
         }
 
@@ -45,6 +51,13 @@ final class SafeexpressCharges
             'count' => $log?->drop_count, 'extra' => $extra, 'rate_cents' => self::EXTRA_DROP_CENTS,
             ...$this->add($invoice, $extra * self::EXTRA_DROP_CENTS),
         ];
+
+        if ($log?->stripping_box_count !== null && $log->stripping_rate_cents !== null) {
+            $invoice->stripping_charge = [
+                'boxes' => $log->stripping_box_count, 'rate_cents' => $log->stripping_rate_cents,
+                ...$this->add($invoice, $log->stripping_box_count * $log->stripping_rate_cents),
+            ];
+        }
     }
 
     private function add(Invoice $invoice, int $charge): array
@@ -63,7 +76,7 @@ final class SafeexpressCharges
 
     public function remove(Invoice $invoice): void
     {
-        foreach (['demurrage', 'drop_charge'] as $field) {
+        foreach (self::SNAPSHOTS as $field) {
             $charge = $invoice->{$field};
             if ($charge === null) {
                 continue;

@@ -652,6 +652,13 @@ export class BillingPage {
           value: (i: Invoice) => i.drop_count == null ? null : String(i.drop_count),
           sub: (i: Invoice) => i.drop_fee_cents ? `${fmt.money(i.drop_fee_cents, i.currency)} extra` : null,
         }] : []),
+    ...(this.directionRows()?.some((i) => i.stripping_box_count != null)
+      ? [{
+          label: 'Stripping', kind: 'num' as const,
+          value: (i: Invoice) => i.stripping_fee_cents ? fmt.pesos(i.stripping_fee_cents, i.currency) : null,
+          sub: (i: Invoice) => i.stripping_box_count && i.stripping_rate_cents
+            ? `${i.stripping_box_count} ${i.stripping_box_count === 1 ? 'box' : 'boxes'} × ${fmt.pesos(i.stripping_rate_cents, i.currency)}` : null,
+        }] : []),
     { label: 'Zone', value: (i) => i.trip_zone?.code ?? null, sub: (i) => i.trip_zone?.name ?? null },
     ...(this.selectedCutoff() === 'all' ? this.cutoffColumns : []),
     { label: 'Issued', kind: 'num', value: (i) => fmt.date(i.issued_at), date: (i) => i.issued_at },
