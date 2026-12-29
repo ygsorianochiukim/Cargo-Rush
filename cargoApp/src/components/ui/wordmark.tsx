@@ -6,8 +6,8 @@ import { Brand, BrandFont, LogoMarkAspect } from '@/constants/theme';
 const MARK = require('@/assets/images/brand/logo-mark.png');
 
 export type WordmarkProps = {
-  /** `full` is the mark plus the name; `mark` is the arrows on their own. */
-  variant?: 'full' | 'mark';
+  /** The splash screen displays the arrows separately above the name. */
+  variant?: 'full' | 'mark' | 'name';
   /** Cap height of the wordmark in points. The mark is sized from it. */
   size?: number;
   tagline?: boolean;
@@ -52,7 +52,7 @@ export function Wordmark({
       accessible
       accessibilityRole="header"
       accessibilityLabel="Cargo Rush — Fleet Management System">
-      {mark}
+      {variant === 'full' ? mark : null}
       <View style={styles.type}>
         <Text style={[styles.name, { fontSize: size, lineHeight: size * 1.1 }]}>
           CARGO<Text style={styles.accent}>RUSH</Text>
