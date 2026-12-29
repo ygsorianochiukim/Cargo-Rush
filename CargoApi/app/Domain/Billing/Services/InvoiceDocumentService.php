@@ -28,7 +28,7 @@ class InvoiceDocumentService
             'trip.driver:id,name',
             'trip.vehicle:id,plate',
             'trip.customer:id,name',
-            'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,dispatch_slip_number,demurrage_minutes,drop_count',
+            Invoice::DELIVERY_LOG,
             'allocations.payment.recordedBy:id,name',
         ]);
 
@@ -231,6 +231,13 @@ class InvoiceDocumentService
             if ($invoice->drop_charge['extra'] > 0) {
                 $description .= sprintf(' (%d extra, PHP %s)', $invoice->drop_charge['extra'], number_format($invoice->drop_charge['charge_cents'] / 100, 2));
             }
+        }
+
+        $stripping = $invoice->stripping_charge;
+        if ($stripping !== null) {
+            $description .= sprintf("\nStripping for %d %s at PHP %s each (PHP %s)",
+                $stripping['boxes'], $stripping['boxes'] === 1 ? 'box' : 'boxes',
+                number_format($stripping['rate_cents'] / 100, 2), number_format($stripping['charge_cents'] / 100, 2));
         }
 
         return [[

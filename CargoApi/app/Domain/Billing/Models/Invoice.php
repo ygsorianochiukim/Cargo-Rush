@@ -25,6 +25,8 @@ class Invoice extends Model
     /** @use HasFactory<InvoiceFactory> */
     use BelongsToCompany, HasFactory, HasUlids, SoftDeletes;
 
+    public const DELIVERY_LOG = 'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,dispatch_slip_number,demurrage_minutes,drop_count,stripping_box_count,stripping_rate_cents';
+
     protected $fillable = [
         'number', 'customer_id', 'payee', 'issued_at', 'due_at',
         'amount_cents', 'currency', 'direction', 'status',
@@ -39,6 +41,7 @@ class Invoice extends Model
         return [
             'demurrage' => 'array',
             'drop_charge' => 'array',
+            'stripping_charge' => 'array',
             'issued_at' => 'date',
             'due_at' => 'date',
             'amount_cents' => 'integer',

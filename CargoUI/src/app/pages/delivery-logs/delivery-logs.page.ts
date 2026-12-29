@@ -88,6 +88,52 @@ import { allPages } from '../../services/shared/all-pages';
             }
           </section>
         }
+        @if (log.stripping_box_count !== undefined) {
+          <section class="mb-4 border-b border-cr-line pb-4">
+            @if (canManageTrip() && log.status === 'delivered') {
+              <form [formGroup]="stripping" (ngSubmit)="saveStripping()">
+                <fieldset [disabled]="saving()" class="space-y-3">
+                  <label class="flex w-fit items-center gap-2 text-sm font-semibold">
+                    <input type="checkbox" formControlName="enabled" class="size-4 accent-cr-blue" />
+                    Stripping
+                  </label>
+                  @if (stripping.controls.enabled.value) {
+                    @let boxes = stripping.controls.boxes;
+                    @let rate = stripping.controls.rate;
+                    <div class="grid gap-3 sm:grid-cols-2">
+                      <app-field label="Number of boxes" required
+                        [error]="boxes.invalid && (boxes.dirty || boxes.touched) ? 'Enter 1 to 65,535 whole boxes.' : null">
+                        <input type="number" min="1" max="65535" step="1" formControlName="boxes" [class]="inputClass + ' cr-num'" />
+                      </app-field>
+                      <app-field label="Charge per box (PHP)" required
+                        [error]="rate.invalid && (rate.dirty || rate.touched) ? 'Enter ₱0.01 to ₱1,000,000 with up to two decimal places.' : null">
+                        <input type="text" moneyInput placeholder="0.00" formControlName="rate" [class]="inputClass + ' cr-num'" />
+                      </app-field>
+                    </div>
+                    <p class="flex justify-between gap-2 text-sm" aria-live="polite">
+                      Stripping total
+                      <strong class="cr-num">{{ stripping.valid ? fmt.pesos(strippingTotal()) : '—' }}</strong>
+                    </p>
+                  }
+                  @if (stripping.controls.enabled.value || log.stripping_box_count != null) {
+                    <button type="submit" [disabled]="stripping.pristine || (stripping.controls.enabled.value && stripping.invalid)"
+                      class="rounded-control border border-cr-line px-3 py-1.5 text-sm font-semibold text-cr-blue disabled:opacity-50">
+                      {{ stripping.controls.enabled.value ? 'Save stripping' : 'Remove stripping' }}
+                    </button>
+                  }
+                  @if (strippingSaved() && stripping.pristine) {
+                    <span class="text-sm" role="status">{{ log.stripping_box_count == null ? 'Stripping removed.' : 'Stripping saved.' }}</span>
+                  }
+                </fieldset>
+              </form>
+            } @else if (log.stripping_box_count != null && log.stripping_rate_cents != null) {
+              <p class="text-sm">Stripping for {{ log.stripping_box_count }} {{ log.stripping_box_count === 1 ? 'box' : 'boxes' }}
+                × {{ fmt.pesos(log.stripping_rate_cents) }} = {{ fmt.pesos(log.stripping_box_count * log.stripping_rate_cents) }}</p>
+            } @else {
+              <p class="text-sm">No stripping recorded.</p>
+            }
+          </section>
+        }
         @if (log.demurrage_minutes !== undefined) {
           <section class="mb-4 border-b border-cr-line pb-4">
             @if (canManageTrip() && log.status === 'delivered') {
@@ -288,6 +334,16 @@ export class DeliveryLogsPage {
     Validators.min(0), Validators.max(65535), Validators.pattern(/^\d+$/),
   ]);
   protected readonly dropsSaved = signal(false);
+  protected readonly strippingSaved = signal(false);
+  protected readonly stripping = this.fb.nonNullable.group({
+    enabled: [false],
+    boxes: this.fb.control<number | null>(null, [
+      Validators.required, Validators.min(1), Validators.max(65535), Validators.pattern(/^\d+$/),
+    ]),
+    rate: this.fb.control<number | null>(null, [
+      Validators.required, Validators.min(0.01), Validators.max(1_000_000), Validators.pattern(/^\d+(\.\d{1,2})?$/),
+    ]),
+  });
   protected readonly demurrageHours = this.fb.control<number | null>(null, [
     Validators.min(0), Validators.max(2147483647 / 60), Validators.pattern(/^\d+(\.\d{1,2})?$/),
   ]);
@@ -384,6 +440,8 @@ export class DeliveryLogsPage {
     this.dispatchSlipSaved.set(false);
     this.dropCount.reset(log.drop_count ?? null);
     this.dropsSaved.set(false);
+    this.resetStripping(log);
+    this.strippingSaved.set(false);
     this.demurrageHours.reset(this.hoursFromMinutes(log.demurrage_minutes));
     this.demurrageSaved.set(false);
     this.odometer.reset(log.end_odometer_km ?? null);
@@ -504,6 +562,42 @@ export class DeliveryLogsPage {
       },
       error: (error: HttpErrorResponse) => {
         this.failure.set(error.error?.message ?? 'Could not save the number of drops.');
+        this.saving.set(false);
+      },
+    });
+  }
+
+  private resetStripping(log: DeliveryLog): void {
+    this.stripping.reset({
+      enabled: log.stripping_box_count != null,
+      boxes: log.stripping_box_count ?? null,
+      rate: log.stripping_rate_cents == null ? null : log.stripping_rate_cents / 100,
+    });
+  }
+
+  protected strippingTotal(): number {
+    const { boxes, rate } = this.stripping.getRawValue();
+    return (boxes ?? 0) * Math.round((rate ?? 0) * 100);
+  }
+
+  protected saveStripping(): void {
+    const log = this.editing();
+    const { enabled, boxes, rate } = this.stripping.getRawValue();
+    if (log?.stripping_box_count === undefined || log.status !== 'delivered' || !this.canManageTrip() ||
+        this.saving() || this.stripping.pristine || (enabled && this.stripping.invalid)) return;
+
+    this.saving.set(true);
+    this.failure.set(null);
+    this.deliveryApi.saveStripping(log.id, enabled ? boxes : null, enabled && rate != null ? Math.round(rate * 100) : null).subscribe({
+      next: (saved) => {
+        this.all.update((rows) => rows?.map((row) => row.id === saved.id ? saved : row) ?? null);
+        this.editing.set(saved);
+        this.resetStripping(saved);
+        this.strippingSaved.set(true);
+        this.saving.set(false);
+      },
+      error: (error: HttpErrorResponse) => {
+        this.failure.set(error.error?.message ?? 'Could not save stripping.');
         this.saving.set(false);
       },
     });

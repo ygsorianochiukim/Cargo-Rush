@@ -9,6 +9,14 @@ use App\Domain\Tenancy\Support\Tenant;
 
 final class LiveCrewAccountsSeeder extends CrewAccountsSeeder
 {
+    public function run(Tenant $tenant, StaffAccountService $accounts): void
+    {
+        parent::run($tenant, $accounts);
+
+        // Account creation and first-password issuance are separate operations.
+        $this->command?->call('cargo:seed-crew-passwords');
+    }
+
     // Even on a local copy of the live database, never issue a shared password.
     protected function useLocalDefaults(): bool
     {
