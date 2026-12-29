@@ -8,6 +8,7 @@ name: CI
 on:
   pull_request:
     branches: [main, staging]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   workflow_call:
 
 permissions:
@@ -18,6 +19,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # GitHub requires a different check on each target. A green staging PR
+  # cannot satisfy the production check for the same commit.
+  promotion:
+    name: ${{ github.base_ref == 'main' && 'Staging into main' || 'Feature into staging' }}
+    if: always() && github.event_name == 'pull_request'
+    needs: [api, ui, portals, mobile, bot]
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      SOURCE: ${{ github.head_ref }}
+      TARGET: ${{ github.base_ref }}
+      CHECKS_PASSED: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+    steps:
+      - name: Verify release path and CI results
+        run: |
+          set -euo pipefail
+          if [[ "$SOURCE_REPO" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::error::Promote branches from this repository only."
+            exit 1
+          fi
+          case "$TARGET:$SOURCE" in
+            staging:feature/?*|main:staging) ;;
+            *) echo "::error::Open a feature/* PR into staging, then a staging PR into main."; exit 1 ;;
+          esac
+          if [[ "$CHECKS_PASSED" != "true" ]]; then
+            echo "::error::All CI jobs must pass before promotion."
+            exit 1
+          fi
+
   api:
     name: CargoApi (Pest)
     runs-on: ubuntu-latest
