@@ -15,20 +15,23 @@ class DeliveryLogResource extends ApiResource
     public function toArray(Request $request): array
     {
         $date = $this->delivered_at ?? $this->trip?->scheduled_at;
+        $safeexpress = $this->trip?->customer?->isSafeexpress() === true;
 
         return [
             'id' => $this->id,
             'trip_id' => $this->trip_id,
             'reference' => $this->trip?->reference,
             'customer' => $this->trip?->customer?->name,
-            'dispatch_slip_number' => $this->when($this->trip?->customer?->isSafeexpress() === true, $this->dispatch_slip_number),
-            'demurrage_minutes' => $this->when($this->trip?->customer?->isSafeexpress() === true, $this->demurrage_minutes),
-            'drop_count' => $this->when($this->trip?->customer?->isSafeexpress() === true, $this->drop_count),
+            'dispatch_slip_number' => $this->when($safeexpress, $this->dispatch_slip_number),
+            'demurrage_minutes' => $this->when($safeexpress, $this->demurrage_minutes),
+            'drop_count' => $this->when($safeexpress, $this->drop_count),
+            'stripping_box_count' => $this->when($safeexpress, $this->stripping_box_count),
+            'stripping_rate_cents' => $this->when($safeexpress, $this->stripping_rate_cents),
             'destination' => $this->trip?->destination,
             'driver_name' => $this->trip?->driver?->name,
             'helper_names' => $this->trip?->helpers->pluck('name')->all() ?? [],
             'delivered_at' => $this->iso($this->delivered_at),
-            'billing_cutoff' => $date === null ? null : BillingCutoff::forDate($date, $this->trip?->customer?->isSafeexpress() ?? false),
+            'billing_cutoff' => $date === null ? null : BillingCutoff::forDate($date, $safeexpress),
             'pod_ref' => $this->pod_ref,
             'pod_image_url' => $this->podImageUrl(),
             'receiver_name' => $this->receiver_name,

@@ -34,7 +34,12 @@ of at least 8 characters before receiving access. No SMS is sent.
 For production, follow the [live crew login instructions](../deploy/README.md#live-driver-and-helper-logins).
 Use `php artisan cargo:preview-crew-logins` to review the live roster before
 running `php artisan db:seed --class=LiveCrewAccountsSeeder --force`.
-The live seeder always leaves the first password for HR to issue.
+The live account seeder reports how many logins still need a first password.
+HR can issue individual passwords, or an operator supervising a group can run
+`php artisan db:seed --class=CrewDefaultPasswordSeeder --force` from an interactive
+terminal. Enter a fresh temporary password twice at the hidden prompts. The
+group password expires in one hour and each person must replace it at sign-in.
+This seeder skips personal passwords and all previously issued passwords.
 
 From `CargoApi`, run `php artisan db:seed --class=CrewAccountsSeeder` for
 `cargorush-trucking-services`. This is a separate, repeatable operation. It

@@ -175,7 +175,7 @@ class PaymentService
     private function finalizeTripVat(Invoice $invoice): void
     {
         $this->charges->apply($invoice);
-        if ($invoice->isDirty(['demurrage', 'drop_charge'])) {
+        if ($invoice->isDirty(SafeexpressCharges::SNAPSHOTS)) {
             $invoice->save();
         }
 

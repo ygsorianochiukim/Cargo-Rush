@@ -15,6 +15,7 @@ class InvoiceResource extends ApiResource
     public function toArray(Request $request): array
     {
         $trip = $this->trip;
+        $safeexpress = $trip !== null && $this->customer?->isSafeexpress();
         $zone = $trip?->pricingZone;
         $band = $zone === null ? ($trip?->customerRate?->zone_rate['band'] ?? null) : null;
         $code = $zone?->code ?? $band['code'] ?? null;
@@ -53,9 +54,12 @@ class InvoiceResource extends ApiResource
             'currency' => $this->currency,
             'trip_id' => $this->trip_id,
             'trip_reference' => $trip?->reference,
-            'dispatch_slip_number' => $this->when($trip !== null && $this->customer?->isSafeexpress(), fn () => $trip->deliveryLog?->dispatch_slip_number),
-            'drop_count' => $this->when($trip !== null && $this->customer?->isSafeexpress(), $this->drop_charge['count'] ?? null),
-            'drop_fee_cents' => $this->when($trip !== null && $this->customer?->isSafeexpress(), $this->drop_charge['charge_cents'] ?? 0),
+            'dispatch_slip_number' => $this->when($safeexpress, fn () => $trip->deliveryLog?->dispatch_slip_number),
+            'drop_count' => $this->when($safeexpress, $this->drop_charge['count'] ?? null),
+            'drop_fee_cents' => $this->when($safeexpress, $this->drop_charge['charge_cents'] ?? 0),
+            'stripping_box_count' => $this->when($safeexpress, $this->stripping_charge['boxes'] ?? null),
+            'stripping_rate_cents' => $this->when($safeexpress, $this->stripping_charge['rate_cents'] ?? null),
+            'stripping_fee_cents' => $this->when($safeexpress, $this->stripping_charge['charge_cents'] ?? 0),
             'trip_zone' => $code === null ? null : ['code' => $code, 'name' => $name],
             'trip_diesel_price_cents' => $trip?->diesel_price_cents,
             'trip_fuel_paid_by_owner' => (bool) $trip?->deliveryLog?->fuel_paid_by_owner,

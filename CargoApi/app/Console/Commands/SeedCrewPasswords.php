@@ -32,6 +32,9 @@ final class SeedCrewPasswords extends Command
                 ->with(['user', 'driver', 'company', 'jobPosition'])->get()
                 ->filter(fn (Employee $employee) => $accounts->canInitializeCrewPassword($employee));
             $this->info("{$company->code} has {$crew->count()} crew accounts awaiting a first password.");
+            if (! $this->option('apply') && $crew->isNotEmpty()) {
+                $this->warn('These accounts need a password before sign-in. Issue individual passwords through HR or run php artisan db:seed --class=CrewDefaultPasswordSeeder --force for supervised group setup.');
+            }
             if (! $this->option('apply') || $crew->isEmpty()) {
                 return self::SUCCESS;
             }

@@ -174,7 +174,8 @@ class BillingController extends ApiController
                 'VAT treatment', 'Paid on',
                 'Cutoff start', 'Cutoff end', 'Billing from', 'Billing through', 'Recommended payment date', 'Trip billing status',
                 'KFuel remarks',
-                ...($includeSafeexpress ? ['Dispatch slip number', 'Number of drops', 'Extra drop fee'] : []),
+                ...($includeSafeexpress ? ['Dispatch slip number', 'Number of drops', 'Extra drop fee',
+                    'Stripping boxes', 'Stripping rate per box', 'Stripping fee'] : []),
             ]);
 
             foreach ($invoices as $invoice) {
@@ -213,6 +214,9 @@ class BillingController extends ApiController
                         $this->slipForCsv($invoice->trip?->deliveryLog?->dispatch_slip_number),
                         $invoice->drop_charge['count'] ?? null,
                         $this->pesos($invoice->drop_charge['charge_cents'] ?? 0),
+                        $invoice->stripping_charge['boxes'] ?? null,
+                        $invoice->stripping_charge === null ? null : $this->pesos($invoice->stripping_charge['rate_cents']),
+                        $this->pesos($invoice->stripping_charge['charge_cents'] ?? 0),
                     ] : []),
                 ]);
             }

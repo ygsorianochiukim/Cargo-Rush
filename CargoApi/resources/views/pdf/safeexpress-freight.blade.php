@@ -20,7 +20,13 @@
     @foreach ($rows as $row)
         <tr>
             <td>{{ $loop->iteration }}</td>
-            <td>{{ $row['reference'] }}</td>
+            <td>
+                {{ $row['reference'] }}
+                @if ($stripping = $row['invoice']->stripping_charge)
+                    <br>Stripping<br>{{ $stripping['boxes'] }} {{ $stripping['boxes'] === 1 ? 'box' : 'boxes' }} × {{ $money($stripping['rate_cents']) }}
+                    <br>{{ $money($stripping['charge_cents']) }}
+                @endif
+            </td>
             <td style="word-wrap: break-word">{{ $row['invoice']->trip->deliveryLog?->dispatch_slip_number ?? '-' }}</td>
             <td>{{ $formatDate($row['date']) }}</td>
             <td>@if ($row['truck_type']){{ $row['truck_type'] }}<br>@endif{{ $row['size'] }}</td>
@@ -45,7 +51,10 @@
     <td class="signature">Received by<div class="signature-line"></div></td>
     <td>
 <table class="totals">
-    <tr><td>Freight before VAT</td><td class="number">{{ $money($section['subtotal_cents'] - $section['demurrage_cents'] - $section['drop_cents']) }}</td></tr>
+    <tr><td>Freight before VAT</td><td class="number">{{ $money($section['subtotal_cents'] - $section['demurrage_cents'] - $section['drop_cents'] - $section['stripping_cents']) }}</td></tr>
+    @if ($section['stripping_boxes'])
+        <tr><td>Stripping ({{ $section['stripping_boxes'] }} {{ $section['stripping_boxes'] === 1 ? 'box' : 'boxes' }}) before VAT</td><td class="number">{{ $money($section['stripping_cents']) }}</td></tr>
+    @endif
     <tr><td>Extra drops ({{ $section['extra_drops'] }}) before VAT</td><td class="number">{{ $money($section['drop_cents']) }}</td></tr>
     <tr><td>Demurrage ({{ number_format($section['demurrage_minutes'] / 60, 2) }} hours) before VAT</td><td class="number">{{ $money($section['demurrage_cents']) }}</td></tr>
     <tr><td>Subtotal before VAT</td><td class="number">{{ $money($section['subtotal_cents']) }}</td></tr>

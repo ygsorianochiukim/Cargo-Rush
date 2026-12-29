@@ -40,6 +40,12 @@ export class DeliveryService {
     return this.api.patch<DeliveryLog>(`delivery-logs/${id}/drops`, { drop_count: count });
   }
 
+  saveStripping(id: string, boxes: number | null, rateCents: number | null): Observable<DeliveryLog> {
+    return this.api.patch<DeliveryLog>(`delivery-logs/${id}/stripping`, {
+      stripping_box_count: boxes, stripping_rate_cents: rateCents,
+    });
+  }
+
   saveToll(id: string, cents: number | null, receipt: string | null): Observable<DeliveryLog> {
     return this.api.patch<DeliveryLog>(`delivery-logs/${id}/toll`, {
       toll_cents: cents, toll_receipt_no: receipt,
