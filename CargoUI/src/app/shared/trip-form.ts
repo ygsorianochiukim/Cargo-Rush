@@ -579,7 +579,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
               @if (customerPricingMode() !== 'location' && (canPrice() || !manuallyPriced()) && (card.rates.length || savedCustomerRate())) {
                 <app-field
                   [label]="customerPricingMode() === 'zone' ? 'Pricing zone' : 'Pricing rate'"
-                  [hint]="customerPricingMode() === 'zone' ? 'Use the trip distance or choose a zone for this truck.' : selectedCustomerRate()?.notes ?? undefined"
+                  [hint]="customerPricingMode() === 'zone' ? (bookingCard() ? 'Choose a zone for this truck from the selected card.' : 'Use the trip distance or choose a zone for this truck.') : selectedCustomerRate()?.notes ?? undefined"
                   [error]="errorFor('customer_rate_id')"
                   [class]="editing() ? 'sm:col-span-3' : ''"
                 >

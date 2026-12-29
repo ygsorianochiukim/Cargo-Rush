@@ -2,13 +2,22 @@ import { HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, of } from 'rxjs';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
 import { CustomerFuelPreference, CustomerRate, CustomerRatePayload } from '../../models/pricing/pricing.model';
 import { IdentityService } from '../../services/identity/identity.service';
 import { PricingService, RateCardService } from '../../services/pricing/pricing.service';
 import { PublishedPricingService } from '../../services/pricing/published-pricing.service';
 import { CustomerPricingPage } from './customer-pricing.page';
+
+beforeEach(() => {
+  TestBed.configureTestingModule({ providers: [
+    { provide: RateCardService, useValue: {
+      truckCategories: () => of({ data: [{ id: 'dry', name: 'Dry goods' }] }),
+      truckSizes: () => of({ data: [{ id: 'small', name: 'Small truck' }] }),
+    } },
+  ] });
+});
 
 it('switches between company bands and separate CDI and Safeexpress cards', async () => {
   const list = vi.fn(() => of({ data: [{
@@ -478,6 +487,59 @@ it('saves a Safeexpress demurrage fee and displays its hourly rate', async () =>
   await fixture.whenStable();
   expect(save).toHaveBeenCalledWith('safe', 5000);
   expect(page.textContent).toContain('50.00 per hour');
+});
+
+it('validates a distance band and saves it to the selected CDI card', async () => {
+  const save = vi.fn((_id: string, data: CustomerRatePayload) => of({ ...data, id: 'r1' }));
+  const copy = vi.fn(() => of({ added: 3 }));
+  const band = { id: 'base', label: 'Default', amount_cents: 5000, notes: null, zoned: true,
+    zone: { code: 'A', band: '0-40 km', min_km: 0, max_km: 40 }, band_pricing: { diesel_baseline_cents: 8200 } };
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([]),
+    { provide: IdentityService, useValue: { can: () => true, has: () => true } },
+    { provide: PricingService, useValue: {
+      customerOptions: () => of({ data: [{ id: 'cdi', name: 'CDI', contact: '' }] }),
+      customerRates: () => of({ currency: 'PHP', rates: [band], named_cards: [{ id: 'cold', name: 'Cold', rates: [] }] }),
+      saveCustomerRate: save, copyDefaultCdiBands: copy,
+    } },
+  ] });
+  const fixture = TestBed.createComponent(CustomerPricingPage);
+  const component = fixture.componentInstance;
+  const page = fixture.nativeElement as HTMLElement;
+  const button = (label: string) => Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === label)!;
+  component['chooseCustomer']('cdi');
+  await fixture.whenStable();
+  expect(button('Add band')).toBeTruthy();
+  button('Add band').click();
+  await fixture.whenStable();
+  const code = page.querySelector<HTMLInputElement>('input[formControlName="code"]')!;
+  code.value = 'A';
+  code.dispatchEvent(new Event('input'));
+  code.dispatchEvent(new Event('change'));
+  expect(component['form'].getRawValue()).toMatchObject({ minKm: 0, maxKm: 40 });
+  button('Cancel').click();
+  await fixture.whenStable();
+  component['chooseCard']('cold');
+  await fixture.whenStable();
+  button('Copy default bands').click();
+  await fixture.whenStable();
+  expect(copy).toHaveBeenCalledWith('cdi', 'cold');
+  button('Add band').click();
+  await fixture.whenStable();
+  expect(page.textContent).toContain('Small truck');
+  component['form'].patchValue({ code: 'r1', minKm: 10, maxKm: 5, category: 'dry', size: 'small',
+    label: 'Refrigerated', amount: 5200, dieselBaseline: 82, dieselStep: 14, driver: 500 });
+  component['save']();
+  expect(save).not.toHaveBeenCalled();
+  component['form'].patchValue({ maxKm: 40 });
+  component['save']();
+  await fixture.whenStable();
+  expect(save).toHaveBeenCalledWith('cdi', expect.objectContaining({
+    rate_card_id: 'cold', amount_cents: 520000,
+    band: { code: 'R1', min_km: 10, max_km: 40, truck_category_id: 'dry', truck_size_id: 'small' },
+    band_pricing: expect.objectContaining({ diesel_baseline_cents: 8200, diesel_step_cents: 1400 }),
+    crew_rates: expect.objectContaining({ driver_salary_cents: 50000 }),
+  }), undefined);
 });
 
 it('creates a named CDI card and saves its rate separately from the default card', async () => {

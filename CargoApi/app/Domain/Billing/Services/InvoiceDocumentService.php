@@ -17,6 +17,7 @@ class InvoiceDocumentService
     public function __construct(
         private readonly Tenant $tenant,
         private readonly LogoStore $logos,
+        private readonly SafeexpressCharges $charges,
     ) {}
 
     /** @return array<string, mixed> */
@@ -27,10 +28,11 @@ class InvoiceDocumentService
             'trip.driver:id,name',
             'trip.vehicle:id,plate',
             'trip.customer:id,name',
-            'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,dispatch_slip_number',
+            'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,dispatch_slip_number,demurrage_minutes,drop_count',
             'allocations.payment.recordedBy:id,name',
         ]);
 
+        $invoice = $this->charges->preview($invoice);
         $company = $this->tenant->company();
         $template = InvoiceTemplate::defaults();
 
@@ -222,6 +224,13 @@ class InvoiceDocumentService
         $slip = $invoice->customer?->isSafeexpress() ? $trip->deliveryLog?->dispatch_slip_number : null;
         if ($slip !== null) {
             $description .= "\nDispatch slip number: ".$slip;
+        }
+
+        if (isset($invoice->drop_charge['count'])) {
+            $description .= "\nNumber of drops: ".$invoice->drop_charge['count'];
+            if ($invoice->drop_charge['extra'] > 0) {
+                $description .= sprintf(' (%d extra, PHP %s)', $invoice->drop_charge['extra'], number_format($invoice->drop_charge['charge_cents'] / 100, 2));
+            }
         }
 
         return [[

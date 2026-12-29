@@ -30,7 +30,7 @@ class BillingService
     public const MAX_BILLING_NUMBER = 999_999_999;
 
     public function __construct(
-        private readonly InvoiceDemurrage $demurrage,
+        private readonly SafeexpressCharges $charges,
         private readonly InvoiceRepository $invoices,
         private readonly TaxService $tax,
         private readonly PaymentService $payments,
@@ -90,7 +90,7 @@ class BillingService
             }
 
             if ($cancelling) {
-                $this->demurrage->remove($invoice);
+                $this->charges->remove($invoice);
             }
 
             $rechargeable = $data->wasGiven('amount_cents')
@@ -204,7 +204,7 @@ class BillingService
                 }
                 if ($action === 'billed' && $status === 'pending') {
                     app(BillingFuel::class)->beforeBilling($invoice);
-                    $this->demurrage->apply($invoice);
+                    $this->charges->apply($invoice);
                     $newlyBilled->push($invoice);
                 } elseif ($action === 'paid' && $status !== 'paid') {
                     abort_unless($status === 'billed', 422, "Mark {$invoice->number} as billed before recording payment.");
@@ -265,7 +265,7 @@ class BillingService
 
             $includesVat = $this->rates->pricesIncludeVat();
             foreach ($invoices as $invoice) {
-                $this->demurrage->remove($invoice);
+                $this->charges->remove($invoice);
                 $invoice->billed_at = null;
                 $invoice->billing_number = null;
                 if (! $includesVat) {

@@ -24,7 +24,7 @@ class DeliveryLog extends Model
 
     protected $fillable = [
         'trip_id', 'delivered_at', 'pod_ref', 'pod_image_path', 'receiver_name', 'status',
-        'dispatch_slip_number', 'demurrage_minutes', 'fuel_litres', 'fuel_cost_cents', 'payment_source_id',
+        'dispatch_slip_number', 'demurrage_minutes', 'drop_count', 'fuel_litres', 'fuel_cost_cents', 'payment_source_id',
     ];
 
     protected function casts(): array
@@ -32,6 +32,7 @@ class DeliveryLog extends Model
         return [
             'delivered_at' => 'datetime',
             'demurrage_minutes' => 'integer',
+            'drop_count' => 'integer',
             'fuel_litres' => 'float',
             'fuel_cost_cents' => 'integer',
             'fuel_paid_by_owner' => 'boolean',

@@ -76,6 +76,10 @@ export class PricingService {
     return this.api.post<CustomerRateCopyResult>(`pricing/customers/${customerId}/rates/copy-bands`, {});
   }
 
+  copyDefaultCdiBands(customerId: string, cardId: string): Observable<{ added: number }> {
+    return this.api.post<{ added: number }>(`pricing/customers/${customerId}/rates/cards/${cardId}/copy-default-bands`, {});
+  }
+
   initializeCdiCard(customerId: string): Observable<{ added: number }> {
     return this.api.post<{ added: number }>(`pricing/customers/${customerId}/rates/initialize-cdi-card`, {});
   }

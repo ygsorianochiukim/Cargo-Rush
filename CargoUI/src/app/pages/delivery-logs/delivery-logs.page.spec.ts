@@ -25,6 +25,7 @@ it('saves a toll in cents and allows a receipt to be added later', () => {
   page.querySelector<HTMLButtonElement>('[aria-label="Open delivery log"]')!.click();
   fixture.detectChanges();
   expect(page.textContent).not.toContain('Demurrage hours');
+  expect(page.textContent).not.toContain('Number of drops');
   expect(page.textContent).not.toContain('Dispatch slip number');
   const enter = (name: string, value: string) => {
     const input = page.querySelector<HTMLInputElement>(`[formControlName="${name}"]`)!;
@@ -71,6 +72,47 @@ it('saves a Safe Express dispatch slip as text and reloads it on reopen', () => 
   open();
   fixture.detectChanges();
   expect(page.querySelector<HTMLInputElement>('input[maxlength="60"]')!.value).toBe('0017-SE');
+});
+
+it('validates Safeexpress drops and reopens the saved count', () => {
+  const log = {
+    id: 'safe1', status: 'delivered', customer: 'Safeexpress', reference: 'TR-2',
+    helper_names: [], drop_count: null, fuel_litres: null,
+  };
+  const saveDrops = vi.fn((_id: string, count: number | null) => of({ ...log, drop_count: count }));
+  TestBed.configureTestingModule({ providers: [
+    { provide: DeliveryService, useValue: { list: () => of({ data: [log] }), fuelHistory: () => of([]), saveDrops } },
+    { provide: IdentityService, useValue: { can: (permission: string) => permission === 'trips.manage' } },
+    { provide: PaymentSourceService, useValue: {} },
+  ] });
+  const fixture = TestBed.createComponent(DeliveryLogsPage);
+  const page = fixture.nativeElement as HTMLElement;
+  fixture.detectChanges();
+  const open = () => page.querySelector<HTMLButtonElement>('[aria-label="Open delivery log"]')!.click();
+  const button = (label: string) => Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === label)!;
+  open();
+  fixture.detectChanges();
+  const input = () => button('Save number of drops').closest('section')!.querySelector('input')!;
+  const enter = (value: string) => {
+    input().value = value;
+    input().dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+  expect(input().value).toBe('');
+  enter('3.5');
+  expect(button('Save number of drops').disabled).toBe(true);
+  enter('5');
+  button('Save number of drops').click();
+  fixture.detectChanges();
+  expect(saveDrops).toHaveBeenCalledWith('safe1', 5);
+  button('Close').click();
+  fixture.detectChanges();
+  open();
+  fixture.detectChanges();
+  expect(input().value).toBe('5');
+  enter('');
+  button('Save number of drops').click();
+  expect(saveDrops).toHaveBeenLastCalledWith('safe1', null);
 });
 
 it('opens existing Safeexpress demurrage in hours and saves fractional hours as minutes', () => {

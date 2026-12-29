@@ -17,7 +17,7 @@ class BillingSheet
 {
     private const SHEET_DEDUCTION_PERCENT = 2;
 
-    public function __construct(private readonly TripGrid $grid, private readonly TaxService $tax, private readonly InvoiceDemurrage $demurrage) {}
+    public function __construct(private readonly TripGrid $grid, private readonly TaxService $tax, private readonly SafeexpressCharges $charges) {}
 
     /** @param Collection<int, Invoice> $invoices */
     public function download(Collection $invoices): Response
@@ -47,7 +47,7 @@ class BillingSheet
     public function data(Collection $invoices): array
     {
         $invoices->loadMissing([
-            'customer:id,name,address,tin,demurrage_hourly_cents', 'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,demurrage_minutes,dispatch_slip_number',
+            'customer:id,name,address,tin,demurrage_hourly_cents', 'trip.deliveryLog:id,trip_id,delivered_at,fuel_paid_by_owner,demurrage_minutes,drop_count,dispatch_slip_number',
             'trip.truckCategory:id,name', 'trip.vehicle.truckCategory:id,name', 'trip.truckerVehicle.category:id,name',
             'trip.vehicle:id,plate,truck_size_id,truck_category_id', 'trip.vehicle.size:id,cbm',
             'trip.truckerVehicle:id,plate,truck_size_id,truck_category_id', 'trip.truckerVehicle.size:id,cbm',
@@ -58,8 +58,7 @@ class BillingSheet
         $storeNumbers = $this->grid->storeNumbers($invoices->pluck('trip')->filter());
 
         $sections = $invoices->map(function (Invoice $invoice) use ($storeNumbers): array {
-            $invoice = clone $invoice;
-            $this->demurrage->apply($invoice, preview: true);
+            $invoice = $this->charges->preview($invoice);
             $trip = $invoice->trip;
             $cutoff = BillingCutoff::forInvoice($invoice);
             abort_if($trip === null || $cutoff === null, 422, "{$invoice->number} has no trip date for the billing sheet.");
@@ -91,6 +90,8 @@ class BillingSheet
                     'rows' => $rows,
                     'demurrage_minutes' => $rows->sum('invoice.demurrage.minutes'),
                     'demurrage_cents' => $rows->sum('invoice.demurrage.net_cents'),
+                    'extra_drops' => $rows->sum('invoice.drop_charge.extra'),
+                    'drop_cents' => $rows->sum('invoice.drop_charge.net_cents'),
                     'subtotal_cents' => $subtotal,
                     'vat_cents' => $vat,
                     'total_cents' => $total,
