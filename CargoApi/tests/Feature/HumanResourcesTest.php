@@ -114,6 +114,74 @@ it('previews live crew without writes and seeds unissued logins without local de
     $this->artisan('cargo:preview-crew-logins')->expectsOutputToContain('Existing 2.')->assertSuccessful();
 });
 
+it('previews and issues first crew passwords once without changing HR or personal passwords', function (): void {
+    $this->company->forceFill(['code' => 'cargorush-trucking-services'])->save();
+    config(['cargo.internal_driver_sign_in' => false]);
+    $driver = Employee::findOrFail(($this->register)()->assertCreated()->json('data.id'));
+    $helper = Employee::findOrFail(($this->register)([
+        'first_name' => 'Ana', 'contact' => '09175550102', 'position_id' => $this->helperJob->id,
+    ])->assertCreated()->json('data.id'));
+    $issued = Employee::findOrFail(($this->register)([
+        'first_name' => 'Ben', 'contact' => '09175550103',
+    ])->assertCreated()->json('data.id'));
+    $command = 'cargo:seed-crew-passwords';
+    $apply = ['--apply' => true];
+    $this->artisan($command, $apply)->assertFailed();
+    config(['cargo.internal_driver_sign_in' => true]);
+    $this->seed(LiveCrewAccountsSeeder::class);
+    $this->actingAs($this->admin)->postJson('/api/v1/employees/'.$issued->id.'/temporary-password')->assertOk();
+    $issuedHash = $issued->refresh()->user->password;
+    $original = $driver->refresh()->user->password;
+    $this->artisan($command)->expectsOutputToContain('2 crew accounts awaiting')->assertSuccessful();
+    $this->artisan($command, $apply)->expectsQuestion('Temporary crew password', 'too-short')->assertFailed();
+    $first = 'Temporary-crew-fixture';
+    $this->artisan($command, $apply)->expectsQuestion('Temporary crew password', $first)
+        ->expectsQuestion('Confirm temporary crew password', 'mismatch')->assertFailed();
+    expect($driver->user->refresh()->password)->toBe($original);
+    $this->artisan($command, $apply)->expectsQuestion('Temporary crew password', $first)
+        ->expectsQuestion('Confirm temporary crew password', $first)
+        ->doesntExpectOutputToContain($first)->expectsOutputToContain('Issued 2 temporary passwords')->assertSuccessful();
+    expect($issued->user->refresh()->password)->toBe($issuedHash)
+        ->and($driver->user->refresh()->password)->not->toBe($helper->refresh()->user->password);
+    foreach ([$helper, $driver] as $employee) {
+        expect(Hash::check($first, $employee->user->password))->toBeTrue()
+            ->and($employee->user->must_change_password)->toBeTrue()
+            ->and(abs($employee->user->temporary_password_expires_at->timestamp - now()->addHour()->timestamp))->toBeLessThan(3);
+    }
+    $login = ['contact' => $driver->contact, 'password' => $first, 'device_name' => 'test-phone'];
+    $this->postJson('/api/v1/driver-login', $login)->assertStatus(409)
+        ->assertJsonPath('code', 'password_change_required')->assertJsonMissingPath('meta.token');
+    $personal = 'personal-test-passphrase';
+    $this->postJson('/api/v1/driver-login', [...$login, 'new_password' => $personal, 'new_password_confirmation' => $personal])
+        ->assertCreated();
+    $this->travel(61)->minutes();
+    $this->artisan($command, $apply)->expectsOutputToContain('has 0 crew accounts awaiting')->assertSuccessful();
+    $this->postJson('/api/v1/driver-login', [...$login, 'contact' => $helper->employee_no])->assertUnprocessable()
+        ->assertJsonValidationErrors('password');
+    $this->postJson('/api/v1/driver-login', $login)->assertUnprocessable();
+    $this->postJson('/api/v1/driver-login', [...$login, 'password' => $personal])->assertCreated();
+});
+
+it('excludes inactive, privileged and mismatched crew accounts from bulk setup', function (): void {
+    $this->company->forceFill(['code' => 'cargorush-trucking-services'])->save();
+    config(['cargo.internal_driver_sign_in' => false]);
+    $employees = collect(range(1, 4))->map(fn (int $index) => Employee::findOrFail(
+        ($this->register)(['contact' => '0917555010'.$index, 'position_id' => $this->helperJob->id])->assertCreated()->json('data.id')
+    ));
+    config(['cargo.internal_driver_sign_in' => true]);
+    $this->seed(LiveCrewAccountsSeeder::class);
+    $employees->each->refresh();
+    $employees[0]->forceFill(['status' => 'inactive'])->save();
+    $employees[1]->user->forceFill(['developer_access' => true])->save();
+    $employees[2]->user->forceFill(['role' => Role::Administrator])->save();
+    $employees[3]->driver->forceFill(['status' => 'inactive'])->save();
+    $this->artisan('cargo:seed-crew-passwords', ['--apply' => true])
+        ->expectsOutputToContain('has 0 crew accounts awaiting')->assertSuccessful();
+    foreach ($employees as $employee) {
+        expect($employee->user->refresh()->temporary_password_expires_at)->toBeNull();
+    }
+});
+
 it('initializes local crew only once and still requires a personal password', function (): void {
     $this->company->forceFill(['code' => 'cargorush-trucking-services'])->save();
     config(['cargo.internal_driver_sign_in' => false]);
