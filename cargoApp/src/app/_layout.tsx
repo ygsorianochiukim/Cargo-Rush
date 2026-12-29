@@ -1,7 +1,7 @@
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -18,19 +18,10 @@ import '@/services/gps/location-task';
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  // Race Sport carries the company name and nothing else, so the native splash
-  // stays up until it is ready — the alternative is the wordmark visibly
-  // reflowing from the fallback a beat after the app opens, and it is the
-  // first thing `SplashPage` draws.
+  // Keep the native splash visible until the font and the in-app logo are ready.
   const [fontsLoaded, fontError] = useFonts({
     [BrandFont]: require('@/assets/fonts/RaceSport.ttf'),
   });
-
-  useEffect(() => {
-    // A missing brand face is not worth blocking the app over: the wordmark
-    // falls back and everything else is unaffected.
-    if (fontsLoaded || fontError) SplashScreen.hideAsync();
-  }, [fontsLoaded, fontError]);
 
   if (!fontsLoaded && !fontError) return null;
 
