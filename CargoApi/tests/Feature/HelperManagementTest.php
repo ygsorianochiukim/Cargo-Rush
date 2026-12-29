@@ -7,6 +7,7 @@ use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\Role;
+use Database\Seeders\LiveCrewAccountsSeeder;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PositionSeeder;
 
@@ -37,6 +38,51 @@ beforeEach(function (): void {
 });
 
 describe('the helper roster', function (): void {
+    it('keeps crew names and login numbers in sync across HR, fleet and the user account', function (string $role): void {
+        $this->company->forceFill(['code' => 'cargorush-trucking-services'])->save();
+        $payload = $role === 'driver' ? $this->driverPayload : $this->helperPayload;
+        $id = ($this->addCrew)($payload)->assertCreated()->json('data.id');
+        config(['cargo.internal_driver_sign_in' => true]);
+        $this->seed(LiveCrewAccountsSeeder::class);
+        $employee = Employee::where('driver_id', $id)->firstOrFail();
+        $user = $employee->user;
+        expect($user->phone)->toBe($payload['contact']);
+        $password = 'fixture-personal-password';
+        $user->forceFill(['password' => $password, 'must_change_password' => false])->save();
+        $hash = $user->password;
+        $login = ['password' => $password, 'device_name' => 'test-phone'];
+        $this->actingAs($this->admin)->patchJson('/api/v1/employees/'.$employee->id, [
+            'last_name' => 'Del Rosario', 'contact' => '09175550112',
+        ])->assertOk();
+        expect($user->refresh()->phone)->toBe('09175550112')
+            ->and($user->name)->toBe($employee->refresh()->fullName())
+            ->and($employee->driver->name)->toBe($user->name)
+            ->and($employee->driver->contact)->toBe('09175550112');
+        $this->postJson('/api/v1/driver-login', $login + ['contact' => $payload['contact']])->assertUnprocessable();
+        $this->postJson('/api/v1/driver-login', $login + ['contact' => '+63 917 555 0112'])->assertCreated()->assertJsonPath('data.id', $user->id);
+
+        $this->actingAs($this->admin)->patchJson('/api/v1/drivers/'.$id, ['contact' => '09175550113'])->assertOk();
+        expect($user->refresh()->phone)->toBe('09175550113')
+            ->and($employee->refresh()->contact)->toBe('09175550113')
+            ->and($employee->last_name)->toBe('Del Rosario');
+        $this->actingAs($this->admin)->patchJson('/api/v1/drivers/'.$id, ['name' => 'New Name'])->assertOk();
+        expect($user->refresh()->name)->toBe('New Name')->and($user->phone)->toBe('09175550113');
+
+        $user->update(['phone' => '09175550114', 'name' => 'Alex Reyes']);
+        expect($employee->refresh()->contact)->toBe('09175550114')
+            ->and($employee->fullName())->toBe('Alex Reyes')
+            ->and($employee->driver->name)->toBe('Alex Reyes')
+            ->and($employee->driver->contact)->toBe('09175550114');
+        $this->postJson('/api/v1/driver-login', $login + ['contact' => '09175550113'])->assertUnprocessable();
+        $this->postJson('/api/v1/driver-login', $login + ['contact' => '09175550114'])->assertCreated()->assertJsonPath('data.id', $user->id);
+
+        $this->actingAs($this->admin)->patchJson('/api/v1/drivers/'.$id, ['contact' => null])->assertOk();
+        expect($employee->refresh()->contact)->toBe('')->and($user->refresh()->phone)->toBeNull()
+            ->and($user->password)->toBe($hash);
+        $this->postJson('/api/v1/driver-login', $login + ['contact' => '09175550114'])->assertUnprocessable();
+        $this->postJson('/api/v1/driver-login', $login + ['contact' => $employee->employee_no])->assertCreated();
+    })->with(['driver', 'helper']);
+
     it('requires a birthday to add a driver or helper', function (): void {
         foreach ([$this->driverPayload, $this->helperPayload] as $payload) {
             unset($payload['birth_date']);

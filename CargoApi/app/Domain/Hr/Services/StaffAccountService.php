@@ -157,6 +157,8 @@ class StaffAccountService
 
             $user = User::create([
                 'name' => $employee->fullName(),
+                'phone' => str_ends_with($email, User::INTERNAL_DRIVER_EMAIL_SUFFIX) && filled($employee->contact)
+                    ? $employee->contact : null,
                 'email' => $email,
                 'password' => $password ?? Str::random(64),
                 'role' => $role,

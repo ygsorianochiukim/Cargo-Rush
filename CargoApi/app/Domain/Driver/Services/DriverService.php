@@ -50,7 +50,7 @@ class DriverService extends CrudService
             $driver = $this->drivers->update($model, $data);
 
             if ($driver->isOnPayroll()) {
-                $this->employees->syncCrew($driver);
+                $this->employees->syncCrew($driver, $data->wasGiven('name'), $data->wasGiven('contact'));
             }
 
             $driver->load('employee');
