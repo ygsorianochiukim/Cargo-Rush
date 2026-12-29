@@ -11,6 +11,17 @@ apart either way), driven entirely by which branch you push to.
 `cargoApp` (Expo) is not part of this. It ships through EAS to the Play Store
 and has its own `eas.json`.
 
+## Promotion rules
+
+Open a pull request from a `feature/*` branch in this repository into `staging`.
+Wait for CI, merge the PR, and verify the staging deployment. Open a second
+PR from `staging` into `main` to promote that tested revision to production.
+
+GitHub requires the `Feature into staging` and `Staging into main` checks on
+their respective target branches. Both checks validate the PR source and CI
+results. Production also requires a successful deployment of the PR head to
+the `staging` environment. Direct pushes are blocked for both targets.
+
 ## How a deploy works
 
 A push runs `.github/workflows/deploy.yml`:
