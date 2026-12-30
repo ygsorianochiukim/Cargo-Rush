@@ -1,18 +1,21 @@
-<section aria-label="Key metrics" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-  @if (kpis(); as list) {
-    @for (kpi of list; track kpi.key) {
-      <app-kpi-tile [kpi]="kpi" />
+<app-dashboard-summary dashboard="fleet" title="Fleet overview" heading="Vehicles by status"
+  [total]="fleet() ? fleetTotal() : '—'" [segments]="fleetSegments()">
+  <section aria-label="Key metrics" class="dash-tiles">
+    @if (kpis(); as list) {
+      @for (kpi of list; track kpi.key) {
+        <app-kpi-tile [kpi]="kpi" />
+      }
+    } @else {
+      @for (s of kpiSkeletons; track s) {
+        <div class="rounded-card bg-cr-surface p-4 shadow-card ring-1 ring-cr-line/60">
+          <div class="cr-skeleton h-2 w-24"></div>
+          <div class="cr-skeleton mt-3 h-7 w-20"></div>
+          <div class="cr-skeleton mt-2 h-2 w-28"></div>
+        </div>
+      }
     }
-  } @else {
-    @for (s of kpiSkeletons; track s) {
-      <div class="rounded-card bg-cr-surface p-4 shadow-card ring-1 ring-cr-line/60">
-        <div class="cr-skeleton h-2 w-24"></div>
-        <div class="cr-skeleton mt-3 h-7 w-20"></div>
-        <div class="cr-skeleton mt-2 h-2 w-28"></div>
-      </div>
-    }
-  }
-</section>
+  </section>
+</app-dashboard-summary>
 
 <div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
   <div class="flex flex-col gap-4 xl:col-span-2">
@@ -107,7 +110,7 @@
           </p>
 
           <div
-            class="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-cr-line"
+            class="dash-meter mt-4 h-2.5 w-full rounded-full bg-cr-line" tabindex="0"
             role="img"
             [attr.aria-label]="
               collectedPct() === null
@@ -118,6 +121,15 @@
                   ' days collected'
             "
           >
+            <span class="dash-tip" role="tooltip">
+              @if (collectedPct() === null) {
+                Nothing billed in the last {{ money.window_days }} days
+              } @else {
+                {{ collectedPct() }}% collected
+                <strong>{{ fmt.pesos(money.collection.collected_cents, money.currency) }}</strong>
+                of {{ fmt.pesos(money.collection.billed_cents, money.currency) }} billed
+              }
+            </span>
             <span
               class="block h-full rounded-full bg-cr-success transition-[width] duration-200"
               [style.width.%]="collectedPct() ?? 0"
@@ -168,69 +180,6 @@
         }
       </app-card>
     }
-
-    <app-card heading="Fleet status" icon="fleet">
-      @if (fleet(); as list) {
-        <p class="cr-num text-[28px] leading-none font-semibold">{{ fleetTotal() }}</p>
-        <p class="cr-meta mt-1">Vehicles tracked</p>
-
-        <div class="mt-4 flex h-2.5 w-full gap-[2px] overflow-hidden rounded-full">
-          @for (seg of list; track seg.status) {
-            <span
-              class="h-full transition-opacity duration-150 first:rounded-l-full last:rounded-r-full"
-              [class]="toneDot[tone(seg.status)]"
-              [style.opacity]="segment() && segment() !== seg.status ? 0.3 : 1"
-              [style.width.%]="sharePct(seg.count)"
-            ></span>
-          }
-        </div>
-
-        <ul class="mt-3 flex flex-col gap-0.5">
-          @for (seg of list; track seg.status) {
-            <li class="relative">
-              <button
-                type="button"
-                class="flex w-full items-center gap-2.5 rounded-control px-1.5 py-1.5 text-left transition-colors hover:bg-cr-tint focus:outline-none focus-visible:ring-2 focus-visible:ring-cr-blue focus-visible:ring-offset-2"
-                [attr.aria-label]="
-                  seg.label +
-                  ', ' +
-                  seg.count +
-                  ' vehicles, ' +
-                  sharePct(seg.count) +
-                  ' percent of the fleet'
-                "
-                (mouseenter)="segment.set(seg.status)"
-                (mouseleave)="segment.set(null)"
-                (focus)="segment.set(seg.status)"
-                (blur)="segment.set(null)"
-              >
-                <span
-                  class="h-2.5 w-2.5 flex-none rounded-full"
-                  [class]="toneDot[tone(seg.status)]"
-                ></span>
-                <span class="min-w-0 flex-1 truncate text-[13px]">{{ seg.label }}</span>
-                <span class="cr-num text-[13px] font-semibold">{{ seg.count }}</span>
-                <span class="cr-num w-10 text-right text-[12px] text-cr-ink-muted">
-                  {{ sharePct(seg.count) }}%
-                </span>
-              </button>
-
-              @if (segment() === seg.status) {
-                <app-chart-tooltip [title]="seg.label" [rows]="fleetRows(seg)" />
-              }
-            </li>
-          }
-        </ul>
-      } @else {
-        <div class="flex flex-col gap-3">
-          <div class="cr-skeleton h-7 w-16"></div>
-          <div class="cr-skeleton h-2.5 w-full rounded-full"></div>
-          @for (s of kpiSkeletons; track s) {
-            <div class="cr-skeleton h-3 w-full"></div>
-          }
-        </div>
-      }
-    </app-card>
 
     @if (canSeeAssets) {
       <app-card heading="Assets" icon="shipments" hint="Purchase cost">

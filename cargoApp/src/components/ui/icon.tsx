@@ -36,10 +36,10 @@ const ICONS = {
   gauge: require('@/assets/images/icons/gauge.png'),
 } as const;
 
-export type IconName = keyof typeof ICONS | 'wallet';
+export type IconName = keyof typeof ICONS | 'wallet' | 'home';
 
 export function isIconName(name: string): name is IconName {
-  return name === 'wallet' || name in ICONS;
+  return name === 'wallet' || name === 'home' || name in ICONS;
 }
 
 export type IconProps = {
@@ -50,6 +50,12 @@ export type IconProps = {
 };
 
 export function Icon({ name, size = 20, color = Brand.ink, style }: IconProps) {
+  if (name === 'home') {
+    return <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
+      <Path d="M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2Z"
+        fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>;
+  }
   if (name === 'wallet') {
     return <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
       <Path d="M4 7V6a2 2 0 0 1 2-2h12v3M5 7h14a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H6a3 3 0 0 1-3-3V9a2 2 0 0 1 2-2Zm15 4h-4a2 2 0 0 0 0 4h4"

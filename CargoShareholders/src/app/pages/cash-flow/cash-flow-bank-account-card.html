@@ -1,4 +1,5 @@
-<app-card heading="Company funding">
+<app-card heading="Company funding"
+  help="The company fund adds up savings, checking and cash on hand. These are the latest recorded balances, even if you select earlier dates.">
   @if (!editing() && !refunding()) {
     <div card-actions class="ml-auto flex flex-wrap gap-2">
       @if (editable() && canRefund() && account()) {
@@ -31,7 +32,6 @@
       <dd class="portal-metric-value" [class.text-cr-red]="companyFund() < 0">
         {{ companyFund() / 100 | currency: 'PHP' : '₱' }}
       </dd>
-      <dd class="text-xs text-cr-ink-muted">Savings + Checking + Cash on hand</dd>
       @if (bank.balance_recorded_at; as recordedAt) {
         <dd class="text-sm text-cr-ink-muted">
           Last manual balance entry

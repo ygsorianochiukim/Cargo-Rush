@@ -41,7 +41,7 @@ import { MapPicker } from '../../shared/map-picker';
           </div>
 
           <label class="flex flex-col gap-1">
-            <span class="cr-meta">ADDRESS</span>
+            <span class="cr-meta">Address</span>
             <input
               type="text"
               [value]="address()"

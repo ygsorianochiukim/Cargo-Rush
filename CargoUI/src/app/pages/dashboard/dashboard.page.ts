@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { DashboardSummary } from '../../shared/dashboard-summary';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { map, of } from 'rxjs';
 import { Trip } from '../../models/trip/trip.model';
@@ -6,10 +7,9 @@ import { Trip } from '../../models/trip/trip.model';
 import { DashboardService } from '../../services/dashboard/dashboard.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { TripService } from '../../services/trip/trip.service';
-import { TONE_CLASS, TONE_DOT, toneFor } from '../../shared/status';
+import { TONE_CLASS } from '../../shared/status';
 import { Bar, BarChart } from '../../shared/bar-chart';
 import { Card } from '../../shared/card';
-import { ChartTooltip, TooltipRow } from '../../shared/chart-tooltip';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { KpiTile } from '../../shared/kpi-tile';
@@ -22,7 +22,7 @@ import { TableView } from '../../shared/table-view';
 @Component({
   selector: 'app-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, BarChart, Card, ChartTooltip, Icon, KpiTile, SkeletonRows, StatusPill, TruckCards],
+  imports: [DashboardSummary, TableView, BarChart, Card, Icon, KpiTile, SkeletonRows, StatusPill, TruckCards],
   templateUrl: './dashboard.page.html',
 })
 export class DashboardPage {
@@ -109,27 +109,10 @@ export class DashboardPage {
     );
   });
 
-  protected readonly segment = signal<string | null>(null);
-
-  protected fleetRows(seg: { count: number }): TooltipRow[] {
-    return [
-      { label: 'Vehicles', value: String(seg.count) },
-      { label: 'Share of fleet', value: `${this.sharePct(seg.count)}%` },
-      { label: 'Fleet size', value: String(this.fleetTotal()) },
-    ];
-  }
-
-  protected sharePct(count: number): number {
-    const total = this.fleetTotal();
-    return total === 0 ? 0 : Math.round((count / total) * 100);
-  }
-
-  protected tone(status: Parameters<typeof toneFor>[0]) {
-    return toneFor(status);
-  }
-
+  protected readonly fleetSegments = computed(() =>
+    (this.fleet() ?? []).map(row => ({ label: row.label, value: row.count })),
+  );
   protected readonly toneClass = TONE_CLASS;
-  protected readonly toneDot = TONE_DOT;
 
   protected eta(value: string | null): string {
     if (!value) return '—';

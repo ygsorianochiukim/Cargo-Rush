@@ -32,6 +32,7 @@ function total(days: PostingDay[]): number {
 })
 export class PostingActivityChart {
   readonly activity = input.required<PostingActivity>();
+  protected readonly hover = signal<number | null>(null);
   protected readonly selectedDate = signal<string | null>(null);
   protected readonly summary = computed(() => {
     const { current, previous } = this.activity();

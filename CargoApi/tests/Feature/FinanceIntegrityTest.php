@@ -39,6 +39,7 @@ use Illuminate\Support\Facades\Artisan;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(checking: 10_000_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(PermissionSeeder::class);
     $this->seed(RoleSeeder::class);
@@ -99,6 +100,7 @@ beforeEach(function (): void {
         ->postJson('/api/v1/payments', [
             'customer_id' => $this->customer->id,
             'direction' => 'payable',
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             'amount_cents' => $cents,
             'paid_on' => $paidOn,
             'method' => 'bank_transfer',
@@ -307,7 +309,7 @@ describe('paying a partner out (fix 5)', function (): void {
     });
 
     it('sends the balance, and settles every row that made it', function (): void {
-        $payout = app(WalletService::class)->payOut($this->partner, cleared: false);
+        $payout = app(WalletService::class)->payOut($this->partner, cleared: false, fundingSource: 'checking', subcategory: 'Operational');
 
         expect(abs($payout->amount_cents))->toBe(760_000)
             ->and(WalletEntry::query()->where('trucker_id', $this->partner->id)->whereNull('settled_by')

@@ -95,6 +95,18 @@ describe('the numbering', function (): void {
 });
 
 describe('what the rows point at', function (): void {
+    it('adds the dashboard first for existing Treasury menu assignments', function (): void {
+        $migration = require database_path('migrations/2026_12_30_000300_add_treasury_dashboard.php');
+        $migration->down();
+        $treasury = User::factory()->create(['role' => 'treasury']);
+        DB::table('user_modules')->insert(['user_id' => $treasury->id, 'nav_key' => 'budget-requisitions']);
+        $migration->up();
+        $migration->up();
+        $this->actingAs($treasury)->getJson('/api/v1/navigation')->assertOk()
+            ->assertJsonPath('data.0.route', '/treasury/dashboard')->assertJsonPath('data.0.group', 'Treasury')
+            ->assertJsonPath('data.1.route', '/budget-requisitions');
+    });
+
     it('adds fund releases to an existing Treasury menu when upgrading', function (): void {
         $migration = require database_path('migrations/2026_12_27_000300_add_treasury_fund_releases.php');
         $migration->down();

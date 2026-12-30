@@ -9,6 +9,7 @@ export interface BudgetRequisitionPayload {
   amount_cents: number;
   needed_on: string | null;
   transfer_destination?: FundTransferDestination | null;
+  budget_subcategory?: string | null;
 }
 
 export interface BudgetRequisition extends BudgetRequisitionPayload {

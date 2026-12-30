@@ -154,6 +154,8 @@ export interface ExpenseLine {
   truck: string | null;
   truck_id: string | null;
   paid_with: string | null;
+  credit_card_label?: string | null;
+  budget_subcategory?: string | null;
   amount_cents: number;
   record_id: string | null;
   route?: string | null;

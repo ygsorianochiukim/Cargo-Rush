@@ -18,7 +18,7 @@ import { ApiService } from '../shared/api.service';
 export class AssetService {
   private readonly api = inject(ApiService);
 
-  list(query?: ListQuery): Observable<Envelope<Asset[]>> {
+  list(query?: ListQuery & { custodian_id?: string }): Observable<Envelope<Asset[]>> {
     return this.api.envelope<Asset[]>('assets', query);
   }
 
@@ -54,6 +54,7 @@ export class AssetService {
     return this.api.envelope<AssetLogRow[]>('assets/turnovers', query).pipe(
       map(({ data, meta }) => ({
         rows: data,
+        total: Number(meta?.['total'] ?? data.length),
         activity: (meta?.['activity'] as AssetActivityDay[] | undefined) ?? null,
       })),
     );

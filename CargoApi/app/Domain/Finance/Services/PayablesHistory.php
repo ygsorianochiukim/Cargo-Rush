@@ -42,7 +42,7 @@ final class PayablesHistory
         // Resolve references in batches, including deleted documents for reversal history.
         $ids = fn (string ...$kinds) => $events->whereIn('kind', $kinds)->pluck('reference')->unique()->values();
         $runs = PayRun::withTrashed()->whereKey($ids('payroll_payment', 'payroll_remittance'))->get()->keyBy('id');
-        $expenses = Expense::withTrashed()->with('category:id,name,key')
+        $expenses = Expense::withTrashed()->with(['category:id,name,key', 'paymentSource:id,name,last_four'])
             ->whereIn('cash_flow_payment_id', $ids('expense_payment', 'expense_payment_reversal'))->get()->keyBy('cash_flow_payment_id');
         $payments = Payment::withTrashed()->with('customer:id,name')
             ->whereKey($ids('supplier_payment', 'supplier_payment_reversal'))->get()->keyBy('id');
@@ -68,6 +68,9 @@ final class PayablesHistory
                 ?? $trips->get(explode('-', $key)[0]) ?? $key;
             $detail = $run?->periodLabel() ?? $expense?->payee ?? $expense?->category?->name
                 ?? $payment?->customer?->name ?? $payout?->trucker?->name;
+            if ($card = $expense?->creditCardLabel()) {
+                $detail = implode(' / ', array_filter([$card, $detail]));
+            }
             $rows->push([
                 'id' => 'movement-'.$event->id,
                 'document_id' => match ($event->kind) {
@@ -78,7 +81,8 @@ final class PayablesHistory
                 },
                 'date' => CarbonImmutable::parse($event->created_at, 'UTC')->setTimezone(BillingCutoff::TIMEZONE)->toDateString(),
                 'category' => self::LABELS[$event->kind], 'reference' => $reference, 'detail' => $detail,
-                'source' => $source, 'amount_cents' => $amount, 'currency' => 'PHP',
+                'source' => $source, 'budget_subcategory' => $event->budget_subcategory,
+                'amount_cents' => $amount, 'currency' => 'PHP',
                 'status' => $amount < 0 ? 'Reversal' : ($payout?->isInFlight() ? 'In transit' : 'Paid'),
             ]);
         }

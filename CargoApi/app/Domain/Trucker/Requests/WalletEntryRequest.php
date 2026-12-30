@@ -7,7 +7,6 @@ namespace App\Domain\Trucker\Requests;
 use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Shared\Enums\WalletEntryKind;
 use App\Domain\Shared\Http\Requests\ApiFormRequest;
-use Illuminate\Validation\Rule;
 
 class WalletEntryRequest extends ApiFormRequest
 {
@@ -32,7 +31,9 @@ class WalletEntryRequest extends ApiFormRequest
             'reference' => ['nullable', 'string', 'max:120'],
             'note' => ['nullable', 'string', 'max:255'],
             'occurred_on' => ['nullable', 'date'],
-            'funding_source' => ['sometimes', 'required', 'prohibited_unless:kind,payout', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))],
+            ...($this->input('kind') === WalletEntryKind::Payout->value
+                ? CashFlowFunds::paymentRules()
+                : ['funding_source' => ['prohibited'], 'budget_subcategory' => ['prohibited']]),
         ];
     }
 

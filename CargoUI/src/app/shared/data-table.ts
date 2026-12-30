@@ -4,6 +4,7 @@ import {
   computed,
   effect,
   input,
+  linkedSignal,
   output,
   signal,
 } from '@angular/core';
@@ -19,12 +20,13 @@ import { matchesTableSearch, TableSearch } from './table-search';
 
 export interface Column<T = any> {
   label: string;
+  width?: string;
   kind?: 'text' | 'num' | 'strong' | 'muted' | 'status';
   value?: (row: T) => string | number | null;
   status?: (row: T) => StatusValue;
   sub?: (row: T) => string | null;
   badge?: (row: T) => string | null;
-  pill?: (row: T) => { label: string; on: boolean };
+  pill?: (row: T) => { label: string; on: boolean } | { label: string; className: string } | null;
   date?: (row: T) => string | null | undefined;
 }
 
@@ -159,7 +161,7 @@ export function dayOf(value: string | null | undefined): string | null {
                   </th>
                 }
                 @for (col of columns(); track col.label) {
-                  <th class="cr-th px-4 py-2.5" [class.text-right]="col.kind === 'num'">
+                  <th class="cr-th px-4 py-2.5" [style.width]="col.width" [class.text-right]="col.kind === 'num'">
                     {{ col.label }}
                   </th>
                 }
@@ -207,26 +209,21 @@ export function dayOf(value: string | null | undefined): string | null {
                       [class.font-semibold]="col.kind === 'strong'"
                       [class.text-cr-ink-muted]="col.kind === 'muted'"
                     >
+                      @let pill = col.pill?.(row);
                       @if (col.kind === 'status' && col.status) {
                         <app-status-pill [status]="col.status(row)" />
                         @if (col.sub?.(row); as detail) {
                           <span class="mt-1 block text-[12px] text-cr-ink-muted">{{ detail }}</span>
                         }
-                      } @else if (col.pill) {
+                      } @else if (pill) {
                         <span
-                          class="inline-flex items-center rounded-full px-2 py-[3px] text-[10px] font-semibold tracking-[0.06em] uppercase"
-                          [class.bg-cr-tint]="col.pill(row).on"
-                          [class.text-cr-blue]="col.pill(row).on"
-                          [class.border]="!col.pill(row).on"
-                          [class.border-cr-line]="!col.pill(row).on"
-                          [class.text-cr-ink-muted]="!col.pill(row).on"
+                          class="inline-flex max-w-full items-center rounded-full px-2 py-[3px] font-semibold"
+                          [class]="pillClass(pill)"
                         >
-                          {{ col.pill(row).label }}
+                          {{ pill.label }}
                         </span>
-                        @if (col.sub) {
-                          <span class="block text-[12px] text-cr-ink-muted">{{
-                            col.sub(row) ?? dash
-                          }}</span>
+                        @if (col.sub?.(row); as detail) {
+                          <span class="block text-[12px] text-cr-ink-muted">{{ detail }}</span>
                         }
                       } @else if (col.badge && col.badge(row)) {
                         <span
@@ -241,7 +238,7 @@ export function dayOf(value: string | null | undefined): string | null {
                           }}</span>
                         }
                       } @else {
-                        {{ col.value ? (col.value(row) ?? dash) : '' }}
+                        {{ col.value ? (col.value(row) ?? dash) : col.pill ? dash : '' }}
                         @if (col.sub?.(row); as detail) {
                           <span class="block text-[12px] text-cr-ink-muted">{{ detail }}</span>
                         }
@@ -327,12 +324,13 @@ export class DataTable {
   readonly searchPlaceholder = input('Search…');
 
   readonly pageSize = input(10);
+  readonly filterKey = input<string>();
 
 
   protected readonly term = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
-  protected readonly pageIndex = signal(0);
+  protected readonly pageIndex = linkedSignal({ source: this.filterKey, computation: () => 0 });
   private readonly chosenSize = signal<number | null>(null);
 
   protected readonly size = computed(() => this.chosenSize() ?? this.pageSize());
@@ -448,10 +446,16 @@ export class DataTable {
     this.pageIndex.set(0);
   }
 
+  protected pillClass(pill: { on: boolean } | { className: string }): string {
+    if ('className' in pill) return pill.className;
+    return 'text-[10px] tracking-[0.06em] uppercase ' +
+      (pill.on ? 'bg-cr-tint text-cr-blue' : 'border border-cr-line text-cr-ink-muted');
+  }
+
   private haystack(row: any): string {
     return this.columns()
       .map((col) => [
-        col.value?.(row), col.sub?.(row), col.badge?.(row), col.pill?.(row).label,
+        col.value?.(row), col.sub?.(row), col.badge?.(row), col.pill?.(row)?.label,
         col.status ? statusLabel(col.status(row)) : null, col.date?.(row),
       ].join(' '))
       .join(' ');

@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@import '../../shared/dashboard/theme.css';
+@import '../../shared/dashboard/summary.css';
 
 /* ---------------------------------------------------------------------------
    Brand face — the company name only.
@@ -22,6 +24,9 @@
    These are the only brand colors. Do not add new hex values.
 --------------------------------------------------------------------------- */
 @theme {
+  --color-cr-violet: #7350c4;
+  --color-cr-mint: #1cb99e;
+  --color-cr-sky: #449ccd;
   --color-cr-blue: #15589c;
   --color-cr-blue-hover: #12497f;
   --color-cr-red: #a11807;
@@ -182,27 +187,29 @@ app-shareholders-root {
   white-space: nowrap;
 }
 
-/* uppercase page title, per DESIGN.md section 2 */
+/* Title Case for interface headings. Keep acronyms and stored values intact. */
+:where(h1, h2, h3, h4, h5, h6, [role="heading"], [role="tab"], legend, caption, summary,
+       thead th, th[scope="col"], dt, .cr-page-title, .cr-th, .cr-meta,
+       .cr-subheading, .mobile-label, .record-label, .period-title):not(.normal-case, [role="status"], [role="alert"]) {
+  text-transform: capitalize;
+}
+
 .cr-page-title {
   font-size: 24px;
   font-weight: 400;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 
 .cr-meta {
   font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   color: var(--color-cr-ink-muted);
 }
 
 .cr-th {
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--color-cr-ink-muted);
 }
 
@@ -291,5 +298,73 @@ app-shareholders-root {
 @media (prefers-reduced-motion: reduce) {
   .cr-skeleton {
     animation: none;
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root { --portal-ease: cubic-bezier(.2, 0, 0, 1); }
+
+  .portal-content { scroll-behavior: smooth; }
+  .portal-content > router-outlet + *, #cr-account-actions {
+    display: block;
+    animation: portal-appear 180ms var(--portal-ease);
+  }
+  @keyframes portal-appear {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  :where(.portal-shell, .portal-toolbar, .portal-surface, .portal-rail, .portal-metric,
+         .dash-rings, .dash-tile, .choices, .accounts, button, a, summary, input, select,
+         .help span, .category-toggle .label) {
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease,
+                box-shadow 160ms ease;
+  }
+
+  /* Keep dialogs in the top layer until the close transition finishes. */
+  dialog, dialog::backdrop {
+    opacity: 0;
+    transition: opacity 160ms ease, transform 200ms var(--portal-ease),
+                display 200ms allow-discrete, overlay 200ms allow-discrete;
+  }
+  dialog[open], dialog[open]::backdrop { opacity: 1; }
+  app-meaning dialog:not([open]) { transform: translateY(5px) scale(.98); }
+  dialog#cr-navigation:not([open]) { transform: translateX(-22px); }
+  @starting-style {
+    dialog[open], dialog[open]::backdrop { opacity: 0; }
+    app-meaning dialog[open] { transform: translateY(5px) scale(.98); }
+    dialog#cr-navigation[open] { transform: translateX(-22px); }
+  }
+
+  @supports (interpolate-size: allow-keywords) {
+    details::details-content {
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      block-size: 0;
+      opacity: 0;
+      transition: block-size 220ms var(--portal-ease), opacity 160ms ease,
+                  content-visibility 220ms allow-discrete;
+    }
+    details[open]::details-content { block-size: auto; opacity: 1; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-shell :is(button, a, .transition-transform) { transition: none; }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  app-financial-chart {
+    .plot-column, .plot-column-label, .plot-guide, .chart-y > span {
+      transition: top 260ms var(--portal-ease), height 260ms var(--portal-ease),
+                  background-color 160ms ease, border-color 160ms ease;
+    }
+    .chart-x > span { transition: color 150ms ease; }
+    .financial-guide, .financial-tip {
+      transition: left 100ms var(--portal-ease), transform 100ms var(--portal-ease), opacity 100ms ease;
+    }
+    @starting-style {
+      .financial-guide, .financial-tip { opacity: 0; }
+    }
   }
 }

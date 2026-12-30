@@ -63,6 +63,8 @@ describe('Marketing dashboard', () => {
       render();
       expect(page.textContent).toContain('Campaign and publishing data could not be loaded');
       expect(page.textContent).toContain('Leads received');
+      expect(page.querySelector('.dash-split')?.textContent).toContain('Website forms');
+      expect(page.querySelector('.dash-tiles')?.textContent).toContain('16.7%');
       expect(page.querySelector('a[href*="days=30"]')?.textContent).toContain('12');
 
       click('7 days');

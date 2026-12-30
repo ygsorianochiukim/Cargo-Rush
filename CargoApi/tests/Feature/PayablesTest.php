@@ -57,12 +57,14 @@ beforeEach(function (): void {
             'paid_on' => now()->toDateString(),
             'method' => 'bank_transfer',
             'reference' => 'TT-90218',
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             'allocations' => [['invoice_id' => $invoice, 'amount_cents' => $amount]],
             ...$options,
         ]);
 });
 
 it('prints only the SOA for a valid settled rental', function (): void {
+    $this->fundCashFlow(cashOnHand: 5_000_000);
     $this->company->forceFill(['code' => 'cargorush-trucking-services', 'logo_path' => null, 'tin' => '123-456-789'])->save();
     $category = ExpenseCategory::create(['name' => 'Truck rent', 'key' => 'truck-rental']);
     $vehicle = Vehicle::create(['plate' => 'ABC 123', 'model' => 'Hino', 'registration_no' => 'ABC 123', 'capacity_kg' => 4000]);
@@ -91,7 +93,7 @@ it('prints only the SOA for a valid settled rental', function (): void {
     $this->actingAs($this->admin);
     $url = fn ($id) => "/api/v1/finance/payables/settlements/{$id}/documents.pdf";
     $this->get($url($expense->id))->assertNotFound();
-    $payment = $this->postJson("/api/v1/expenses/{$expense->id}/settle", ['funding_source' => 'cash_on_hand'])
+    $payment = $this->postJson("/api/v1/expenses/{$expense->id}/settle", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])
         ->assertOk()->json('data.cash_flow_payment_id');
     $data = app(RentalSettlementPdf::class)->data($payment);
     expect(view('pdf.rental-settlement', $data)->render())->toContain('Statement of Account',
@@ -112,20 +114,40 @@ it('prints only the SOA for a valid settled rental', function (): void {
 });
 
 it('lists monthly supplier history once per payment with reversals and older unlinked payments', function (): void {
+    $this->fundCashFlow(checking: 300_000);
     $this->travelTo(Carbon::parse('2026-12-20 04:00:00'));
     $bill = ($this->bill)()->assertCreated()->json('data');
-    $payment = ($this->payOut)($bill['id'], 300_000, ['funding_source' => 'checking'])->assertCreated()->json('data.id');
-    ($this->payOut)($bill['id'], 100_000, ['reference' => 'TT-older'])->assertCreated();
+    $payment = ($this->payOut)($bill['id'], 300_000, ['funding_source' => 'checking', 'budget_subcategory' => 'Operational'])->assertCreated()->json('data.id');
+    Payment::create([
+        'direction' => 'payable', 'customer_id' => $this->supplier->id,
+        'amount_cents' => 100_000, 'paid_on' => now(), 'reference' => 'TT-older',
+    ]);
     $url = '/api/v1/finance/payables/history?month=';
     $this->getJson($url.'2026-13')->assertUnprocessable();
     $this->getJson($url.'2026-11')->assertOk()->assertJsonCount(0, 'data');
     $this->getJson($url.'2026-12')->assertOk()->assertJsonCount(2, 'data')
         ->assertJsonFragment(['reference' => 'TT-older', 'source' => 'Not recorded'])
-        ->assertJsonFragment(['reference' => 'TT-90218', 'source' => 'Checking']);
+        ->assertJsonFragment(['reference' => 'TT-90218', 'source' => 'Checking', 'budget_subcategory' => 'Operational']);
     $this->deleteJson("/api/v1/payments/{$payment}")->assertNoContent();
     $rows = $this->getJson($url.'2026-12')->assertOk()->assertJsonCount(3, 'data')->json('data');
     expect(collect($rows)->sum('amount_cents'))->toBe(100_000)
         ->and(collect($rows)->firstWhere('status', 'Reversal')['amount_cents'])->toBe(-300_000);
+});
+
+it('rejects incomplete or mismatched funding and rolls back supplier allocations on insufficient funds', function (): void {
+    $bill = ($this->bill)()->assertCreated()->json('data');
+    $this->company->forceFill(['budget_subcategories' => ['savings' => ['Reserve']]])->save();
+    $this->fundCashFlow(checking: 800_000, savings: 299_999);
+    ($this->payOut)($bill['id'], 300_000, ['budget_subcategory' => null])->assertJsonValidationErrors('budget_subcategory');
+    ($this->payOut)($bill['id'], 300_000, ['funding_source' => null])->assertJsonValidationErrors('funding_source');
+    ($this->payOut)($bill['id'], 300_000, ['funding_source' => 'savings'])->assertJsonValidationErrors('budget_subcategory');
+    ($this->payOut)($bill['id'], 300_000, ['funding_source' => 'savings', 'budget_subcategory' => 'Reserve'])
+        ->assertJsonValidationErrors('amount_cents');
+    $this->getJson("/api/v1/billing/{$bill['id']}")->assertOk()->assertJsonPath('data.balance_cents', 800_000);
+    $this->assertDatabaseCount('payments', 0);
+    $this->assertDatabaseCount('payment_allocations', 0);
+    $this->assertDatabaseCount('company_cash_flow_movements', 0);
+    $this->assertDatabaseHas('company_cash_flow_accounts', ['checking_balance_cents' => 800_000, 'savings_balance_cents' => 299_999]);
 });
 
 it('deducts a supplier payment from only the selected balance and reverses it on deletion', function (string $source, string $column): void {
@@ -135,13 +157,22 @@ it('deducts a supplier payment from only the selected balance and reverses it on
     DB::table('company_cash_flow_accounts')->insert([...$account, ...$initial]);
 
     ($this->payOut)($bill['id'], 300_000, ['funding_source' => 'invalid'])->assertUnprocessable();
-    $payment = ($this->payOut)($bill['id'], 300_000, ['funding_source' => $source])->assertCreated()->json('data.id');
+    $payment = ($this->payOut)($bill['id'], 300_000, ['funding_source' => $source, 'budget_subcategory' => 'Operational'])->assertCreated()->json('data.id');
     $this->assertDatabaseHas('company_cash_flow_accounts', [...$account, ...$initial, $column => $initial[$column] - 300_000]);
     $this->assertDatabaseHas('company_cash_flow_movements', [
-        ...$account, 'kind' => 'supplier_payment', 'reference' => $payment, $column => -300_000,
+        ...$account, 'kind' => 'supplier_payment', 'reference' => $payment, 'budget_subcategory' => 'Operational', $column => -300_000,
     ]);
+    $this->company->forceFill(['budget_subcategories' => [$source => ['Renamed']]])->save();
     $this->deleteJson("/api/v1/payments/{$payment}")->assertNoContent();
     $this->assertDatabaseHas('company_cash_flow_accounts', [...$account, ...$initial]);
+    $this->assertDatabaseHas('company_cash_flow_movements', [
+        ...$account, 'kind' => 'supplier_payment_reversal', 'reference' => $payment, 'budget_subcategory' => 'Operational', $column => 300_000,
+    ]);
+    $this->admin->forceFill(['portal_access' => ['shareholders' => true]])->save();
+    $this->actingAs($this->admin)->getJson('/api/v1/shareholders/cash-flow/history?type=payables')
+        ->assertOk()->assertJsonCount(2, 'data.entries')
+        ->assertJsonPath('data.entries.0.funding_source', $source)->assertJsonPath('data.entries.0.budget_subcategory', 'Operational')
+        ->assertJsonPath('data.entries.1.funding_source', $source)->assertJsonPath('data.entries.1.budget_subcategory', 'Operational');
 })->with([
     'checking' => ['checking', 'checking_balance_cents'],
     'cash on hand' => ['cash_on_hand', 'cash_on_hand_cents'],
@@ -160,8 +191,8 @@ it('settles a pending expense once and returns the payment to the same balance w
     ]);
     $url = "/api/v1/expenses/{$expense->id}";
     $this->actingAs($this->admin)->postJson("{$url}/settle", [])->assertJsonValidationErrors('funding_source');
-    $this->postJson("{$url}/settle", ['funding_source' => 'cash_on_hand'])->assertOk()->assertJsonPath('data.status', 'active');
-    $this->postJson("{$url}/settle", ['funding_source' => 'checking'])->assertConflict();
+    $this->postJson("{$url}/settle", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])->assertOk()->assertJsonPath('data.status', 'active');
+    $this->postJson("{$url}/settle", ['funding_source' => 'checking', 'budget_subcategory' => 'Operational'])->assertConflict();
     $this->assertDatabaseHas('company_cash_flow_accounts', [
         ...$account, 'checking_balance_cents' => 80_000, 'cash_on_hand_cents' => 35_000, 'savings_balance_cents' => 90_000,
     ]);
@@ -186,6 +217,7 @@ it('shows truck expenses and the unpaid balance of supplier bills in their cutof
 
     $bill = ($this->bill)(['issued_at' => '2026-11-20'])->assertCreated()->json('data');
     MaintenanceJob::create(['vehicle_id' => $vehicle->id, 'invoice_id' => $bill['id'], 'kind' => 'Repair', 'due_at' => '2026-11-20']);
+    $this->fundCashFlow(checking: 800_000);
     ($this->payOut)($bill['id'], 300_000)->assertCreated();
 
     $driver = User::factory()->create(['role' => 'driver']);
@@ -232,6 +264,7 @@ describe('paying it', function (): void {
     it('records a part payment and leaves the rest owing', function (): void {
         $bill = ($this->bill)()->assertCreated()->json('data');
 
+        $this->fundCashFlow(checking: 800_000);
         ($this->payOut)($bill['id'], 300_000)->assertCreated();
 
         $this->actingAs($this->admin)->getJson("/api/v1/billing/{$bill['id']}")
@@ -244,6 +277,7 @@ describe('paying it', function (): void {
     it('closes the bill when the rest goes out', function (): void {
         $bill = ($this->bill)()->assertCreated()->json('data');
 
+        $this->fundCashFlow(checking: 800_000);
         ($this->payOut)($bill['id'], 300_000)->assertCreated();
         ($this->payOut)($bill['id'], 500_000)->assertCreated();
 
@@ -312,6 +346,7 @@ describe('the reports read both ways', function (): void {
 
     it('gives a supplier statement that reads the way the supplier reads it', function (): void {
         $bill = ($this->bill)()->assertCreated()->json('data');
+        $this->fundCashFlow(checking: 800_000);
         ($this->payOut)($bill['id'], 300_000)->assertCreated();
 
         $statement = $this->actingAs($this->admin)

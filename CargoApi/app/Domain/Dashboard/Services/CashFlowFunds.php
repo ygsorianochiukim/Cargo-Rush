@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Domain\Dashboard\Services;
 
+use App\Domain\Finance\Services\BudgetCategories;
 use App\Domain\Identity\Models\User;
 use App\Domain\Tenancy\Models\Company;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class CashFlowFunds
@@ -23,19 +25,38 @@ class CashFlowFunds
 
     public function __construct(private readonly ShareholderResolutions $resolutions) {}
 
-    public function payFrom(string $companyId, string $kind, string $reference, ?string $source, int $amount, ?int $actorId): void
+    public static function paymentRules(): array
     {
-        if ($source !== null && $amount > 0) {
-            $this->post($companyId, $kind, $reference, [self::PAYMENT_SOURCES[$source] => -$amount], $actorId, $amount);
-        }
+        return [
+            'funding_source' => ['required', Rule::in(array_keys(self::PAYMENT_SOURCES))],
+            'budget_subcategory' => ['required', 'string', 'max:60'],
+        ];
     }
 
-    public function transfer(User $reviewer, string $reference, string $destination, int $amount): void
+    public function payFrom(
+        string $companyId, string $kind, string $reference, ?string $source, int $amount, ?int $actorId,
+        ?string $subcategory,
+    ): void {
+        if ($amount <= 0) {
+            return;
+        }
+        if (! isset(self::PAYMENT_SOURCES[$source])) {
+            throw ValidationException::withMessages(['funding_source' => 'Choose a payment account.']);
+        }
+        if ($subcategory === null) {
+            throw ValidationException::withMessages(['budget_subcategory' => 'Choose a budget subcategory.']);
+        }
+
+        $this->post($companyId, $kind, $reference, [self::PAYMENT_SOURCES[$source] => -$amount],
+            $actorId, $amount, subcategory: $subcategory, paymentSource: $source);
+    }
+
+    public function transfer(User $reviewer, string $reference, string $destination, int $amount, ?string $subcategory = null): void
     {
         if ($this->post($reviewer->company_id, 'transfer', $reference, [
             'savings_balance_cents' => -$amount,
             self::TRANSFER_DESTINATIONS[$destination] => $amount,
-        ], $reviewer->id)) {
+        ], $reviewer->id, subcategory: $subcategory)) {
             $this->resolutions->publish($reviewer, 'cash_account', 'Cash Flow funds transferred');
         }
     }
@@ -60,14 +81,15 @@ class CashFlowFunds
      */
     public function post(
         string $companyId, string $kind, string $reference, array $changes, ?int $actorId, ?int $settledAmount = null,
-        ?int $expectedVersion = null,
+        ?int $expectedVersion = null, ?string $subcategory = null, ?string $paymentSource = null,
     ): bool {
-        return DB::transaction(function () use ($companyId, $kind, $reference, $changes, $actorId, $settledAmount, $expectedVersion): bool {
-            Company::query()->lockForUpdate()->findOrFail($companyId);
+        return DB::transaction(function () use ($companyId, $kind, $reference, $changes, $actorId, $settledAmount, $expectedVersion, $subcategory, $paymentSource): bool {
+            $company = Company::query()->lockForUpdate()->findOrFail($companyId);
             $event = ['company_id' => $companyId, 'kind' => $kind, 'reference' => $reference];
             $existing = DB::table('company_cash_flow_movements')->where($event)->lockForUpdate()->first();
             $amounts = array_replace(array_fill_keys(self::BALANCES, 0), $changes);
             if ($existing !== null) {
+                abort_unless($existing->budget_subcategory === $subcategory, 409, 'This movement already has a different subcategory.');
                 foreach ($amounts as $field => $amount) {
                     abort_unless((int) $existing->{$field} === $amount, 409, 'This fund movement was already recorded with a different amount or destination.');
                 }
@@ -75,28 +97,32 @@ class CashFlowFunds
                 return false;
             }
 
+            // Validate a new debit against the locked settings. Reversals keep the original label.
+            if ($subcategory !== null && $paymentSource !== null) {
+                BudgetCategories::check($company, $paymentSource, $subcategory);
+            }
+
             $account = DB::table('company_cash_flow_accounts')->where('company_id', $companyId)->lockForUpdate()->first();
             abort_if($expectedVersion !== null && $expectedVersion !== (int) ($account?->fund_version ?? 0),
                 409, 'Cash Flow changed. Refresh the page and check the balances before recording a refund.');
-            if (in_array($kind, ['cash_advance_payout', 'loan_payout'], true)
-                && ($account?->cash_on_hand_cents ?? 0) + $amounts['cash_on_hand_cents'] < 0) {
-                throw ValidationException::withMessages(['amount_cents' => 'Insufficient cash on hand for this disbursement.']);
-            }
-            if ($kind === 'savings_refund') {
-                foreach (self::TRANSFER_DESTINATIONS as $field) {
-                    if ($amounts[$field] < 0 && ($account?->{$field} ?? 0) < -$amounts[$field]) {
-                        throw ValidationException::withMessages(['amount_cents' => 'The refund exceeds the available source balance.']);
-                    }
-                }
-            }
-            if ($kind === 'transfer' && ($account?->savings_balance_cents ?? 0) + $amounts['savings_balance_cents'] < 0) {
-                throw ValidationException::withMessages(['amount_cents' => 'The transfer exceeds available Savings.']);
-            }
-
             $current = [];
             $balances = [];
             foreach ($amounts as $field => $amount) {
                 $current[$field] = (int) ($account?->{$field} ?? 0) + $amount;
+                if ($amount < 0 && $current[$field] < 0) {
+                    $message = match ($field) {
+                        'cash_on_hand_cents' => 'Insufficient cash on hand. Add funds or reduce the amount.',
+                        'checking_balance_cents' => 'Insufficient funds in Checking. Add funds or reduce the amount.',
+                        'savings_balance_cents' => match ($kind) {
+                            'transfer', 'budget_approval', 'budget_disbursement' => 'Insufficient funds in Savings to release this budget.',
+                            'billing_receipt_reversal' => null,
+                            default => 'Insufficient funds in Savings. Add funds or reduce the amount.',
+                        },
+                    };
+                    if ($message !== null) {
+                        throw ValidationException::withMessages(['amount_cents' => $message]);
+                    }
+                }
                 if ($amount !== 0) {
                     $balances[$field] = $current[$field];
                 }
@@ -111,7 +137,7 @@ class CashFlowFunds
                 }
             }
 
-            $this->log($event, $amounts, array_sum($current), $actorId, $settledAmount);
+            $this->log([...$event, 'budget_subcategory' => $subcategory], $amounts, array_sum($current), $actorId, $settledAmount);
 
             return true;
         }, 3);
@@ -153,7 +179,7 @@ class CashFlowFunds
                 foreach (self::BALANCES as $field) {
                     $changes[$field] = -(int) $original->{$field};
                 }
-                $this->post($companyId, $kind.'_reversal', $reference, $changes, $actorId);
+                $this->post($companyId, $kind.'_reversal', $reference, $changes, $actorId, subcategory: $original->budget_subcategory);
             }
         }, 3);
     }

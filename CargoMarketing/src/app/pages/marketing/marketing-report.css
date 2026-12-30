@@ -80,7 +80,7 @@ a.metric-value:hover {
 }
 
 .marketing-report-link {
-  border: 1px solid var(--color-cr-tint);
+  border: 1px solid var(--color-cr-line);
   border-radius: var(--radius-control);
   padding: 0.45rem 0.7rem;
   font-size: 0.8125rem;
@@ -88,8 +88,8 @@ a.metric-value:hover {
 }
 
 .marketing-report-link.primary {
-  background: var(--color-cr-surface);
-  color: var(--color-cr-blue-hover);
+  background: var(--color-cr-violet);
+  color: var(--color-cr-surface);
 }
 
 .marketing-report-link:hover {
@@ -97,7 +97,7 @@ a.metric-value:hover {
 }
 
 .marketing-report-link:focus-visible {
-  outline-color: var(--color-cr-surface);
+  outline-color: var(--color-cr-violet);
 }
 
 .pipeline-bar:not(.bg-cr-success, .bg-cr-warning, .bg-cr-red) {
@@ -137,3 +137,9 @@ a.metric-value:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.dash-tile .metric-label app-icon {
+  background: var(--color-cr-tint);
+  color: var(--accent, var(--color-cr-violet));
+}
+.dash-tile a:hover { text-decoration: underline; }

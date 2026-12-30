@@ -317,6 +317,13 @@ export class BillingPage {
     return d === 'all' ? rows : rows.filter((r) => r.direction === d);
   });
 
+  private cutoffHint(period: BillingCutoff): string {
+    if (Date.parse(period.end) - Date.parse(period.start) === 6 * 86_400_000) return 'Wednesday through Tuesday';
+    if (period.end.endsWith('-12-31')) return 'Year-end cutoff';
+    if (period.start.endsWith('-01-01')) return 'First cutoff of the year';
+    return `${Number(period.start.slice(-2))}th–${Number(period.end.slice(-2))}th trip cutoff`;
+  }
+
   protected readonly cutoffs = computed(() => {
     const periods = new Map<string, BillingCutoff>();
     let hasOtherInvoices = false;
@@ -331,9 +338,7 @@ export class BillingPage {
       .map((period) => ({
         value: period.start,
         label: cutoffRange(period.start, period.end),
-        hint: Date.parse(period.end) - Date.parse(period.start) === 6 * 86_400_000
-          ? 'Wednesday through Tuesday'
-          : `${Number(period.start.slice(-2))}th–${Number(period.end.slice(-2))}th trip cutoff`,
+        hint: this.cutoffHint(period),
         schedule: {
           billing: cutoffRange(period.billing_from, period.billing_to),
           payment: cutoffDate(period.payment_target),

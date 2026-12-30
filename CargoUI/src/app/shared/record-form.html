@@ -40,6 +40,16 @@
               <p class="mt-1 text-[12px] text-cr-ink-muted">{{ hint }}</p>
             }
           </fieldset>
+        } @else if (field.kind === 'credit-card') {
+          <app-credit-card-field [value]="form().get(field.key)?.value" (valueChange)="form().get(field.key)?.setValue($event)"
+            [recordedLabel]="record()?.credit_card_label"
+            [disabled]="saving()" [error]="serverError(field.key) ?? errorFor(field.key)"
+            [class.sm:col-span-2]="field.wide || fillsRow().has(field.key)" />
+        } @else if (field.kind === 'budget-subcategory') {
+          <app-budget-subcategory [source]="form().get(field.dependsOn!)?.value"
+            [value]="form().get(field.key)?.value" (valueChange)="form().get(field.key)?.setValue($event)"
+            [disabled]="saving()" [required]="requiredFor(field)" [error]="serverError(field.key) ?? errorFor(field.key)"
+            [class.sm:col-span-2]="field.wide || fillsRow().has(field.key)" />
         } @else {
         <app-field
           [label]="field.label"

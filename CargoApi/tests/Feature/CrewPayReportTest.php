@@ -226,6 +226,7 @@ it('shows drivers and helpers with their individual trip salaries in the selecte
 });
 
 it('splits recorded helper salaries to the cent and shows each helper’s cutoff pay and deductions', function (): void {
+    $this->fundCashFlow(cashOnHand: 5_000_000);
     $driver = ($this->crew)('Marco Villanueva');
     $first = ($this->crew)('Pedro Santos', role: 'helper', rate: 50_000);
     $second = ($this->crew)('Juan Reyes', role: 'helper', rate: 50_000);
@@ -263,7 +264,7 @@ it('splits recorded helper salaries to the cent and shows each helper’s cutoff
         'other_deductions_cents' => 5_000, 'deduction_note' => 'Cash advance',
     ])->assertOk();
     $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
-    $paid = $this->postJson("/api/v1/payroll/{$run['id']}/pay")->assertOk()->json('data');
+    $paid = $this->postJson("/api/v1/payroll/{$run['id']}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])->assertOk()->json('data');
 
     $accrued = Account::where('code', config('cargo.accounting.auto_post.accounts.crew_pay_accrued'))->firstOrFail();
     $journal = JournalEntry::findOrFail($paid['journal_entry_id']);
@@ -289,6 +290,7 @@ it('splits recorded helper salaries to the cent and shows each helper’s cutoff
 });
 
 it('reconciles payroll and expense reports when posted trip salaries are corrected after approval', function (): void {
+    $this->fundCashFlow(cashOnHand: 5_000_000);
     $driver = ($this->crew)('Marco Villanueva');
     $helper = ($this->crew)('Pedro Santos', role: 'helper');
     $trip = ($this->haul)('2026-09-03', $driver['id'], [$helper['id']]);
@@ -315,7 +317,7 @@ it('reconciles payroll and expense reports when posted trip salaries are correct
     $unpaid = collect($payrollCosts->owedAsOf(now(), current: true))->firstWhere('id', $run['id']);
     expect($unpaid['costed_cents'])->toBe(30_000);
 
-    $paid = $this->postJson("/api/v1/payroll/{$run['id']}/pay")->assertOk()->json('data');
+    $paid = $this->postJson("/api/v1/payroll/{$run['id']}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])->assertOk()->json('data');
     $journal = JournalEntry::findOrFail($paid['journal_entry_id']);
     $accrued = Account::where('code', config('cargo.accounting.auto_post.accounts.crew_pay_accrued'))->firstOrFail();
     $from = Carbon::parse('2026-09-01');

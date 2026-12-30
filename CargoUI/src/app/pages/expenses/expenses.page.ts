@@ -33,11 +33,25 @@ import { allPages } from '../../services/shared/all-pages';
 import { expenseCategoryName, expenseCategoryTotals } from './expense-categories';
 import { ScheduledExpenses } from './scheduled-expenses';
 
+const PAYMENT_COLORS = new Map([
+  ['Credit card', 'bg-cr-warning-bg text-amber-900'],
+  ['Cash on hand', 'bg-cr-success-bg text-cr-success'],
+  ['Checking', 'bg-cr-tint text-cr-blue'],
+  ['Savings', 'bg-violet-50 text-violet-800'],
+]);
+const SETTLED_CARD = 'Credit card · settled from ';
+
+function paymentMethodPill({ paid_with }: ExpenseLine) {
+  if (!paid_with) return null;
+  const label = paid_with.startsWith(SETTLED_CARD) ? 'Credit card' : paid_with;
+  return { label, className: 'text-xs ' + (PAYMENT_COLORS.get(label) ?? 'bg-cr-line/60 text-cr-ink') };
+}
+
 const VIEWS = [
   { key: 'overview', label: 'Overview', finance: true },
-  { key: 'entries', label: 'Recorded expenses', finance: false },
-  { key: 'payments', label: 'Truck payments', finance: true },
-  { key: 'scheduled', label: 'Scheduled bills', finance: false },
+  { key: 'entries', label: 'Recorded Expenses', finance: false },
+  { key: 'payments', label: 'Truck Payments', finance: true },
+  { key: 'scheduled', label: 'Scheduled Bills', finance: false },
   { key: 'categories', label: 'Categories', finance: false },
 ] as const;
 
@@ -129,11 +143,20 @@ export class ExpensesPage {
     return lines?.filter((line) => !category || expenseCategoryName(line) === category) ?? null;
   });
   protected readonly overviewColumns: Column<ExpenseLine>[] = [
-    { label: 'Date', value: (line) => fmt.date(line.date) },
-    { label: 'Category', kind: 'strong', value: expenseCategoryName, sub: (line) => expenseCategoryName(line) !== line.kind ? line.kind : null },
-    { label: 'Details', value: (line) => line.description, sub: (line) => line.paid_with },
-    { label: 'Truck', value: (line) => line.truck },
-    { label: 'Amount', kind: 'num', value: (line) => fmt.pesos(line.amount_cents) },
+    { label: 'Date', width: '13%', value: (line) => fmt.date(line.date) },
+    { label: 'Category', kind: 'strong', value: expenseCategoryName },
+    { label: 'Details', width: '27%', value: (line) => line.description },
+    { label: 'Truck', width: '11%', value: (line) => line.truck },
+    {
+      label: 'Payment Method',
+      pill: paymentMethodPill,
+      sub: ({ paid_with, budget_subcategory, credit_card_label }) => [
+        credit_card_label,
+        paid_with?.startsWith(SETTLED_CARD) ? 'Settled from ' + paid_with.slice(SETTLED_CARD.length) : null,
+        budget_subcategory,
+      ].filter(Boolean).join(' · ') || null,
+    },
+    { label: 'Amount', width: '14%', kind: 'num', value: (line) => fmt.pesos(line.amount_cents) },
   ];
   protected readonly truckPaymentColumns: Column<ExpenseOverview['truck_payments'][number]>[] = [
     { label: 'Payment date', value: (payment) => fmt.date(payment.date) },
@@ -274,7 +297,8 @@ export class ExpensesPage {
       value: (e) => e.supplier_name ?? e.payee,
       sub: (e) => e.driver_name,
     },
-    { label: 'Paid with', value: (e) => e.payment_source_label, sub: (e) => e.reference },
+    { label: 'Paid with', value: (e) => e.payment_source_label,
+      sub: (e) => [e.credit_card_label, e.budget_subcategory, e.reference].filter(Boolean).join(' · ') || null },
     { label: 'Paid', value: (e) => e.pay_schedule_label },
     { label: 'Amount', kind: 'num', value: (e) => fmt.money(e.amount_cents, e.currency) },
     {

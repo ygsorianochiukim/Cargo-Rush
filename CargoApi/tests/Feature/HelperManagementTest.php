@@ -7,6 +7,8 @@ use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
 use App\Domain\Shared\Enums\Role;
+use App\Domain\Shared\Enums\StatusValue;
+use App\Domain\Trip\Models\Trip;
 use Database\Seeders\LiveCrewAccountsSeeder;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PositionSeeder;
@@ -137,6 +139,62 @@ describe('the helper roster', function (): void {
             ->assertCreated()
             ->assertJsonPath('data.helper_ids', [$helper]);
     });
+});
+
+it('shows helpers only their open assignments and operational details', function (): void {
+    $this->company->forceFill(['code' => 'cargorush-trucking-services'])->save();
+    config(['cargo.internal_driver_sign_in' => true]);
+    $driver = ($this->addCrew)($this->driverPayload)->assertCreated()->json('data.id');
+    $helper = ($this->addCrew)($this->helperPayload)->assertCreated()->json('data.id');
+    $other = ($this->addCrew)([...$this->helperPayload, 'name' => 'Alex Reyes', 'contact' => '09175550303'])
+        ->assertCreated()->json('data.id');
+    $this->seed(LiveCrewAccountsSeeder::class);
+    $account = Driver::findOrFail($helper)->user;
+    $account->forceFill(['must_change_password' => false])->save();
+
+    $book = function (array $helpers, int $days) use ($driver): Trip {
+        $id = $this->actingAs($this->admin)->postJson('/api/v1/trips', [
+            'origin' => 'Manila', 'destination' => 'Batangas', 'cargo' => 'Cement', 'weight_kg' => 3200,
+            'scheduled_at' => now()->addDays($days)->toIso8601String(),
+            'driver_id' => $driver, 'helper_ids' => $helpers,
+        ])->assertCreated()->json('data.id');
+
+        return Trip::findOrFail($id);
+    };
+    $next = $book([$other, $helper], 1);
+    $current = $book([$helper], 2);
+    $book([$other], 3);
+    $next->update(['delivery_stops' => [[
+        'store_id' => 'private', 'name' => 'Store A', 'store_number' => '42', 'address' => 'Main St',
+    ]]]);
+    $current->update(['status' => StatusValue::InTransit]);
+
+    $this->actingAs($account)->getJson('/api/v1/me')->assertOk()
+        ->assertJsonPath('data.can_view_helper_trips', true)
+        ->assertJsonPath('data.has_fleet_trips', false);
+    $this->getJson('/api/v1/me/helper-trips?driver_id='.$other)->assertOk()
+        ->assertJsonCount(2, 'data')
+        ->assertJsonPath('data.0.id', $current->id)
+        ->assertJsonPath('data.0.assignment_role', 'helper')
+        ->assertJsonPath('data.1.id', $next->id)
+        ->assertJsonPath('data.1.driver_name', 'Juan Dela Cruz')
+        ->assertJsonPath('data.1.helper_names', ['Alex Reyes', 'Pedro Santos'])
+        ->assertJsonPath('data.1.delivery_stops.0.address', 'Main St')
+        ->assertJsonMissingPath('data.1.delivery_stops.0.store_id')
+        ->assertJsonMissingPath('data.1.price_cents')
+        ->assertJsonMissingPath('data.1.helper_salary_cents')
+        ->assertJsonMissingPath('data.1.notes');
+    $this->getJson('/api/v1/trips/pending')->assertForbidden();
+    $this->getJson('/api/v1/trips/assignments')->assertForbidden();
+
+    $next->setHelpers([$other]);
+    $this->getJson('/api/v1/me/helper-trips')->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $current->id);
+    $next->setHelpers([$helper]);
+    $next->update(['status' => StatusValue::Cancelled]);
+    $current->update(['status' => StatusValue::Delivered]);
+    $this->getJson('/api/v1/me/helper-trips')->assertOk()->assertJsonPath('data', []);
+    $this->actingAs($this->admin)->getJson('/api/v1/me/helper-trips')->assertForbidden();
 });
 
 describe('crew on the employee list', function (): void {

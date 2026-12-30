@@ -22,6 +22,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(checking: 10_000_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(PermissionSeeder::class);
     $this->seed(RoleSeeder::class);
@@ -122,6 +123,7 @@ describe('what it gathers', function (): void {
 
         $this->actingAs($this->admin)->postJson("/api/v1/truckers/{$trucker->id}/wallet", [
             'kind' => WalletEntryKind::Payout->value,
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
         ])->assertCreated();
 
         $body = ($this->payables)()->assertOk()->json('data');
@@ -136,6 +138,7 @@ describe('what it gathers', function (): void {
 
         $this->actingAs($this->admin)->postJson("/api/v1/truckers/{$trucker->id}/wallet", [
             'kind' => WalletEntryKind::Payout->value,
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             'method' => 'cash',
             'cleared' => true,
         ])->assertCreated();
@@ -304,6 +307,7 @@ describe('rented trucks', function (): void {
 
         $this->actingAs($this->admin)
             ->postJson("/api/v1/finance/payables/owners/{$this->shareOwner->id}/settle", [
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
                 'start' => $this->closed->start->toDateString(),
                 'end' => $this->closed->end->toDateString(),
                 'method' => 'cash',
@@ -332,6 +336,7 @@ describe('who may read it', function (): void {
         $this->actingAs($accountant)
             ->postJson("/api/v1/truckers/{$trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             ])
             ->assertForbidden();
     });

@@ -1,3 +1,4 @@
+import { DashboardSummary, DashboardSpark } from '../../shared/dashboard-summary';
 import { DatePipe, DecimalPipe, DOCUMENT, PercentPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -54,6 +55,7 @@ interface MarketingOverview {
   selector: 'app-marketing-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    DashboardSummary, DashboardSpark,
     Card,
     DatePipe,
     DecimalPipe,
@@ -100,6 +102,15 @@ export class DashboardPage {
   protected readonly chartSources = computed(() =>
     [...(this.performance()?.data?.sources ?? [])].sort((a, b) => b.total - a.total),
   );
+  protected readonly leadSources = computed(() =>
+    this.chartSources().map(source => ({ label: this.sourceLabels[source.key] || source.key, value: source.total })),
+  );
+  private readonly dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  protected readonly dailyDates = computed(() =>
+    this.performance()?.data?.daily.map(day => this.dateFormat.format(new Date(day.date))) ?? [],
+  );
+  protected readonly dailyLeads = computed(() => this.performance()?.data?.daily.map(day => day.leads) ?? []);
+  protected readonly dailyViews = computed(() => this.performance()?.data?.daily.map(day => day.views) ?? []);
   protected readonly leadChange = computed(() => {
     const data = this.performance()?.data;
     return data && data.previous_lead_total > 0

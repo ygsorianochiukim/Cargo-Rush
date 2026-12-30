@@ -1,5 +1,6 @@
 import { PayrollRequestDialog } from '../../shared/payroll-request-dialog';
-import { DatePipe } from '@angular/common';
+import { BudgetCategoryEditor, BudgetSubcategoryField } from '../../shared/budget-categories';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -24,7 +25,7 @@ import { TablePager } from '../../shared/table-pager';
 @Component({
   selector: 'app-budget-requisitions',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PayrollRequestDialog, MoneyInput, Card, DatePipe, EmptyState, ErrorState, Field, Icon, Modal, ReactiveFormsModule, SkeletonRows, TablePager],
+  imports: [BudgetCategoryEditor, BudgetSubcategoryField, PayrollRequestDialog, MoneyInput, Card, DatePipe, EmptyState, ErrorState, Field, Icon, Modal, NgTemplateOutlet, ReactiveFormsModule, SkeletonRows, TablePager],
   templateUrl: './budget-requisitions.page.html',
 })
 export class BudgetRequisitionsPage {
@@ -91,6 +92,8 @@ export class BudgetRequisitionsPage {
     note: ['', Validators.maxLength(1000)],
   });
   protected readonly formOpen = signal(false);
+  protected readonly editingCategories = signal(false);
+  protected readonly subcategory = signal('');
   protected readonly reapplication = signal<BudgetRequisition | null>(null);
   protected readonly transferRequest = signal(false);
   protected readonly requestTitle = computed(() => {
@@ -162,6 +165,7 @@ export class BudgetRequisitionsPage {
 
   protected openRequest(request: BudgetRequisition | null = null, transfer = false): void {
     this.reapplication.set(request);
+    this.subcategory.set('');
     this.transferRequest.set(transfer || !!request?.transfer_destination);
     this.form.reset(request ? {
       title: request.title, purpose: request.purpose, amount: request.amount_cents / 100, neededOn: request.needed_on ?? '',
@@ -172,7 +176,7 @@ export class BudgetRequisitionsPage {
   }
 
   protected submitRequest(): void {
-    if (this.view !== 'requests' || !this.canAccess() || this.busy() || this.form.invalid) return;
+    if (this.view !== 'requests' || !this.canAccess() || this.busy() || this.form.invalid || !this.subcategory()) return;
 
     const { title, purpose, amount, neededOn, transferDestination } = this.form.getRawValue();
     const transfer = this.transferRequest();
@@ -190,6 +194,7 @@ export class BudgetRequisitionsPage {
       purpose: purpose.trim(),
       amount_cents: Math.round(amount * 100),
       needed_on: neededOn || null,
+      budget_subcategory: this.subcategory(),
       ...(transfer && !original ? { transfer_destination: transferDestination || null } : {}),
     };
     const submission = original ? this.finance.reapplyBudget(original.id, payload) : this.finance.requestBudget(payload);

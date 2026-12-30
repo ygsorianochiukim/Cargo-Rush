@@ -53,6 +53,22 @@ beforeEach(function (): void {
     $this->alerts = fn (): int => NotificationItem::where('user_id', $this->driver->user_id)->count();
 });
 
+it('shows the driver their own dashboard assignments in either crew seat', function (): void {
+    $driving = ($this->waiting)(['scheduled_at' => now()->addHour()->toIso8601String()]);
+    $helping = ($this->waiting)(['driver_id' => $this->helper->id, 'helper_ids' => [$this->driver->id]]);
+    ($this->waiting)(['driver_id' => $this->helper->id, 'helper_ids' => []]);
+
+    $this->actingAs($this->marco)->getJson('/api/v1/trips/assignments?driver_id='.$this->helper->id)
+        ->assertOk()->assertJsonCount(2, 'data')
+        ->assertJsonPath('data.0.id', $driving)
+        ->assertJsonPath('data.0.assignment_role', 'driver')
+        ->assertJsonPath('data.1.id', $helping)
+        ->assertJsonPath('data.1.assignment_role', 'helper')
+        ->assertJsonMissingPath('data.0.driver_salary_cents');
+    $this->getJson('/api/v1/trips/pending')->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $driving);
+});
+
 describe('scheduled work becomes due', function (): void {
     it('releases a scheduled trip once its time has passed, and tells the driver', function (): void {
         $id = ($this->book)([

@@ -334,7 +334,7 @@ class PayablesService
     private function rentedTrucks(): array
     {
         $lines = Expense::query()
-            ->with('vehicle:id,plate,owner_name')
+            ->with(['vehicle:id,plate,owner_name', 'paymentSource:id,name,last_four'])
             ->whereHas('category', static fn ($query) => $query->where('key', TruckRentService::CATEGORY_KEY))
             ->where('status', StatusValue::Pending->value)
             ->orderByRaw('coalesce(scheduled_due_on, date)')
@@ -344,11 +344,14 @@ class PayablesService
                 'name' => $expense->vehicle?->plate ?? 'Rented truck',
                 'currency' => $expense->currency,
                 'recorded_on' => $expense->date?->toDateString(),
+                'is_credit_card_charge' => $expense->is_credit_card_charge,
+                'credit_card_id' => $expense->is_credit_card_charge ? $expense->payment_source_id : null,
+                'credit_card_label' => $expense->creditCardLabel(),
                 'detail' => ($expense->is_credit_card_charge ? 'Credit card charge · ' : '')
                     .trim(($expense->payee ?? 'Owner not recorded').' · '.($expense->note ?? '')),
                 'amount_cents' => (int) $expense->amount_cents,
                 'in_flight_cents' => 0,
-                'due_on' => ($expense->scheduled_due_on ?? $expense->date)?->toDateString(),
+                'due_on' => ($expense->scheduled_due_on ?? ($expense->is_credit_card_charge ? null : $expense->date))?->toDateString(),
                 'settle_at' => '/expenses',
             ])
             ->values()
@@ -415,7 +418,7 @@ class PayablesService
     private function otherSpend(): array
     {
         $lines = Expense::query()
-            ->with('category:id,name')
+            ->with(['category:id,name', 'paymentSource:id,name,last_four'])
             ->whereHas('category', static fn ($query) => $query->where('key', '!=', TruckRentService::CATEGORY_KEY))
             ->where('status', StatusValue::Pending->value)
             ->orderByRaw('coalesce(scheduled_due_on, date)')
@@ -425,12 +428,15 @@ class PayablesService
                 'name' => $expense->payee ?? $expense->category?->name ?? 'Expense',
                 'currency' => $expense->currency,
                 'recorded_on' => $expense->date?->toDateString(),
+                'is_credit_card_charge' => $expense->is_credit_card_charge,
+                'credit_card_id' => $expense->is_credit_card_charge ? $expense->payment_source_id : null,
+                'credit_card_label' => $expense->creditCardLabel(),
                 'detail' => ($expense->is_credit_card_charge ? 'Credit card charge · ' : '')
                     .($expense->note ?? $expense->category?->name ?? ''),
                 'scheduled' => $expense->scheduled_expense_id !== null,
                 'amount_cents' => (int) $expense->amount_cents,
                 'in_flight_cents' => 0,
-                'due_on' => ($expense->scheduled_due_on ?? $expense->date)?->toDateString(),
+                'due_on' => ($expense->scheduled_due_on ?? ($expense->is_credit_card_charge ? null : $expense->date))?->toDateString(),
                 'settle_at' => '/expenses',
             ])
             ->all();

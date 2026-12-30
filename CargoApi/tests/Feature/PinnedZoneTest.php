@@ -54,6 +54,7 @@ it('books a different primary zone with remarks and no extra charge', function (
 });
 
 it('pays the extra allowance once per trip and returns it when the zone is removed', function (): void {
+    $this->fundCashFlow(cashOnHand: 8_000);
     PricingBracket::where('zone_id', $this->a1['id'])->update(['allowance_cents' => 5000]);
     PricingBracket::where('zone_id', $this->b['id'])->update(['allowance_cents' => 3000]);
     $id = ($this->book)(['status' => 'scheduled', 'notes' => 'Extra stop', 'additional_zone_id' => $this->b['id'], 'allowance_cents' => null])

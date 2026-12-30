@@ -28,7 +28,7 @@ class Expense extends Model
         'category_id', 'truck_id', 'trip_id', 'vehicle_id', 'driver_id', 'supplier_id', 'asset_id',
         'payment_source_id', 'cash_flow_payment_source', 'pay_schedule', 'ledger_entry_id', 'date', 'amount_cents', 'currency', 'is_vatable',
         'payee', 'reference', 'note', 'status', 'recorded_by', 'scheduled_expense_id', 'scheduled_due_on', 'rent_period',
-        'is_credit_card_charge',
+        'is_credit_card_charge', 'budget_subcategory',
     ];
 
     protected function casts(): array
@@ -55,13 +55,18 @@ class Expense extends Model
         return $amount - intdiv($amount * 10_000 + intdiv(10_000 + $rateBp, 2), 10_000 + $rateBp);
     }
 
+    public function creditCardLabel(): ?string
+    {
+        return $this->is_credit_card_charge ? $this->paymentSource?->label() : null;
+    }
+
     public function paidWith(): ?string
     {
         $source = match ($this->cash_flow_payment_source) {
             'cash_on_hand' => 'Cash on hand',
             'savings' => 'Savings',
             'checking' => 'Checking',
-            default => $this->paymentSource?->label(),
+            default => $this->is_credit_card_charge ? null : $this->paymentSource?->label(),
         };
 
         if ($this->is_credit_card_charge) {
@@ -120,7 +125,12 @@ class Expense extends Model
 
     public function scopeCounted(Builder $query): Builder
     {
-        return $query->where('status', StatusValue::Active->value);
+        // A card purchase is already an expense while its payment is pending in Payables.
+        return $query->where(static fn (Builder $expenses) => $expenses
+            ->where('status', StatusValue::Active->value)
+            ->orWhere(static fn (Builder $charges) => $charges
+                ->where('status', StatusValue::Pending->value)
+                ->where('is_credit_card_charge', true)));
     }
 
     public function scopeOverhead(Builder $query): Builder

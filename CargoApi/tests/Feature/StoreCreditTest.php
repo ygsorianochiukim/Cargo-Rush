@@ -522,6 +522,8 @@ describe('leaving somebody out of a contribution', function (): void {
 });
 
 describe('putting a run with recoveries into the books', function (): void {
+    beforeEach(fn () => $this->fundCashFlow(cashOnHand: 1_500_000));
+
     it('posts a paid run that has a store deduction on it', function (): void {
         $employee = ($this->hire)();
         ($this->charge)($employee['id'], ['amount_cents' => 120_000])->assertCreated();
@@ -530,7 +532,7 @@ describe('putting a run with recoveries into the books', function (): void {
         $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
 
         $paid = $this->actingAs($this->admin)
-            ->postJson("/api/v1/payroll/{$run['id']}/pay")
+            ->postJson("/api/v1/payroll/{$run['id']}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])
             ->assertOk();
 
         expect($paid->json('data.status'))->toBe('paid');
@@ -561,7 +563,7 @@ describe('putting a run with recoveries into the books', function (): void {
         $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
 
         $this->actingAs($this->admin)
-            ->postJson("/api/v1/payroll/{$run['id']}/pay")
+            ->postJson("/api/v1/payroll/{$run['id']}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])
             ->assertOk();
     });
 });

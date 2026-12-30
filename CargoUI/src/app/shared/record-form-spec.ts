@@ -11,11 +11,13 @@ export interface FieldSpec {
     | 'date'
     | 'datetime'
     | 'select'
+    | 'credit-card'
+    | 'budget-subcategory'
     | 'multi-select'
     | 'textarea'
     | 'checkbox'
     | 'file';
-  required?: boolean | ((values: Record<string, unknown>) => boolean);
+  required?: boolean | ((values: Record<string, unknown>, initial?: Record<string, unknown>) => boolean);
   digitsOnly?: boolean;
   hint?: string | ((values: Record<string, unknown>, editing: boolean) => string);
   placeholder?: string;
@@ -26,6 +28,8 @@ export interface FieldSpec {
   max?: number;
   step?: number | 'any';
   wide?: boolean;
+  /** Clear the selection when the related field changes. */
+  dependsOn?: string;
   showWhen?: (values: Record<string, unknown>, editing: boolean) => boolean;
 }
 

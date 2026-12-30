@@ -1,6 +1,7 @@
 import { ProofOfDelivery, ProofPhoto } from '@/models/delivery/delivery.model';
 import { proofForm } from '../delivery/delivery.service';
 import {
+  AssignedTrip,
   CargoDetail,
   CurrentTrip,
   DispatchAnswer,
@@ -12,12 +13,20 @@ import { api } from '../shared/api.service';
 import { appendPhoto } from '../shared/form-file';
 
 /**
- * The driver's own work.
+ * The signed-in crew member's own work.
  *
  * These endpoints take no id — they are scoped to whoever is holding the
  * handset, so one driver cannot read another's run by changing a number.
  */
 export const tripService = {
+  helperAssignments(): Promise<AssignedTrip[]> {
+    return api.get<AssignedTrip[]>('me/helper-trips');
+  },
+
+  driverAssignments(): Promise<AssignedTrip[]> {
+    return api.get<AssignedTrip[]>('trips/assignments');
+  },
+
   /** The trip they are on right now. Null when they are between runs. */
   async current(): Promise<CurrentTrip | null> {
     const response = await api.envelope<CurrentTrip>('trips/current');

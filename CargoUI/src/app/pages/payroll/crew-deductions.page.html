@@ -252,6 +252,7 @@
                 } @else {
                   <th scope="col" class="px-2 py-2">Installment</th>
                 }
+                <th scope="col" class="px-2 py-2">Disbursed From</th>
                 <th scope="col" class="px-2 py-2">Note</th>
                 <th scope="col" class="px-2 py-2 text-right">Amount</th>
               </tr>
@@ -270,6 +271,11 @@
                       }
                     </td>
                   }
+                  <td class="px-2 py-3 break-words">
+                    @if (row.disbursement?.funding_source; as source) {
+                      {{ accountLabels[source] }} · {{ row.disbursement?.budget_subcategory }}
+                    } @else { <span class="text-cr-ink-muted">—</span> }
+                  </td>
                   <td class="px-2 py-3 whitespace-pre-wrap break-words">{{ row.note || '—' }}</td>
                   <td class="cr-num px-2 py-3 text-right whitespace-nowrap">{{ fmt.pesos(row.amount_cents) }}
                     @if (row.converted_cents) {

@@ -23,7 +23,7 @@ export function NavigationMenu({ route, color }: { route: string; color: string 
           setOpen(true);
           void refreshIdentity();
         }} style={styles.toggle}>
-        {[20, 14, 20].map((width, index) => <View key={index} style={[styles.line, { width, backgroundColor: color }]} />)}
+        {[0, 1, 2].map(index => <View key={index} style={[styles.line, { backgroundColor: color }]} />)}
       </Pressable>
       {open && <Modal transparent animationType="fade" visible onRequestClose={close} statusBarTranslucent>
         <View style={styles.overlay} accessibilityViewIsModal>

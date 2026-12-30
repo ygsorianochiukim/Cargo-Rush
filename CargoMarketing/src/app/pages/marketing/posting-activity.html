@@ -72,7 +72,7 @@
         @for (guide of [25, 50, 75]; track guide) {
           <span aria-hidden="true" class="posting-guide" [style.top.%]="guide"></span>
         }
-        @for (bucket of buckets(); track bucket.start) {
+        @for (bucket of buckets(); track bucket.start; let i = $index) {
           <button
             type="button"
             class="flex min-w-0 flex-1 items-end justify-center gap-px rounded-t px-0.5 hover:bg-cr-tint sm:gap-1"
@@ -88,15 +88,8 @@
               bucket.previous +
               ' in previous period'
             "
-            [attr.title]="
-              (bucket.start | date: 'MMM d') +
-              ' to ' +
-              (bucket.end | date: 'MMM d') +
-              ' · ' +
-              bucket.current +
-              ' vs ' +
-              bucket.previous
-            "
+            (pointerenter)="hover.set(i)" (pointerleave)="$event.pointerType !== 'touch' && hover.set(null)"
+            (focus)="hover.set(i)" (blur)="hover.set(null)" (keydown.escape)="hover.set(null)"
             (click)="selectedDate.set(bucket.start)"
           >
             <span
@@ -111,6 +104,15 @@
               [style.height.%]="(100 * bucket.previous) / maximum()"
             ></span>
           </button>
+        }
+        @if (buckets()[hover() ?? -1]; as preview) {
+          @let x = 100 * (hover()! + 0.5) / buckets().length;
+          <span class="dash-tip" role="tooltip" style="bottom: calc(100% + 6px)"
+            [style.left.%]="x" [style.transform]="'translateX(-' + x + '%)'">
+            {{ preview.start | date: 'MMM d' }}@if (preview.start !== preview.end) { – {{ preview.end | date: 'MMM d' }} }
+            <strong>{{ preview.current | number }} posts</strong>
+            {{ preview.previous | number }} in previous period
+          </span>
         }
       </div>
       <div class="posting-labels col-start-2 mt-1 flex text-cr-ink-muted">

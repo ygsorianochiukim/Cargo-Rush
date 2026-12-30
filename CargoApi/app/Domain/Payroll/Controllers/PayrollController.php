@@ -295,10 +295,10 @@ class PayrollController extends ApiController
 
     public function pay(Request $request, PayRun $run): JsonResponse
     {
-        $data = $request->validate(['funding_source' => ['sometimes', 'required', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))]]);
+        $data = $request->validate(CashFlowFunds::paymentRules());
 
         return $this->item(new PayRunResource(
-            $this->payroll->markPaid($run, $this->user($request), $data['funding_source'] ?? null),
+            $this->payroll->markPaid($run, $this->user($request), $data['funding_source'], $data['budget_subcategory']),
         ));
     }
 
@@ -314,7 +314,7 @@ class PayrollController extends ApiController
         $data = $request->validate([
             'remitted_on' => ['required', 'date', 'before_or_equal:today'],
             'reference' => ['nullable', 'string', 'max:120'],
-            'funding_source' => ['sometimes', 'required', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))],
+            ...CashFlowFunds::paymentRules(),
         ], [
             'remitted_on.before_or_equal' => 'A remittance cannot be dated in the future.',
         ]);
@@ -324,7 +324,7 @@ class PayrollController extends ApiController
             Carbon::parse($data['remitted_on'])->toDateString(),
             isset($data['reference']) ? trim((string) $data['reference']) ?: null : null,
             $this->user($request),
-            $data['funding_source'] ?? null,
+            $data['funding_source'], $data['budget_subcategory'],
         )));
     }
 

@@ -1,0 +1,23 @@
+@if (path()) {
+  @let point = points()[index()];
+  @let period = periods()[index()];
+  @let amount = money() ? (point.value / 100 | currency: 'PHP' : '₱') : (point.value | number);
+  <div class="dash-spark">
+    <svg viewBox="0 0 100 64" preserveAspectRatio="none" aria-hidden="true">
+      <path [attr.d]="path() + ' L100 64 H0 Z'" fill="currentColor" opacity=".12" />
+      <path [attr.d]="path()" stroke="currentColor" stroke-width="2" stroke-linejoin="round"
+        vector-effect="non-scaling-stroke" fill="none" />
+    </svg>
+    @if (visible()) {
+      <span class="dash-guide" [style.left.%]="point.x" [style.top.%]="100 * point.y / 64"></span>
+      <span class="dash-tip spark-tip" role="tooltip">{{ period }}<strong>{{ amount }}</strong></span>
+    }
+    <input type="range" class="dash-inspector" min="0" [max]="values().length - 1" [value]="index()"
+      [attr.aria-label]="label()" [attr.aria-valuetext]="period + ' · ' + amount"
+      (input)="inspect($any($event.target).valueAsNumber)"
+      (focus)="visible.set(true)" (blur)="visible.set(false)" (keydown.escape)="visible.set(false)"
+      (pointerdown)="inspect(indexAt($event, values().length))"
+      (pointermove)="inspect(indexAt($event, values().length))"
+      (pointerleave)="$event.pointerType !== 'touch' && visible.set(false)" />
+  </div>
+}

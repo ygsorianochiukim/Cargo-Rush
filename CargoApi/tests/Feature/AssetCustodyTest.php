@@ -377,7 +377,7 @@ describe('the register', function (): void {
         $liza->assertJsonCount(2, 'data')->assertJsonPath('meta.activity', [$septemberDay]);
     });
 
-    it('counts asset movements beyond the history table limit', function (): void {
+    it('pages through the full movement history and keeps chart totals independent of the table', function (): void {
         $asset = ($this->register)()->assertCreated()->json('data');
         $rows = array_map(fn (int $index) => [
             'id' => strtolower((string) Str::ulid()),
@@ -395,10 +395,16 @@ describe('the register', function (): void {
 
         $this->actingAs($this->admin)->getJson('/api/v1/assets/turnovers')
             ->assertOk()
-            ->assertJsonCount(500, 'data')
+            ->assertJsonCount(5, 'data')
+            ->assertJsonPath('meta.total', 501)
             ->assertJsonPath('meta.activity', [
                 ['date' => '2026-09-10', 'issued' => 251, 'transferred' => 0, 'returned' => 250],
             ]);
+        $this->getJson('/api/v1/assets/turnovers?page=51&per_page=10&search=Marco%20Reyes')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('meta.total', 501)
+            ->assertJsonPath('data.0.id', $rows[0]['id']);
+        $this->getJson('/api/v1/assets/turnovers?search=missing')->assertOk()
+            ->assertJsonCount(0, 'data')->assertJsonPath('meta.activity.0.issued', 251);
     });
 
     it('puts the screens in their own Custodian group', function (): void {

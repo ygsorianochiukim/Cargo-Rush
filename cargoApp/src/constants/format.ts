@@ -37,6 +37,10 @@ export const fmt = {
    * amount has to read the same on the phone and on the desk, or the two
    * screens look like they disagree about the figure.
    */
+  pesos(cents: number): string {
+    return (cents / 100).toLocaleString('en-PH', { style: 'currency', currency: 'PHP' });
+  },
+
   money(cents: number, currency = 'PHP'): string {
     const symbol = currency === 'PHP' ? '₱' : '';
 

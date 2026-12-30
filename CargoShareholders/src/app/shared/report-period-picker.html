@@ -1,7 +1,7 @@
 <section class="portal-surface p-4 sm:p-5" aria-labelledby="report-heading">
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div>
-      <h2 id="report-heading" class="text-xl font-semibold">{{ heading() }}</h2>
+      <h2 id="report-heading" [class.normal-case]="preserveHeadingCase()" class="text-xl font-semibold">{{ heading() }}</h2>
       @if (period(); as range) {
         <p class="mt-1 text-sm text-cr-ink-muted">
           {{ range.from + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }} –

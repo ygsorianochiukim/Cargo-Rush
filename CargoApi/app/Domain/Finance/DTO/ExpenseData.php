@@ -26,6 +26,7 @@ final class ExpenseData extends Data
         public readonly ?StatusValue $status = null,
         public readonly ?string $cash_flow_payment_source = null,
         public readonly ?bool $is_credit_card_charge = null,
+        public readonly ?string $budget_subcategory = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -36,6 +37,7 @@ final class ExpenseData extends Data
             supplier_id: $attributes['supplier_id'] ?? null,
             payment_source_id: $attributes['payment_source_id'] ?? null,
             cash_flow_payment_source: $attributes['cash_flow_payment_source'] ?? null,
+            budget_subcategory: $attributes['budget_subcategory'] ?? null,
             is_credit_card_charge: isset($attributes['is_credit_card_charge']) ? (bool) $attributes['is_credit_card_charge'] : null,
             pay_schedule: isset($attributes['pay_schedule']) ? PaySchedule::from($attributes['pay_schedule']) : null,
             date: $attributes['date'] ?? null,
@@ -57,6 +59,7 @@ final class ExpenseData extends Data
             'supplier_id' => $this->supplier_id,
             'payment_source_id' => $this->payment_source_id,
             'cash_flow_payment_source' => $this->cash_flow_payment_source,
+            'budget_subcategory' => $this->budget_subcategory,
             'is_credit_card_charge' => $this->is_credit_card_charge,
             'pay_schedule' => $this->pay_schedule?->value,
             'date' => $this->date,

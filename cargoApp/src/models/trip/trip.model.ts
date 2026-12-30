@@ -1,5 +1,17 @@
 import { StatusValue } from '@/constants/status';
 
+export type AssignedTrip = Pick<Trip,
+  | 'id' | 'reference' | 'status' | 'scheduled_at' | 'eta'
+  | 'origin' | 'destination' | 'pickup_place' | 'dropoff_place'
+  | 'customer' | 'driver_name' | 'vehicle_plate' | 'cargo' | 'handling' | 'pieces' | 'weight_kg'
+> & {
+  assignment_role: 'driver' | 'helper';
+  helper_names: string[];
+  warehouse_name: string | null;
+  store_description: string | null;
+  delivery_stops: { name: string; store_number: string | null; address: string }[];
+};
+
 /**
  * One line of the pre-trip check as it was answered.
  *

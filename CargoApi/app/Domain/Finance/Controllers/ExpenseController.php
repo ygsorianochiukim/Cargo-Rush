@@ -18,7 +18,6 @@ use App\Domain\Shared\Http\Controllers\ApiController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Validation\Rule;
 
 class ExpenseController extends ApiController
 {
@@ -53,9 +52,14 @@ class ExpenseController extends ApiController
 
     public function settle(Request $request, Expense $expense): JsonResponse
     {
-        $input = $request->validate(['funding_source' => ['required', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))]]);
+        $input = $request->validate([
+            ...CashFlowFunds::paymentRules(),
+            'payment_source_id' => ['sometimes', 'string', 'ulid'],
+        ]);
 
-        return $this->item(new ExpenseResource($this->expenses->settle($expense, $input['funding_source'], $request->user()->id)));
+        return $this->item(new ExpenseResource($this->expenses->settle(
+            $expense, $input['funding_source'], $request->user()->id, $input['budget_subcategory'], $input['payment_source_id'] ?? null,
+        )));
     }
 
     public function destroy(Request $request, Expense $expense): JsonResponse

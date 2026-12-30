@@ -39,9 +39,11 @@ export interface Expense extends Timestamped {
   supplier_name?: string | null;
   payment_source_id: string | null;
   cash_flow_payment_source?: CashFlowSource | null;
+  budget_subcategory?: string | null;
   cash_flow_payment_id?: string | null;
   is_credit_card_charge?: boolean;
   payment_source_label: string | null;
+  credit_card_label?: string | null;
   payment_source_kind: string | null;
   pay_schedule: PaySchedule;
   pay_schedule_label: string;
@@ -81,6 +83,7 @@ export interface ExpensePayload {
   supplier_id?: string | null;
   payment_source_id?: string | null;
   cash_flow_payment_source?: CashFlowSource | null;
+  budget_subcategory?: string | null;
   is_credit_card_charge?: boolean;
   pay_schedule?: PaySchedule;
   date: string;

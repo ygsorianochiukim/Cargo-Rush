@@ -6,13 +6,13 @@ import { authGuard } from './services/identity/auth.guard';
 export const routes: Routes = [
   {
     path: 'shareholder/shares/certificates/:id',
-    title: 'Share certificate · Cargo Rush',
+    title: 'Share Certificate · Cargo Rush',
     canActivate: [authGuard],
     loadComponent: () => import('./pages/shares/share-certificate.page').then((page) => page.ShareCertificatePage),
   },
   {
     path: 'login',
-    title: 'Sign in · Cargo Rush Shareholders',
+    title: 'Sign In · Cargo Rush Shareholders',
     loadComponent: () => import('./pages/auth/login.page').then((page) => page.LoginPage),
   },
   {
@@ -23,8 +23,8 @@ export const routes: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        title: 'Shareholder overview · Cargo Rush',
-        data: { title: 'Shareholder dashboard' },
+        title: 'Shareholder Overview · Cargo Rush',
+        data: { title: 'Shareholder Dashboard' },
         loadComponent: () => import('./pages/overview/overview.page').then((page) => page.OverviewPage),
       },
       {
@@ -53,6 +53,12 @@ export const routes: Routes = [
         data: { title: 'Quarterly Summary' },
         loadComponent: () =>
           import('./pages/quarterly-summary/quarterly-summary.page').then((page) => page.QuarterlySummaryPage),
+      },
+      {
+        path: 'assets',
+        title: 'Assets · Cargo Rush',
+        data: { title: 'Assets' },
+        loadComponent: () => import('./pages/assets/assets.page').then((page) => page.AssetsPage),
       },
       {
         path: 'documents',

@@ -1,0 +1,59 @@
+<div class="dash-top">
+  <h2>{{ title() }}</h2>
+  <label>
+    <svg viewBox="0 0 24 24" aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
+      <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M11 4v16m0-8h10"/>
+    </svg>
+    <select aria-label="Dashboard layout" [value]="layout()" (change)="choose($any($event.target).value)">
+      <option value="overview">Overview first</option>
+      <option value="metrics">Metrics first</option>
+      <option value="compact">Compact view</option>
+    </select>
+  </label>
+</div>
+<div class="dash-grid" [attr.data-layout]="layout()">
+  <section class="dash-rings" [attr.aria-label]="heading()">
+    <div class="dash-total">
+      <h3>{{ heading() }}</h3>
+      <strong>{{ total() }}</strong>
+    </div>
+    <div class="dash-split" (keydown.escape)="active.set(null)">
+      @let selected = rows()[active() ?? -1];
+      <svg viewBox="0 -6 105 212" aria-hidden="true" fill="none" stroke-width="10">
+        @for (row of rows(); track $index) {
+          <g class="dash-arc" tabindex="-1" (blur)="active.set(null)" [class.is-active]="selected === row"
+            (pointerenter)="active.set($index)" (pointerdown)="active.set($index)"
+            (pointerleave)="$event.pointerType !== 'touch' && active.set(null)">
+            <path [attr.d]="row.path" stroke="var(--color-cr-line)" />
+            @if (row.percent) {
+              <path [attr.d]="row.path" pathLength="100" stroke="var(--accent)"
+                [attr.stroke-dasharray]="row.percent + ' 100'" stroke-linecap="round" />
+            }
+          </g>
+        }
+      </svg>
+      <dl>
+        @for (row of rows(); track $index) {
+          <div tabindex="0" class="dash-legend" [class.is-active]="selected === row"
+            (pointerenter)="active.set($index)" (pointerleave)="$event.pointerType !== 'touch' && active.set(null)"
+            (focus)="active.set($index)" (blur)="active.set(null)">
+            <dt>{{ row.label }}</dt>
+            <dd>
+              <strong>{{ money() ? (row.value / 100 | currency: 'PHP' : '₱') : (row.value | number) }}</strong>
+              @if (row.percent !== null) { <span>{{ row.percent | number: '1.0-1' }}%</span> }
+            </dd>
+          </div>
+        } @empty { <div><dt>No breakdown available</dt></div> }
+      </dl>
+      @if (selected) {
+        <div role="tooltip" class="dash-tip ring-tip">
+          {{ selected.label }}
+          <strong>{{ money() ? (selected.value / 100 | currency: 'PHP' : '₱') : (selected.value | number) }}
+            @if (selected.percent !== null) { · {{ selected.percent | number: '1.0-1' }}% }
+          </strong>
+        </div>
+      }
+    </div>
+  </section>
+  <div class="dash-figures"><ng-content /></div>
+</div>

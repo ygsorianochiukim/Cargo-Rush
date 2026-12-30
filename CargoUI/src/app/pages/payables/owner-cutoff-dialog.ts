@@ -32,7 +32,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
   template: `
     <app-modal
       [open]="true"
-      [title]="line().name"
+      [title]="line().name" [preserveHeadingCase]="true"
       [subtitle]="'Cutoff ' + (line().period_label ?? '')"
       icon="fleet"
       size="lg"
@@ -80,32 +80,32 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
       } @else if (cutoff(); as c) {
         <div class="mt-4 grid gap-3 sm:grid-cols-5">
           <div class="rounded-control bg-cr-tint px-3 py-3">
-            <p class="cr-meta">INCOME</p>
+            <p class="cr-meta">Income</p>
             <p class="cr-num mt-1 text-[16px] font-bold">{{ money(c.gross_cents) }}</p>
             <p class="text-[11px] text-cr-ink-muted">
               {{ c.runs_count }} {{ c.runs_count === 1 ? 'run' : 'runs' }}
             </p>
           </div>
           <div class="rounded-control bg-cr-tint px-3 py-3">
-            <p class="cr-meta">COMPANY SHARE</p>
+            <p class="cr-meta">Company Share</p>
             <p class="cr-num mt-1 text-[16px] font-bold text-cr-ink-muted">
               − {{ money(c.commission_cents) }}
             </p>
             <p class="text-[11px] text-cr-ink-muted">{{ fleetKeeps(c) }}</p>
           </div>
           <div class="rounded-control bg-cr-tint px-3 py-3">
-            <p class="cr-meta">THEIR SHARE</p>
+            <p class="cr-meta">Their Share</p>
             <p class="cr-num mt-1 text-[16px] font-bold">{{ money(c.share_cents) }}</p>
           </div>
           <div class="rounded-control bg-cr-tint px-3 py-3">
-            <p class="cr-meta">LESS COSTS</p>
+            <p class="cr-meta">Less Costs</p>
             <p class="cr-num mt-1 text-[16px] font-bold text-cr-red">
               − {{ money(c.costs_cents) }}
             </p>
             <p class="text-[11px] text-cr-ink-muted">{{ costsSummary(c) }}</p>
           </div>
           <div class="rounded-control bg-cr-blue/10 px-3 py-3">
-            <p class="cr-meta">{{ c.net_cents >= 0 ? 'TO SETTLE' : 'OWNER OWES' }}</p>
+            <p class="cr-meta">{{ c.net_cents >= 0 ? 'To Settle' : 'Owner Owes' }}</p>
             <p
               class="cr-num mt-1 text-[16px] font-bold"
               [class]="c.net_cents < 0 ? 'text-cr-red' : 'text-cr-blue'"
@@ -300,7 +300,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
                 <option value="online">Online</option>
               </select>
             </app-field>
-            <app-field label="REFERENCE" hint="A cheque number or a transfer reference.">
+            <app-field label="Reference" hint="A cheque number or a transfer reference.">
               <input
                 type="text"
                 maxlength="120"
@@ -309,7 +309,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
                 (input)="reference.set($any($event.target).value)"
               />
             </app-field>
-            <app-field label="NOTE" hint="Optional.">
+            <app-field label="Note" hint="Optional.">
               <input
                 type="text"
                 maxlength="255"
@@ -321,7 +321,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
           </div>
 
           @if (c.net_cents > 0) {
-            <app-cash-flow-source-field class="mt-3 block" [(source)]="fundingSource" [disabled]="busy()" />
+            <app-cash-flow-source-field class="mt-3 block" [(source)]="fundingSource" [(subcategory)]="subcategory" [disabled]="busy()" />
             <label class="mt-3 flex cursor-pointer items-start gap-2">
               <input
                 type="checkbox"
@@ -376,7 +376,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
           <button
             type="button"
             class="h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
-            [disabled]="busy() || !on() || ((cutoff()?.net_cents ?? 0) > 0 && !fundingSource())"
+            [disabled]="busy() || !on() || ((cutoff()?.net_cents ?? 0) > 0 && (!fundingSource() || !subcategory()))"
             (click)="confirm()"
           >
             {{ busy() ? 'Saving…' : payLabel() }}
@@ -407,6 +407,7 @@ export class OwnerCutoffDialog {
   protected readonly note = signal('');
   protected readonly cleared = signal(false);
   protected readonly fundingSource = signal<CashFlowSource | ''>('');
+  protected readonly subcategory = signal('');
   protected readonly busy = signal(false);
   protected readonly failure = signal<string | null>(null);
 
@@ -461,7 +462,7 @@ export class OwnerCutoffDialog {
     const c = this.cutoff();
     const source = this.fundingSource();
 
-    if (!c || !line.trucker_id || this.busy() || (c.net_cents > 0 && !source)) return;
+    if (!c || !line.trucker_id || this.busy() || (c.net_cents > 0 && (!source || !this.subcategory()))) return;
 
     this.busy.set(true);
     this.failure.set(null);
@@ -475,7 +476,7 @@ export class OwnerCutoffDialog {
         reference: this.reference().trim() || null,
         note: this.note().trim() || null,
         occurred_on: this.on() || null,
-        ...(c.net_cents > 0 && source ? { funding_source: source } : {}),
+        ...(c.net_cents > 0 && source ? { funding_source: source, budget_subcategory: this.subcategory() } : {}),
       })
       .subscribe({
         next: entry => {

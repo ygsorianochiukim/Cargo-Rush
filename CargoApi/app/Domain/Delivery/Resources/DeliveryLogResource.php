@@ -31,7 +31,7 @@ class DeliveryLogResource extends ApiResource
             'driver_name' => $this->trip?->driver?->name,
             'helper_names' => $this->trip?->helpers->pluck('name')->all() ?? [],
             'delivered_at' => $this->iso($this->delivered_at),
-            'billing_cutoff' => $date === null ? null : BillingCutoff::forDate($date, $safeexpress),
+            'billing_cutoff' => $date === null ? null : BillingCutoff::forCustomer($date, $this->trip?->customer),
             'pod_ref' => $this->pod_ref,
             'pod_image_url' => $this->podImageUrl(),
             'receiver_name' => $this->receiver_name,

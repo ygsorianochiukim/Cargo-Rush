@@ -20,7 +20,7 @@ class Company extends Model
 {
     use HasUlids, SoftDeletes;
 
-    protected $hidden = ['share_register', 'share_offer', 'shareholder_cash_report'];
+    protected $hidden = ['share_register', 'share_offer', 'shareholder_cash_report', 'budget_subcategories'];
 
     protected $fillable = [
         'name', 'code', 'logo_path', 'contact_name', 'contact_email', 'contact_phone', 'address', 'status',
@@ -62,6 +62,7 @@ class Company extends Model
             'share_register' => 'array',
             'share_offer' => 'array',
             'shareholder_cash_report' => 'array',
+            'budget_subcategories' => 'array',
         ];
     }
 

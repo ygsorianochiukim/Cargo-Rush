@@ -4,6 +4,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { catchError, finalize, forkJoin, of, startWith, switchMap } from 'rxjs';
 
 import { PayPeriodOption } from '../../models/hr/payroll.model';
+import { accountLabels, FundRelease } from '../../models/finance/cash-flow-source.model';
 import type { PayrollFundRequest } from '../../services/hr/payroll.service';
 import { ApiService } from '../../services/shared/api.service';
 import { cutoffRange } from '../../shared/billing-cutoff';
@@ -86,19 +87,19 @@ export class FundReleasesPage {
 
   protected refresh(): void { this.version.update(n => n + 1); }
 
-  protected release(row: PayrollFundRequest, reference: string): void {
+  protected release(row: PayrollFundRequest, payment: FundRelease): void {
     const period = this.period();
     if (this.busy() || !period) return;
     this.feedback.set('');
-    if (!reference.trim()) { this.error.set('Enter the payment reference.'); return; }
     this.error.set('');
     this.busy.set(true);
     this.api.postVoid(path + '/' + row.id + '/release', {
-      from: period.start, to: period.end, payment_reference: reference.trim(),
+      from: period.start, to: period.end, ...payment,
     }).pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
       next: () => {
         this.selectedRequest.set(null);
-        this.feedback.set(fmt.pesos(row.amount_cents) + ' released from cash on hand. Reference ' + reference.trim() + '.');
+        this.feedback.set(fmt.pesos(row.amount_cents) + ' released from ' + accountLabels[payment.funding_source]
+          + ' · ' + payment.budget_subcategory + '. Reference ' + payment.payment_reference + '.');
         this.refresh();
       },
       error: response => {

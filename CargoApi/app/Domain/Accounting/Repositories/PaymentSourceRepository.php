@@ -24,8 +24,7 @@ class PaymentSourceRepository extends Repository
 
         return PaymentSource::query()
             ->withSum([
-                'expenses as expense_spend_cents' => fn (Builder $q) => $q
-                    ->where('status', StatusValue::Active->value),
+                'expenses as expense_spend_cents' => fn (Builder $q) => $q->counted(),
             ], 'amount_cents')
             ->withSum([
                 'fuelRecords as fuel_spend_cents' => fn (Builder $q) => $q

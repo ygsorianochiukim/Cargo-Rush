@@ -86,16 +86,16 @@ values to the palette.
 | --- | --- | --- | --- |
 | Logo wordmark | **Race Sport**, 400 | Sized to fit its container | Live text, uppercase. `CARGO` in `--cr-blue`, `RUSH` in `--cr-red`. |
 | Logo tagline | Sans, 500 | 11px | "Fleet Management System" |
-| Page title | Sans, 400 | 24px, letter-spacing `0.02em` | Always uppercase: `DASHBOARD` |
-| Section heading | Sans, 600 | 16px | |
+| Page title | Sans, 400 | 24px | Title Case |
+| Section heading | Sans, 600 | 16px | Title Case |
 | Body | Sans, 400 | 14px, line-height 1.5 | |
-| Table header | Sans, 600 | 12px, uppercase, `0.04em` | `--cr-ink-muted` |
-| Meta / role label | Sans, 500 | 10px, uppercase, `0.06em` | `--cr-ink-muted` — e.g. `ADMINISTRATOR` |
+| Table header | Sans, 600 | 12px, Title Case, `0.01em` | `--cr-ink-muted` |
+| Meta / role label | Sans, 500 | 10px, Title Case, `0.02em` | `--cr-ink-muted` — e.g. `Administrator` |
 | Numeric (KPIs, IDs, weights) | Tabular sans or mono | 28px for KPI | Tabular figures so columns align. |
 
 Base family: **Inter** (web) / system sans (mobile). One family, weights 400 / 500 / 600 only.
 
-**Page titles are uppercase.** Nothing else is uppercase except table headers and meta labels.
+**Use Title Case for all web headings and subheadings.** Capitalize each word in page, section, card, dialog, metric and column headings. Use semantic headings or `.cr-subheading` for secondary labels. Preserve acronyms such as VAT and company or record names in their original case. Keep explanatory sentences in sentence case.
 
 ### The brand face
 
@@ -205,7 +205,7 @@ it, so the page reads as one calm surface with white cards on it — there is no
   - Default: transparent background, `--cr-ink` text.
   - Hover: `--cr-tint` background.
   - Active: `--cr-tint` background, `--cr-blue` text and icon, 3px `--cr-blue` bar on the left edge.
-- **User chip:** 28px square avatar (radius-full), name at 12px/600, role at 10px uppercase
+- **User chip:** 28px square avatar (radius-full), name at 12px/600, role at 10px in Title Case
   `--cr-ink-muted`. The whole chip is a button that opens the account menu.
 
 ### Content canvas (inherits `--cr-tint`, no panel of its own)
@@ -678,7 +678,7 @@ Every JSON response uses the same shape. Clients never branch on endpoint-specif
 }
 ```
 
-`role` is the machine enum, `role_label` is the display string (the client uppercases it),
+`role` is the machine enum, `role_label` is the display string (the web client displays it in Title Case),
 `avatar_url: null` means the client renders initials.
 
 `company_id`, `company_name` and `company_code` are never null, for any role — a driver has no
@@ -858,9 +858,9 @@ Build these once per client. Same names, same states, both platforms.
 | `Button/ghost` | Transparent, `--cr-ink` text, hover `--cr-tint` |
 | `Button/danger` | `--cr-red` background, white text |
 | `Card` | `--cr-surface`, radius 12, shadow-card, 16px padding |
-| `KpiTile` | Card plus 10px uppercase muted label, 28px tabular value, optional delta in success/red |
+| `KpiTile` | Card plus 10px muted label in Title Case, 28px tabular value, optional delta in success/red |
 | `StatusPill` | radius-full, 10px/600 uppercase, colors per section 1, 8px x 2px padding |
-| `Table` | `--cr-surface`, 12px uppercase muted headers, 48px rows, `--cr-line` rules, hover `--cr-tint` |
+| `Table` | `--cr-surface`, 12px muted headers in Title Case, 48px rows, `--cr-line` rules, hover `--cr-tint` |
 | `Input` | 40px tall, radius 8, 1px `--cr-line` border, focus 2px `--cr-blue` ring |
 | `Modal` | `--cr-surface`, radius 16, shell-colored scrim at 50%. See 8.1 — never hand-rolled. |
 | `LocationField` | Text input for the place name plus a `Map` button. Pinning fills the name; renaming keeps the pin. Both clients. |
@@ -988,7 +988,7 @@ export const BrandFont = 'Race Sport';
 
 - [ ] Uses only section 1 colors — no new hex values anywhere in the diff.
 - [ ] Every spacing value is a multiple of 4.
-- [ ] Page title uppercase (web) / sentence case (mobile stack header).
+- [ ] Web headings and subheadings use Title Case. Mobile stack headers use sentence case.
 - [ ] Nav comes from `GET /api/v1/navigation`, not a hardcoded array.
 - [ ] User name and role come from `GET /api/v1/me`.
 - [ ] All four list states implemented (loading / empty / error / populated).

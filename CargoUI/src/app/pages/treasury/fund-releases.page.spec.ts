@@ -8,7 +8,9 @@ it('releases the selected approved request with its cutoff and payment reference
   const postVoid = vi.fn(() => of(undefined));
   const row = { id: 'request-1', kind: 'cash_advance', requester: { name: 'Ana Cruz' }, amount_cents: 20000 };
   TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: {
-    get: () => of(postVoid.mock.calls.length ? [] : [row]),
+    get: (path: string) => path === 'finance/budget-categories'
+      ? of({ checking: ['Vehicle Repairs'], cash_on_hand: ['Loans', 'Operational'], savings: ['Others'] })
+      : of(postVoid.mock.calls.length ? [] : [row]),
     envelope: () => of({ data: [{ start: '2026-12-01', end: '2026-12-15', suggested: true }], meta: { month: '2026-12' } }),
     postVoid,
   } }] });
@@ -33,11 +35,32 @@ it('releases the selected approved request with its cutoff and payment reference
   reference.value = 'RCPT-8';
   reference.dispatchEvent(new Event('input'));
   await fixture.whenStable();
+  const source = el.querySelector<HTMLSelectElement>('[role="dialog"] select')!;
+  const choose = async (select: HTMLSelectElement, value: string) => {
+    select.value = value;
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+  };
+  expect(el.querySelector('app-budget-subcategory')).toBeNull();
+  await choose(source, 'cash_on_hand');
+  const category = el.querySelector<HTMLSelectElement>('app-budget-subcategory select')!;
+  expect(el.textContent).toContain('Cash on Hand Subcategory');
+  expect(button('Confirm disbursement').disabled).toBe(true);
+  await choose(category, 'Operational');
+  expect(button('Confirm disbursement').disabled).toBe(false);
+  await choose(source, 'checking');
+  expect(el.textContent).toContain('Checking Subcategory');
+  expect(category.value).toBe('');
+  expect(category.textContent).not.toContain('Operational');
+  expect(button('Confirm disbursement').disabled).toBe(true);
+  await choose(category, 'Vehicle Repairs');
+  expect(el.textContent).toContain('Checking · Vehicle Repairs');
   button('Confirm disbursement').click();
   await fixture.whenStable();
   fixture.detectChanges();
   expect(postVoid).toHaveBeenCalledExactlyOnceWith('finance/fund-releases/request-1/release', {
     from: '2026-12-01', to: '2026-12-15', payment_reference: 'RCPT-8',
+    funding_source: 'checking', budget_subcategory: 'Vehicle Repairs',
   });
   expect(el.textContent).toContain('Reference RCPT-8');
   expect(el.querySelector('[role="dialog"]')).toBeNull();

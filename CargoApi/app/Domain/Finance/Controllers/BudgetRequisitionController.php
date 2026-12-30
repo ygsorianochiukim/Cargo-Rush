@@ -7,8 +7,10 @@ namespace App\Domain\Finance\Controllers;
 use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Finance\Models\BudgetRequisition;
 use App\Domain\Finance\Resources\BudgetRequisitionResource;
+use App\Domain\Finance\Services\BudgetCategories;
 use App\Domain\Payroll\Models\PayrollFundRequest;
 use App\Domain\Shared\Http\Controllers\ApiController;
+use App\Domain\Tenancy\Models\Company;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -92,8 +94,9 @@ class BudgetRequisitionController extends ApiController
 
     private function attributes(Request $request, ?BudgetRequisition $original = null): array
     {
-        return $request->validate([
+        $input = $request->validate([
             'title' => ['required', 'string', 'max:120'],
+            'budget_subcategory' => ['required', 'string', 'max:60'],
             'purpose' => ['required', 'string', 'max:2000'],
             'amount_cents' => ['required', 'integer', 'min:1', 'max:99999999999'],
             'needed_on' => ['nullable', 'date_format:Y-m-d'],
@@ -101,6 +104,11 @@ class BudgetRequisitionController extends ApiController
                 ? ['nullable', Rule::in(array_keys(CashFlowFunds::TRANSFER_DESTINATIONS))]
                 : ['prohibited'],
         ]);
+        $destination = $original?->transfer_destination ?? $input['transfer_destination'] ?? BudgetRequisition::CASH_ON_HAND;
+        $company = Company::query()->findOrFail($request->user()->company_id);
+        BudgetCategories::check($company, $destination, $input['budget_subcategory']);
+
+        return $input;
     }
 
     public function decide(Request $request, BudgetRequisition $requisition): JsonResponse

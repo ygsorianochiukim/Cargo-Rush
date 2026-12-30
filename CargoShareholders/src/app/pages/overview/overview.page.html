@@ -1,5 +1,6 @@
 <div class="grid min-w-0 grid-cols-1 gap-4">
   <app-report-period-picker
+    [preserveHeadingCase]="true"
     [heading]="me()?.company_name || 'Cargo Rush'"
     [period]="displayedRange()"
     [today]="today()"
@@ -11,7 +12,7 @@
   />
 
   @if (loading()) {
-    <p role="status" class="portal-surface px-4 py-3">Loading company figures…</p>
+    <p role="status" [class]="dashboard() ? 'sr-only' : 'portal-surface px-4 py-3'">Loading company figures…</p>
   }
   @if (error()) {
     <div
@@ -26,83 +27,84 @@
   }
 
   @if (dashboard(); as report) {
-    <div class="portal-surface flex flex-wrap items-end gap-3 px-4 py-3">
-      <label class="grid gap-1 text-sm font-medium">
-        Recent billing cutoff
-        <select
-          class="report-input"
-          [disabled]="loading() || editing() !== null"
-          [ngModel]="report.cutoff?.from ?? ''"
-          (ngModelChange)="selectCutoff($event)"
-        >
-          <option [ngValue]="''" disabled>Select a cutoff</option>
-          @for (range of cutoffOptions(); track range.from) {
-            <option [ngValue]="range.from">
-              {{ range.from + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }} –
-              {{ range.to + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }}
-            </option>
-          }
-        </select>
-      </label>
-      <form
-        class="flex flex-wrap items-end gap-2"
-        (ngSubmit)="selectCutoff(cutoffDate.value)"
-        ngNativeValidate
-      >
+    <details class="portal-surface px-4 py-3">
+      <summary class="cursor-pointer font-medium text-cr-violet">Filter by billing cutoff</summary>
+      <div class="mt-3 flex flex-wrap items-end gap-3">
         <label class="grid gap-1 text-sm font-medium">
-          Date in any billing cutoff
-          <input
-            #cutoffDate
+          Recent billing cutoff
+          <select
             class="report-input"
-            type="date"
-            [max]="today()"
-            required
             [disabled]="loading() || editing() !== null"
-          />
-        </label>
-        <button type="submit" class="report-button" [disabled]="loading() || editing() !== null">
-          View cutoff
-        </button>
-      </form>
-    </div>
-    <app-cash-flow-bank-account-card
-      [account]="report.cash_flow_account"
-      [canEdit]="report.can_edit_cash_flow_account"
-    />
-    <h2 class="px-1 text-base font-semibold">Selected-period results</h2>
-    <div class="grid grid-cols-1 gap-3 min-[390px]:grid-cols-2 xl:grid-cols-4">
-      @for (metric of metrics(); track metric.label) {
-        @if (metric.opensReceivables) {
-          <a
-            class="portal-surface portal-metric block cursor-pointer hover:border-cr-blue focus-visible:outline-2 focus-visible:outline-cr-blue"
-            routerLink="/shareholder/financial-activity"
-            [queryParams]="report.income.range"
-            aria-label="View receivables for the selected cutoff"
+            [ngModel]="report.cutoff?.from ?? ''"
+            (ngModelChange)="selectCutoff($event)"
           >
-            <h2 class="text-sm font-semibold text-cr-blue underline underline-offset-2">
-              {{ metric.label }}
-            </h2>
-            <p class="portal-metric-value">{{ metric.value / 100 | currency: 'PHP' : '₱' }}</p>
-            <p class="mt-1 text-xs text-cr-ink-muted">{{ metric.detail }}</p>
-          </a>
-        } @else {
-          <section class="portal-surface portal-metric">
-            <h2 class="text-sm font-semibold text-cr-ink-muted">{{ metric.label }}</h2>
-            <p class="portal-metric-value" [class.text-cr-red]="metric.value < 0">
+            <option [ngValue]="''" disabled>Select a cutoff</option>
+            @for (range of cutoffOptions(); track range.from) {
+              <option [ngValue]="range.from">
+                {{ range.from + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }} –
+                {{ range.to + 'T00:00:00Z' | date: 'MMM d, y' : 'UTC' }}
+              </option>
+            }
+          </select>
+        </label>
+        <form
+          class="flex flex-wrap items-end gap-2"
+          (ngSubmit)="selectCutoff(cutoffDate.value)"
+          ngNativeValidate
+        >
+          <label class="grid gap-1 text-sm font-medium">
+            Date in any billing cutoff
+            <input
+              #cutoffDate
+              class="report-input"
+              type="date"
+              [max]="today()"
+              required
+              [disabled]="loading() || editing() !== null"
+            />
+          </label>
+          <button type="submit" class="report-button" [disabled]="loading() || editing() !== null">
+            View cutoff
+          </button>
+        </form>
+      </div>
+    </details>
+    <app-dashboard-summary dashboard="shareholders" title="Overview" heading="Current company funds"
+      [money]="true" [segments]="funds().rows"
+      [total]="funds().total === null ? 'Not recorded' : ((funds().total! / 100 | currency: 'PHP' : '₱') ?? '')">
+      <div class="dash-tiles">
+        @for (metric of metrics(); track metric.label) {
+          <section class="dash-tile portal-metric">
+            <div class="flex items-center justify-between gap-1">
+              <h2 class="text-sm font-semibold text-cr-ink-muted">
+                @if (metric.opensReceivables) {
+                  <a class="text-cr-blue underline underline-offset-2 after:absolute after:inset-0"
+                    routerLink="/shareholder/financial-activity" [queryParams]="report.income.range"
+                    aria-label="View receivables for the selected cutoff">{{ metric.label }}</a>
+                } @else {
+                  {{ metric.label }}
+                }
+              </h2>
+              <app-meaning class="relative" [topic]="metric.label" [message]="metric.detail"
+                detail="The change compares these dates with the previous period." />
+            </div>
+            <p class="portal-metric-value dash-value" [class.text-cr-red]="metric.value < 0">
               {{ metric.value / 100 | currency: 'PHP' : '₱' }}
             </p>
-            <p class="mt-1 text-xs text-cr-ink-muted">
-              @if (metric.margin != null) {
-                {{ metric.margin | number: '1.0-1' }}% margin <span aria-hidden="true">·</span>
-              }
-              {{ metric.detail }}
+            @let difference = metric.value - metric.previous;
+            <p class="text-xs text-cr-ink-muted">
+              @if (difference) {
+                <strong class="text-cr-violet">{{ difference > 0 ? '+' : '' }}{{ difference / 100 | currency: 'PHP' : '₱' }}</strong>
+                vs. previous
+              } @else { No change }
+              @if (metric.margin != null) { · {{ metric.margin | number: '1.0-1' }}% margin }
             </p>
           </section>
         }
-      }
-    </div>
+      </div>
+    </app-dashboard-summary>
 
-    <div class="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div class="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
       <app-financial-chart
         heading="Period comparison"
         kind="columns"
@@ -114,25 +116,57 @@
         "
         [categories]="comparisonLabels"
         [series]="comparisonSeries()"
+        [selection]="selectedMeasure()"
+        (categorySelected)="selectedMeasure.set($event)"
       />
 
-      <app-card class="min-w-0" heading="Billing & payments">
-        <dl class="divide-y divide-cr-line">
-          @for (row of billingRows; track row[0]) {
-            <div class="py-3 first:pt-0">
-              <dt class="font-medium">{{ row[1] }}</dt>
-              <dd class="cr-num mt-0.5 break-words text-lg font-semibold">
-                {{ report.billing[row[0]] / 100 | currency: 'PHP' : '₱' }}
-              </dd>
-              <dd class="text-xs text-cr-ink-muted">{{ row[2] }}</dd>
-            </div>
-          }
-        </dl>
-      </app-card>
+      <app-decision-support [report]="report" [(selected)]="selectedMeasure" [breakdown]="accounts" />
     </div>
 
-    <div class="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
-      <app-card class="min-w-0" heading="Income & expense breakdown">
+    <app-card class="min-w-0" heading="Billing & payments">
+      <dl class="grid gap-4 md:grid-cols-3">
+        @for (row of billingRows; track row[0]) {
+          <div class="min-w-0">
+            <dt class="flex items-center gap-1 font-medium">
+              {{ row[1] }} <app-meaning [topic]="row[1]" [message]="row[2]" />
+            </dt>
+            <dd class="cr-num mt-0.5 break-words text-lg font-semibold">
+              {{ report.billing[row[0]] / 100 | currency: 'PHP' : '₱' }}
+            </dd>
+          </div>
+        }
+      </dl>
+    </app-card>
+
+    <app-cash-flow-bank-account-card
+      [account]="report.cash_flow_account"
+      [canEdit]="report.can_edit_cash_flow_account"
+    />
+    @if (report.asset_register; as assets) {
+      <a routerLink="/shareholder/assets"
+        class="portal-surface flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 hover:border-cr-blue">
+        <div>
+          <h2 class="font-semibold">Current Asset Register</h2>
+          <p class="text-xs text-cr-ink-muted">
+            {{ assets.count | number }} {{ assets.count === 1 ? 'asset' : 'assets' }} · All purchase dates
+          </p>
+        </div>
+        <div>
+          <span class="cr-num text-lg font-semibold">
+            {{ assets.count && assets.missing_cost_count === assets.count ? 'Not recorded' : (assets.cost_cents / 100 | currency: 'PHP' : '₱') }}
+          </span>
+          <p class="text-xs text-cr-ink-muted">
+            Recorded Purchase Cost
+            @if (assets.missing_cost_count) { · {{ assets.missing_cost_count | number }} without a cost }
+          </p>
+        </div>
+        <span class="ml-auto font-semibold text-cr-blue">View Asset List →</span>
+      </a>
+    }
+    <div #accounts tabindex="-1" aria-label="Posted accounts" role="region"
+      class="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <app-card class="min-w-0" heading="Income & expense breakdown"
+        help="These accounts show where revenue came from and what the company spent. Open a group to see the amounts for each account.">
         @for (
           row of [
             { label: 'Revenue', section: report.income.revenue },
@@ -144,7 +178,8 @@
         }
       </app-card>
 
-      <app-card class="min-w-0" heading="Financial position">
+      <app-card class="min-w-0" heading="Financial position"
+        help="Assets are what the company owns. Liabilities are what it owes. Equity is what remains for shareholders after subtracting liabilities from assets.">
         <p class="mb-3 text-sm text-cr-ink-muted">
           As of {{ report.balance_sheet.as_of | date: 'MMM d, y' }}
         </p>
@@ -170,7 +205,8 @@
       </app-card>
     </div>
 
-    <app-card class="min-w-0" heading="Share register">
+    <app-card class="min-w-0" heading="Share register"
+        help="This list shows who owns shares today. Each percentage is the share of all recorded shares that person owns.">
       @let register = report.share_register;
       <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -328,7 +364,7 @@
         <dl class="pb-2 pl-4 text-sm text-cr-ink-muted">
           @for (account of group.accounts; track account.id) {
             <div class="flex justify-between gap-3 py-1">
-              <dt>{{ account.name }}</dt>
+              <dt class="normal-case">{{ account.name }}</dt>
               <dd class="cr-num text-right">
                 {{ account.balance_cents / 100 | currency: 'PHP' : '₱' }}
               </dd>

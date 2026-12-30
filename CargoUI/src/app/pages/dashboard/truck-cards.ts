@@ -135,7 +135,12 @@ function today(): string {
                   <span>Costs as share of income</span>
                   <span class="cr-num">{{ costShareLabel(t) }}</span>
                 </div>
-                <div class="mt-1 h-2 w-full overflow-hidden rounded-full bg-cr-line/60">
+                <div class="dash-meter mt-1 h-2 w-full rounded-full bg-cr-line/60" tabindex="0">
+                  <span class="dash-tip" role="tooltip">
+                    {{ t.truck.label }} · {{ costShareLabel(t) }}
+                    <strong>{{ fmt.pesos(t.expenses_cents) }} in costs</strong>
+                    {{ fmt.pesos(t.income_cents) }} in income
+                  </span>
                   <span
                     class="block h-full rounded-full"
                     [class.bg-cr-warning]="costShare(t) <= 100"

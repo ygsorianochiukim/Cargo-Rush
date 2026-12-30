@@ -1,4 +1,5 @@
 import { Timestamped } from '../shared/envelope.model';
+import type { FundRelease } from '../finance/cash-flow-source.model';
 
 export type PayRunStatus = 'draft' | 'approved' | 'paid';
 
@@ -421,6 +422,7 @@ export interface PayrollDeductionSettings {
 }
 
 export interface CrewCutoffDeduction {
+  disbursement?: Pick<FundRelease, 'funding_source' | 'budget_subcategory'> | null;
   committed_cents?: number | null;
   converted_cents?: number;
   id: string;

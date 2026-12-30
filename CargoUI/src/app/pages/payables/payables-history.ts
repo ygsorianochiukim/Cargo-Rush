@@ -48,7 +48,7 @@ export class PayablesHistory {
   protected readonly filtered = computed(() => this.rows().filter(row =>
     (!this.category() || row.category === this.category()) && (!this.source() || row.source === this.source())
     && (!this.search() || matchesTableSearch([
-      row.date, fmt.date(row.date), row.category, row.reference, row.detail, row.source, row.status,
+      row.date, fmt.date(row.date), row.category, row.reference, row.detail, row.source, row.budget_subcategory, row.status,
       row.amount_cents, row.amount_cents / 100, fmt.pesos(row.amount_cents, row.currency),
     ].join(' '), this.search()))));
   protected readonly page = computed(() => this.filtered().slice(this.index() * this.size(), (this.index() + 1) * this.size()));

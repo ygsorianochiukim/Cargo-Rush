@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CashReport, MonthField, monthlyFields, summarizeCash } from './cash-report';
+import { CashReport, MonthField, monthlyFields, summarizeCash, cashExplanations } from './cash-report';
 
 describe('shareholder cash report', () => {
   it('reconciles the monthly cash figures and returns the delayed receipt in Week 3', () => {
@@ -47,6 +47,13 @@ describe('shareholder cash report', () => {
     };
 
     const cash = summarizeCash(report);
+    const notes = cashExplanations(cash, report.reserve);
+    expect(notes.months[1].summary).toContain('fell by ₱199,000.00');
+    expect(notes.months[1].detail).toContain('Operations added ₱60,000.00');
+    expect(notes.weeks[0].summary).toContain('Down\u00a0₱130,000.00');
+    expect(notes.weeks[0].detail).toContain('₱45,000.00 below the reserve');
+    expect(notes.weeks[2].detail).toContain('₱180,000.00 is forecast to arrive');
+    expect(notes.weeks[3].detail).toContain('₱15,000.00 below the reserve');
     expect(cash.months[1]).toMatchObject({
       operations: 6_000_000,
       closing: 76_500_000,

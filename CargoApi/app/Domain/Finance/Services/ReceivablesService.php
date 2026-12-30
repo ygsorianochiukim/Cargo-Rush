@@ -51,12 +51,43 @@ class ReceivablesService
         return $lines;
     }
 
-    private function invoiceLines(CarbonInterface $asOf, ?CarbonInterface $issuedFrom = null): array
+    /**
+     * Compare amounts due after withholding with payments allocated to the same invoices.
+     * Payments on older invoices belong to a different reporting period.
+     *
+     * @return array{issued_cents: int, applied_cents: int, outstanding_cents: int, open_count: int, overdue_cents: int}
+     */
+    public function pesoPeriodSummary(CarbonInterface $from, CarbonInterface $to): array
+    {
+        $issued = $open = $overdue = $count = 0;
+        $end = $to->toDateString();
+        foreach ($this->receivableInvoices($to, $from)->get() as $invoice) {
+            $due = $invoice->dueCents();
+            $balance = max(0, $due - (int) ($invoice->paid_by_then ?? 0));
+            $issued += $due;
+            if ($balance > 0) {
+                $count++;
+                $open += $balance;
+                if ($invoice->due_at !== null && $invoice->due_at->toDateString() < $end) {
+                    $overdue += $balance;
+                }
+            }
+        }
+
+        return [
+            'issued_cents' => $issued,
+            'applied_cents' => $issued - $open,
+            'outstanding_cents' => $open,
+            'open_count' => $count,
+            'overdue_cents' => $overdue,
+        ];
+    }
+
+    private function receivableInvoices(CarbonInterface $asOf, ?CarbonInterface $issuedFrom): Builder
     {
         $date = $asOf->toDateString();
 
         return Invoice::query()
-            ->with('customer:id,name')
             ->where('direction', InvoiceDirection::Receivable->value)
             ->where('status', '!=', StatusValue::Cancelled->value)
             ->whereDate('issued_at', '<=', $date)
@@ -67,7 +98,13 @@ class ReceivablesService
                     ->whereHas('payment', static fn (Builder $payment) => $payment
                         ->whereDate('paid_on', '<=', $date))],
                 'amount_cents',
-            )
+            );
+    }
+
+    private function invoiceLines(CarbonInterface $asOf, ?CarbonInterface $issuedFrom = null): array
+    {
+        return $this->receivableInvoices($asOf, $issuedFrom)
+            ->with('customer:id,name')
             ->get()
             ->map(static function (Invoice $invoice) use ($asOf): array {
                 $balance = max(0, $invoice->dueCents() - (int) ($invoice->paid_by_then ?? 0));

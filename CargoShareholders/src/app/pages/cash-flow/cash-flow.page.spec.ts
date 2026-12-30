@@ -138,12 +138,18 @@ describe('Cash Flow menu', () => {
       company_fund_after_cents: 126_200,
       settled_amount_cents: null,
     };
-    http.expectOne(history + '?page=1').flush({ data: { entries: [transfer], page: 1, last_page: 1, total: 1 } });
+    const payout = {
+      ...transfer, id: 2, kind: 'loan_payout', approver_name: null,
+      funding_source: 'cash_on_hand', budget_subcategory: 'Crew Travel',
+      savings_change_cents: 0, checking_change_cents: 0, cash_on_hand_change_cents: -10_000, settled_amount_cents: 10_000,
+    };
+    http.expectOne(history + '?page=1').flush({ data: { entries: [transfer, payout], page: 1, last_page: 1, total: 2 } });
     harness.detectChanges();
     await harness.fixture.whenStable();
     const row = page.querySelector('app-cash-flow-history tbody tr')?.textContent;
     expect(row).toContain('Savings to Checking');
     expect(row).toContain('Approved by Maria Reyes');
+    expect(page.querySelector('app-cash-flow-history tbody tr:last-child')?.textContent).toContain('Cash on Hand · Crew Travel');
     expect(row).toContain('-₱200.00');
     expect(row).toContain('+₱200.00');
     expect(row).toContain('₱1,262.00');

@@ -447,7 +447,7 @@
           >
             <div>
               <p class="text-[11px] font-bold tracking-[0.14em] text-cr-blue uppercase">Payslip</p>
-              <h1 class="mt-1 text-[20px] leading-tight font-bold">{{ slip.name }}</h1>
+              <h1 class="normal-case mt-1 text-[20px] leading-tight font-bold">{{ slip.name }}</h1>
               <p class="text-[13px] text-cr-ink-muted">
                 {{ slip.position ?? 'Staff' }}
                 @if (slip.employee_no) {
@@ -709,7 +709,7 @@
                     type="button"
                     class="flex h-9 items-center gap-1.5 rounded-control bg-cr-success px-3 text-[13px] font-semibold text-cr-surface transition-colors hover:opacity-90 disabled:opacity-60"
                     [disabled]="busy()"
-                    (click)="pay(current)"
+                    (click)="paying.set(current)"
                   >
                     <app-icon name="wallet" [size]="16" />
                     Record as paid
@@ -1624,4 +1624,15 @@
     }
   </div>
 }
+}
+
+@if (paying(); as payment) {
+  <app-payroll-settle-dialog
+    [line]="{
+      id: payment.id, name: payment.reference, amount_cents: payment.net_cents,
+      detail: 'Gross pay ' + fmt.pesos(payment.gross_cents) + ' less ' + fmt.pesos(payment.deductions_cents) + ' in deductions'
+    }"
+    (settled)="payrollSettled($event)"
+    (closed)="paying.set(null)"
+  />
 }

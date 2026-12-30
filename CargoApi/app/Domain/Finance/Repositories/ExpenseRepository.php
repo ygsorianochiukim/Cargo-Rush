@@ -36,7 +36,7 @@ class ExpenseRepository extends Repository
 
     protected function searchable(): array
     {
-        return ['payee', 'reference', 'note'];
+        return ['payee', 'reference', 'note', 'budget_subcategory'];
     }
 
     protected function applyFilters(Builder $query, array $filters): Builder
