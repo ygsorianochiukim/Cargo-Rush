@@ -92,7 +92,9 @@ export interface Payment extends Timestamped {
 }
 
 export interface PaymentPayload {
+  currency?: string;
   funding_source?: CashFlowSource;
+  budget_subcategory?: string;
   customer_id?: string | null;
   direction?: InvoiceDirection;
   amount_cents: number;

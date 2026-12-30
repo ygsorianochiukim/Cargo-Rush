@@ -67,7 +67,7 @@ import { StatusPill } from './status-pill';
           }
 
           <div class="min-w-0">
-            <h1 class="text-[20px] leading-tight font-bold">{{ d.issuer.name }}</h1>
+            <h1 class="normal-case text-[20px] leading-tight font-bold">{{ d.issuer.name }}</h1>
             @if (show.address && d.issuer.address) {
               <p class="mt-0.5 text-[13px] text-cr-ink-muted">{{ d.issuer.address }}</p>
             }

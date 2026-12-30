@@ -36,6 +36,7 @@ use App\Domain\DeveloperTicket\Controllers\TicketRunnerController;
 use App\Domain\DeveloperTicket\Http\BindTicketRunner;
 use App\Domain\Dispatch\Controllers\DispatchController;
 use App\Domain\Driver\Controllers\DriverController;
+use App\Domain\Finance\Controllers\BudgetCategoryController;
 use App\Domain\Finance\Controllers\BudgetDiscordController;
 use App\Domain\Finance\Controllers\BudgetRequisitionController;
 use App\Domain\Finance\Controllers\DiscordExpenseReceiptController;
@@ -44,6 +45,7 @@ use App\Domain\Finance\Controllers\FinanceController;
 use App\Domain\Finance\Controllers\OwnerPayablesController;
 use App\Domain\Finance\Controllers\PayablesController;
 use App\Domain\Finance\Controllers\ScheduledExpenseController;
+use App\Domain\Finance\Controllers\TreasuryDashboardController;
 use App\Domain\Fuel\Controllers\FuelController;
 use App\Domain\Gps\Controllers\GpsController;
 use App\Domain\Hr\Controllers\ApplicantController;
@@ -98,6 +100,7 @@ use App\Domain\Supplier\Controllers\SupplierController;
 use App\Domain\Tenancy\Controllers\CarrierController;
 use App\Domain\Tenancy\Controllers\CompanyController;
 use App\Domain\Tenancy\Controllers\RegistrationController;
+use App\Domain\Trip\Controllers\AssignedTripController;
 use App\Domain\Trip\Controllers\DeliveryStoreController;
 use App\Domain\Trip\Controllers\DriverTripController;
 use App\Domain\Trip\Controllers\MobileDeliveryStoreController;
@@ -352,6 +355,7 @@ Route::prefix('v1')->group(function (): void {
         Route::post('me/employee-link', [EmployeeController::class, 'linkOwnAdministratorLogin'])
             ->middleware('permission:hr.manage');
         Route::get('me/driver-pay', DriverPayController::class);
+        Route::get('me/helper-trips', [AssignedTripController::class, 'helper']);
         Route::get('me/cash-advances', [PayrollFundRequestController::class, 'mobile']);
         Route::post('me/cash-advances', [PayrollFundRequestController::class, 'requestAdvance']);
         Route::post('me/cash-advances/{fundRequest}/decision', [PayrollFundRequestController::class, 'decide'])->whereUlid('fundRequest');
@@ -376,6 +380,8 @@ Route::prefix('v1')->group(function (): void {
         Route::post('me/office-presence', OfficePresenceController::class);
 
         Route::get('shareholders/dashboard', [ShareholderDashboardController::class, 'show'])
+            ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
+        Route::get('shareholders/assets', [ShareholderDashboardController::class, 'showAssets'])
             ->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS);
         Route::prefix('shareholders/documents')->middleware('permission:'.Permission::SHAREHOLDERS_ACCESS)->group(function (): void {
             Route::get('/', [ShareholderDocumentController::class, 'index']);
@@ -445,6 +451,7 @@ Route::prefix('v1')->group(function (): void {
         // queue and reports what happened on the road, which is a different
         // thing from booking work.
         Route::prefix('trips')->middleware('permission:trips.view')->group(function (): void {
+            Route::get('assignments', [AssignedTripController::class, 'driver']);
             Route::get('current', [DriverTripController::class, 'current']);
             Route::get('pending', [DriverTripController::class, 'pending']);
             Route::get('upcoming', [DriverTripController::class, 'upcoming']);
@@ -900,6 +907,11 @@ Route::prefix('v1')->group(function (): void {
         /* --------------------------------------------------------- Finance */
 
         Route::prefix('finance')->group(function (): void {
+            Route::get('treasury-dashboard', TreasuryDashboardController::class)->middleware('permission:finance.view');
+            Route::get('budget-categories', [BudgetCategoryController::class, 'index'])
+                ->middleware('permission:finance.view,expenses.manage,finance.manage,payroll.manage,truckers.manage,billing.manage,'.Permission::FUND_RELEASE);
+            Route::post('budget-categories', [BudgetCategoryController::class, 'save'])
+                ->middleware('permission:finance.manage,expenses.manage');
             Route::prefix('fund-releases')->middleware('permission:'.Permission::FUND_RELEASE)->group(function (): void {
                 Route::get('/', [PayrollFundRequestController::class, 'approved']);
                 Route::get('periods', [PayrollController::class, 'periods']);

@@ -94,7 +94,8 @@ class CrewCutoffDeductionController extends ApiController
             ->withSum(['payrollComponents as committed_cents' => fn ($query) => $query->committed()], 'amount_cents')
             ->with('employee:id,driver_id,first_name,last_name,position')
             ->when($scope !== null, fn ($query) => $query->where('payroll_scope', $scope->value))
-            ->when($kind !== null, fn ($query) => $query->where('kind', $kind))
+            ->when($kind !== null, fn ($query) => $query->where('kind', $kind)
+                ->with('disbursement:deduction_id,funding_source,budget_subcategory'))
             ->whereBetween('period_end', [$period->start->toDateString(), $period->end->toDateString()])
             ->latest('id')->get();
 

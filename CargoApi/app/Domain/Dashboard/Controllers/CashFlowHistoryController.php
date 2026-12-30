@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Dashboard\Controllers;
 
 use App\Domain\Billing\Support\BillingCutoff;
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Finance\Models\BudgetRequisition;
 use App\Domain\Shared\Http\Controllers\ApiController;
 use App\Domain\Tenancy\Support\Tenant;
@@ -46,6 +47,11 @@ class CashFlowHistoryController extends ApiController
                     ->where('requisition.status', BudgetRequisition::APPROVED)
                     ->whereIn('movement.kind', [...self::TYPES['budget'], ...self::TYPES['transfer']]);
             })
+            ->leftJoin('payroll_fund_requests as payout', function (JoinClause $join): void {
+                $join->on('payout.id', '=', 'movement.reference')
+                    ->on('payout.company_id', '=', 'movement.company_id')
+                    ->whereIn('movement.kind', ['cash_advance_payout', 'loan_payout']);
+            })
             ->leftJoin('users as approver', function (JoinClause $join): void {
                 $join->on('approver.id', '=', 'requisition.decided_by')
                     ->on('approver.company_id', '=', 'requisition.company_id');
@@ -66,12 +72,18 @@ class CashFlowHistoryController extends ApiController
             $rows->where('movement.created_at', '<', CarbonImmutable::parse($filters['to'], BillingCutoff::TIMEZONE)->addDay()->utc());
         }
         $page = $rows->orderByDesc('movement.created_at')->orderByDesc('movement.id')
-            ->paginate(25, ['movement.*', 'approver.name as approver_name', 'recorder.name as recorder_name']);
+            ->paginate(25, ['movement.*', 'approver.name as approver_name', 'recorder.name as recorder_name',
+                'requisition.budget_subcategory as request_category', 'payout.budget_subcategory as payout_category',
+                'payout.funding_source as payout_source']);
 
         return $this->payload([
             'entries' => $page->getCollection()->map(static fn (object $row): array => [
                 'id' => $row->id,
                 'kind' => $row->kind,
+                'budget_subcategory' => $row->request_category ?? $row->payout_category ?? $row->budget_subcategory,
+                'funding_source' => $row->payout_source ?? (in_array($row->kind, self::TYPES['payables'], true)
+                    ? collect(CashFlowFunds::PAYMENT_SOURCES)->search(fn (string $field): bool => (int) $row->{$field} !== 0) ?: null
+                    : null),
                 'approver_name' => $row->approver_name,
                 'recorder_name' => $row->recorder_name,
                 'recorded_at' => CarbonImmutable::parse($row->created_at, 'UTC')->toIso8601String(),

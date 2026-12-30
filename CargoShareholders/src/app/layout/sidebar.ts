@@ -53,6 +53,7 @@ export class Sidebar {
     { path: '/shareholder/financial-statistics', label: 'Financial Statistics', icon: 'chart' },
     { path: '/shareholder/quarterly-summary', label: 'Quarterly Summary', icon: 'calendar' },
     { path: '/shareholder/cash-flow', label: 'Cash Flow', icon: 'trend' },
+    { path: '/shareholder/assets', label: 'Assets', icon: 'shipments' },
     { path: '/shareholder/documents', label: 'Documents', icon: 'clipboard' },
     { path: '/shareholder/resolutions', label: 'Resolutions', icon: 'clipboard' },
   ];

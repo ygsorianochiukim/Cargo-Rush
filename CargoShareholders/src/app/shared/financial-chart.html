@@ -1,5 +1,12 @@
 <figure class="chart portal-surface">
-  <figcaption class="chart-heading">{{ heading() }}</figcaption>
+  <figcaption class="chart-heading">
+    {{ heading() }}
+    @if (selection() !== null) {
+      <app-meaning topic="Period comparison"
+        message="Each pair compares your dates with the previous period. A bar below zero shows a negative amount."
+        detail="Select a bar or use the arrow keys to see why the amount changed." />
+    }
+  </figcaption>
   @if (description()) {
     <p class="chart-description">{{ description() }}</p>
   }
@@ -22,8 +29,8 @@
     </ul>
   }
 
-  <div class="chart-layout" aria-hidden="true">
-    <div class="chart-y">
+  <div class="chart-layout">
+    <div class="chart-y" aria-hidden="true">
       @for (value of axis().ticks; track value) {
         <span [style.top.%]="y(value)">{{ tick(value) }}</span>
       }
@@ -46,9 +53,6 @@
               [style.left.%]="point.x"
               [style.top.%]="point.value < 0 ? y(0) : point.y"
               [style.height.%]="point.value < 0 ? point.y - y(0) : y(0) - point.y"
-              [attr.title]="
-                categories()[point.index] + ' · ' + item.label + ' · ' + currency(point.value)
-              "
             ></span>
             @if (!grouped()) {
               <span
@@ -80,20 +84,50 @@
               [class.is-delay]="i === 1"
               [style.left.%]="point.x"
               [style.top.%]="point.y"
-              [attr.title]="
-                categories()[point.index] + ' · ' + item.label + ' · ' + currency(point.value)
-              "
             ></span>
           }
         }
       }
+      @if (categories().length) {
+        @if (visible()) {
+          @let x = 100 * (index() + 0.5) / categories().length;
+          <span class="financial-guide" [style.left.%]="x"></span>
+          <div class="dash-tip financial-tip" role="tooltip"
+            [style.left.%]="x" [style.transform]="'translateX(-' + x + '%)'">
+            <strong>{{ categories()[index()] }}</strong>
+            @for (item of series(); track item.label) {
+              <div>{{ item.label }} <b>{{ currency(item.values[index()]) }}</b></div>
+            }
+            @if (change(); as difference) { <div>Change <b>{{ difference }}</b></div> }
+            @if (reserve() !== null) { <div>Reserve target <b>{{ currency(reserve()) }}</b></div> }
+          </div>
+        }
+        <input #inspector type="range" min="0" [max]="categories().length - 1" [value]="index()" class="dash-inspector"
+          [attr.aria-label]="'Inspect ' + heading()" [attr.aria-valuetext]="spoken()"
+          (input)="choose($any($event.target).valueAsNumber)"
+          (keydown.enter)="choose(index())"
+          (focus)="visible.set(true)" (blur)="visible.set(false)" (keydown.escape)="visible.set(false)" />
+        <!-- Keep the range for keyboard controls. Pointer hits follow equal-width chart groups. -->
+        <span class="dash-inspector" aria-hidden="true"
+          (pointerdown)="inspector.focus({preventScroll: true}); inspect(indexAt($event, categories().length, true))"
+          (pointerup)="choose(indexAt($event, categories().length, true))"
+          (pointermove)="inspect(indexAt($event, categories().length, true))"
+          (pointerleave)="$event.pointerType !== 'touch' && visible.set(false)"></span>
+      }
     </div>
-    <div class="chart-x">
+    <div class="chart-x" aria-hidden="true">
       @for (label of categories(); track $index) {
-        <span>{{ label }}</span>
+        <span [class.explained]="selection() === $index">{{ label }}</span>
       }
     </div>
   </div>
+
+  @if (explanations()[index()]; as explanation) {
+    <div class="cash-explanation">
+      <span><strong>{{ categories()[index()] }}</strong> {{ explanation.summary }}</span>
+      <app-meaning [topic]="heading() + ' · ' + categories()[index()]" [message]="explanation.detail" />
+    </div>
+  }
 
   @if (kind() === 'lines' || grouped()) {
     <details class="chart-data">

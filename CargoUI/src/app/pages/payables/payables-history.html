@@ -59,7 +59,7 @@
                 </summary>
                 <div class="mt-1 text-xs font-normal text-cr-ink-muted">
                   <span class="block break-all" [class.lg:hidden]="!!row.detail">{{ row.reference }}</span>
-                  <span class="block md:hidden">{{ row.source }}</span>
+                  <span class="block md:hidden">{{ row.source }}{{ row.budget_subcategory ? ' / ' + row.budget_subcategory : '' }}</span>
                   {{ row.detail }}
                 </div>
               </details>
@@ -74,7 +74,9 @@
               }
               <span class="text-xs font-normal text-cr-ink-muted sm:hidden">{{ fmt.date(row.date) }}</span>
             </th>
-            <td class="hidden px-3 py-2 md:table-cell">{{ row.source }}</td>
+            <td class="hidden px-3 py-2 md:table-cell">{{ row.source }}
+              @if (row.budget_subcategory) { <span class="block text-xs text-cr-ink-muted">{{ row.budget_subcategory }}</span> }
+            </td>
             <td class="px-2 py-2">
               <span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold"
                 [class.bg-cr-tint]="row.status !== 'Reversal'" [class.text-cr-success]="row.status === 'Paid'"

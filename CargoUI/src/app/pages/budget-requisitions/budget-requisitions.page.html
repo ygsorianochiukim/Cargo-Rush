@@ -1,7 +1,39 @@
 @if (canAccess()) {
+  <ng-template #filters>
+    <div class="flex flex-wrap items-center justify-between gap-3 border-cr-line px-4 py-3" [class.border-b]="view === 'requests'">
+      <label class="flex items-center gap-2 text-sm text-cr-ink-muted max-sm:grow">
+        Status
+        <select #statusSelect [value]="query().status" (change)="filter(statusSelect.value)"
+          class="h-10 grow rounded-control border border-cr-line bg-cr-surface px-3 text-sm text-cr-ink">
+          <option value="all">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="declined">Rejected</option>
+        </select>
+      </label>
+      <div class="flex gap-2" [class.max-sm:w-full]="view === 'approvals'">
+        @if (view === 'approvals') {
+          <button type="button" [disabled]="busy()"
+            class="h-10 grow rounded-control border border-cr-line px-3 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-60"
+            (click)="linkDiscord()">Link Discord</button>
+        }
+        <button type="button" class="h-10 grow rounded-control border border-cr-line px-3 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+          (click)="reload()">Refresh</button>
+      </div>
+    </div>
+  </ng-template>
+
   @if (view === 'requests') {
     <div class="mb-4 flex flex-wrap justify-end gap-2">
       @if (canRequestTransfer()) {
+        <button type="button" class="mr-auto h-10 rounded-control px-3 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
+          (click)="editingCategories.set(true)">Budget Categories</button>
+        @if (editingCategories()) {
+          <app-modal [open]="true" title="Budget Categories" icon="wallet" [locked]="editor.saving()"
+            (openChange)="editingCategories.set(false)">
+            <app-budget-category-editor #editor />
+          </app-modal>
+        }
         <button type="button"
           class="h-10 rounded-control border border-cr-line bg-cr-surface px-4 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
           (click)="openRequest(null, true)">Request fund transfer</button>
@@ -14,31 +46,38 @@
       </button>
     </div>
   } @else {
-    <div class="mb-4 flex justify-end">
-      <button type="button" [disabled]="busy()"
-        class="rounded-control border border-cr-line bg-cr-surface px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint disabled:opacity-60"
-        (click)="linkDiscord()">Link Discord</button>
-    </div>
-    @if (discordCode(); as code) {
-      <div class="mb-4 rounded-control border border-cr-line bg-cr-surface p-4 text-sm" role="status">
-        <p>On a budget request in Discord, click <strong>Link Cargo Rush</strong> and paste this code. It expires in 10 minutes.</p>
-        <p class="cr-num mt-2 break-all font-semibold">{{ code }}</p>
-        <button type="button" class="mt-2 font-semibold text-cr-blue hover:underline"
-          (click)="discordCode.set(null)">Hide code</button>
-      </div>
-    }
+    <app-card class="mb-4" [padded]="false">
+      <ng-container [ngTemplateOutlet]="filters" />
+      @if (discordCode(); as code) {
+        <div class="border-t border-cr-line px-4 py-3 text-sm" role="status">
+          <p>On a budget request in Discord, click <strong>Link Cargo Rush</strong> and paste this code. It expires in 10 minutes.</p>
+          <p class="cr-num mt-2 break-all font-semibold">{{ code }}</p>
+          <button type="button" class="mt-2 font-semibold text-cr-blue hover:underline"
+            (click)="discordCode.set(null)">Hide code</button>
+        </div>
+      }
+    </app-card>
   }
 
   @if (payrollQueue().length) {
-    <app-card heading="Cash advances and loans awaiting OIC approval" icon="wallet">
+    <app-card class="mb-4" [padded]="false">
+      <header class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-cr-line px-4 py-3">
+        <h2 class="flex items-center gap-3 text-base font-semibold">
+          <app-icon name="wallet" [size]="18" class="text-cr-blue" />
+          Cash Advances &amp; Loans
+        </h2>
+        <span class="rounded-full bg-cr-warning-bg px-2 py-1 text-xs font-semibold text-cr-warning">
+          {{ payrollQueue().length }} awaiting OIC approval
+        </span>
+      </header>
       @for (row of payrollQueue(); track row.id) {
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-cr-line py-3 text-sm last:border-0">
-          <div class="min-w-0 flex-1">
-            <p class="break-words font-semibold">{{ row.employee ? row.employee.first_name + ' ' + row.employee.last_name : row.requester.name }}</p>
+        <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-cr-line px-4 py-3 text-sm last:border-0 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <div class="col-span-2 sm:col-span-1">
+            <p class="wrap-anywhere font-semibold">{{ row.employee ? row.employee.first_name + ' ' + row.employee.last_name : row.requester.name }}</p>
             <p class="text-xs text-cr-ink-muted">{{ row.kind === 'loan' ? 'Loan' : 'Cash advance' }}</p>
           </div>
-          <strong class="cr-num whitespace-nowrap">{{ fmt.pesos(row.amount_cents) }}</strong>
-          <button type="button" class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue hover:bg-cr-tint"
+          <strong class="cr-num wrap-anywhere text-base">{{ fmt.pesos(row.amount_cents) }}</strong>
+          <button type="button" class="h-10 rounded-control bg-cr-blue px-4 font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-60"
             [disabled]="busy()" (click)="feedback.set(null); selectedRequest.set(row)">Review</button>
         </div>
       }
@@ -51,21 +90,10 @@
       [attr.role]="result.error ? 'alert' : 'status'">{{ result.message }}</p>
   }
 
-  <app-card [padded]="false">
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-cr-line px-4 py-3">
-      <label class="flex items-center gap-2 text-sm text-cr-ink-muted">
-        Status
-        <select #statusSelect [value]="query().status" (change)="filter(statusSelect.value)"
-          class="h-9 rounded-control border border-cr-line bg-cr-surface px-3 text-sm text-cr-ink">
-          <option value="all">All statuses</option>
-          <option value="pending">Pending</option>
-          <option value="approved">Approved</option>
-          <option value="declined">Rejected</option>
-        </select>
-      </label>
-      <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint"
-        (click)="reload()">Refresh</button>
-    </div>
+  <app-card [padded]="false" [heading]="view === 'approvals' ? 'Budget Requests' : undefined" icon="clipboard">
+    @if (view === 'requests') {
+      <ng-container [ngTemplateOutlet]="filters" />
+    }
 
     @let result = page();
     @if (result === false) {
@@ -73,9 +101,9 @@
     } @else if (result === null) {
       <app-skeleton-rows />
     } @else if (result.data.length) {
-      <div class="overflow-x-auto">
-        <table class="w-full min-w-[740px] text-left text-sm" aria-label="Budget requisitions">
-          <thead class="bg-cr-tint/55 text-cr-ink-muted">
+      <div class="@container overflow-x-auto">
+        <table class="w-full text-left text-sm @max-3xl:block" aria-label="Budget requisitions">
+          <thead class="bg-cr-tint/55 text-cr-ink-muted @max-3xl:sr-only">
             <tr>
               <th scope="col" class="w-2/5 px-4 py-3 font-semibold">Request</th>
               <th scope="col" class="px-4 py-3 text-right font-semibold">Amount</th>
@@ -83,11 +111,14 @@
               <th scope="col" class="px-4 py-3 font-semibold">Status</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-cr-line">
+          <tbody class="divide-y divide-cr-line @max-3xl:block">
             @for (request of result.data; track request.id) {
-              <tr class="align-top">
-                <th scope="row" class="px-4 py-3 text-left font-normal">
+              <tr class="align-top @max-3xl:grid @max-3xl:grid-cols-2 @max-3xl:gap-3 @max-3xl:px-4 @max-3xl:py-3 @max-3xl:[&>*]:p-0">
+                <th scope="row" class="col-span-2 wrap-anywhere px-4 py-3 text-left font-normal">
                   <p class="break-words font-semibold">{{ request.title }}</p>
+                  @if (request.budget_subcategory; as category) {
+                    <p class="mt-1 break-words text-xs text-cr-ink-muted">{{ transferDestinations[request.transfer_destination ?? 'cash_on_hand'] }} · {{ category }}</p>
+                  }
                   @if (request.transfer_destination; as destination) {
                     <p class="mt-1 text-xs font-semibold text-cr-blue">Fund transfer · Savings → {{ transferDestinations[destination] }}</p>
                   }
@@ -96,9 +127,15 @@
                     {{ request.requester_name ?? 'Former user' }} · {{ request.created_at | date:'mediumDate' }}
                   </p>
                 </th>
-                <td class="cr-num whitespace-nowrap px-4 py-3 text-right font-semibold">{{ fmt.pesos(request.amount_cents) }}</td>
-                <td class="whitespace-nowrap px-4 py-3">{{ (request.needed_on | date:'mediumDate') ?? '—' }}</td>
-                <td class="px-4 py-3">
+                <td class="cr-num px-4 py-3 font-semibold @3xl:whitespace-nowrap @3xl:text-right @max-3xl:wrap-anywhere">
+                  <span aria-hidden="true" class="block text-xs font-normal text-cr-ink-muted @3xl:hidden">Amount</span>
+                  {{ fmt.pesos(request.amount_cents) }}
+                </td>
+                <td class="px-4 py-3 @3xl:whitespace-nowrap">
+                  <span aria-hidden="true" class="block text-xs text-cr-ink-muted @3xl:hidden">Needed by</span>
+                  {{ (request.needed_on | date:'mediumDate') ?? '—' }}
+                </td>
+                <td class="col-span-2 wrap-anywhere px-4 py-3 @max-3xl:[&_button]:min-h-10">
                   <span class="rounded-full px-2 py-0.5 text-xs font-semibold" [class]="statuses[request.status].className">
                     {{ statuses[request.status].label }}
                   </span>
@@ -165,6 +202,10 @@
       </div>
       <app-table-pager [total]="total()" [index]="query().page - 1" [size]="query().per_page"
         (indexChange)="pageTo($event)" (sizeChange)="setPageSize($event)" />
+    } @else if (payrollQueue().length) {
+      <p class="p-4 text-sm text-cr-ink-muted">
+        {{ query().status === 'pending' ? 'No pending budget requests.' : 'No budget requests have been submitted.' }}
+      </p>
     } @else {
       <app-empty-state icon="wallet" title="No budget requests"
         [body]="query().status === 'all' ? 'Requests will appear here after submission.' : 'There are no requests with this status.'" />
@@ -196,16 +237,19 @@
             <p class="text-sm font-semibold">Savings → {{ transferDestinations[destination] }}</p>
           } @else {
             <app-field label="Transfer from Savings to" required>
-              <select formControlName="transferDestination" required class="h-10 w-full rounded-control border border-cr-line px-3 text-sm">
+              <select formControlName="transferDestination" required (change)="subcategory.set('')"
+                class="h-10 w-full rounded-control border border-cr-line px-3 text-sm">
                 <option value="" disabled>Select a destination</option>
                 <option value="checking">Checking</option>
-                <option value="cash_on_hand">Cash on hand</option>
+                <option value="cash_on_hand">Cash on Hand</option>
               </select>
             </app-field>
           }
           <p class="text-sm text-cr-ink-muted">The funds move when the request is approved.</p>
         </div>
       }
+      <app-budget-subcategory class="sm:col-span-2" [disabled]="busy()" [(value)]="subcategory"
+        [source]="transferRequest() ? form.controls.transferDestination.value : 'cash_on_hand'" />
       <app-field label="Purpose" class="sm:col-span-2" required>
         <textarea formControlName="purpose" required rows="4" maxlength="2000"
           class="w-full rounded-control border border-cr-line px-3 py-2 text-sm"></textarea>
@@ -217,7 +261,7 @@
         <button type="button" class="rounded-control px-3 py-2 text-sm font-semibold" [disabled]="busy()"
           (click)="formOpen.set(false)">Cancel</button>
         <button type="submit" class="rounded-control bg-cr-blue px-3 py-2 text-sm font-semibold text-cr-surface disabled:opacity-50"
-          [disabled]="busy() || form.invalid">{{ busy() ? 'Submitting…' : reapplication() ? 'Submit revised request' : 'Submit request' }}</button>
+          [disabled]="busy() || form.invalid || !subcategory()">{{ busy() ? 'Submitting…' : reapplication() ? 'Submit revised request' : 'Submit request' }}</button>
       </div>
     </form>
   }
@@ -249,6 +293,9 @@
     icon="wallet" [danger]="choice.status === 'declined'" [locked]="busy()">
     <form [formGroup]="decisionForm" class="grid gap-4" (ngSubmit)="submitDecision()">
       <p class="text-sm font-semibold">{{ choice.request.title }} · {{ fmt.pesos(choice.request.amount_cents) }}</p>
+      @if (choice.request.budget_subcategory; as category) {
+        <p class="break-words text-sm">{{ transferDestinations[destination ?? 'cash_on_hand'] }} · {{ category }}</p>
+      }
       @if (choice.status === 'approved') {
         <p class="text-sm text-cr-ink-muted">Approval moves this amount from Savings to {{ destination ? transferDestinations[destination] : 'Cash on hand' }}.</p>
       }

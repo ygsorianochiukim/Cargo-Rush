@@ -144,6 +144,7 @@ export interface Wallet {
 
 export interface WalletEntryPayload {
   funding_source?: CashFlowSource;
+  budget_subcategory?: string;
   kind: 'payout' | 'remittance' | 'adjustment';
 
   entry_ids?: string[];

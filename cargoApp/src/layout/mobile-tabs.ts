@@ -29,10 +29,10 @@ export function menuSections(tabs: readonly MobileTab[]) {
 
 export function bottomLinks(tabs: readonly MobileTab[]) {
   const others = tabs.filter(tab => tab.name !== 'index' && tab.key !== 'account');
-  const home = tabs.filter(tab => tab.name === 'index');
-  const payroll = others.filter(tab => tab.key === 'payslip' || tab.key === 'loans').slice(0, 1);
+  const home = tabs.filter(tab => tab.name === 'index').map(tab => ({ ...tab, label: 'Home', icon: 'home' }));
+  const shortcuts = others.filter(tab => tab.key === 'payslip' || tab.key === 'driver-trips');
   const portals = others.filter(tab => tab.key === 'emart' || tab.key === 'shareholders');
-  return [...new Set([...home, ...payroll, ...portals, ...others])].slice(0, 4);
+  return [...new Set([...home, ...shortcuts, ...portals, ...others])].slice(0, shortcuts.length ? 5 : 4);
 }
 
 export function quickLinks(tabs: readonly MobileTab[]) {

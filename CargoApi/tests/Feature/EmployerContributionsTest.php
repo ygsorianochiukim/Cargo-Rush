@@ -20,6 +20,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Carbon;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(cashOnHand: 5_000_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(PermissionSeeder::class);
     $this->seed(RoleSeeder::class);
@@ -54,7 +55,7 @@ beforeEach(function (): void {
     $this->payRun = function (array $run): array {
         $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
 
-        return $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/pay")->assertOk()->json('data');
+        return $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])->assertOk()->json('data');
     };
 
     $this->period = fn (string $from, string $to) => $this->actingAs($this->admin)

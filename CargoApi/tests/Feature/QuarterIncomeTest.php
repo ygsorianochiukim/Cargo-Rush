@@ -17,6 +17,7 @@ use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(checking: 10_000_000);
     $this->seed(PermissionSeeder::class);
     $this->seed(NavigationSeeder::class);
 
@@ -61,6 +62,7 @@ beforeEach(function (): void {
         ->postJson('/api/v1/payments', [
             'customer_id' => $this->supplier->id,
             'direction' => 'payable',
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             'amount_cents' => $amountCents,
             'paid_on' => $paidOn,
             'method' => 'bank_transfer',

@@ -53,6 +53,11 @@
                 </td>
                 <td class="px-3 py-2.5 font-semibold">
                   {{ label(entry) }}
+                  @if (entry.budget_subcategory; as category) {
+                    <p class="mt-0.5 break-words text-xs font-normal text-cr-ink-muted">
+                      {{ entry.funding_source ? sourceNames[entry.funding_source] + ' · ' : '' }}{{ category }}
+                    </p>
+                  }
                   @if (entry.recorder_name; as recorder) {
                     <p class="mt-0.5 break-words text-xs font-normal text-cr-ink-muted">Recorded by {{ recorder }}</p>
                   }

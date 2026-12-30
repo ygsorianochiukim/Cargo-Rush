@@ -34,7 +34,6 @@
   color: var(--color-cr-ink-muted);
   font-size: 0.72rem;
   letter-spacing: 0.03em;
-  text-transform: uppercase;
 }
 
 .cash-table :is(th, td) {

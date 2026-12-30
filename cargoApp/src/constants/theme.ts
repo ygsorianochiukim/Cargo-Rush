@@ -27,10 +27,18 @@ export const Brand = {
   redBg: '#FBE9E7',
 } as const;
 
-/**
- * v1 ships light only (DESIGN.md section 6), but the dark scaffolding from the
- * template stays in place so it can be turned on later without a refactor.
- */
+export const DashboardLight = {
+  ...Brand, tint: '#F6F6FC', ink: '#1D1A38', inkMuted: '#69687E', line: '#E6E5EF',
+  violet: '#7350C4', mint: '#1CB99E', sky: '#449CCD',
+};
+export type DashboardPalette = Record<keyof typeof DashboardLight, string>;
+export const DashboardDark: DashboardPalette = {
+  ...DashboardLight, tint: '#10121E', surface: '#1C1F30', ink: '#F2F2FC', inkMuted: '#BABDD6',
+  line: '#373C53', blue: '#94C5FF', blueHover: '#B4D7FF', red: '#FF929B', success: '#4BD6B6',
+  warning: '#FFCD78', violet: '#B397FF', mint: '#4BD6B6', sky: '#71C7F5',
+  successBg: '#143931', redBg: '#44242F', warningBg: '#403324',
+};
+
 export const Colors = {
   light: {
     text: Brand.ink,

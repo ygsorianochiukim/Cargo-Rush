@@ -138,7 +138,8 @@
       @if (view() === 'overview') {
         <dl class="cash-kpis">
           <div class="portal-metric cash-kpi">
-            <dt>Latest month-end cash</dt>
+            <dt>Month-end cash <app-meaning topic="Month-end cash"
+              message="Cash left at the end of the last reported month. Start with the opening balance, add money received and subtract money paid out." /></dt>
             <dd class="portal-metric-value cash-kpi-value">
               {{ cash.months[1].closing / 100 | currency: 'PHP' : '₱' }}
             </dd>
@@ -147,20 +148,20 @@
             </dd>
           </div>
           <div class="portal-metric cash-kpi">
-            <dt>Minimum cash reserve</dt>
+            <dt>Cash reserve <app-meaning topic="Cash reserve"
+              message="The minimum cash the company aims to keep available to cover bills and unexpected costs." /></dt>
             <dd class="portal-metric-value cash-kpi-value">
               {{ published.reserve / 100 | currency: 'PHP' : '₱' }}
             </dd>
-            <dd class="cash-kpi-note">Forecast target</dd>
           </div>
           <div class="portal-metric cash-kpi" [class.cash-kpi-risk]="cash.delayedShortfall > 0">
-            <dt>Reserve shortfall if payment is late</dt>
+            <dt>Shortfall if late <app-meaning topic="Shortfall if late"
+              message="How much extra cash the company would need to keep its reserve if a payment arrived two weeks late. Zero means there is enough cash in the forecast." /></dt>
             <dd class="portal-metric-value cash-kpi-value">
               {{ cash.delayedShortfall / 100 | currency: 'PHP' : '₱' }}
             </dd>
             <dd class="cash-kpi-note">
-              {{ cash.onScheduleShortfall / 100 | currency: 'PHP' : '₱' }} if payments arrive on
-              schedule
+              {{ cash.onScheduleShortfall / 100 | currency: 'PHP' : '₱' }} if paid on time
             </dd>
           </div>
         </dl>
@@ -172,6 +173,7 @@
               kind="lines"
               [categories]="chart.weekLabels"
               [series]="chart.forecast"
+              [explanations]="chart.explanations.weeks"
               [reserve]="published.reserve"
             />
             <app-financial-chart
@@ -179,6 +181,7 @@
               kind="columns"
               [categories]="chart.monthLabels"
               [series]="chart.months"
+              [explanations]="chart.explanations.months"
             />
           </div>
         }
@@ -255,7 +258,9 @@
         <div class="cash-table mt-5">
           <table>
             <caption>
-              What happens if a payment is late?
+              Late payment
+              <app-meaning topic="Late payment" message="This forecast moves a customer payment from week 1 to week 3. The total payment stays the same."
+                [detail]="'Payment delayed by two weeks · ' + (published.delayed_receipt / 100 | currency: 'PHP' : '₱')" />
             </caption>
             <thead>
               <tr>
@@ -282,10 +287,6 @@
             </tbody>
           </table>
         </div>
-        <p class="mt-2 text-sm text-cr-ink-muted">
-          The delay scenario moves {{ published.delayed_receipt / 100 | currency: 'PHP' : '₱' }} in
-          customer payments from Week 1 to Week 3.
-        </p>
       } @else if (view() === 'monthly') {
         @if (charts(); as chart) {
           <app-financial-chart
@@ -294,6 +295,7 @@
             kind="columns"
             [categories]="chart.monthLabels"
             [series]="chart.months"
+            [explanations]="chart.explanations.months"
           />
         }
         <div class="cash-table">
@@ -340,13 +342,13 @@
             kind="lines"
             [categories]="chart.weekLabels"
             [series]="chart.forecast"
+            [explanations]="chart.explanations.weeks"
             [reserve]="published.reserve"
           />
         }
         <p class="mb-4 text-sm text-cr-ink-muted">
-          The delay scenario moves {{ published.delayed_receipt / 100 | currency: 'PHP' : '₱' }} in
-          customer payments from Week 1 to Week 3. The reserve target is
-          {{ published.reserve / 100 | currency: 'PHP' : '₱' }}.
+          {{ published.delayed_receipt / 100 | currency: 'PHP' : '₱' }} delayed · Reserve {{ published.reserve / 100 | currency: 'PHP' : '₱' }}
+          <app-meaning topic="Payment delay" message="A customer pays in week 3 instead of week 1. The reserve is the minimum cash the company aims to keep." />
         </p>
         <div class="cash-table">
           <table aria-label="Four-week forecast detail">
@@ -402,7 +404,7 @@
     }
   } @else {
     <p class="text-sm text-cr-ink-muted">
-      A cash flow report has yet to be published for this company.
+      No cash flow report yet.
     </p>
   }
 </app-card>

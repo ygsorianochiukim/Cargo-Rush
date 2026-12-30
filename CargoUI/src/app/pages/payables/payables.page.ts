@@ -31,7 +31,9 @@ import { SubcontractorRatesDialog } from './subcontractor-rates-dialog';
 const PAYABLE_TABS = [
   { key: 'rented', label: 'Rented trucks' },
   { key: 'subcontracted', label: 'Subcontracted trucks' },
+  { key: 'wallets', label: 'Trucker wallets' },
   { key: 'expenses', label: 'Expenses' },
+  { key: 'cards', label: 'Credit Cards' },
   { key: 'scheduled', label: 'Scheduled' },
   { key: 'payroll', label: 'Payroll' },
   { key: 'history', label: 'History' },
@@ -98,21 +100,27 @@ export class PayablesPage {
   );
   protected readonly cutoffDate = signal('');
   protected readonly cutoffBasis = signal<'owner' | 'payroll'>('owner');
+  protected readonly activeBasis = computed(() => this.tab() === 'subcontracted' ? 'owner' : this.cutoffBasis());
+  private readonly cutoffQuery = computed(() => ({ date: this.cutoffDate(), basis: this.activeBasis() }));
   protected readonly ratesOpen = signal(false);
   private readonly refreshTruckPayables = new Subject<void>();
-  protected readonly truckPayables = toSignal(
-    toObservable(computed(() => ({ date: this.cutoffDate(), basis: this.cutoffBasis() }))).pipe(
-      switchMap(({ date, basis }) => this.refreshTruckPayables.pipe(
+  private readonly cutoffResult = toSignal(
+    toObservable(this.cutoffQuery).pipe(
+      switchMap((query) => this.refreshTruckPayables.pipe(
         startWith(undefined),
-        switchMap(() => this.finance.truckPayables(date || undefined, basis).pipe(
-          map((report) => ({ report, failed: false })),
-          catchError(() => of({ report: null, failed: true })),
-          startWith({ report: null, failed: false }),
+        switchMap(() => this.finance.truckPayables(query.date || undefined, query.basis).pipe(
+          map((report) => ({ query, report, failed: false })),
+          catchError(() => of({ query, report: null, failed: true })),
+          startWith({ query, report: null, failed: false }),
         )),
       )),
     ),
-    { initialValue: { report: null as TruckPayablesCutoff | null, failed: false } },
   );
+  protected readonly truckPayables = computed(() => {
+    const result = this.cutoffResult();
+    // Hide the previous payment actions immediately, even before the new request starts.
+    return result?.query === this.cutoffQuery() ? result : { report: null, failed: false };
+  });
 
   protected retryScheduleCategories(): void {
     this.retryCategories.next();
@@ -128,8 +136,23 @@ export class PayablesPage {
   protected readonly groups = computed(() => {
     const tab = this.tab();
 
-    return (this.payables()?.groups ?? []).flatMap((group) => {
-      const lines = this.tabLines(group, tab);
+    const groups = this.payables()?.groups ?? [];
+    if (tab === 'cards') {
+      const byCard = new Map<string, PayableLine[]>();
+      for (const line of groups.flatMap(group => group.lines)) {
+        if (!line.is_credit_card_charge) continue;
+        const id = line.credit_card_id ?? 'unassigned';
+        if (!byCard.has(id)) byCard.set(id, []);
+        byCard.get(id)!.push({ ...line, detail: line.detail.replace(/^Credit card charge \u00b7 /, '') });
+      }
+      return Array.from(byCard, ([key, lines]) => ({
+        key, lines, label: lines[0].credit_card_label ?? 'Card Not Recorded', icon: 'wallet',
+        total_cents: lines.reduce((sum, line) => sum + line.amount_cents, 0),
+        overdue_count: lines.filter(line => line.overdue).length,
+      }));
+    }
+    return groups.flatMap((group) => {
+      const lines = this.tabLines(group, tab).filter(line => !line.is_credit_card_charge);
       return lines.length ? [{
         ...group,
         label: group.key === 'truck_owners' ? 'Owner cutoff balances'
@@ -153,20 +176,50 @@ export class PayablesPage {
   );
   protected readonly ownerPayments = computed(() =>
     (this.truckPayables().report?.owner_payments ?? []).filter((owner) =>
-      this.tab() === 'rented' ? owner.truck_scope === 'rented_share' : owner.truck_scope !== 'rented_share',
+      this.tab() === 'rented' ? owner.truck_scope === 'rented_share'
+        : owner.truck_scope === 'subcontracted' || owner.truck_scope === 'mixed',
     ),
   );
+  protected readonly ownerTotals = computed(() => {
+    let unpaid = 0;
+    let inTransit = 0;
+    for (const owner of this.ownerPayments()) {
+      if (owner.state === 'unpaid') unpaid += Math.max(0, owner.net_cents);
+      if (owner.state === 'processing') inTransit += owner.settlement?.amount_cents ?? 0;
+    }
+    return { unpaid, inTransit };
+  });
+
+  // The overview spans all dates. Payment amounts and actions always come from the cutoff report.
+  private readonly subcontractorLines = computed(() =>
+    this.payables()?.groups.find(group => group.key === 'truck_owners')?.lines
+      .filter(line => line.truck_scope === 'subcontracted' || line.truck_scope === 'mixed') ?? [],
+  );
+  protected readonly overdueOwners = computed(() => {
+    const report = this.truckPayables().report;
+    return new Set(this.subcontractorLines()
+      .filter(line => report && line.overdue && line.period_start === report.start && line.period_end === report.end)
+      .map(line => line.trucker_id));
+  });
+  protected readonly outstandingCutoffs = computed(() => {
+    const periods = new Map<string, string>();
+    for (const line of this.subcontractorLines()) {
+      if (line.period_start && line.period_end && line.period_label) {
+        periods.set(line.period_end, line.period_label);
+      }
+    }
+    return Array.from(periods, ([end, label]) => ({ end, label })).sort((a, b) => b.end.localeCompare(a.end));
+  });
 
   private tabLines(group: PayableGroup, tab: (typeof PAYABLE_TABS)[number]['key']): PayableLine[] {
     switch (group.key) {
       case 'truck_owners':
         if (tab === 'rented') return group.lines.filter((line) => line.truck_scope === 'rented_share');
-        if (tab === 'subcontracted') return group.lines.filter((line) => line.truck_scope !== 'rented_share');
         return [];
       case 'rented_trucks':
         return tab === 'rented' ? group.lines : [];
       case 'truckers':
-        return tab === 'subcontracted' ? group.lines : [];
+        return tab === 'wallets' ? group.lines : [];
       case 'supplier_bills':
         return tab === 'expenses' ? group.lines : [];
       case 'payroll':
@@ -184,6 +237,7 @@ export class PayablesPage {
   protected readonly ownerState = cutoffState;
 
   protected openOwnerPayment(owner: OwnerPaymentRow, report: TruckPayablesCutoff): void {
+    if (this.activeBasis() !== 'owner' || this.truckPayables().report !== report) return;
     this.ownerFor.set({
       name: owner.name,
       trucker_id: owner.id,
@@ -215,7 +269,7 @@ export class PayablesPage {
 
       case '/billing':
         this.fetch(line, this.billing.find(line.id), (invoice) => {
-          if (invoice.balance_cents > 0) this.payments.forInvoice(invoice, true);
+          if (invoice.balance_cents > 0) this.payments.forInvoice(invoice);
           else this.reload();
         });
 

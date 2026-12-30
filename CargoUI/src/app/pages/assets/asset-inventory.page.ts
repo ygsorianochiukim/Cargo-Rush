@@ -26,10 +26,11 @@ const CONDITION_LABEL: Record<string, string> = { good: 'Good', fair: 'Fair', da
     } @else if (report(); as r) {
       <app-asset-stats [totals]="r.totals" />
 
-      <div class="mt-4 grid gap-4 lg:grid-cols-3">
-        <div class="lg:col-span-2">
+      <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div class="min-w-0 lg:col-span-2">
           <app-card heading="Stock by category" icon="shipments" [padded]="false">
             <app-data-table
+              [pageSize]="5"
               [columns]="columns"
               [rows]="r.by_category"
               [minWidth]="720"

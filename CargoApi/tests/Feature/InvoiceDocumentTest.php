@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\Payment;
+use App\Domain\Billing\Services\BillingCutoffReminders;
 use App\Domain\Billing\Services\BillingSheet;
+use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Identity\Models\User;
@@ -497,6 +499,46 @@ describe('the delivery invoice', function (): void {
         'past date' => [-7],
         'future date' => [14],
     ]);
+
+    it('splits CDI CDO at midnight in Manila and continues the regular calendar after January 5', function (): void {
+        $this->customer->update(['name' => 'Convenience Distribution Inc. (CDI) - CDO']);
+        $id = $this->customer->id;
+        $this->travelTo(Carbon::parse('2026-12-31 15:59:59 UTC'));
+        $december = ($this->haul)();
+        $this->travelTo(Carbon::parse('2026-12-31 16:00:00 UTC'));
+        $january = ($this->haul)();
+        $this->actingAs($this->admin);
+        $invoices = Invoice::query()->whereIn('trip_id', [$december, $january])->get()->keyBy('trip_id');
+        $dec = BillingCutoff::forAccount('2026-12-26', $id);
+        $jan = BillingCutoff::forAccount('2027-01-05', $id);
+        expect(array_values($dec))->toBe(['2026-12-26', '2026-12-31', '2027-01-02', '2027-01-03', '2027-01-19'])
+            ->and(array_values($jan))->toBe(['2027-01-01', '2027-01-05', '2027-01-07', '2027-01-08', '2027-01-19'])
+            ->and(BillingCutoff::forInvoice($invoices[$december]))->toBe($dec)
+            ->and(BillingCutoff::forInvoice($invoices[$january]))->toBe($jan)
+            ->and(BillingCutoff::forTrip($invoices[$january]->trip))->toBe($jan)
+            ->and(BillingCutoff::forAccount('2027-01-06', $id))->toMatchArray(['start' => '2027-01-06', 'end' => '2027-01-15'])
+            ->and(BillingCutoff::forAccount('2027-12-31', $id))->toMatchArray(['start' => '2027-12-26', 'end' => '2028-01-05'])
+            ->and(app(BillingSheet::class)->data($invoices)['sections'])->toHaveCount(2);
+
+        $reminders = app(BillingCutoffReminders::class);
+        foreach ([[$dec, $december, $january], [$jan, $january, $december]] as [$period, $included, $excluded]) {
+            $start = $period['start'];
+            $end = $period['end'];
+            $this->get("/api/v1/billing/cutoff.pdf?cutoff={$start}")->assertOk()
+                ->assertDownload("billing-cutoff-{$start}-to-{$end}.pdf");
+            $csv = $this->get("/api/v1/billing/export?customer_id={$id}&cutoff={$start}")->assertOk()->streamedContent();
+            expect($csv)->toContain($invoices[$included]->number)->not->toContain($invoices[$excluded]->number);
+            expect(collect($reminders->forDay($period['billing_from']))->sole())
+                ->toMatchArray(['start' => $start, 'end' => $end, 'invoice_count' => 1]);
+        }
+
+        $this->postJson('/api/v1/billing/trip-status', [
+            'invoice_ids' => $invoices->values()->modelKeys(), 'action' => 'billed',
+        ])->assertNoContent();
+        expect($invoices->fresh()->pluck('billing_number')->unique())->toHaveCount(2);
+        expect(collect($reminders->forDay('2027-01-19'))->pluck('start')->sort()->values()->all())
+            ->toBe(['2026-12-26', '2027-01-01']);
+    });
 
     it('uses the Manila delivery date for the same cutoff on the list, document, and export', function (
         string $utcDay,

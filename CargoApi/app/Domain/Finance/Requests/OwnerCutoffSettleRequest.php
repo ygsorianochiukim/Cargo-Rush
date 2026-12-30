@@ -20,7 +20,8 @@ class OwnerCutoffSettleRequest extends ApiFormRequest
             'reference' => ['nullable', 'string', 'max:120'],
             'note' => ['nullable', 'string', 'max:255'],
             'occurred_on' => ['nullable', 'date'],
-            'funding_source' => ['sometimes', 'required', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))],
+            'funding_source' => ['required_with:budget_subcategory', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES))],
+            'budget_subcategory' => ['required_with:funding_source', 'string', 'max:60'],
         ];
     }
 

@@ -1,3 +1,4 @@
+import { DashboardTheme, useDashboardAppearance } from '@/hooks/use-dashboard-theme';
 import { TabList, TabSlot, TabTrigger, Tabs } from 'expo-router/ui';
 import { usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -27,42 +28,39 @@ type TabDef = {
   hidden?: boolean;
 };
 
-const PAYSLIP_TAB: TabDef = { name: 'index', key: 'payslip', href: '/', label: 'Payslip', icon: 'clipboard' };
+const HOME_TAB: TabDef = { name: 'index', key: 'home', href: '/', label: 'Home', icon: 'home' };
+const PAYSLIP_TAB: TabDef = { name: 'payslip', key: 'payslip', href: '/payslip', label: 'Payslip', icon: 'clipboard' };
 const PAY_HISTORY_TAB: TabDef = { name: 'pay', key: 'pay-history', href: '/pay', label: 'Pay history', icon: 'clock' };
 const LOANS_TAB: TabDef = { name: 'loans', key: 'loans', href: '/loans', label: 'Loans', icon: 'billing' };
 const PAYROLL_TABS: TabDef[] = [LOANS_TAB, PAY_HISTORY_TAB];
-const PAYROLL_SETUP_TABS: TabDef[] = [
-  { ...PAYSLIP_TAB, name: 'payslip', href: '/payslip' },
-  PAY_HISTORY_TAB,
-];
+const PAYROLL_SETUP_TABS: TabDef[] = [PAYSLIP_TAB, PAY_HISTORY_TAB];
 const MORE_TAB: TabDef = { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' };
 const ACCOUNT_TAB: TabDef = { ...MORE_TAB, key: 'account', label: 'Account' };
 const EMART_TAB: TabDef = { name: 'emart', key: 'emart', href: '/emart', label: 'eMart', icon: 'shipments' };
 const STORES_TAB: TabDef = { name: 'stores', key: 'stores', href: '/stores', label: 'Stores', icon: 'map-pin' };
 
-const EMPLOYEE_TABS: TabDef[] = [PAYSLIP_TAB, ...PAYROLL_TABS, ACCOUNT_TAB];
-const HOME_TABS: TabDef[] = [
-  { name: 'index', key: 'home', href: '/', label: 'Home', icon: 'dashboard' },
-  ...PAYROLL_SETUP_TABS,
-  ACCOUNT_TAB,
-];
+const EMPLOYEE_TABS: TabDef[] = [HOME_TAB, LOANS_TAB, PAY_HISTORY_TAB, PAYSLIP_TAB, ACCOUNT_TAB];
+const TRIPS_TAB: TabDef = { name: 'driver-trips', key: 'driver-trips', href: '/driver-trips', label: 'Trips', icon: 'route' };
+const HOME_TABS: TabDef[] = [HOME_TAB, ...PAYROLL_SETUP_TABS, ACCOUNT_TAB];
 const FLEET_TRIPS_TABS: TabDef[] = [
-  { name: 'index', key: 'driver-trips', href: '/', label: 'Trips', icon: 'route' },
+  HOME_TAB,
+  TRIPS_TAB,
   ...PAYROLL_SETUP_TABS,
   MORE_TAB,
   { name: 'cargo', key: 'cargo', href: '/cargo', label: 'Cargo', icon: 'shipments', hidden: true },
 ];
 
 const FLEET_DRIVER_TABS: TabDef[] = [
+  HOME_TAB,
   PAYSLIP_TAB,
-  { name: 'driver-trips', key: 'driver-trips', href: '/driver-trips', label: 'Trips', icon: 'route' },
+  TRIPS_TAB,
   ...PAYROLL_TABS,
   MORE_TAB,
   { name: 'cargo', key: 'cargo', href: '/cargo', label: 'Cargo', icon: 'shipments', hidden: true },
 ];
 
 const CUSTOMER_TABS: TabDef[] = [
-  { name: 'index', key: 'home', href: '/', label: 'Home', icon: 'dashboard' },
+  HOME_TAB,
   { name: 'request', key: 'request', href: '/request', label: 'Request', icon: 'plus' },
   { name: 'orders', key: 'requests', href: '/orders', label: 'Deliveries', icon: 'shipments' },
   { name: 'invoices', key: 'invoices', href: '/invoices', label: 'Invoices', icon: 'billing' },
@@ -103,6 +101,8 @@ const CREW_TABS: TabDef[] = [
 
 export function AppLayout() {
   const path = usePathname();
+  const appearance = useDashboardAppearance(path === '/' || path === '/shareholders');
+  const palette = appearance.palette;
   const insets = useSafeAreaInsets();
   const { me } = useSession();
 
@@ -117,9 +117,11 @@ export function AppLayout() {
           ? CREW_TABS
           : me?.role === 'administrator'
             ? [...HOME_TABS, { ...LOANS_TAB, hidden: !payroll }]
-            : fleetDriver
-              ? (payroll ? FLEET_DRIVER_TABS : FLEET_TRIPS_TABS)
-              : (payroll ? EMPLOYEE_TABS : HOME_TABS);
+            : me?.can_view_helper_trips
+              ? [HOME_TAB, PAYSLIP_TAB, TRIPS_TAB, ...(payroll ? PAYROLL_TABS : [PAY_HISTORY_TAB]), ACCOUNT_TAB]
+              : fleetDriver
+                ? (payroll ? FLEET_DRIVER_TABS : FLEET_TRIPS_TABS)
+                : (payroll ? EMPLOYEE_TABS : HOME_TABS);
 
   const [remoteItems, setRemoteItems] = useState<NavItem[]>([]);
   // The signed-in account determines routes. Navigation metadata can update labels, icons and badges.
@@ -165,19 +167,21 @@ export function AppLayout() {
 
   const visibleTabs = tabs.filter(tab => !tab.hidden);
   return (
+    <DashboardTheme.Provider value={appearance}>
     <MobileTabs.Provider value={visibleTabs}>
-      <StatusBar style={path === '/' || tabTone(path.slice(1), visibleTabs).darkText ? 'dark' : 'light'} />
-      <Tabs key={me?.id} options={{ backBehavior: 'history' }} style={[styles.root, { paddingBottom: insets.bottom }]}>
+      <StatusBar style={appearance.dark ? 'light' : path === '/' || tabTone(path.slice(1), visibleTabs).darkText ? 'dark' : 'light'} />
+      <Tabs key={me?.id} options={{ backBehavior: 'history' }} style={[styles.root, { backgroundColor: palette.tint, paddingBottom: insets.bottom }]}>
         <TabSlot style={styles.slot} />
-        <View style={styles.bottom} accessibilityRole="tablist" accessibilityLabel="Quick navigation">
+        <View style={[styles.bottom, { backgroundColor: palette.surface, borderColor: palette.line }]} accessibilityRole="tablist" accessibilityLabel="Quick navigation">
           {bottomLinks(visibleTabs).map(tab => {
             const selected = path === (tab.name === 'index' ? '/' : '/' + tab.name);
-            const color = selected ? Brand.blue : Brand.inkMuted;
+            const color = selected ? palette.blue : palette.inkMuted;
             return (
               <NavigationLink key={tab.name} name={tab.name} accessibilityRole="tab" accessibilityLabel={tab.label}
-                aria-selected={selected} accessibilityState={{ selected }} style={[styles.shortcut, selected && styles.selected]}>
+                aria-selected={selected} accessibilityState={{ selected }} style={[styles.shortcut, selected && { backgroundColor: palette.tint }]}>
                 <Icon name={tab.icon} color={color} size={22} />
-                <Text numberOfLines={1} style={[styles.caption, selected && styles.selectedCaption]}>{tab.label}</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}
+                  style={[styles.caption, selected && styles.selectedCaption, { color }]}>{tab.label}</Text>
               </NavigationLink>
             );
           })}
@@ -187,6 +191,7 @@ export function AppLayout() {
         </TabList>
       </Tabs>
     </MobileTabs.Provider>
+    </DashboardTheme.Provider>
   );
 }
 
@@ -218,7 +223,6 @@ const styles = StyleSheet.create({
     gap: Spacing.one,
     borderRadius: Radius.card,
   },
-  selected: { backgroundColor: Brand.tint },
   caption: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: Brand.inkMuted },
   selectedCaption: { fontWeight: '700', color: Brand.blue },
 });

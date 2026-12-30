@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@import '../../shared/dashboard/theme.css';
+@import '../../shared/dashboard/summary.css';
 
 /* ---------------------------------------------------------------------------
    Brand face — the company name only.
@@ -19,7 +21,7 @@
 
 /* ---------------------------------------------------------------------------
    Cargo Rush design tokens — see /DESIGN.md section 1 & 10.
-   These are the only brand colors. Do not add new hex values.
+   Light, dark and Treasury dashboard colors.
 --------------------------------------------------------------------------- */
 @theme {
   --color-cr-blue: #15589c;
@@ -39,6 +41,9 @@
   --color-cr-success-bg: #e6f4ef;
   --color-cr-warning-bg: #fdf3e3;
   --color-cr-red-bg: #fbe9e7;
+  --color-cr-violet: #7350c4;
+  --color-cr-mint: #1cb99e;
+  --color-cr-sky: #449ccd;
 
   --radius-panel: 16px;
   --radius-card: 12px;
@@ -99,27 +104,29 @@ app-root {
   white-space: nowrap;
 }
 
-/* uppercase page title, per DESIGN.md section 2 */
+/* Title Case for interface headings. Keep acronyms and stored values intact. */
+:where(h1, h2, h3, h4, h5, h6, [role="heading"], [role="tab"], legend, caption, summary,
+       thead th, th[scope="col"], dt, .cr-page-title, .cr-th, .cr-meta,
+       .cr-subheading):not(.normal-case, [role="status"], [role="alert"]) {
+  text-transform: capitalize;
+}
+
 .cr-page-title {
   font-size: 24px;
   font-weight: 400;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 
 .cr-meta {
   font-size: 10px;
   font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   color: var(--color-cr-ink-muted);
 }
 
 .cr-th {
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--color-cr-ink-muted);
 }
 

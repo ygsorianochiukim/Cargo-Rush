@@ -31,7 +31,7 @@
 </app-card>
 
 @if (selected(); as position) {
-  <app-modal [open]="true" (closed)="selected.set(null)" [title]="position.name" icon="badge" [locked]="saving()">
+  <app-modal [open]="true" (closed)="selected.set(null)" [title]="position.name" [preserveHeadingCase]="true" icon="badge" [locked]="saving()">
     <form id="hiring-details" class="grid gap-4" (ngSubmit)="save(position)">
       <app-field label="Job description" hint="Used in the hiring post caption.">
         <textarea name="description" rows="4" maxlength="350" [disabled]="saving()" [(ngModel)]="description"

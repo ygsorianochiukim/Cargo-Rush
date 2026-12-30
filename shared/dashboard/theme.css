@@ -1,0 +1,73 @@
+@media screen {
+  /* Balance the scrollbar gutter so collapsed icons stay centered under the logo. */
+  app-sidebar .cr-scroll.rail-icons {
+    scrollbar-gutter: stable both-edges;
+    padding-inline: 0;
+  }
+  app-sidebar .rail-icons > :is(ul, button, [role="status"]) {
+    max-width: 2.5rem;
+    margin-inline: auto;
+  }
+
+  :root:not(.cr-dark):has(app-treasury-dashboard, app-dashboard-summary, app-marketing-dashboard, app-shareholder-overview, app-business-dashboard, app-truck-dashboard, app-dashboard, app-gps, app-automation-page) {
+    --color-cr-tint: #f6f6fc;
+    --color-cr-ink: #1d1a38;
+    --color-cr-ink-muted: #69687e;
+    --color-cr-line: #e6e5ef;
+    --shadow-card: 0 2px 6px rgb(32 20 68 / 0.05);
+  }
+
+  :root.cr-dark {
+    color-scheme: dark;
+    --color-cr-tint: #10121e;
+    --color-cr-surface: #1c1f30;
+    --color-cr-ink: #f2f2fc;
+    --color-cr-ink-muted: #b3b7ce;
+    --color-cr-line: #35394e;
+    --color-cr-shell: #05060c;
+    --color-cr-blue: #94c4ff;
+    --color-cr-blue-hover: #bddaff;
+    --color-cr-red: #ff9c9f;
+    --color-cr-red-hover: #ffb9b5;
+    --color-cr-success: #62dabc;
+    --color-cr-success-bg: #143931;
+    --color-cr-warning: #ffcd78;
+    --color-cr-warning-bg: #403324;
+    --color-cr-red-bg: #44242f;
+    --color-cr-violet: #b397ff;
+    --color-cr-mint: #4bd6b6;
+    --color-cr-sky: #71c7f5;
+    --shadow-panel: 0 3px 16px rgb(0 0 0 / 0.24);
+  }
+
+  .cr-dark :is(.bg-cr-blue, .bg-cr-red, .bg-cr-success).text-white {
+    color: var(--color-cr-surface);
+  }
+
+  .cr-dark .cr-scroll {
+    scrollbar-color: var(--color-cr-line) transparent;
+  }
+
+  .cr-dark app-chart-tooltip {
+    --color-cr-surface: var(--color-cr-ink);
+    --color-cr-red-bg: var(--color-cr-red);
+  }
+}
+
+@media screen {
+  :is(app-marketing-root, app-shareholders-root) #cr-main > header {
+    background: var(--color-cr-surface);
+    border: 1px solid var(--color-cr-line);
+    padding: 8px;
+    border-radius: 14px;
+    margin-bottom: 16px;
+  }
+  .cr-dark .portal-rail {
+    background: var(--color-cr-surface);
+    color: var(--color-cr-ink);
+  }
+  .cr-dark .portal-rail :is(.portal-rail-link:hover, .portal-rail-active) {
+    background: var(--color-cr-tint);
+    color: var(--color-cr-violet);
+  }
+}

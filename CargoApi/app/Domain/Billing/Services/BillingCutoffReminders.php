@@ -7,21 +7,23 @@ namespace App\Domain\Billing\Services;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Shared\Enums\StatusValue;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 
 class BillingCutoffReminders
 {
     /** @return list<array<string, mixed>> */
     public function forDay(string $day, bool $includePayments = true): array
     {
-        $weeklyIds = BillingCutoff::weeklyCustomerIds();
+        $calendars = BillingCutoff::calendars();
+        $events = [];
+        foreach (array_keys($calendars) as $calendar) {
+            array_push($events, ...$this->events($day, $includePayments, $calendars, $calendar));
+        }
 
-        return [
-            ...$this->events($day, $includePayments, $weeklyIds, weekly: false),
-            ...($weeklyIds ? $this->events($day, $includePayments, $weeklyIds, weekly: true) : []),
-        ];
+        return $events;
     }
 
-    private function events(string $day, bool $includePayments, array $weeklyIds, bool $weekly): array
+    private function events(string $day, bool $includePayments, array $calendars, string $calendar): array
     {
         $date = CarbonImmutable::parse($day, BillingCutoff::TIMEZONE);
         $events = [];
@@ -29,7 +31,7 @@ class BillingCutoffReminders
         // Payment targets can fall in the month after the cutoff closes.
         $earliest = $date->subMonthNoOverflow()->startOfDay();
         while ($date >= $earliest) {
-            $cutoff = BillingCutoff::forDate($date, $weekly);
+            $cutoff = BillingCutoff::forCalendar($date, $calendar);
             $date = CarbonImmutable::parse($cutoff['start'], BillingCutoff::TIMEZONE)->subDay();
             $kind = match (true) {
                 $day >= $cutoff['billing_from'] && $day <= $cutoff['billing_to'] => 'billing',
@@ -40,9 +42,19 @@ class BillingCutoffReminders
                 continue;
             }
 
-            $summary = $this->cutoffBalance($cutoff, $kind === 'payment', $weeklyIds, $weekly);
+            $invoices = BillingCutoff::calendarInvoices($cutoff, $calendar, $calendars);
+            if ($invoices === null) {
+                continue;
+            }
+            $summary = $this->cutoffBalance($invoices, $kind === 'payment');
             if ($summary['invoice_count'] > 0) {
-                $events[] = ['id' => $kind.($weekly ? ':weekly:' : ':').$cutoff['start'], 'kind' => $kind, ...$cutoff, ...$summary];
+                $prefix = $calendar === 'regular' ? $kind : "{$kind}:{$calendar}";
+                $event = ['id' => $prefix.':'.$cutoff['start'], 'kind' => $kind, ...$cutoff, ...$summary];
+                // December 26 is also the start of the unsplit period for other customers.
+                if ($calendar === 'cdo' && count($calendars['cdo']) === 1) {
+                    $event['customer_id'] = $calendars['cdo'][0];
+                }
+                $events[] = $event;
             }
         }
 
@@ -50,11 +62,9 @@ class BillingCutoffReminders
     }
 
     /** @return array{invoice_count: int, balances: list<array{currency: string, balance_cents: int}>} */
-    private function cutoffBalance(array $cutoff, bool $billed, array $weeklyIds, bool $weekly): array
+    private function cutoffBalance(Builder $query, bool $billed): array
     {
-        $invoices = BillingCutoff::receivables($cutoff)
-            ->when($weekly, fn ($query) => $query->whereIn('customer_id', $weeklyIds),
-                fn ($query) => $query->where(fn ($customers) => $customers->whereNull('customer_id')->orWhereNotIn('customer_id', $weeklyIds)))
+        $invoices = $query
             ->select(['id', 'amount_cents', 'withholding_cents', 'currency'])
             ->withSum('allocations', 'amount_cents')
             ->whereIn('status', [StatusValue::Pending->value, StatusValue::Partial->value, StatusValue::Overdue->value])

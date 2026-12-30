@@ -172,7 +172,7 @@
     </div>
 
     <app-card
-      [heading]="page.account.code + ' · ' + page.account.name"
+      [preserveHeadingCase]="true" [heading]="page.account.code + ' · ' + page.account.name"
       icon="clipboard"
       [hint]="page.account.type_label"
       [padded]="false"

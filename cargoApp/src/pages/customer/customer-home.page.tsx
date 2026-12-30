@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+import { DashboardTheme, dashboardStyles } from '@/hooks/use-dashboard-theme';
+import { DashboardSummary } from '@/components/dashboard-summary';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Trip } from '@/models/trip/trip.model';
@@ -13,7 +16,7 @@ import {
   StatusPill,
 } from '@/components/ui/primitives';
 import { TONE_COLORS } from '@/constants/status';
-import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
+import { Hit, Radius, Spacing } from '@/constants/theme';
 import { fmt } from '@/constants/format';
 import { useApi } from '@/hooks/use-api';
 
@@ -32,6 +35,8 @@ import { useApi } from '@/hooks/use-api';
  * with rows hidden.
  */
 export function CustomerHomePage() {
+  const styles = useStyles();
+  const { palette } = useContext(DashboardTheme);
   const summary = useApi(portalService.summary);
   const requests = useApi(portalService.requests);
   const notifications = useApi(() => notificationService.list(5));
@@ -71,7 +76,7 @@ export function CustomerHomePage() {
       {(notifications.data ?? []).map((notification) => (
         <View
           key={notification.id}
-          style={[styles.notice, { backgroundColor: TONE_COLORS[notification.tone].bg }]}>
+          style={[styles.notice, { backgroundColor: palette.surface }]}>
           <View
             style={[styles.noticeBar, { backgroundColor: TONE_COLORS[notification.tone].fg }]}
           />
@@ -86,6 +91,15 @@ export function CustomerHomePage() {
           </View>
         </View>
       ))}
+
+      {summary.data && (
+        <DashboardSummary heading="Delivery overview" rows={[
+          { label: 'On the road', value: summary.data.in_transit },
+          { label: 'Booked', value: summary.data.scheduled },
+          { label: 'Awaiting', value: summary.data.awaiting_confirmation },
+          { label: 'Delivered', value: summary.data.delivered },
+        ]} />
+      )}
 
       {/* Money. Two figures, because "we have billed you" and "you have paid"
           are different pieces of news and a single balance hides one of them. */}
@@ -105,17 +119,10 @@ export function CustomerHomePage() {
               </View>
               <View style={styles.moneyCell}>
                 <Text style={styles.moneyLabel}>ALREADY PAID</Text>
-                <Text style={[styles.moneyValue, { color: Brand.success }]}>
+                <Text style={[styles.moneyValue, { color: palette.success }]}>
                   {fmt.money(summary.data.successful_payment_cents, summary.data.currency)}
                 </Text>
               </View>
-            </View>
-
-            <View style={styles.counts}>
-              <Count label="Awaiting" value={summary.data.awaiting_confirmation} />
-              <Count label="Booked" value={summary.data.scheduled} />
-              <Count label="On the road" value={summary.data.in_transit} />
-              <Count label="Delivered" value={summary.data.delivered} />
             </View>
           </>
         ) : null}
@@ -208,16 +215,7 @@ export function CustomerHomePage() {
   );
 }
 
-function Count({ label, value }: { label: string; value: number }) {
-  return (
-    <View style={styles.count}>
-      <Text style={styles.countValue}>{value}</Text>
-      <Text style={styles.countLabel}>{label}</Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
+const useStyles = dashboardStyles(Brand => StyleSheet.create({
   introSummary: { marginTop: 4, fontSize: 14, lineHeight: 20, color: Brand.ink },
 
   notice: {
@@ -244,17 +242,6 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
 
-  counts: {
-    flexDirection: 'row',
-    marginTop: Spacing.four,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Brand.line,
-    paddingTop: Spacing.three,
-  },
-  count: { flex: 1, alignItems: 'center', gap: 2 },
-  countValue: { fontSize: 18, fontWeight: '700', color: Brand.ink, fontVariant: ['tabular-nums'] },
-  countLabel: { fontSize: 11, color: Brand.inkMuted, textAlign: 'center' },
-
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -267,4 +254,4 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 14, fontWeight: '600', color: Brand.ink, fontVariant: ['tabular-nums'] },
   rowSub: { fontSize: 12, color: Brand.inkMuted },
   rowOwed: { fontSize: 14, fontWeight: '700', color: Brand.ink, fontVariant: ['tabular-nums'] },
-});
+}));

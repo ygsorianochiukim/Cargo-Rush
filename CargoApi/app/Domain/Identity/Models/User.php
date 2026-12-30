@@ -106,7 +106,21 @@ class User extends Authenticatable
             && ($this->hasPermission('trips.manage') || ($this->hasFleetTrips() && $this->hasPermission('trips.view')));
     }
 
+    public function canViewHelperTrips(): bool
+    {
+        return $this->isActiveHelper()
+            && $this->driver?->isHelper()
+            && $this->driver->company_id === $this->company_id
+            && $this->driver->status !== StatusValue::Inactive
+            && ($this->role === Role::Driver->value || $this->employee->driver_id === $this->driver->id);
+    }
+
     public function canCaptureDeliveryBranches(): bool
+    {
+        return $this->isActiveHelper();
+    }
+
+    private function isActiveHelper(): bool
     {
         return $this->company_id !== null && match ($this->role) {
             CrewRole::Helper->value => $this->employee?->contactLoginRole() === CrewRole::Helper,

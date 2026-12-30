@@ -247,7 +247,7 @@
   @if (checking() === null) {
   <app-modal
     [open]="true"
-    [title]="t.business_name ?? t.name"
+    [title]="t.business_name ?? t.name" [preserveHeadingCase]="true"
     [subtitle]="plate(t) + ' · ' + t.phone"
     icon="fleet"
     size="lg"

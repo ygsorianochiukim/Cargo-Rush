@@ -1,3 +1,4 @@
+import { indexAt } from '../../../../../shared/dashboard/inspection';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { Card } from '../../shared/card';
@@ -73,6 +74,13 @@ export class MarketingDailyTrend {
       points.find((point) => point.value === this.peak())
     );
   });
+
+  protected readonly inspecting = signal(false);
+
+  protected pointAt(event: PointerEvent) {
+    this.inspect(indexAt(event, this.rows().length));
+    this.inspecting.set(true);
+  }
 
   protected pickMetric(metric: Metric): void {
     this.chosenMetric.set(metric);

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, input, linkedSignal, signal } from '@angular/core';
 
 import { fmt } from './format';
 import { CutoffForRow, groupByCutoff } from './billing-cutoff';
@@ -44,11 +44,12 @@ export class TableView<T> {
   readonly rows = input.required<readonly T[] | null>();
   readonly fields = input.required<readonly string[]>();
   readonly label = input('Search this table');
+  readonly pageSize = input(10);
   readonly billingCutoff = input<CutoffForRow<T> | null>(null);
 
   protected readonly term = signal('');
   protected readonly index = signal(0);
-  protected readonly size = signal(10);
+  protected readonly size = linkedSignal(this.pageSize);
   protected readonly matched = computed(() => {
     const term = this.term().trim();
     const rows = this.rows() ?? [];

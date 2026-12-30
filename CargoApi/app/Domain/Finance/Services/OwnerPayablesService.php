@@ -255,6 +255,7 @@ class OwnerPayablesService
         string $method = WalletService::DEFAULT_METHOD,
         bool $cleared = false,
         ?string $fundingSource = null,
+        ?string $subcategory = null,
     ): WalletEntry {
         $calendar = $this->calendar();
         $period = $calendar->matching($start, $end);
@@ -294,6 +295,7 @@ class OwnerPayablesService
             method: $method,
             cleared: $cleared,
             fundingSource: $fundingSource,
+            subcategory: $subcategory,
         );
     }
 

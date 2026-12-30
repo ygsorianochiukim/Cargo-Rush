@@ -25,6 +25,7 @@ class BudgetRequisitionResource extends ApiResource
             'purpose' => $this->purpose,
             'amount_cents' => $this->amount_cents,
             'transfer_destination' => $this->transfer_destination,
+            'budget_subcategory' => $this->budget_subcategory,
             'needed_on' => $this->needed_on?->toDateString(),
             'status' => $this->status,
             'requested_by' => $this->requested_by,

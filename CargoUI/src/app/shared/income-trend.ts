@@ -28,10 +28,10 @@ export function compactPesos(cents: number): string {
   template: `
     <div class="flex items-center gap-4 text-[12px] text-cr-ink-muted" aria-hidden="true">
       <span class="flex items-center gap-1.5">
-        <span class="h-2.5 w-2.5 rounded-[2px] bg-cr-blue"></span> Income
+        <span class="h-2.5 w-2.5 rounded-[2px] bg-cr-violet"></span> Income
       </span>
       <span class="flex items-center gap-1.5">
-        <span class="h-2.5 w-2.5 rounded-[2px] bg-cr-warning"></span> Expenses
+        <span class="h-2.5 w-2.5 rounded-[2px] bg-cr-mint"></span> Expenses
       </span>
     </div>
 
@@ -61,11 +61,11 @@ export function compactPesos(cents: number): string {
               (blur)="active.set(null)"
             >
               <span
-                class="w-[38%] max-w-[14px] rounded-t-[4px] bg-cr-blue"
+                class="w-[38%] max-w-[14px] rounded-t-[4px] bg-cr-violet"
                 [style.height.%]="pct(p.sales_cents)"
               ></span>
               <span
-                class="w-[38%] max-w-[14px] rounded-t-[4px] bg-cr-warning"
+                class="w-[38%] max-w-[14px] rounded-t-[4px] bg-cr-mint"
                 [style.height.%]="pct(p.expenses_cents)"
               ></span>
 
@@ -85,7 +85,10 @@ export function compactPesos(cents: number): string {
 
         <div class="mt-2 flex gap-1">
           @for (p of points(); track p.key) {
-            <span class="flex-1 text-center text-[11px] text-cr-ink-muted">{{ p.label }}</span>
+            <span class="min-w-0 flex-1 text-center text-[11px] text-cr-ink-muted">
+              <span class="max-sm:hidden">{{ p.label }}</span>
+              <span class="sm:hidden">{{ p.label.slice(0, 1) }}</span>
+            </span>
           }
         </div>
       </div>

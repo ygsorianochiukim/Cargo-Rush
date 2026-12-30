@@ -1,4 +1,6 @@
-import { router, useRoute } from 'expo-router';
+import { DashboardTheme } from '@/hooks/use-dashboard-theme';
+import Svg, { Path } from 'react-native-svg';
+import { useRoute } from 'expo-router';
 import { NavigationLink } from './navigation-link';
 import { ReactNode, useContext, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -32,6 +34,7 @@ export function Screen({
   onRefresh?: () => void;
   children?: ReactNode;
 }) {
+  const { palette, dark, toggle } = useContext(DashboardTheme);
   const { me } = useSession();
   const route = useRoute().name;
   const home = route === 'index';
@@ -51,25 +54,31 @@ export function Screen({
   };
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, dark && { backgroundColor: palette.tint }]}>
       <View style={[styles.header, !home && { backgroundColor: tone.backgroundColor }, { paddingTop: insets.top + 10 }]}>
-        {home ? <>
-          <NavigationMenu route={route} color={Brand.ink} />
-          <Wordmark size={18} tagline={false} style={styles.flex} />
-        </> : <>
+        <NavigationMenu route={route} color={home ? palette.ink : tone.color} />
+        {home ? (
+          <Wordmark size={toggle ? 15 : 18} tagline={false} style={styles.flex} />
+        ) : <>
           <View pointerEvents="none" style={styles.stripe} />
           <View pointerEvents="none" style={[styles.stripe, styles.thinStripe]} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Go back" style={styles.back}
-            onPress={() => router.canGoBack() ? router.back() : router.replace('/')}>
-            <Icon name="chevron-left" color={tone.color} size={24} />
-          </Pressable>
           <View style={styles.flex}>
             {section && <Text style={[styles.kicker, { color: tone.color }]}>{section}</Text>}
             <Text accessibilityRole="header" style={[styles.title, { color: tone.color }]}>{title}</Text>
             {subtitle ? <Text style={[styles.subtitle, { color: tone.color }]}>{subtitle}</Text> : null}
           </View>
-          <NavigationMenu route={route} color={tone.color} />
         </>}
+        {toggle && (
+          <Pressable accessibilityRole="switch" accessibilityState={{ checked: dark }} accessibilityLabel="Dark mode"
+            style={styles.toggle} onPress={toggle}>
+            <Svg width={21} height={21} viewBox="0 0 24 24" fill="none">
+              <Path d={dark
+                ? 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5'
+                : 'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z'}
+                stroke={home ? palette.ink : tone.color} strokeWidth={1.8} strokeLinecap="round" />
+            </Svg>
+          </Pressable>
+        )}
         {right ? <View style={styles.headerRight}>{right}</View> : null}
       </View>
 
@@ -86,16 +95,16 @@ export function Screen({
           ) : undefined
         }>
         {home && <>
-          <View style={styles.hero}>
+          <View style={[styles.hero, { backgroundColor: palette.surface }]}>
             <View style={styles.mint} />
             <View style={styles.truck}><FleetIllustration /></View>
             <View style={styles.heroCopy}>
-              <Text accessibilityRole="header" style={styles.welcome}>Welcome back!</Text>
-              <Text style={styles.detail}>{me?.vehicle_plate || me?.customer_name || me?.company_name || 'Cargo Rush'}</Text>
+              <Text accessibilityRole="header" style={[styles.welcome, { color: palette.ink }]}>Welcome back!</Text>
+              <Text style={[styles.detail, { color: palette.blue }]}>{me?.vehicle_plate || me?.customer_name || me?.company_name || 'Cargo Rush'}</Text>
             </View>
           </View>
           {shortcuts.length > 0 && <View style={styles.quick}>
-            <Text style={styles.section}>Quick access</Text>
+            <Text style={[styles.section, { color: palette.ink }]}>Quick access</Text>
             <View style={styles.row}>
               {shortcuts.map(tab => {
                 const { color, backgroundColor } = tabTone(tab.name, tabs);
@@ -108,7 +117,7 @@ export function Screen({
               })}
             </View>
           </View>}
-          {!brand && <Text accessibilityRole="header" style={styles.section}>{title}</Text>}
+          {!brand && <Text accessibilityRole="header" style={[styles.section, { color: palette.ink }]}>{title}</Text>}
         </>}
         {children}
       </ScrollView>
@@ -117,14 +126,13 @@ export function Screen({
 }
 
 const styles = StyleSheet.create({
+  toggle: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   root: { flex: 1, backgroundColor: '#f8f8fc' },
   flex: { flex: 1, minWidth: 0 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 16,
     borderBottomRightRadius: 26, overflow: 'hidden' },
   stripe: { position: 'absolute', right: 30, top: -80, bottom: -80, width: 44, transform: [{ rotate: '28deg' }], backgroundColor: '#ffffff12' },
   thinStripe: { right: 5, width: 8, backgroundColor: '#ffffff28' },
-  back: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14,
-    borderWidth: 1, borderColor: '#ffffff48', backgroundColor: '#ffffff16' },
   headerRight: { flexDirection: 'row', alignItems: 'center', backgroundColor: Brand.surface, borderRadius: 16, gap: 8 },
   kicker: { fontSize: 10, fontWeight: '700', letterSpacing: 1.1, textTransform: 'uppercase', marginBottom: 2 },
   title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.8 },

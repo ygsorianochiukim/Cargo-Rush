@@ -14,6 +14,12 @@ it('shows website traffic when lead counts are zero and keeps the lead series se
   const page = fixture.nativeElement as HTMLElement;
   expect(page.querySelector('button[aria-pressed="true"]')?.textContent?.trim()).toBe('Page views');
   expect(page.querySelector('.trend-readout strong')?.textContent).toBe('4');
+  const plot = page.querySelector<HTMLElement>('.trend-plot')!;
+  plot.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
+  plot.dispatchEvent(new MouseEvent('pointermove', { clientX: 160 }));
+  fixture.detectChanges();
+  expect(plot.querySelector('[role=tooltip]')?.textContent).toContain('Dec 9, 2026');
+  expect(page.querySelector('.trend-readout strong')?.textContent).toBe('2');
   const slider = page.querySelector<HTMLInputElement>('input[type="range"]')!;
   slider.value = '1';
   slider.dispatchEvent(new Event('input', { bubbles: true }));

@@ -24,7 +24,7 @@
     @for (message of messages(); track message.id) {
       <article class="rounded-control border border-cr-line px-3 py-2" [class.bg-cr-tint]="message.author === 'agent'">
         <header class="mb-1 flex flex-wrap items-baseline gap-x-2 text-xs">
-          <h4 class="font-semibold" [class.text-cr-blue]="message.author === 'agent'">{{ message.author_name }}</h4>
+          <h4 class="normal-case font-semibold" [class.text-cr-blue]="message.author === 'agent'">{{ message.author_name }}</h4>
           <time [attr.datetime]="message.created_at" class="text-cr-ink-muted">{{ message.created_at | date:'short' }}</time>
         </header>
         <p class="whitespace-pre-wrap break-words">{{ message.body }}</p>

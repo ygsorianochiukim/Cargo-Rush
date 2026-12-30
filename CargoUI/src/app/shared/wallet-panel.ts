@@ -33,7 +33,6 @@ export class WalletPanel {
   private readonly fb = inject(FormBuilder);
 
   readonly truckerId = input.required<string>();
-  readonly useCashFlow = input(false);
 
   readonly changed = output<void>();
 
@@ -50,7 +49,8 @@ export class WalletPanel {
 
   protected readonly settleKind = signal<'payout' | 'remittance' | 'adjustment'>('payout');
   protected readonly fundingSource = signal<CashFlowSource | ''>('');
-  protected readonly needsFunding = computed(() => this.useCashFlow() && this.settleKind() === 'payout');
+  protected readonly subcategory = signal('');
+  protected readonly needsFunding = computed(() => this.settleKind() === 'payout');
 
   protected readonly settleForm = this.fb.group({
     amount: [null as number | null],
@@ -69,6 +69,7 @@ export class WalletPanel {
       untracked(() => {
         this.formError.set(null);
         this.fundingSource.set('');
+        this.subcategory.set('');
         this.settleForm.reset({
           amount: null,
           method: 'bank_transfer',
@@ -177,6 +178,8 @@ export class WalletPanel {
   });
 
   protected pickKind(kind: string): void {
+    this.fundingSource.set('');
+    this.subcategory.set('');
     this.settleKind.set(kind as 'payout' | 'remittance' | 'adjustment');
     this.picked.set(new Set());
   }
@@ -194,7 +197,7 @@ export class WalletPanel {
     const raw = this.settleForm.getRawValue();
     const kind = this.settleKind();
     const source = this.fundingSource();
-    if (this.busy() || (this.needsFunding() && !source)) return;
+    if (this.busy() || (this.needsFunding() && (!source || !this.subcategory()))) return;
 
     if (kind === 'adjustment') {
       if (!raw.note?.trim()) {
@@ -231,12 +234,13 @@ export class WalletPanel {
             }),
         reference: raw.reference?.trim() || null,
         note: raw.note?.trim() || null,
-        ...(this.needsFunding() && source ? { funding_source: source } : {}),
+        ...(this.needsFunding() && source ? { funding_source: source, budget_subcategory: this.subcategory() } : {}),
       })
       .subscribe({
         next: () => {
           this.busy.set(false);
           this.fundingSource.set('');
+          this.subcategory.set('');
           this.settleForm.reset({
             amount: null,
             method: raw.method ?? 'bank_transfer',

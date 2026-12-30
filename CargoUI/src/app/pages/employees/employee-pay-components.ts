@@ -27,7 +27,7 @@ import { Modal } from '../../shared/modal';
     <app-modal
       [(open)]="open"
       [title]="employee().full_name"
-      subtitle="Allowances and deductions"
+      subtitle="Allowances And Deductions"
       icon="wallet"
       size="lg"
       [locked]="busy()"

@@ -1,3 +1,20 @@
+@if (units(); as vehicles) {
+  <app-dashboard-summary dashboard="gps" class="mb-4" title="Live fleet overview" heading="Units on the road"
+    [total]="vehicles.length" [segments]="coverage().segments">
+    <div class="dash-tiles">
+      <div class="dash-tile">
+        <h3>GPS coverage</h3>
+        <strong class="dash-value">{{ vehicles.length ? (coverage().fixed / vehicles.length | percent: '1.0-1') : '—' }}</strong>
+        <p class="dash-note">{{ coverage().fixed }} of {{ vehicles.length }} units reporting a position</p>
+      </div>
+      <div class="dash-tile">
+        <h3>Average speed</h3>
+        <strong class="dash-value">{{ coverage().average === null ? '—' : coverage().average + ' km/h' }}</strong>
+        <p class="dash-note">Moving units with a GPS position</p>
+      </div>
+    </div>
+  </app-dashboard-summary>
+}
 <div class="grid grid-cols-1 gap-4 xl:grid-cols-3">
   <div class="flex flex-col gap-4 xl:col-span-2">
     <app-card heading="Location monitoring" icon="map-pin" hint="Live positions" [padded]="false">
@@ -123,7 +140,7 @@
         }
       </ul>
       <p class="border-t border-cr-line px-4 py-3 text-[12px] text-cr-ink-muted">
-        {{ moving() }} moving · {{ stopped() }} stopped
+        {{ moving() }} moving · {{ stopped() }} stopped · {{ coverage().segments[2].value }} awaiting GPS
       </p>
     } @else {
       <app-skeleton-rows [count]="4" />

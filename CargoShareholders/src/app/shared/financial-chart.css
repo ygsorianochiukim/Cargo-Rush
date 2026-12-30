@@ -68,6 +68,10 @@
   margin-top: 2.5rem;
 }
 
+.chart-layout:has(.explained) {
+  grid-template-rows: clamp(11.5rem, 19vw, 18rem) auto;
+}
+
 .chart-key + .chart-layout {
   margin-top: 1.15rem;
 }
@@ -231,3 +235,30 @@
     column-gap: 0.35rem;
   }
 }
+
+.financial-guide {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px dashed var(--color-cr-violet);
+}
+.financial-tip { bottom: calc(100% + 6px); }
+.financial-tip div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.financial-tip b { color: var(--color-cr-ink); font-weight: 600; }
+
+.chart-x .explained { color: var(--color-cr-violet); font-weight: 700; }
+
+.chart-heading, .cash-explanation {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+}
+.cash-explanation {
+  background: var(--color-cr-tint);
+  border-radius: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.cash-explanation span { overflow-wrap: anywhere; }
+.cash-explanation strong { color: var(--color-cr-violet); margin-right: 4px; }

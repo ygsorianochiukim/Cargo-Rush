@@ -1,3 +1,4 @@
+import { Meaning } from '../../shared/meaning';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
@@ -27,6 +28,7 @@ import {
   WeekField,
   monthlyFields,
   summarizeCash,
+  cashExplanations,
   weeklyFields,
 } from './cash-report';
 
@@ -44,7 +46,7 @@ const weekLabel = new Intl.DateTimeFormat('en-PH', {
 @Component({
   selector: 'app-cash-report-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, Card, FinancialChart, CurrencyPipe, DatePipe, FormsModule],
+  imports: [Meaning, MoneyInput, Card, FinancialChart, CurrencyPipe, DatePipe, FormsModule],
   templateUrl: './cash-report-panel.html',
   styleUrls: ['../../shared/report-controls.css', './cash-report-panel.css'],
 })
@@ -102,6 +104,7 @@ export class CashReportPanel {
     const cash = this.data();
     if (!cash) return null;
     return {
+      explanations: cashExplanations(cash, this.report()!.reserve),
       monthLabels: cash.months.map(({ month }) =>
         monthLabel.format(new Date(`${month}-01T00:00:00Z`)),
       ),

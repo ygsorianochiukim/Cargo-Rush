@@ -15,7 +15,7 @@ import { Icon } from './icon';
           @if (icon()) {
             <app-icon [name]="icon()!" [size]="18" class="text-cr-blue" />
           }
-          <h2 class="text-[16px] font-semibold">{{ heading() }}</h2>
+          <h2 [class.normal-case]="preserveHeadingCase()" class="text-[16px] font-semibold">{{ heading() }}</h2>
           @if (hint()) {
             <span class="ml-auto text-[12px] text-cr-ink-muted">{{ hint() }}</span>
           }
@@ -30,6 +30,7 @@ import { Icon } from './icon';
 })
 export class Card {
   readonly heading = input<string>();
+  readonly preserveHeadingCase = input(false);
   readonly icon = input<string>();
   readonly hint = input<string>();
   readonly padded = input(true);

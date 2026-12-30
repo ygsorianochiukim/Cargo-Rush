@@ -221,7 +221,7 @@ describe('who goes on which run', function (): void {
             ->and($lines['No Rate']['zero_explanation'])->toContain('No basic pay');
 
         $this->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
-        $this->postJson("/api/v1/payroll/{$run['id']}/pay")->assertOk()
+        $this->postJson("/api/v1/payroll/{$run['id']}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])->assertOk()
             ->assertJsonPath('data.status', 'paid')->assertJsonPath('data.journal_entry_id', null);
     });
 

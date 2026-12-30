@@ -82,6 +82,10 @@ it('waits for pending requests to be booked and skips backfilling older trips on
     $pending = ($this->book)(['status' => 'pending', 'allowance_cents' => 25_000])
         ->assertCreated()->json('data.id');
     $this->assertDatabaseMissing('company_cash_flow_movements', ['kind' => 'trip_allowance']);
+    $this->patchJson("/api/v1/trips/{$pending}", ['status' => 'scheduled'])->assertUnprocessable();
+    $this->assertDatabaseHas('trips', ['id' => $pending, 'status' => 'pending']);
+    $this->assertDatabaseMissing('company_cash_flow_movements', ['kind' => 'trip_allowance']);
+    $this->fundCashFlow(cashOnHand: 25_000);
     $this->patchJson("/api/v1/trips/{$pending}", ['status' => 'scheduled'])->assertOk();
     $this->assertDatabaseHas('company_cash_flow_movements', [
         'kind' => 'trip_allowance', 'reference' => $pending.'-1', 'cash_on_hand_cents' => -25_000,

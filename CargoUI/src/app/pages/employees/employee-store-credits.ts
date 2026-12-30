@@ -34,7 +34,7 @@ import { TableView } from '../../shared/table-view';
     <app-modal
       [(open)]="open"
       [title]="employee().full_name"
-      subtitle="Store tab — mini-mart pautang"
+      subtitle="Store Tab — Mini-Mart Pautang"
       icon="wallet"
       size="lg"
       [locked]="busy()"

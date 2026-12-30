@@ -13,6 +13,7 @@ use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(checking: 1_000_000);
     $this->seed(PermissionSeeder::class);
     $this->seed(NavigationSeeder::class);
     $this->seed(ExpenseCategorySeeder::class);
@@ -45,6 +46,7 @@ beforeEach(function (): void {
     ($this->day)($this->two, '2026-10-05', ['trip_income_cents' => 2_000_000, 'maintenance_cents' => 300_000]);
 
     $this->actingAs($this->admin)->postJson('/api/v1/expenses', [
+        'cash_flow_payment_source' => 'checking', 'budget_subcategory' => 'Operational',
         'category_id' => ExpenseCategory::where('key', 'office')->firstOrFail()->id,
         'date' => '2026-10-04',
         'amount_cents' => 120_000,

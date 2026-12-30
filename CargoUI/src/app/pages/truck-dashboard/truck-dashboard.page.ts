@@ -1,3 +1,4 @@
+import { DashboardSummary, DashboardSpark } from '../../shared/dashboard-summary';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -27,7 +28,7 @@ import { TableView } from '../../shared/table-view';
 @Component({
   selector: 'app-truck-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, BarRows, Card, Donut, Icon, IncomeTrend, RouterLink],
+  imports: [DashboardSummary, DashboardSpark, TableView, BarRows, Card, Donut, Icon, IncomeTrend, RouterLink],
   templateUrl: './truck-dashboard.page.html',
 })
 export class TruckDashboardPage {
@@ -95,6 +96,26 @@ export class TruckDashboardPage {
   );
 
   protected readonly data = computed(() => this.state().data);
+  protected readonly trends = computed(() => {
+    const points = this.data()?.trend ?? [];
+    return {
+      periods: points.map(p => p.label + ' ' + p.year),
+      income: points.map(p => p.sales_cents),
+      expenses: points.map(p => p.expenses_cents),
+      net: points.map(p => p.sales_cents - p.expenses_cents),
+    };
+  });
+  protected readonly segments = computed(() => {
+    const d = this.data();
+    if (!d) return [];
+    const customers = d.customers.map(customer => ({ label: customer.name, value: customer.trips }))
+      .sort((a, b) => b.value - a.value);
+    // Customer revenue groups omit customers whose trip income nets to zero.
+    const remaining = d.trips - customers.reduce((sum, row) => sum + row.value, 0);
+    if (remaining > 0) customers.push({ label: 'No net trip income', value: remaining });
+    return customers;
+  });
+
   protected readonly failed = computed(() => this.state().error);
   protected readonly empty = computed(() => this.trucks()?.length === 0);
 

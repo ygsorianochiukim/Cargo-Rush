@@ -154,7 +154,7 @@ function clone<T>(value: T): T {
           @if (selected(); as e) {
             <div class="flex flex-col gap-3 text-[13px]">
               <label class="flex flex-col gap-1">
-                <span class="cr-meta">NAME IN THIS LIST</span>
+                <span class="cr-meta">Name In This List</span>
                 <input
                   [class]="input"
                   [value]="e.label"
@@ -165,7 +165,7 @@ function clone<T>(value: T): T {
               @if (e.type !== 'table') {
                 <div class="grid grid-cols-2 gap-2">
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">AREA</span>
+                    <span class="cr-meta">Area</span>
                     <select
                       [class]="input"
                       [value]="e.zone"
@@ -176,7 +176,7 @@ function clone<T>(value: T): T {
                     </select>
                   </label>
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">WIDTH (MM)</span>
+                    <span class="cr-meta">Width (<span class="normal-case">mm</span>)</span>
                     <input
                       type="number"
                       step="0.5"
@@ -186,7 +186,7 @@ function clone<T>(value: T): T {
                     />
                   </label>
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">FROM LEFT (MM)</span>
+                    <span class="cr-meta">From Left (<span class="normal-case">mm</span>)</span>
                     <input
                       type="number"
                       step="0.5"
@@ -196,7 +196,7 @@ function clone<T>(value: T): T {
                     />
                   </label>
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">FROM TOP (MM)</span>
+                    <span class="cr-meta">From Top (<span class="normal-case">mm</span>)</span>
                     <input
                       type="number"
                       step="0.5"
@@ -210,7 +210,7 @@ function clone<T>(value: T): T {
 
               @if (e.type === 'text') {
                 <label class="flex flex-col gap-1">
-                  <span class="cr-meta">TEXT</span>
+                  <span class="cr-meta">Text</span>
                   <textarea
                     #textBox
                     rows="4"
@@ -220,7 +220,7 @@ function clone<T>(value: T): T {
                   ></textarea>
                 </label>
                 <label class="flex flex-col gap-1">
-                  <span class="cr-meta">INSERT A FIELD</span>
+                  <span class="cr-meta">Insert A Field</span>
                   <select [class]="input" (change)="insertField(textBox, $any($event.target))">
                     <option value="">Choose…</option>
                     @for (f of fieldList(); track f.key) {
@@ -234,7 +234,7 @@ function clone<T>(value: T): T {
                 </p>
                 <div class="grid grid-cols-2 gap-2">
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">SIZE (PT)</span>
+                    <span class="cr-meta">Size (<span class="normal-case">pt</span>)</span>
                     <input
                       type="number"
                       step="0.5"
@@ -246,7 +246,7 @@ function clone<T>(value: T): T {
                     />
                   </label>
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">COLOUR</span>
+                    <span class="cr-meta">Colour</span>
                     <input
                       type="color"
                       class="h-8 w-full cursor-pointer rounded-control border border-cr-line"
@@ -255,7 +255,7 @@ function clone<T>(value: T): T {
                     />
                   </label>
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">LINE SPACING</span>
+                    <span class="cr-meta">Line Spacing</span>
                     <input
                       type="number"
                       step="0.05"
@@ -267,7 +267,7 @@ function clone<T>(value: T): T {
                     />
                   </label>
                   <div class="flex flex-col gap-1">
-                    <span class="cr-meta">ALIGN</span>
+                    <span class="cr-meta">Align</span>
                     <div class="flex rounded-control border border-cr-line p-0.5">
                       @for (a of aligns; track a) {
                         <button
@@ -312,7 +312,7 @@ function clone<T>(value: T): T {
 
               @if (e.type === 'image') {
                 <label class="flex flex-col gap-1">
-                  <span class="cr-meta">HEIGHT (MM)</span>
+                  <span class="cr-meta">Height (<span class="normal-case">mm</span>)</span>
                   <input
                     type="number"
                     step="0.5"
@@ -322,7 +322,7 @@ function clone<T>(value: T): T {
                   />
                 </label>
                 <label class="flex flex-col gap-1">
-                  <span class="cr-meta">PICTURE</span>
+                  <span class="cr-meta">Picture</span>
                   <select
                     [class]="input"
                     [value]="e.source"
@@ -348,7 +348,7 @@ function clone<T>(value: T): T {
               @if (e.type === 'line' || e.type === 'box') {
                 <div class="grid grid-cols-2 gap-2">
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">COLOUR</span>
+                    <span class="cr-meta">Colour</span>
                     <input
                       type="color"
                       class="h-8 w-full cursor-pointer rounded-control border border-cr-line"
@@ -357,7 +357,7 @@ function clone<T>(value: T): T {
                     />
                   </label>
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">THICKNESS (MM)</span>
+                    <span class="cr-meta">Thickness (<span class="normal-case">mm</span>)</span>
                     <input
                       type="number"
                       step="0.1"
@@ -370,7 +370,7 @@ function clone<T>(value: T): T {
                   </label>
                   @if (e.type === 'box') {
                     <label class="flex flex-col gap-1">
-                      <span class="cr-meta">HEIGHT (MM)</span>
+                      <span class="cr-meta">Height (<span class="normal-case">mm</span>)</span>
                       <input
                         type="number"
                         step="0.5"
@@ -380,7 +380,7 @@ function clone<T>(value: T): T {
                       />
                     </label>
                     <label class="flex flex-col gap-1">
-                      <span class="cr-meta">FILL</span>
+                      <span class="cr-meta">Fill</span>
                       <input
                         type="color"
                         class="h-8 w-full cursor-pointer rounded-control border border-cr-line"
@@ -394,7 +394,7 @@ function clone<T>(value: T): T {
 
               @if (e.type === 'table') {
                 <label class="flex flex-col gap-1">
-                  <span class="cr-meta">HEADING ABOVE THE TABLE</span>
+                  <span class="cr-meta">Heading Above The Table</span>
                   <input
                     [class]="input"
                     [value]="e.title ?? ''"
@@ -403,7 +403,7 @@ function clone<T>(value: T): T {
                 </label>
                 <div class="grid grid-cols-2 gap-2">
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">TEXT SIZE (PT)</span>
+                    <span class="cr-meta">Text Size (<span class="normal-case">pt</span>)</span>
                     <input
                       type="number"
                       step="0.5"
@@ -415,7 +415,7 @@ function clone<T>(value: T): T {
                     />
                   </label>
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">HEADER LINE</span>
+                    <span class="cr-meta">Header Line</span>
                     <input
                       type="color"
                       class="h-8 w-full cursor-pointer rounded-control border border-cr-line"
@@ -424,7 +424,7 @@ function clone<T>(value: T): T {
                     />
                   </label>
                   <label class="flex flex-col gap-1">
-                    <span class="cr-meta">SPACE ABOVE (MM)</span>
+                    <span class="cr-meta">Space Above (<span class="normal-case">mm</span>)</span>
                     <input
                       type="number"
                       step="0.5"
@@ -447,7 +447,7 @@ function clone<T>(value: T): T {
                   <button type="button" [class]="tool" (click)="moveTable(1)">Move down</button>
                 </div>
                 <div>
-                  <p class="cr-meta mb-1">COLUMNS</p>
+                  <p class="cr-meta mb-1">Columns</p>
                   <div class="flex flex-col gap-1.5">
                     @for (col of e.columns ?? []; track col.key; let i = $index) {
                       <div class="flex items-center gap-1">
@@ -534,7 +534,7 @@ function clone<T>(value: T): T {
               </p>
               <div class="grid grid-cols-3 gap-2">
                 <label class="flex flex-col gap-1">
-                  <span class="cr-meta">MARGIN</span>
+                  <span class="cr-meta">Margin</span>
                   <input
                     type="number"
                     step="0.5"
@@ -546,7 +546,7 @@ function clone<T>(value: T): T {
                   />
                 </label>
                 <label class="flex flex-col gap-1">
-                  <span class="cr-meta">TOP AREA</span>
+                  <span class="cr-meta">Top Area</span>
                   <input
                     type="number"
                     step="1"
@@ -558,7 +558,7 @@ function clone<T>(value: T): T {
                   />
                 </label>
                 <label class="flex flex-col gap-1">
-                  <span class="cr-meta">BOTTOM AREA</span>
+                  <span class="cr-meta">Bottom Area</span>
                   <input
                     type="number"
                     step="1"
@@ -570,7 +570,7 @@ function clone<T>(value: T): T {
                   />
                 </label>
               </div>
-              <p class="cr-meta mt-1">EVERYTHING ON THIS PRINTABLE</p>
+              <p class="cr-meta mt-1">Everything On This Printable</p>
               <ul
                 class="flex max-h-[420px] flex-col overflow-auto rounded-control border border-cr-line"
               >

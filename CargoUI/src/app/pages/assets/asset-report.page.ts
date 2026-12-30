@@ -54,12 +54,15 @@ import { TableView } from '../../shared/table-view';
     } @else if (report(); as r) {
       <app-asset-stats [totals]="r.totals" />
 
-      <div class="mt-4 grid gap-4 lg:grid-cols-2">
+      <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <app-card heading="Value by category" icon="tag">
           @if (categoryBars().length === 0) {
             <p class="cr-meta">Nothing on the register yet.</p>
           } @else {
-            <app-bar-rows [bars]="categoryBars()" align="top" />
+            <app-table-view #categories [rows]="categoryBars()" [fields]="['label', 'value']"
+              [pageSize]="5" label="Search categories">
+              <app-bar-rows [bars]="categories.page()" align="top" />
+            </app-table-view>
           }
         </app-card>
 
@@ -70,6 +73,7 @@ import { TableView } from '../../shared/table-view';
         <app-card heading="Purchases by year" icon="trend" [padded]="false">
           <app-table-view
             #records0
+            [pageSize]="5"
             [rows]="r.by_year"
             [fields]="['year', 'count', 'cost_cents']"
             label="Search acquisitions by year"
@@ -77,9 +81,9 @@ import { TableView } from '../../shared/table-view';
             <table class="w-full text-[13px]">
               <thead>
                 <tr class="border-b border-cr-line text-left">
-                  <th class="cr-meta px-4 py-2 font-normal">YEAR</th>
-                  <th class="cr-meta px-4 py-2 text-right font-normal">ITEMS</th>
-                  <th class="cr-meta px-4 py-2 text-right font-normal">SPENT</th>
+                  <th class="cr-meta px-4 py-2 font-normal">Year</th>
+                  <th class="cr-meta px-4 py-2 text-right font-normal">Items</th>
+                  <th class="cr-meta px-4 py-2 text-right font-normal">Spent</th>
                 </tr>
               </thead>
               <tbody>
@@ -109,38 +113,41 @@ import { TableView } from '../../shared/table-view';
           <app-card heading="Accountability by custodian" icon="profile" [padded]="false">
             <app-table-view
               #records1
+              [pageSize]="5"
               [rows]="r.by_custodian"
               [fields]="['name', 'position', 'count', 'damaged', 'cost_cents']"
               label="Search assets by custodian"
             >
-              <table class="w-full text-[13px]">
-                <thead>
-                  <tr class="border-b border-cr-line text-left">
-                    <th class="cr-meta px-4 py-2 font-normal">CUSTODIAN</th>
-                    <th class="cr-meta px-4 py-2 font-normal">POSITION</th>
-                    <th class="cr-meta px-4 py-2 text-right font-normal">ITEMS</th>
-                    <th class="cr-meta px-4 py-2 text-right font-normal">DAMAGED</th>
-                    <th class="cr-meta px-4 py-2 text-right font-normal">VALUE HELD</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (p of records1.page(); track p.employee_id) {
-                    <tr class="border-b border-cr-line last:border-0">
-                      <td class="px-4 py-2 font-semibold">{{ p.name }}</td>
-                      <td class="px-4 py-2 text-cr-ink-muted">{{ p.position ?? '—' }}</td>
-                      <td class="cr-num px-4 py-2 text-right">{{ p.count }}</td>
-                      <td class="cr-num px-4 py-2 text-right" [class.text-cr-red]="p.damaged > 0">
-                        {{ p.damaged }}
-                      </td>
-                      <td class="cr-num px-4 py-2 text-right">{{ money(p.cost_cents) }}</td>
+              <div class="overflow-x-auto">
+                <table class="w-full min-w-[640px] text-[13px]">
+                  <thead>
+                    <tr class="border-b border-cr-line text-left">
+                      <th class="cr-meta px-4 py-2 font-normal">Custodian</th>
+                      <th class="cr-meta px-4 py-2 font-normal">Position</th>
+                      <th class="cr-meta px-4 py-2 text-right font-normal">Items</th>
+                      <th class="cr-meta px-4 py-2 text-right font-normal">Damaged</th>
+                      <th class="cr-meta px-4 py-2 text-right font-normal">Value Held</th>
                     </tr>
-                  } @empty {
-                    <tr>
-                      <td colspan="5" class="px-4 py-3 text-cr-ink-muted">Nobody holds an asset.</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    @for (p of records1.page(); track p.employee_id) {
+                      <tr class="border-b border-cr-line last:border-0">
+                        <td class="px-4 py-2 font-semibold">{{ p.name }}</td>
+                        <td class="px-4 py-2 text-cr-ink-muted">{{ p.position ?? '—' }}</td>
+                        <td class="cr-num px-4 py-2 text-right">{{ p.count }}</td>
+                        <td class="cr-num px-4 py-2 text-right" [class.text-cr-red]="p.damaged > 0">
+                          {{ p.damaged }}
+                        </td>
+                        <td class="cr-num px-4 py-2 text-right">{{ money(p.cost_cents) }}</td>
+                      </tr>
+                    } @empty {
+                      <tr>
+                        <td colspan="5" class="px-4 py-3 text-cr-ink-muted">Nobody holds an asset.</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
             </app-table-view>
           </app-card>
         </div>

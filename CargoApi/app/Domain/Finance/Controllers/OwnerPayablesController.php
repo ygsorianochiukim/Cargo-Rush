@@ -111,6 +111,7 @@ class OwnerPayablesController extends ApiController
             method: $data['method'] ?? WalletService::DEFAULT_METHOD,
             cleared: (bool) ($data['cleared'] ?? false),
             fundingSource: $data['funding_source'] ?? null,
+            subcategory: $data['budget_subcategory'] ?? null,
         );
 
         return (new WalletEntryResource($entry->load('trip')))

@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(checking: 10_000_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(PermissionSeeder::class);
     $this->seed(RoleSeeder::class);
@@ -124,6 +125,7 @@ beforeEach(function (): void {
         ->postJson("/api/v1/finance/payables/owners/{$this->owner->id}/settle", [
             'start' => $this->closed->start->toDateString(),
             'end' => $this->closed->end->toDateString(),
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             ...$body,
         ]);
 
@@ -326,7 +328,7 @@ describe('what the owner is due', function (): void {
         ($this->settle)(['funding_source' => 'savings'])->assertUnprocessable();
 
         $this->assertDatabaseHas('company_cash_flow_movements', [
-            'company_id' => $this->company->id, 'kind' => 'owner_payout', 'reference' => $payout,
+            'company_id' => $this->company->id, 'kind' => 'owner_payout', 'reference' => $payout, 'budget_subcategory' => 'Operational',
             'checking_balance_cents' => -440_000, 'savings_balance_cents' => 0, 'cash_on_hand_cents' => 0,
         ]);
     });
@@ -343,6 +345,27 @@ describe('what the owner is due', function (): void {
                 $this->closed->start->toDateString(),
             ])
             ->and($lines->pluck('amount_cents')->all())->toBe([880_000, 440_000]);
+    });
+
+    it('settles only the selected subcontractor cutoff across adjacent billing days', function (): void {
+        ($this->haul)(1_000_000, $this->previous->end->copy());
+        ($this->haul)(500_000, $this->closed->start->copy());
+
+        $url = '/api/v1/finance/payables/trucks?basis=owner&date=';
+        ($this->settle)(['cleared' => true])->assertCreated();
+
+        $this->getJson($url.$this->closed->start->toDateString())->assertOk()
+            ->assertJsonPath('data.owner_payments.0.id', $this->owner->id)
+            ->assertJsonPath('data.owner_payments.0.state', 'paid')
+            ->assertJsonPath('data.owner_payments.0.settlement.amount_cents', 440_000)
+            ->assertJsonPath('data.total_cents', 0);
+
+        $this->getJson($url.$this->previous->end->toDateString())->assertOk()
+            ->assertJsonPath('data.owner_payments.0.id', $this->owner->id)
+            ->assertJsonPath('data.owner_payments.0.state', 'unpaid')
+            ->assertJsonPath('data.owner_payments.0.settlement', null)
+            ->assertJsonPath('data.trucks.0.owner_cents', 880_000)
+            ->assertJsonPath('data.total_cents', 880_000);
     });
 
     it('splits an unpaid owner cutoff by truck without duplicating the settlement', function (): void {
@@ -550,7 +573,7 @@ it('retains legacy settlements and keeps their trips and costs out of overlappin
     $earning = WalletEntry::where('trip_id', $old->id)->where('kind', WalletEntryKind::Earning->value)->firstOrFail();
     app(WalletService::class)->payOutCutoff(
         $this->owner, [$earning->id], 100_000, 'Legacy allowance',
-        Carbon::parse('2026-10-16'), Carbon::parse('2026-10-31'), '16–31 Oct 2026', cleared: true,
+        Carbon::parse('2026-10-16'), Carbon::parse('2026-10-31'), '16–31 Oct 2026', cleared: true, fundingSource: 'checking', subcategory: 'Operational',
     );
 
     ($this->haul)(100_000, Carbon::parse('2026-11-03'), driverAllowance: 25_000);

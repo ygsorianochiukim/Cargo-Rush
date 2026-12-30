@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/components/ui/icon';
 import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
 import { DashboardPage } from '@/pages/dashboard/dashboard.page';
+import { AssignedTripsPage } from '@/pages/dashboard/assigned-trips.page';
 import { CompletedTripsPage } from '@/pages/driver-pay/driver-pay.page';
 import { hasFleetTrips, usesEmployeePayroll } from '@/services/identity/mobile-access';
 import { useSession } from '@/services/identity/session';
@@ -13,6 +14,7 @@ const TRIP_VIEWS = ['Assigned', 'Completed'] as const;
 export default function DriverTrips() {
   const { me } = useSession();
   const [view, setView] = useState<(typeof TRIP_VIEWS)[number]>('Assigned');
+  if (me?.can_view_helper_trips) return <AssignedTripsPage helper />;
   if (!hasFleetTrips(me)) return null;
   if (!usesEmployeePayroll(me)) return <DashboardPage tripsView />;
 

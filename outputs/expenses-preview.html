@@ -1,0 +1,209 @@
+<style>
+#cr-expenses {
+  --paper:light-dark(#fff,#19202b);--ink:light-dark(#1f1f1f,#f4f7fa);--muted:light-dark(#626b7b,#b1bbca);
+  --blue:light-dark(#15589c,#94c9ff);--accent:light-dark(#15589c,#15589c);--line:light-dark(#e5e7eb,#364051);
+  --wash:light-dark(#f6f9fc,#222c39);--tint:light-dark(#dff0ff,#101924);--pad:24px;--row:14px;
+  font:14px/1.45 "Inter","Segoe UI",sans-serif;color:var(--ink);background:var(--tint);
+  padding:10px;border-radius:15px;container-type:inline-size;font-variant-numeric:tabular-nums
+}
+#cr-expenses *{box-sizing:border-box}
+#cr-expenses [hidden]{display:none!important}
+#cr-expenses .page{background:var(--paper);border-radius:12px;border:1px solid var(--line);overflow:hidden;position:relative;min-height:540px}
+#cr-expenses :is(button,input,select){font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);padding:0 12px;min-height:38px;border-radius:8px;min-width:0}
+#cr-expenses button{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:500;cursor:pointer}
+#cr-expenses button:hover{background:var(--wash);color:var(--blue)}
+#cr-expenses button.main{background:var(--accent);color:#fff;border-color:transparent;font-weight:600;padding-inline:16px}
+#cr-expenses button.main:hover{background:#12497f}
+#cr-expenses .quiet{border:0;padding:0 6px;color:var(--muted);background:transparent}
+#cr-expenses .flex{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#cr-expenses .end{margin-left:auto}
+#cr-expenses .head{padding:17px var(--pad);border-bottom:1px solid var(--line)}
+#cr-expenses h1{font-size:23px;letter-spacing:-.6px;font-weight:600;margin:0}
+#cr-expenses .summary{padding:21px var(--pad) 17px}
+#cr-expenses .caption{font-size:13px;color:var(--muted);font-weight:500}
+#cr-expenses .big{font-size:29px;letter-spacing:-.8px;font-weight:600;line-height:1.28;margin-top:3px}
+#cr-expenses .tools{padding:0 var(--pad) 18px;gap:10px}
+#cr-expenses .search{display:flex;align-items:center;gap:9px;flex:1;min-width:150px;border:1px solid var(--line);border-radius:8px;padding:0 11px;color:var(--muted)}
+#cr-expenses .search input{padding:0;border:0;width:100%;min-height:36px;color:var(--ink)}
+#cr-expenses .search input::placeholder{color:var(--muted)}
+#cr-expenses .cat{max-width:100%}
+#cr-expenses .list{font-size:13.5px}
+#cr-expenses .grid{display:grid;grid-template-columns:76px minmax(0,1.6fr) minmax(0,1fr) 88px 108px 14px;align-items:center;gap:15px;padding:var(--row) var(--pad);text-align:left;border:0;border-top:1px solid var(--line);width:100%;border-radius:0;font-weight:400}
+#cr-expenses .grid>span{overflow-wrap:anywhere}
+#cr-expenses .grid.top{font-size:12px;padding-block:10px;color:var(--muted);background:var(--wash);font-weight:600}
+#cr-expenses .grid b{font-weight:600}
+#cr-expenses .grid small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+#cr-expenses .grid .due{display:inline-flex;align-items:center;gap:6px;color:light-dark(#915208,#f7c777)}
+#cr-expenses .due:before{content:"";width:6px;height:6px;background:light-dark(#b26a00,#f7c777);border-radius:50%}
+#cr-expenses .grid .amount{text-align:right;white-space:nowrap}
+#cr-expenses .arrow{color:var(--muted);font-size:19px}
+#cr-expenses .grid .mobile{display:none}
+#cr-expenses .foot{color:var(--muted);font-size:12px;padding:12px var(--pad);border-top:1px solid var(--line)}
+#cr-expenses .empty{text-align:center;padding:32px var(--pad);color:var(--muted)}
+#cr-expenses .shade{position:absolute;inset:0;background:rgb(12 25 42/.24);z-index:3;display:flex;align-items:flex-start;justify-content:flex-end;padding:12px}
+#cr-expenses .box{background:var(--paper);color:var(--ink);width:min(350px,100%);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 32px rgb(0 0 0/.13);padding:14px}
+#cr-expenses .box h2{margin:0;font-size:17px;font-weight:600}
+#cr-expenses .box .option{width:100%;justify-content:space-between;min-height:44px;border:0;border-top:1px solid var(--line);border-radius:0;font-size:13px;text-align:left;padding:6px}
+#cr-expenses .option[aria-pressed=true]{color:var(--blue);font-weight:600;background:var(--wash)}
+#cr-expenses .box .option span:last-child{white-space:nowrap}
+#cr-expenses .box label{display:grid;gap:4px;margin:10px 0;font-size:13px}
+#cr-expenses .box .pair{display:flex;gap:10px;justify-content:space-between;border-top:1px solid var(--line);padding:12px 0;font-size:13px}
+#cr-expenses .pair span{color:var(--muted);flex-shrink:0}
+#cr-expenses .pair b{text-align:right;font-weight:500;overflow-wrap:anywhere}
+#cr-expenses .box .caption{margin:10px 0}
+@container(max-width:810px){
+  #cr-expenses .page{--pad:16px}
+  #cr-expenses .grid{grid-template-columns:54px minmax(0,1.5fr) minmax(0,1fr) 74px 94px 9px;gap:10px;font-size:13px}
+}
+@container(max-width:675px){
+  #cr-expenses .grid{grid-template-columns:minmax(0,1fr) auto 9px}
+  #cr-expenses .grid .wide,#cr-expenses .grid.top{display:none}
+  #cr-expenses .grid .mobile{display:block}
+  #cr-expenses .head{gap:7px}
+  #cr-expenses .tools .search{flex-basis:100%}
+  #cr-expenses .tools .cat{width:100%;justify-content:space-between}
+  #cr-expenses .summary{gap:8px}
+  #cr-expenses .big{font-size:24px}
+}
+@container(max-width:480px){
+  #cr-expenses .page{--pad:12px}
+  #cr-expenses .summary .end{margin:0}
+  #cr-expenses .summary{padding-block:14px}
+  #cr-expenses .word{display:none}
+  #cr-expenses .head{padding-block:12px;gap:4px}
+  #cr-expenses h1{font-size:19px}
+  #cr-expenses button.main{padding-inline:9px;font-size:13px;gap:4px}
+  #cr-expenses .grid{gap:6px}
+  #cr-expenses .shade{padding:5px}
+  #cr-expenses .box{padding:10px}
+}
+@media(pointer:coarse){#cr-expenses :is(button,input,select){min-height:44px}#cr-expenses :is(input,select){font-size:16px}}
+</style>
+<div id="cr-expenses" aria-label="Cargo Rush expenses">
+  <div class="page">
+    <div class="head flex">
+      <h1>Expenses</h1>
+      <button class="quiet end" id="cr-more" aria-label="More expense views"><span class="word">More</span><i data-lucide="ellipsis"></i></button>
+      <button class="main" id="cr-log"><i data-lucide="plus"></i>Log expense</button>
+    </div>
+    <div class="summary flex">
+      <div aria-live="polite"><div class="caption" id="cr-label">Total expenses</div><div class="big" id="cr-total">₱1,404,789.43</div></div>
+      <button class="end" id="cr-period"><i data-lucide="calendar-days"></i><span>December 2026</span><i data-lucide="chevron-down"></i></button>
+    </div>
+    <div class="tools flex">
+      <label class="search"><i data-lucide="search"></i><input type="search" aria-label="Search expenses" placeholder="Search expenses"></label>
+      <button class="cat" id="cr-cat"><span>All categories</span><i data-lucide="chevron-down"></i></button>
+    </div>
+    <div class="list">
+      <div class="grid top"><span>Date</span><span>Expense</span><span>Category</span><span>Truck</span><span class="amount">Amount</span></div>
+      <div id="cr-rows"></div>
+    </div>
+    <div class="foot" aria-live="polite"></div>
+    <div class="shade" hidden>
+      <section class="box" role="dialog" aria-labelledby="cr-title">
+        <div class="flex"><h2 id="cr-title"></h2><button class="quiet end" aria-label="Close"><i data-lucide="x"></i></button></div>
+        <div id="cr-content"></div>
+      </section>
+    </div>
+  </div>
+</div>
+<script>
+(()=>{
+const app=document.getElementById('cr-expenses'), find=s=>app.querySelector(s);
+const cats=['All categories','Subcontracted trucks','Payroll','Fuel','Operating expenses','Truck rental','Trip allowances','Maintenance'];
+const totals=[140478943,85449464,21155000,13272977,8087002,5000000,3875000,3639500];
+const rows=[
+ [31,'Monthly rent',5,'CCP 9728',5000000,'Checking','Monthly rent for December 2026'],
+ [29,'Unitop General Merchandise, Inc.',4,'',250000,'Credit card · Unsettled','Supplies'],
+ [27,'CDI-CDO → Kapatagan Centro',1,'KAQ 9430',3308534,'',"Owner’s share"],
+ [27,'CDI-CDO → Impasug, Ong',1,'CCK 2602',957616,'',"Owner’s share"],
+ [27,'Reuben Mangadao Dakina',2,'KAQ 9430',150000,'','Driver salary · CTS-122726-00325'],
+ [27,'Marjhon Eborda Lorito, Ian Chua',2,'KAQ 9430',240000,'','Helper salary · CTS-122726-00325'],
+ [27,'Trip allowance',6,'CCK 2602',120000,'','CTS-122726-00326']
+];
+const peso=n=>'₱'+(n/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const search=find('input'),panel=find('.shade'),content=find('#cr-content'),list=find('#cr-rows');
+let category=0,from=1,to=31,back;
+const opts={spacing:14,methods:true};
+function render(){
+ const full=from===1&&to===31,term=search.value.trim().toLowerCase();
+ find('#cr-period span').textContent=full?'December 2026':(from===to?'Dec '+from:'Dec '+from+' – '+to)+', 2026';
+ find('#cr-cat span').textContent=cats[category];
+ const filtered=rows.filter(([d,name,c,truck,n,pay,detail])=>d>=from&&d<=to&&(!category||category===c)&&[name,cats[c],truck,pay,detail,peso(n)].join(' ').toLowerCase().includes(term));
+ find('#cr-label').textContent=term||!full?'Matching sample expenses':category?cats[category]:'Total expenses';
+ find('#cr-total').textContent=peso(term||!full?filtered.reduce((n,r)=>n+r[4],0):totals[category]);
+ list.replaceChildren();
+ for(const row of filtered){
+   const [d,name,c,truck,n,pay,detail]=row;
+   const b=document.createElement('button');b.className='grid';
+   b.innerHTML='<span class="wide">Dec '+d+'</span><span><b>'+name+'</b><small class="mobile">Dec '+d+' · '+cats[c]+(truck?' · '+truck:'')+'</small>'+(pay&&opts.methods?'<small class="'+(pay.includes('Unsettled')?'due':'')+'">'+pay+'</small>':'')+'</span><span class="wide">'+cats[c]+'</span><span class="wide">'+(truck||'—')+'</span><b class="amount">'+peso(n)+'</b><span class="arrow" aria-hidden="true">›</span>';
+   b.onclick=()=>{openBox('Expense details');pair('Expense',name);pair('Date','Dec '+d+', 2026');pair('Amount',peso(n));pair('Category',cats[c]);pair('Details',detail);if(truck)pair('Truck',truck);if(pay)pair('Payment',pay);if(pay.includes('Unsettled'))note('Included in expenses. Settle the card charge in Payables.')};
+   list.append(b);
+ }
+ if(!filtered.length)list.innerHTML='<div class="empty">No matching rows in this sample</div>';
+ find('.foot').textContent='Preview · '+filtered.length+' sample '+(filtered.length===1?'row':'rows')+(full&&!term?' · Totals for the full month':'');
+}
+function save(){
+ window.openai?.setWidgetState?.({modelContent:null,privateContent:{category,from,to,term:search.value.slice(0,120)}})?.catch(()=>{});
+}
+function restore(s){
+ const p=s?.privateContent;
+ if(p&&Number.isInteger(p.category)&&cats[p.category]&&Number.isInteger(p.from)&&Number.isInteger(p.to)&&p.from>0&&p.to<=31&&p.from<=p.to){
+ category=p.category;from=p.from;to=p.to;search.value=typeof p.term==='string'?p.term:'';
+ }
+ render();
+}
+function openBox(title){
+ if(panel.hidden)back=document.activeElement;
+ panel.hidden=false;find('#cr-title').textContent=title;content.replaceChildren();find('.box button').focus();
+}
+function closeBox(){panel.hidden=true;back?.focus()}
+function pair(label,value){
+ const el=document.createElement('div');el.className='pair';el.innerHTML='<span></span><b></b>';el.firstChild.textContent=label;el.lastChild.textContent=value;content.append(el);
+}
+function note(text){const el=document.createElement('div');el.className='caption';el.textContent=text;content.append(el)}
+function option(label,right,fn,selected){
+ const b=document.createElement('button');b.className='option';b.innerHTML='<span></span><span></span>';b.firstChild.textContent=label;b.lastChild.textContent=right;
+ if(selected!==undefined)b.setAttribute('aria-pressed',String(selected));b.onclick=fn;content.append(b);
+}
+find('.box button').onclick=closeBox;
+panel.onclick=e=>{if(e.target===panel)closeBox()};
+app.onkeydown=e=>{if(e.key==='Escape'&&!panel.hidden)closeBox()};
+search.oninput=render;search.onchange=save;
+find('#cr-cat').onclick=()=>{
+ openBox('Categories');note('December 2026');
+ cats.forEach((name,i)=>option(name,peso(totals[i]),()=>{category=i;closeBox();render();save()},category===i));
+};
+find('#cr-period').onclick=()=>{
+ openBox('Date range');
+ option('December 2026','Full month',()=>{from=1;to=31;closeBox();render();save()});
+ const day=n=>'2026-12-'+String(n).padStart(2,'0');
+ content.insertAdjacentHTML('beforeend','<form><label>From<input type="date" required min="2026-12-01" max="2026-12-31" value="'+day(from)+'"></label><label>To<input type="date" required min="2026-12-01" max="2026-12-31" value="'+day(to)+'"></label><button class="main">Apply dates</button></form>');
+ const [a,b]=content.querySelectorAll('input');a.oninput=()=>{b.min=a.value||day(1)};a.oninput();
+ find('.box form').onsubmit=e=>{e.preventDefault();from=+a.value.slice(-2);to=+b.value.slice(-2);closeBox();render();save()};
+};
+find('#cr-more').onclick=()=>{
+ openBox('More expense views');
+ ['Recorded expenses','Truck payments','Scheduled bills','Manage categories','Expense archive'].forEach((label,i)=>option(label,'›',()=>{
+ openBox(label);
+ if(i===0){rows.slice(0,2).forEach(r=>pair('Dec '+r[0],r[1]+' · '+peso(r[4])));note('Sample entries')}
+ else if(i===3){['Truck rental','Supplies'].forEach(name=>pair(name,'Active'));note('Sample categories')}
+ else note('No '+['','truck payments','scheduled bills','','archived expenses'][i]+' in this sample.');
+ option('Back to menu','‹',()=>find('#cr-more').click());
+ }));
+};
+find('#cr-log').onclick=()=>{
+ openBox('Log expense');
+ content.innerHTML='<form><label>Amount (₱)<input type="number" required min="0.01" step="0.01" placeholder="0.00"></label><label>Category<select><option>Supplies</option><option>Truck rental</option><option>Fuel</option></select></label><label>Payee<input placeholder="Business or person" required maxlength="65"></label><label>Paid with<select><option>Credit card</option><option>Checking</option><option>Savings</option><option>Cash on hand</option></select></label><button class="main">Preview expense</button></form>';
+ note('Preview only. No payment or expense will be saved.');
+ find('.box form').onsubmit=e=>{e.preventDefault();const [n,c,name,pay]=e.target.elements;openBox('Expense preview');pair('Payee',name.value);pair('Amount',peso(Math.round(+n.value*100)));pair('Category',c.value);pair('Payment',pay.value);if(pay.value==='Credit card')note('Appears immediately in Expenses. Payment stays open in Payables.');option('Done','',closeBox)};
+};
+restore(window.openai?.widgetState);
+window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState)restore(e.detail.globals.widgetState)});
+if(globalThis.Tweak){
+ const t=new Tweak({container:app,onChange:()=>{app.style.setProperty('--row',opts.spacing+'px');render()}});
+ t.addSlider(opts,'spacing',{label:'Row spacing',min:8,max:20,unit:'px'});
+ t.addToggle(opts,'methods',{label:'Show payment methods'});
+}
+})();
+</script>

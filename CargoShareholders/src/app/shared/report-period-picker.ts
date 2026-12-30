@@ -16,6 +16,7 @@ export interface ReportRange {
 })
 export class ReportPeriodPicker {
   readonly heading = input.required<string>();
+  readonly preserveHeadingCase = input(false);
   readonly currencyNote = input('Philippine pesos (PHP)');
   readonly period = input<ReportRange | null>(null);
   readonly today = input('');

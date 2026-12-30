@@ -54,7 +54,19 @@ it('records one payable and one reminder per recipient three Manila calendar day
     $this->getJson('/api/v1/expenses/scheduled')->assertOk()
         ->assertJsonPath('data.0.next_due_on', '2027-02-28');
 
-    $this->patchJson("/api/v1/expenses/{$expense->id}", ['status' => 'active', 'date' => '2027-01-28'])->assertOk();
+    $this->fundCashFlow(checking: 500_000);
+    $url = "/api/v1/expenses/{$expense->id}";
+    $payment = ['status' => 'active', 'date' => '2027-01-28'];
+    $this->patchJson($url, $payment)->assertJsonValidationErrors('cash_flow_payment_source');
+    $this->patchJson($url, [
+        ...$payment,
+        'cash_flow_payment_source' => 'checking',
+        'budget_subcategory' => 'Operational',
+    ])->assertOk();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [
+        'company_id' => $this->company->id,
+        'checking_balance_cents' => 50_000,
+    ]);
     $this->getJson('/api/v1/finance/payables')->assertOk()->assertJsonPath('data.total_cents', 0);
     $this->getJson('/api/v1/expenses/report?from=2027-01-01&to=2027-01-31')
         ->assertOk()->assertJsonPath('data.total_cents', 450_000);

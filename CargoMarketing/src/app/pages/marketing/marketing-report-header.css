@@ -9,9 +9,10 @@
   justify-content: space-between;
   gap: 1rem;
   border-radius: var(--radius-panel);
-  background: var(--color-cr-blue-hover);
+  background: var(--color-cr-surface);
+  border: 1px solid var(--color-cr-line);
   padding: clamp(1rem, 2.1vw, 1.5rem);
-  color: var(--color-cr-surface);
+  color: var(--color-cr-ink);
   box-shadow: var(--shadow-card);
 }
 
@@ -33,7 +34,7 @@
   flex-wrap: wrap;
   gap: 0.1rem 1rem;
   margin-top: 0.35rem;
-  color: var(--color-cr-tint);
+  color: var(--color-cr-ink-muted);
   font-size: 0.8125rem;
 }
 
@@ -60,12 +61,12 @@
   width: 100%;
   justify-content: space-between;
   gap: 0.65rem 1rem;
-  border-top: 1px solid rgb(255 255 255 / 0.28);
+  border-top: 1px solid var(--color-cr-line);
   padding-top: 0.8rem;
 }
 
 .report-filter p {
-  color: var(--color-cr-tint);
+  color: var(--color-cr-ink-muted);
   font-size: 0.75rem;
 }
 
@@ -79,7 +80,7 @@
 }
 
 .report-action {
-  border: 1px solid var(--color-cr-tint);
+  border: 1px solid var(--color-cr-line);
 }
 
 .range-selector {
@@ -90,16 +91,16 @@
 
 .range-selector button:hover,
 .report-action:hover {
-  background: var(--color-cr-blue);
+  background: var(--color-cr-tint);
 }
 
 .range-selector button[aria-pressed='true'] {
-  background: var(--color-cr-surface);
-  color: var(--color-cr-blue-hover);
+  background: var(--color-cr-violet);
+  color: var(--color-cr-surface);
 }
 
 .report-banner button:focus-visible {
-  outline-color: var(--color-cr-surface);
+  outline-color: var(--color-cr-ink);
 }
 
 @media (max-width: 480px) {

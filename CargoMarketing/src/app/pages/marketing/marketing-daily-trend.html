@@ -31,7 +31,8 @@
             <span>{{ tick | number }}</span>
           }
         </div>
-        <div class="trend-plot">
+        <div class="trend-plot" (pointerdown)="pointAt($event)" (pointermove)="pointAt($event)"
+          (pointerleave)="inspecting.set(false)">
           @for (tick of ticks(); track tick; let i = $index) {
             <span class="trend-guide" [style.top.%]="(100 * i) / (ticks().length - 1)"></span>
           }
@@ -45,6 +46,13 @@
               vector-effect="non-scaling-stroke"
             />
           </svg>
+          @if (inspecting()) {
+            <span class="dash-tip" role="tooltip" style="bottom: calc(100% + 6px)"
+              [style.left.%]="point.x" [style.transform]="'translateX(-' + point.x + '%)'">
+              {{ point.date | date: 'MMM d, y' }}
+              <strong>{{ point.value | number }} {{ label() }}</strong>
+            </span>
+          }
           <span class="trend-cursor" [style.left.%]="point.x"></span>
           <span class="trend-dot" [style.left.%]="point.x" [style.top.%]="point.y"></span>
         </div>
@@ -66,7 +74,8 @@
             [attr.aria-valuetext]="
               (point.date | date: 'MMM d, y') + ', ' + point.value + ' ' + label()
             "
-            (input)="inspect(+slider.value)"
+            (focus)="inspecting.set(true)" (blur)="inspecting.set(false)" (keydown.escape)="inspecting.set(false)"
+            (input)="inspect(+slider.value); inspecting.set(true)"
           />
         </label>
       }

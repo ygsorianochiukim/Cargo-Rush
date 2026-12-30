@@ -27,14 +27,12 @@ export class PaymentDialog {
 
   readonly choices = signal<Invoice[]>([]);
   readonly settlementIds = signal<string[]>([]);
-  readonly useCashFlow = signal(false);
 
   private readonly recordedSubject = new Subject<void>();
 
   readonly recorded = this.recordedSubject.asObservable();
 
-  forInvoice(invoice: Invoice, useCashFlow = false): void {
-    this.useCashFlow.set(useCashFlow && invoice.direction === 'payable' && invoice.currency === 'PHP');
+  forInvoice(invoice: Invoice): void {
     this.settlementIds.set([]);
     this.invoice.set(invoice);
     this.choices.set([]);
@@ -42,7 +40,6 @@ export class PaymentDialog {
   }
 
   forAny(choices: Invoice[]): void {
-    this.useCashFlow.set(false);
     this.settlementIds.set([]);
     this.invoice.set(null);
     this.choices.set(choices);
@@ -50,7 +47,6 @@ export class PaymentDialog {
   }
 
   forSettlement(ids: string[]): void {
-    this.useCashFlow.set(false);
     this.invoice.set(null);
     this.choices.set([]);
     this.settlementIds.set(ids);
@@ -69,6 +65,7 @@ export class PaymentDialog {
   template: `
     <app-modal
       [open]="dialog.open()"
+      [locked]="saving()"
       (openChange)="dialog.open.set($event)"
       [title]="batch() ? 'Mark as paid' : 'Record a payment'"
       [subtitle]="subtitle()"
@@ -133,8 +130,8 @@ export class PaymentDialog {
           </select>
         </app-field>
 
-        @if (dialog.useCashFlow()) {
-          <app-cash-flow-source-field [(source)]="fundingSource" [disabled]="saving()" [error]="errorFor('funding_source')" />
+        @if (useCashFlow()) {
+          <app-cash-flow-source-field [(source)]="fundingSource" [(subcategory)]="subcategory" [disabled]="saving()" [error]="errorFor('funding_source')" [subcategoryError]="errorFor('budget_subcategory')" />
         }
 
         <app-field
@@ -168,6 +165,7 @@ export class PaymentDialog {
         <button
           type="button"
           class="h-10 rounded-control px-4 text-[14px] font-semibold text-cr-ink-muted transition-colors hover:bg-cr-tint"
+          [disabled]="saving()"
           (click)="dialog.open.set(false)"
         >
           Cancel
@@ -175,7 +173,7 @@ export class PaymentDialog {
         <button
           type="button"
           class="h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-50"
-          [disabled]="saving() || (dialog.useCashFlow() && !fundingSource())"
+          [disabled]="saving() || (useCashFlow() && (!fundingSource() || !subcategory()))"
           (click)="save()"
         >
           {{ saving() ? 'Recording…' : 'Record payment' }}
@@ -192,6 +190,7 @@ export class PaymentForm {
   protected readonly fmt = fmt;
   protected readonly saving = signal(false);
   protected readonly fundingSource = signal<CashFlowSource | ''>('');
+  protected readonly subcategory = signal('');
   protected readonly error = signal<string | null>(null);
   private readonly fieldErrors = signal<Record<string, string[]>>({});
 
@@ -217,7 +216,8 @@ export class PaymentForm {
     return this.dialog.choices().find((choice) => choice.id === id) ?? null;
   });
 
-  protected readonly paying = computed(() => this.dialog.invoice()?.direction === 'payable');
+  protected readonly paying = computed(() => this.target()?.direction === 'payable');
+  protected readonly useCashFlow = computed(() => this.paying() && this.target()?.currency.toUpperCase() === 'PHP');
   protected readonly batch = computed(() => this.dialog.settlementIds().length > 0);
 
   protected readonly subtitle = computed(() => {
@@ -249,6 +249,8 @@ export class PaymentForm {
 
   protected pick(id: string): void {
     this.pickedId.set(id);
+    this.fundingSource.set('');
+    this.subcategory.set('');
 
     const invoice = this.target();
 
@@ -276,7 +278,7 @@ export class PaymentForm {
 
   protected save(): void {
     const source = this.fundingSource();
-    if (this.saving() || (this.dialog.useCashFlow() && !source)) return;
+    if (this.saving() || (this.useCashFlow() && (!source || !this.subcategory()))) return;
 
     const invoice = this.target();
     const ids = this.dialog.settlementIds();
@@ -317,7 +319,8 @@ export class PaymentForm {
             customer_id: invoice.customer_id,
             direction: invoice.direction,
             amount_cents: cents,
-            ...(this.dialog.useCashFlow() && source ? { funding_source: source, currency: invoice.currency } : {}),
+            currency: invoice.currency,
+            ...(this.useCashFlow() && source ? { funding_source: source, budget_subcategory: this.subcategory() } : {}),
             allocations: [{ invoice_id: invoice.id, amount_cents: cents }],
           });
     request.subscribe({
@@ -331,7 +334,8 @@ export class PaymentForm {
         this.saving.set(false);
         this.fieldErrors.set(failure.error?.errors ?? {});
         this.error.set(
-          failure.error?.errors ? null : (failure.error?.message ?? 'That was not accepted.'),
+          failure.error?.errors?.['allocations']?.[0] ??
+            (failure.error?.errors ? null : (failure.error?.message ?? 'That was not accepted.')),
         );
       },
     });
@@ -339,6 +343,7 @@ export class PaymentForm {
 
   private reset(): void {
     this.fundingSource.set('');
+    this.subcategory.set('');
     const invoice = this.dialog.invoice();
     this.form.controls.paid_on.setValidators(this.batch() ? null : Validators.required);
 

@@ -1093,9 +1093,9 @@ class PayrollService
         return $this->find($run->getKey());
     }
 
-    public function markPaid(PayRun $run, ?User $author = null, ?string $fundingSource = null): PayRun
+    public function markPaid(PayRun $run, ?User $author, string $fundingSource, string $subcategory): PayRun
     {
-        return DB::transaction(function () use ($run, $author, $fundingSource): PayRun {
+        return DB::transaction(function () use ($run, $author, $fundingSource, $subcategory): PayRun {
             $run = PayRun::query()->lockForUpdate()->findOrFail($run->getKey());
 
             abort_unless(
@@ -1118,7 +1118,6 @@ class PayrollService
                 }
             }
 
-            $fundingSource ??= 'cash_on_hand';
             $entry = $this->post($run, $author, $fundingSource);
 
             $run->forceFill([
@@ -1127,7 +1126,7 @@ class PayrollService
                 'journal_entry_id' => $entry?->getKey(),
             ])->save();
 
-            $this->funds->payFrom($run->company_id, 'payroll_payment', $run->id, $fundingSource, $run->netCents(), $author?->id);
+            $this->funds->payFrom($run->company_id, 'payroll_payment', $run->id, $fundingSource, $run->netCents(), $author?->id, $subcategory);
 
             return $this->find($run->getKey());
         });
@@ -1283,9 +1282,9 @@ class PayrollService
         });
     }
 
-    public function remit(PayRun $run, string $on, ?string $reference = null, ?User $author = null, ?string $fundingSource = null): PayRun
+    public function remit(PayRun $run, string $on, ?string $reference, ?User $author, string $fundingSource, string $subcategory): PayRun
     {
-        return DB::transaction(function () use ($run, $on, $reference, $author, $fundingSource): PayRun {
+        return DB::transaction(function () use ($run, $on, $reference, $author, $fundingSource, $subcategory): PayRun {
             $run = PayRun::query()->lockForUpdate()->findOrFail($run->getKey());
             abort_unless($run->isPaid(), 422, "Mark {$run->reference} paid before recording what was sent to the agencies.");
             abort_if($run->isRemitted(), 422, sprintf(
@@ -1296,7 +1295,7 @@ class PayrollService
 
             $run->load('lines.components');
             $number = PayRun::nextRemittanceNo((int) substr($on, 0, 4));
-            $entry = $this->postRemittance($run, $on, $number, $reference, $author);
+            $entry = $this->postRemittance($run, $on, $number, $reference, $author, $fundingSource);
 
             $run->forceFill([
                 'remitted_on' => $on,
@@ -1305,13 +1304,13 @@ class PayrollService
                 'remittance_entry_id' => $entry?->getKey(),
             ])->save();
 
-            $this->funds->payFrom($run->company_id, 'payroll_remittance', $run->id, $fundingSource, $run->owedToAgenciesCents(), $author?->id);
+            $this->funds->payFrom($run->company_id, 'payroll_remittance', $run->id, $fundingSource, $run->owedToAgenciesCents(), $author?->id, $subcategory);
 
             return $this->find($run->getKey());
         });
     }
 
-    private function postRemittance(PayRun $run, string $on, string $number, ?string $reference, ?User $author): ?JournalEntry
+    private function postRemittance(PayRun $run, string $on, string $number, ?string $reference, ?User $author, string $fundingSource): ?JournalEntry
     {
         $codes = (array) config('cargo.payroll.accounts', []);
         $accounts = Account::query()->whereIn('code', array_values($codes))->get()->keyBy('code');
@@ -1334,7 +1333,7 @@ class PayrollService
         foreach ([
             [$codes['statutory_payable'] ?? '2200', 'debit', $contributions, 'SSS, PhilHealth and Pag-IBIG remitted'],
             [$codes['withholding_payable'] ?? '2160', 'debit', $tax, 'Withholding tax remitted to the BIR'],
-            [$codes['cash'] ?? '1020', 'credit', $contributions + $tax, 'Remittance'],
+            [$fundingSource === 'cash_on_hand' ? ($codes['cash_on_hand'] ?? '1010') : ($codes['cash'] ?? '1020'), 'credit', $contributions + $tax, 'Remittance'],
         ] as [$code, $side, $amount, $memo]) {
             if ($amount <= 0) {
                 continue;

@@ -20,6 +20,21 @@
   }
 
   @if (dashboard(); as overview) {
+    <app-dashboard-summary dashboard="automation" title="Automation overview" heading="Runs on this page"
+      [total]="overview.data.history.length" [segments]="statistics().segments">
+      <div class="dash-tiles">
+        <div class="dash-tile">
+          <h3>Active runs</h3>
+          <strong class="dash-value">{{ overview.data.active.length | number }}</strong>
+          <p class="dash-note">Across all workflows</p>
+        </div>
+        <div class="dash-tile">
+          <h3>Records changed</h3>
+          <strong class="dash-value">{{ statistics().changes | number }}</strong>
+          <p class="dash-note">Total changes in the displayed runs</p>
+        </div>
+      </div>
+    </app-dashboard-summary>
     <div class="grid gap-4 lg:grid-cols-2">
       <app-card heading="Finance Bot" icon="wallet">
         <p class="font-semibold">Overdue invoice check</p>

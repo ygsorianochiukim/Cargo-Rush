@@ -1,3 +1,4 @@
+import { DashboardSummary, DashboardSpark } from '../../shared/dashboard-summary';
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -35,7 +36,7 @@ const AGING_TONE: Record<AgingBucket['key'], string> = {
 @Component({
   selector: 'app-business-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BarRows, Card, Icon, IncomeTrend, NgTemplateOutlet, RouterLink],
+  imports: [DashboardSummary, DashboardSpark, BarRows, Card, Icon, IncomeTrend, NgTemplateOutlet, RouterLink],
   templateUrl: './business-dashboard.page.html',
 })
 export class BusinessDashboardPage {
@@ -69,6 +70,26 @@ export class BusinessDashboardPage {
   );
 
   protected readonly data = computed(() => this.state().data);
+  protected readonly trends = computed(() => {
+    const points = this.data()?.trend ?? [];
+    return {
+      periods: points.map(p => p.label + ' ' + p.year),
+      income: points.map(p => p.sales_cents),
+      expenses: points.map(p => p.expenses_cents),
+      net: points.map(p => p.sales_cents - p.expenses_cents),
+    };
+  });
+  protected readonly segments = computed(() => {
+    const d = this.data();
+    if (!d) return [];
+    return [
+      { label: 'Trip income', value: d.income.trip_income_cents },
+      { label: 'Commission', value: d.income.trucker_commission_cents },
+      { label: 'Other income', value: d.income.other_income_cents },
+    ];
+  });
+  protected readonly breakdownTotal = computed(() => this.segments().reduce((sum, row) => sum + row.value, 0));
+
   protected readonly failed = computed(() => this.state().error);
 
   protected readonly previousLabel = computed(() => {
@@ -122,6 +143,8 @@ export class BusinessDashboardPage {
   protected agingTotal(buckets: AgingBucket[]): number {
     return buckets.reduce((sum, b) => sum + b.cents, 0);
   }
+
+  protected readonly inspectedAge = signal<AgingBucket | null>(null);
 
   protected agingLabel(buckets: AgingBucket[]): string {
     return buckets.map((b) => `${b.label} ${fmt.pesos(b.cents)}`).join(', ');

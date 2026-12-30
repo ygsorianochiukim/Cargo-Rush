@@ -16,6 +16,10 @@ class BillingCutoff
 {
     public const TIMEZONE = 'Asia/Manila';
 
+    private const CDO_YEAR_END = '2026-12-31';
+
+    private const CDO_RESTART = '2027-01-01';
+
     /** @return Builder<Invoice> */
     public static function receivables(array $cutoff): Builder
     {
@@ -48,7 +52,7 @@ class BillingCutoff
 
         $date = $invoice->trip->deliveryLog?->delivered_at ?? $invoice->trip->scheduled_at;
 
-        return $date === null ? null : self::forDate($date, $invoice->customer?->isSafeexpress() ?? false);
+        return $date === null ? null : self::forCustomer($date, $invoice->customer);
     }
 
     /** @return array{start: string, end: string, billing_from: string, billing_to: string, payment_target: string}|null */
@@ -56,7 +60,7 @@ class BillingCutoff
     {
         $date = $trip->deliveryLog?->delivered_at ?? $trip->scheduled_at;
 
-        return $date === null ? null : self::forDate($date, $trip->customer?->isSafeexpress() ?? false);
+        return $date === null ? null : self::forCustomer($date, $trip->customer);
     }
 
     public static function tripDay(Trip $trip): ?string
@@ -66,20 +70,66 @@ class BillingCutoff
         return $date?->copy()->setTimezone(self::TIMEZONE)->toDateString();
     }
 
-    public static function weeklyCustomerIds(): array
+    public static function forCustomer(CarbonInterface $date, ?Customer $customer): array
     {
-        return Customer::query()->get(['id', 'name'])->filter->isSafeexpress()->modelKeys();
+        return self::forDate($date, $customer?->isSafeexpress() ?? false, $customer?->isCdiCdo() ?? false);
+    }
+
+    public static function forCalendar(CarbonInterface $date, string $calendar): array
+    {
+        return self::forDate($date, weekly: $calendar === 'weekly', cdiCdo: $calendar === 'cdo');
+    }
+
+    /** @return array<string, list<string>> */
+    public static function calendars(): array
+    {
+        $calendars = ['regular' => []];
+        foreach (Customer::query()->get(['id', 'name']) as $customer) {
+            if ($customer->isSafeexpress()) {
+                $calendars['weekly'][] = $customer->id;
+            } elseif ($customer->isCdiCdo()) {
+                $calendars['cdo'][] = $customer->id;
+            }
+        }
+
+        return $calendars;
+    }
+
+    /** Apply the same customer boundaries to combined downloads and reminders. */
+    public static function calendarInvoices(array $cutoff, string $calendar, array $calendars): ?Builder
+    {
+        if ($calendar === 'cdo' && $cutoff['end'] !== self::CDO_YEAR_END && $cutoff['start'] !== self::CDO_RESTART) {
+            return null; // Outside the one split period, CDO is included in regular billing.
+        }
+
+        $query = self::receivables($cutoff);
+        if ($calendar !== 'regular') {
+            return $query->whereIn('customer_id', $calendars[$calendar]);
+        }
+
+        $exclude = $calendars['weekly'] ?? [];
+        if (self::spansCdoYearEnd($cutoff['start'], $cutoff['end'])) {
+            $exclude = [...$exclude, ...($calendars['cdo'] ?? [])];
+        }
+
+        return $query->when($exclude, fn ($query) => $query->where(fn ($customers) => $customers
+            ->whereNull('customer_id')->orWhereNotIn('customer_id', $exclude)));
+    }
+
+    private static function spansCdoYearEnd(string $start, string $end): bool
+    {
+        return $start <= self::CDO_YEAR_END && $end >= self::CDO_RESTART;
     }
 
     public static function forAccount(string $date, ?string $customerId): array
     {
         $customer = $customerId === null ? null : Customer::find($customerId);
 
-        return self::forDate(CarbonImmutable::parse($date, self::TIMEZONE), $customer?->isSafeexpress() ?? false);
+        return self::forCustomer(CarbonImmutable::parse($date, self::TIMEZONE), $customer);
     }
 
     /** @return array{start: string, end: string, billing_from: string, billing_to: string, payment_target: string} */
-    public static function forDate(CarbonInterface $date, bool $weekly = false): array
+    public static function forDate(CarbonInterface $date, bool $weekly = false, bool $cdiCdo = false): array
     {
         $day = CarbonImmutable::instance($date)->setTimezone(self::TIMEZONE)->startOfDay();
         // Use the existing payment calendar for the day the trip cutoff closes.
@@ -102,6 +152,13 @@ class BillingCutoff
         if ($weekly) {
             $end = $day;
             $start = $end->subDays(6);
+        } elseif ($cdiCdo && self::spansCdoYearEnd($start->toDateString(), $end->toDateString())) {
+            // Split only this year-end. Both sheets retain the original payment target.
+            if ($day->toDateString() <= self::CDO_YEAR_END) {
+                $end = CarbonImmutable::parse(self::CDO_YEAR_END, self::TIMEZONE);
+            } else {
+                $start = CarbonImmutable::parse(self::CDO_RESTART, self::TIMEZONE);
+            }
         }
 
         return [

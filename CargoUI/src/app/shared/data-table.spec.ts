@@ -10,6 +10,22 @@ interface Row {
   plate: string;
 }
 
+it('resets the page when the external status filter changes', () => {
+  const fixture = TestBed.createComponent(DataTable);
+  fixture.componentRef.setInput('columns', columns);
+  fixture.componentRef.setInput('rows', rows(12));
+  fixture.componentRef.setInput('pageSize', 5);
+  fixture.componentRef.setInput('filterKey', 'all');
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  root.querySelector<HTMLButtonElement>('[aria-label="Next page"]')!.click();
+  fixture.detectChanges();
+  expect(root.textContent).toContain('6–10 of 12');
+  fixture.componentRef.setInput('filterKey', 'assigned');
+  fixture.detectChanges();
+  expect(root.textContent).toContain('1–5 of 12');
+});
+
 const columns: Column<Row>[] = [
   { label: 'Name', value: (row) => row.name, sub: (row) => row.plate },
   { label: 'Status', kind: 'status', status: () => 'active' as never },

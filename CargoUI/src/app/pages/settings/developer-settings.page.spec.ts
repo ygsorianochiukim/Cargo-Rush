@@ -14,6 +14,45 @@ import { RouteQuotationOptions, RouteQuotationService } from '../../services/pri
 import { ApiService } from '../../services/shared/api.service';
 import { DeveloperSettingsPage } from './developer-settings.page';
 
+it.each(['expenses.manage', 'finance.manage', ''])('shows budget categories in Fleet & Operations with permission %s', async permission => {
+  const permissions = ['company.manage', permission];
+  const rates = {
+    trucker_commission_bp: 1200, billing_terms_days: 30, vat_registered: true,
+    vat_rate_bp: 1200, withholding_rate_bp: 200, prices_include_vat: false,
+  };
+  const get = vi.fn((path: string) => {
+    if (path === 'company') return of({ latitude: null, longitude: null, rates, rate_defaults: rates });
+    if (path === 'finance/budget-categories') return of({ checking: ['Operational'], savings: ['Reserve'], cash_on_hand: ['Loans'] });
+    return of([]);
+  });
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([{ path: 'settings', component: DeveloperSettingsPage }]),
+    { provide: IdentityService, useValue: { has: (key: string) => permissions.includes(key), me: () => ({ permissions }) } },
+    { provide: ApiService, useValue: { get } },
+  ] });
+  const harness = await RouterTestingHarness.create('/settings?category=fleet-and-operations');
+  const page = harness.routeNativeElement!;
+  const tabs = [...page.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const budget = tabs.find(tab => tab.textContent?.trim() === 'Budget Categories');
+  expect(get).not.toHaveBeenCalledWith('finance/budget-categories');
+  if (!permission) {
+    expect(budget).toBeUndefined();
+    return;
+  }
+  budget!.click();
+  await harness.fixture.whenStable();
+  expect(budget!.getAttribute('aria-selected')).toBe('true');
+  const editor = page.querySelector('app-budget-category-editor')!;
+  const accounts = [...editor.querySelectorAll('section')].map(row => [
+    row.querySelector('h3')?.textContent, ...[...row.querySelectorAll('button[aria-label^="Rename "]')].map(button => button.textContent),
+  ]);
+  expect(accounts).toEqual([['Checking', 'Operational'], ['Cash on Hand', 'Loans'], ['Savings', 'Reserve']]);
+  tabs[0].click();
+  await harness.fixture.whenStable();
+  expect(page.querySelector('app-budget-category-editor')).toBeNull();
+  expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+});
+
 it('opens one available category and preserves payroll edits when browsing other settings', async () => {
   const load = vi.fn(() => of({
     loan_max_cutoffs: 60, loan_max_amount_cents: 100_000_000, loan_rates: [],

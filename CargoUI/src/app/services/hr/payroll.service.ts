@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
 import { ApiService } from '../shared/api.service';
-import { CashFlowSource } from '../../models/finance/cash-flow-source.model';
+import { FundRelease, PaymentFunding } from '../../models/finance/cash-flow-source.model';
 import {
   CrewCutoffDeduction,
   CrewTripRecord,
@@ -131,8 +131,8 @@ export class PayrollService {
     return this.api.post<PayrollFundRequest>('payroll/fund-requests/employees/' + employeeId, data);
   }
 
-  disburseFunds(id: string, from: string, to: string, reference: string) {
-    return this.api.postVoid('payroll/fund-requests/' + id + '/disburse', { from, to, payment_reference: reference });
+  disburseFunds(id: string, from: string, to: string, payment: FundRelease) {
+    return this.api.postVoid('payroll/fund-requests/' + id + '/disburse', { from, to, ...payment });
   }
 
   loanRequests() {
@@ -167,8 +167,8 @@ export class PayrollService {
     return this.api.post<PayRun>(`payroll/${id}/approve`, {});
   }
 
-  pay(id: string, source?: CashFlowSource): Observable<PayRun> {
-    return this.api.post<PayRun>(`payroll/${id}/pay`, source ? { funding_source: source } : {});
+  pay(id: string, funding: PaymentFunding): Observable<PayRun> {
+    return this.api.post<PayRun>(`payroll/${id}/pay`, funding);
   }
 
   pdf(id: string, lineId?: string, role?: string): Observable<Blob> {
@@ -188,7 +188,7 @@ export class PayrollService {
 
   remit(
     id: string,
-    payload: { remitted_on: string; reference?: string | null; funding_source?: CashFlowSource },
+    payload: PaymentFunding & { remitted_on: string; reference?: string | null },
   ): Observable<PayRun> {
     return this.api.post<PayRun>(`payroll/${id}/remit`, payload);
   }

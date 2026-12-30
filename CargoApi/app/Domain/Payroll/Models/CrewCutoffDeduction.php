@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class CrewCutoffDeduction extends Model
 {
@@ -35,6 +36,12 @@ class CrewCutoffDeduction extends Model
     public function payrollComponents(): HasMany
     {
         return $this->hasMany(PayRunLineComponent::class);
+    }
+
+    // A scheduled loan has one release, linked to the first installment.
+    public function disbursement(): HasOne
+    {
+        return $this->hasOne(PayrollFundRequest::class, 'deduction_id')->where('status', 'disbursed');
     }
 
     public function payrollLabel(): string

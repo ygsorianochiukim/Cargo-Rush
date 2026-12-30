@@ -1,3 +1,4 @@
+import { ThemeService } from '../services/shared/theme.service';
 import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -25,6 +26,7 @@ import { Sidebar } from './sidebar';
   templateUrl: './layout.html',
 })
 export class Layout {
+  protected readonly theme = inject(ThemeService);
   protected readonly identity = inject(IdentityService);
   protected readonly drawerOpen = signal(false);
   private readonly router = inject(Router);

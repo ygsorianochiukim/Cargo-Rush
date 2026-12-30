@@ -1,9 +1,10 @@
-import { ReactNode } from 'react';
+import { DashboardTheme, dashboardStyles } from '@/hooks/use-dashboard-theme';
+import { useContext, ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
 import { Icon } from './icon';
 import { StatusValue, TONE_COLORS, statusLabel, toneFor } from '@/constants/status';
-import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
+import { Brand, DashboardLight, DashboardPalette, Hit, Radius, Spacing } from '@/constants/theme';
 
 /* -------------------------------------------------------------------------- */
 /* Card — DESIGN.md section 8                                                  */
@@ -24,11 +25,13 @@ export function Card({
   padded?: boolean;
   style?: ViewStyle;
 }) {
+  const styles = useStyles();
+  const { palette } = useContext(DashboardTheme);
   return (
     <View style={[styles.card, style]}>
       {heading ? (
         <View style={styles.cardHeader}>
-          {icon ? <Icon name={icon} size={18} color={Brand.blue} /> : null}
+          {icon ? <Icon name={icon} size={18} color={palette.blue} /> : null}
           <Text style={styles.cardHeading}>{heading}</Text>
           {hint ? <Text style={styles.cardHint}>{hint}</Text> : null}
         </View>
@@ -43,6 +46,7 @@ export function Card({
 /* -------------------------------------------------------------------------- */
 
 export function StatusPill({ status }: { status: StatusValue }) {
+  const styles = useStyles();
   const tone = TONE_COLORS[toneFor(status)];
 
   return (
@@ -70,6 +74,8 @@ export function KpiTile({
   higherIsBetter: boolean;
   style?: ViewStyle;
 }) {
+  const styles = useStyles();
+  const { palette } = useContext(DashboardTheme);
   const rising = (delta ?? 0) >= 0;
   const good = higherIsBetter ? rising : !rising;
 
@@ -80,7 +86,7 @@ export function KpiTile({
         <Text style={styles.kpiValue}>{value}</Text>
         {delta !== null ? (
           <Text
-            style={[styles.kpiDelta, { color: good ? Brand.success : Brand.red }]}
+            style={[styles.kpiDelta, { color: good ? palette.success : palette.red }]}
             accessibilityLabel={`${rising ? 'up' : 'down'} ${Math.abs(delta)} percent`}>
             {rising ? '▲' : '▼'} {rising ? '+' : ''}
             {delta}%
@@ -109,6 +115,8 @@ export function PrimaryButton({
   disabled?: boolean;
   style?: ViewStyle;
 }) {
+  const styles = useStyles();
+  const { palette } = useContext(DashboardTheme);
   return (
     <Pressable
       onPress={onPress}
@@ -118,11 +126,11 @@ export function PrimaryButton({
       accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => [
         styles.primaryBtn,
-        pressed && { backgroundColor: Brand.blueHover },
+        pressed && { backgroundColor: palette.blueHover },
         disabled && { opacity: 0.5 },
         style,
       ]}>
-      {icon ? <Icon name={icon} size={16} color={Brand.surface} /> : null}
+      {icon ? <Icon name={icon} size={16} color={palette.surface} /> : null}
       <Text style={styles.primaryBtnText}>{label}</Text>
     </Pressable>
   );
@@ -133,6 +141,7 @@ export function PrimaryButton({
 /* -------------------------------------------------------------------------- */
 
 export function SkeletonRows({ count = 4 }: { count?: number }) {
+  const styles = useStyles();
   return (
     <View
       accessibilityRole="progressbar"
@@ -162,9 +171,11 @@ export function EmptyState({
   body: string;
   children?: ReactNode;
 }) {
+  const styles = useStyles();
+  const { palette } = useContext(DashboardTheme);
   return (
     <View style={styles.state}>
-      <Icon name={icon} size={32} color={Brand.inkMuted} />
+      <Icon name={icon} size={32} color={palette.inkMuted} />
       <Text style={styles.stateTitle}>{title}</Text>
       <Text style={styles.stateBody}>{body}</Text>
       {children}
@@ -173,9 +184,11 @@ export function EmptyState({
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const styles = useStyles();
+  const { palette } = useContext(DashboardTheme);
   return (
     <View style={styles.state} accessibilityRole="alert">
-      <Icon name="bell" size={32} color={Brand.red} />
+      <Icon name="bell" size={32} color={palette.red} />
       <Text style={styles.stateTitle}>Could not load</Text>
       <Text style={styles.stateBody}>{message}</Text>
       {onRetry ? (
@@ -193,7 +206,7 @@ export function InlineSpinner() {
 
 /* -------------------------------------------------------------------------- */
 
-export const styles = StyleSheet.create({
+const createStyles = (Brand: DashboardPalette) => StyleSheet.create({
   card: {
     backgroundColor: Brand.surface,
     borderRadius: Radius.panel,
@@ -272,3 +285,6 @@ export const styles = StyleSheet.create({
   stateTitle: { marginTop: 4, fontSize: 16, fontWeight: '600', color: Brand.ink, textAlign: 'center' },
   stateBody: { fontSize: 14, color: Brand.inkMuted, textAlign: 'center' },
 });
+
+export const styles = createStyles({ ...DashboardLight, ...Brand });
+const useStyles = dashboardStyles(createStyles);

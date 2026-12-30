@@ -20,6 +20,7 @@ beforeEach(function (): void {
     $this->ceo = User::factory()->create(['name' => 'Chief Executive', 'role' => 'ceo']);
     $this->url = '/api/v1/finance/budget-requisitions';
     $this->requestData = [
+        'budget_subcategory' => 'Operational',
         'title' => 'Fleet fuel',
         'purpose' => 'Fuel for next week’s dispatches',
         'amount_cents' => 150025,
@@ -54,6 +55,7 @@ it('delivers payroll requests to Discord and requires a linked OIC to decide', f
 })->with(['cash_advance', 'loan']);
 
 it('lets treasury request a budget and see the manager’s recorded decision', function (): void {
+    $this->fundCashFlow(savings: $this->requestData['amount_cents']);
     $this->actingAs($this->treasury)->getJson('/api/v1/navigation')
         ->assertOk()->assertJsonFragment(['route' => '/budget-requisitions'])
         ->assertJsonMissing(['route' => '/budget-approvals']);
@@ -82,10 +84,25 @@ it('lets treasury request a budget and see the manager’s recorded decision', f
     $this->assertDatabaseHas('budget_requisitions', ['id' => $id, 'decided_by' => $this->manager->id, 'status' => 'approved']);
 });
 
+it('manages budget subcategories independently for each account', function (): void {
+    $url = '/api/v1/finance/budget-categories';
+    $category = ['source' => 'checking', 'name' => 'Fleet Repairs'];
+    $this->actingAs(User::factory()->create(['role' => 'driver']))->postJson($url, $category)->assertForbidden();
+    $this->actingAs($this->treasury)->postJson($url, $category)->assertOk()->assertJsonPath('data.checking.4', 'Fleet Repairs');
+    $this->postJson($url, [...$category, 'name' => 'fleet repairs'])->assertJsonValidationErrors('name');
+    $this->postJson($url, [...$category, 'source' => 'invalid'])->assertJsonValidationErrors('source');
+    $this->postJson($this->url, [...$this->requestData, 'budget_subcategory' => 'Fleet Repairs'])->assertJsonValidationErrors('budget_subcategory');
+    $this->postJson($this->url, [...$this->requestData, 'transfer_destination' => 'checking', 'budget_subcategory' => 'Fleet Repairs'])
+        ->assertCreated()->assertJsonPath('data.budget_subcategory', 'Fleet Repairs');
+    $this->postJson($url, [...$category, 'previous' => 'Fleet Repairs', 'name' => 'Maintenance'])->assertOk();
+    $this->getJson($url)->assertOk()->assertJsonPath('data.checking.4', 'Maintenance')->assertJsonCount(4, 'data.cash_on_hand');
+    $this->getJson($this->url)->assertOk()->assertJsonPath('data.0.budget_subcategory', 'Fleet Repairs');
+});
+
 it('moves Savings to the requested destination once an approver decides the transfer', function (string $destination): void {
     $opening = ['savings_balance_cents' => 120_000, 'checking_balance_cents' => 5_000, 'cash_on_hand_cents' => 1_200];
     DB::table('company_cash_flow_accounts')->insert(['company_id' => $this->company->id, ...$opening]);
-    $input = [...$this->requestData, 'amount_cents' => 20_000, 'transfer_destination' => $destination, 'status' => 'approved'];
+    $input = [...$this->requestData, 'amount_cents' => 20_000, 'transfer_destination' => $destination, 'status' => 'approved', 'budget_subcategory' => 'Operational'];
     $viewerRole = Role::create(['key' => 'finance-reader', 'name' => 'Finance reader', 'status' => 'active']);
     $viewerRole->permissions()->attach(Permission::query()->where('key', 'finance.view')->sole());
     $viewer = User::factory()->create(['role' => $viewerRole->key]);
@@ -113,6 +130,7 @@ it('moves Savings to the requested destination once an approver decides the tran
     ]);
     $this->getJson('/api/v1/shareholders/cash-flow/history?type=transfer')->assertOk()
         ->assertJsonCount(1, 'data.entries')->assertJsonPath('data.entries.0.kind', 'transfer')
+        ->assertJsonPath('data.entries.0.budget_subcategory', 'Operational')
         ->assertJsonPath('data.entries.0.approver_name', $this->manager->name)
         ->assertJsonPath('data.entries.0.savings_change_cents', -20_000)
         ->assertJsonPath('data.entries.0.checking_change_cents', $checking)
@@ -125,6 +143,26 @@ it('moves Savings to the requested destination once an approver decides the tran
     $this->actingAs($this->treasury)->getJson($this->url)->assertOk()->assertJsonPath('data.0.can_receive', false);
     $this->postJson($url.'/receive')->assertForbidden();
 })->with(['checking', 'cash_on_hand']);
+
+it('keeps a regular budget pending until Savings can cover the release', function (): void {
+    $id = $this->actingAs($this->treasury)->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
+    $decision = "{$this->url}/{$id}/decision";
+    $amount = $this->requestData['amount_cents'];
+    $this->actingAs($this->manager)->postJson($decision, ['status' => 'approved'])
+        ->assertUnprocessable()->assertJsonValidationErrors('amount_cents');
+    $this->assertDatabaseMissing('company_cash_flow_accounts', ['company_id' => $this->company->id]);
+
+    $this->fundCashFlow(checking: $amount, savings: $amount - 1);
+    $this->postJson($decision, ['status' => 'approved'])->assertUnprocessable()->assertJsonValidationErrors('amount_cents');
+    $this->assertDatabaseHas('budget_requisitions', ['id' => $id, 'status' => 'pending', 'decided_by' => null, 'funding_source' => null]);
+    $this->assertDatabaseMissing('company_cash_flow_movements', ['reference' => $id]);
+    DB::table('company_cash_flow_accounts')->where('company_id', $this->company->id)->increment('savings_balance_cents');
+    $this->postJson($decision, ['status' => 'approved'])->assertOk();
+    $this->assertDatabaseHas('company_cash_flow_accounts', [
+        'company_id' => $this->company->id, 'savings_balance_cents' => 0,
+        'checking_balance_cents' => $amount, 'cash_on_hand_cents' => $amount,
+    ]);
+});
 
 it('keeps an unfunded transfer pending and allows a rejected transfer to be revised', function (): void {
     $opening = ['savings_balance_cents' => 1000, 'checking_balance_cents' => 0, 'cash_on_hand_cents' => 0];
@@ -173,7 +211,7 @@ it('lets a CEO decline requests but blocks self-review and cross-company decisio
 it('preserves a rejection and allows the requester to submit one revised request', function (): void {
     $id = $this->actingAs($this->treasury)->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
     $url = "{$this->url}/{$id}";
-    $revised = ['title' => 'Revised fuel budget', 'purpose' => 'Fuel for two dispatches', 'amount_cents' => 95000, 'needed_on' => null];
+    $revised = ['budget_subcategory' => 'Operational', 'title' => 'Revised fuel budget', 'purpose' => 'Fuel for two dispatches', 'amount_cents' => 95000, 'needed_on' => null];
 
     $this->postJson($url.'/reapply', $revised)->assertConflict();
     $this->actingAs($this->manager)->postJson($url.'/decision', ['status' => 'declined', 'note' => 'Reduce the estimate.'])->assertOk();
@@ -191,6 +229,7 @@ it('preserves a rejection and allows the requester to submit one revised request
 });
 
 it('records budget receipt and then its reference without spending the approved cash', function (): void {
+    $this->fundCashFlow(savings: $this->requestData['amount_cents']);
     $id = $this->actingAs($this->treasury)->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
     $url = "{$this->url}/{$id}";
     $this->postJson($url.'/receive')->assertConflict();
@@ -232,6 +271,7 @@ it('validates the amount and date and grants no approval through the administrat
 });
 
 it('lets a developer see the approvals menu and decide a budget request', function (): void {
+    $this->fundCashFlow(savings: $this->requestData['amount_cents']);
     $role = Role::query()->create(['key' => 'developer', 'name' => 'Developer']);
     $role->permissions()->attach(Permission::query()->where('key', Permission::DEVELOPER_ACCESS)->sole());
     $developer = User::factory()->create(['role' => 'developer']);
@@ -246,6 +286,7 @@ it('lets a developer see the approvals menu and decide a budget request', functi
 });
 
 it('lets an officer in charge see the approvals menu and decide a budget request', function (): void {
+    $this->fundCashFlow(savings: $this->requestData['amount_cents']);
     $officer = User::factory()->create(['role' => 'oic']);
     $id = $this->actingAs($this->treasury)->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
 
@@ -276,6 +317,7 @@ it('updates existing officer and general manager roles while adding OIC where ne
 });
 
 it('lets an OIC approve their own pending request and records the reviewer', function (): void {
+    $this->fundCashFlow(savings: $this->requestData['amount_cents']);
     $id = $this->actingAs($this->treasury)->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');
     $this->treasury->update(['role' => 'oic']);
     $this->actingAs($this->treasury->fresh())->getJson("{$this->url}/approvals?status=pending")
@@ -298,6 +340,7 @@ it('lets an OIC approve their own pending request and records the reviewer', fun
 });
 
 it('lets an administrator self-approve after linking their active OIC employee record', function (?string $positionKey): void {
+    $this->fundCashFlow(savings: $this->requestData['amount_cents']);
     $administrator = User::factory()->create(['role' => 'administrator', 'developer_access' => true]);
     $position = $positionKey === null ? null : Position::query()->create(['key' => $positionKey, 'name' => 'OIC']);
     $employee = Employee::query()->create([
@@ -388,9 +431,7 @@ it('posts a request card to the selected channel and records a linked Discord ap
     $list = $botUrl.'?channel_id='.$channel;
     $identity = ['channel_id' => $channel, 'message_id' => $message];
 
-    if ($destination !== null) {
-        DB::table('company_cash_flow_accounts')->insert(['company_id' => $this->company->id, 'savings_balance_cents' => 200_000]);
-    }
+    $this->fundCashFlow(savings: 200_000);
     $id = $this->actingAs($this->treasury)->postJson($this->url, [...$this->requestData, 'transfer_destination' => $destination])
         ->assertCreated()->json('data.id');
     $this->postJson($this->url.'/discord-link')->assertForbidden();

@@ -17,6 +17,7 @@ use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(checking: 1_000_000);
     $this->seed(PermissionSeeder::class);
     $this->seed(NavigationSeeder::class);
     $this->seed(ExpenseCategorySeeder::class);
@@ -38,6 +39,28 @@ beforeEach(function (): void {
             'last_four' => '4821',
             ...$payload,
         ]);
+});
+
+it('lists the card on a pending charge and counts its spend once through settlement', function (): void {
+    $card = ($this->card)()->assertCreated()->json('data');
+    $id = $this->postJson('/api/v1/expenses', [
+        'category_id' => $this->food->id, 'date' => now()->subDays(3)->toDateString(), 'amount_cents' => 35000,
+        'is_credit_card_charge' => true, 'payment_source_id' => $card['id'], 'payee' => 'Office Store',
+    ])->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
+    $this->getJson('/api/v1/finance/payables')->assertOk()->assertJsonFragment([
+        'id' => $id, 'credit_card_label' => $card['label'], 'credit_card_id' => $card['id'], 'due_on' => null, 'overdue' => false,
+    ])->assertJsonPath('data.total_cents', 35000);
+    $list = '/api/v1/payment-sources?active=1&kind=credit_card';
+    $this->getJson($list)->assertOk()->assertJsonPath('data.0.expense_spend_cents', 35000);
+    $this->assertDatabaseCount('company_cash_flow_movements', 0);
+    $this->postJson("/api/v1/expenses/{$id}/settle", [
+        'funding_source' => 'checking', 'budget_subcategory' => 'Operational', 'payment_source_id' => $card['id'],
+    ])->assertOk()->assertJsonPath('data.credit_card_label', $card['label']);
+    $this->getJson($list)->assertOk()->assertJsonPath('data.0.expense_spend_cents', 35000);
+    $this->getJson('/api/v1/finance/payables')->assertJsonPath('data.total_cents', 0);
+    $this->getJson('/api/v1/finance/payables/history?month='.now('Asia/Manila')->format('Y-m'))
+        ->assertOk()->assertJsonFragment(['detail' => $card['label'].' / Office Store']);
+    $this->assertDatabaseCount('company_cash_flow_movements', 1);
 });
 
 describe('wallets and cards', function (): void {
@@ -156,6 +179,7 @@ describe('paying for an expense', function (): void {
 
     it('treats an expense as non-VAT unless ticked', function (): void {
         $response = $this->actingAs($this->admin)->postJson('/api/v1/expenses', [
+            'cash_flow_payment_source' => 'checking', 'budget_subcategory' => 'Operational',
             'category_id' => $this->food->id,
             'date' => now()->toDateString(),
             'amount_cents' => 112_000,
@@ -175,7 +199,7 @@ describe('paying for an expense', function (): void {
         ])->assertCreated();
 
         $file(['is_vatable' => true, 'payment_source_id' => $card['id']]);
-        $file(['is_vatable' => false]);
+        $file(['is_vatable' => false, 'cash_flow_payment_source' => 'checking', 'budget_subcategory' => 'Operational']);
 
         expect($this->actingAs($this->admin)->getJson('/api/v1/expenses?vatable=1')->json('data'))->toHaveCount(1);
         expect($this->actingAs($this->admin)->getJson('/api/v1/expenses?vatable=0')->json('data'))->toHaveCount(1);
@@ -184,6 +208,7 @@ describe('paying for an expense', function (): void {
 
     it('splits the month into VAT and non-VAT spend on the report', function (): void {
         $file = fn (int $cents, bool $vat) => $this->actingAs($this->admin)->postJson('/api/v1/expenses', [
+            'cash_flow_payment_source' => 'checking', 'budget_subcategory' => 'Operational',
             'category_id' => $this->food->id,
             'date' => now()->toDateString(),
             'amount_cents' => $cents,
@@ -218,6 +243,7 @@ describe('paying for an expense', function (): void {
 describe('how often an expense is paid', function (): void {
     beforeEach(function (): void {
         $this->file = fn (int $cents, ?string $schedule = null) => $this->actingAs($this->admin)->postJson('/api/v1/expenses', [
+            'cash_flow_payment_source' => 'checking', 'budget_subcategory' => 'Operational',
             'category_id' => $this->food->id,
             'date' => now()->toDateString(),
             'amount_cents' => $cents,
@@ -253,6 +279,7 @@ describe('how often an expense is paid', function (): void {
 
     it('refuses a schedule it does not know', function (): void {
         $this->actingAs($this->admin)->postJson('/api/v1/expenses', [
+            'cash_flow_payment_source' => 'checking', 'budget_subcategory' => 'Operational',
             'category_id' => $this->food->id,
             'date' => now()->toDateString(),
             'amount_cents' => 10_000,

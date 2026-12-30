@@ -18,6 +18,7 @@ use Database\Seeders\Demo\FleetSeeder;
 use Database\Seeders\NavigationSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(cashOnHand: 100_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(FleetSeeder::class);
 
