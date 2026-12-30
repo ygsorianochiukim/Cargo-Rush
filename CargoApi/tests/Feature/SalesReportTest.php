@@ -11,6 +11,7 @@ use Database\Seeders\ExpenseCategorySeeder;
 use Database\Seeders\NavigationSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(checking: 1_000_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(ExpenseCategorySeeder::class);
 
@@ -59,6 +60,7 @@ describe('daily', function (): void {
         ($this->day)('2026-08-20', 500_000);
 
         $this->actingAs($this->accountant)->postJson('/api/v1/expenses', [
+            'cash_flow_payment_source' => 'checking', 'budget_subcategory' => 'Operational',
             'category_id' => ExpenseCategory::where('key', 'office')->firstOrFail()->id,
             'date' => '2026-08-23',
             'amount_cents' => 200_000,

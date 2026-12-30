@@ -8,7 +8,19 @@
         {{ item.label }}
       </button>
     }
-    @if (tab() !== 'history') {
+    @if (tab() === 'subcontracted') {
+      @if (truckPayables().report; as selected) {
+        <div class="ml-auto flex flex-wrap items-center gap-x-4 px-3 py-1 text-xs text-cr-ink-muted" aria-live="polite">
+          <span>{{ selected.label }}</span>
+          @if (ownerTotals().inTransit > 0) {
+            <span>In transit <strong class="cr-num ml-1 text-cr-blue">{{ money(ownerTotals().inTransit) }}</strong></span>
+          }
+          @if (!selected.open) {
+            <span>Unpaid to owners <strong class="cr-num ml-1 text-lg text-cr-ink">{{ money(ownerTotals().unpaid) }}</strong></span>
+          }
+        </div>
+      }
+    } @else if (tab() !== 'history' && tab() !== 'wallets') {
       <div class="ml-auto flex flex-wrap items-center gap-x-4 px-3 py-1 text-xs text-cr-ink-muted">
         @if (p.in_flight_cents > 0) {
           <span>In transit <strong class="cr-num ml-1 text-cr-blue">{{ money(p.in_flight_cents) }}</strong></span>
@@ -58,21 +70,36 @@
         }
       </div>
       <div class="flex flex-wrap items-end gap-2">
-        <label class="grid gap-1 text-xs font-medium text-cr-ink-muted">
-          Calendar
-          <select class="h-9 rounded-control border border-cr-line px-2 text-[13px] text-cr-ink"
-            [value]="cutoffBasis()" (change)="cutoffBasis.set($any($event.target).value)">
-            <option value="owner">Owner billing</option>
-            <option value="payroll">Payroll</option>
-          </select>
-        </label>
+        @if (tab() === 'subcontracted') {
+          @if (outstandingCutoffs().length) {
+            <label class="grid gap-1 text-xs font-medium text-cr-ink-muted">
+              Outstanding cutoffs
+              <select #period class="h-9 rounded-control border border-cr-line px-2 text-[13px] text-cr-ink"
+                (change)="cutoffDate.set(period.value); period.value = ''">
+                <option value="" disabled selected>Jump to cutoff</option>
+                @for (item of outstandingCutoffs(); track item.end) {
+                  <option [value]="item.end">{{ item.label }}</option>
+                }
+              </select>
+            </label>
+          }
+        } @else {
+          <label class="grid gap-1 text-xs font-medium text-cr-ink-muted">
+            Calendar
+            <select class="h-9 rounded-control border border-cr-line px-2 text-[13px] text-cr-ink"
+              [value]="cutoffBasis()" (change)="cutoffBasis.set($any($event.target).value)">
+              <option value="owner">Owner billing</option>
+              <option value="payroll">Payroll</option>
+            </select>
+          </label>
+        }
         <button type="button" aria-label="Previous cutoff"
           class="grid h-9 w-9 place-items-center rounded-control border border-cr-line hover:bg-cr-tint disabled:opacity-50"
           [disabled]="!cutoff.report" (click)="cutoffDate.set(cutoff.report?.previous ?? '')">
           <app-icon name="chevron-left" [size]="16" />
         </button>
         <label class="grid gap-1 text-xs font-medium text-cr-ink-muted">
-          Cutoff date
+          {{ tab() === 'subcontracted' ? 'Owner billing cutoff' : 'Cutoff date' }}
           <input type="date" class="cr-num h-9 rounded-control border border-cr-line px-2 text-[13px] text-cr-ink"
             [value]="cutoffDate() || cutoff.report?.end || ''" (change)="cutoffDate.set($any($event.target).value)" />
         </label>
@@ -137,8 +164,8 @@
     }
   </app-card>
 
-  @if (tab() !== 'expenses' && cutoffBasis() === 'owner' && truckPayables().report; as report) {
-    <app-card heading="Owner payments" icon="wallet" class="mt-4 block" [padded]="false">
+  @if (tab() !== 'expenses' && activeBasis() === 'owner' && truckPayables().report; as report) {
+    <app-card heading="Owner payments" [hint]="report.label" icon="wallet" class="mt-4 block" [padded]="false">
       @if (ownerPayments().length) {
         <app-table-view #ownerRows [rows]="ownerPayments()" label="Search owner payments"
           [fields]="['name', 'plates', 'due_on', 'settlement.occurred_on', 'settlement.reference']">
@@ -174,13 +201,18 @@
                     <td class="cr-num px-4 py-3 text-right font-semibold">{{ money(owner.net_cents) }}</td>
                     <td class="px-4 py-3">
                       <span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold" [class]="ownerState(owner).tone">{{ ownerState(owner).label }}</span>
+                      @if (tab() === 'subcontracted' && owner.state === 'unpaid' && overdueOwners().has(owner.id)) {
+                        <span class="block text-xs font-semibold text-cr-red">Overdue</span>
+                      }
                       @if (owner.settlement?.kind === 'adjustment') {
                         <span class="block text-xs text-cr-ink-muted">{{ date(owner.settlement?.occurred_on) }}</span>
                       }
                     </td>
                     <td class="px-4 py-3 text-right">
+                      @let canSettle = tab() === 'subcontracted' && !report.open && owner.state === 'unpaid';
                       <button type="button" class="rounded-control border border-cr-line px-3 py-1.5 text-xs font-semibold text-cr-blue hover:bg-cr-tint"
-                        [attr.aria-label]="'View payment details for ' + owner.name" (click)="openOwnerPayment(owner, report)">View</button>
+                        [attr.aria-label]="(canSettle ? 'Settle ' : 'View payment details for ') + owner.name + ' · ' + report.label"
+                        (click)="openOwnerPayment(owner, report)">{{ canSettle ? 'Settle' : 'View' }}</button>
                     </td>
                   </tr>
                 }
@@ -229,7 +261,7 @@
 
   @if (tab() === 'history') {
     <app-payables-history class="mt-4 block" />
-  } @else if (!groups().length && (tab() !== 'payroll' || !p.payroll_drafts?.length)) {
+  } @else if (tab() !== 'subcontracted' && !groups().length && (tab() !== 'payroll' || !p.payroll_drafts?.length)) {
     <app-card class="mt-4 block">
       <p class="text-sm text-cr-ink-muted">No outstanding balances.</p>
     </app-card>
@@ -239,6 +271,7 @@
     <app-card
       class="mt-4 block"
       [heading]="group.label"
+      [preserveHeadingCase]="tab() === 'cards'"
       [icon]="group.icon"
       [hint]="
         money(group.total_cents) +
@@ -249,7 +282,7 @@
       <app-table-view
         #owed
         [rows]="group.lines"
-        [fields]="['name', 'detail', 'due_on', 'amount_cents']"
+        [fields]="['name', 'detail', 'credit_card_label', 'recorded_on', 'due_on', 'amount_cents']"
         [label]="'Search ' + group.label"
       >
         <ul class="flex flex-col">
@@ -268,7 +301,10 @@
                     </span>
                   }
                 </span>
-                <span class="block truncate text-[12px] text-cr-ink-muted">
+                <span class="block text-[12px] text-cr-ink-muted" [class.truncate]="!line.is_credit_card_charge">
+                  @if (line.is_credit_card_charge && line.recorded_on) {
+                    {{ date(line.recorded_on) }} &middot;
+                  }
                   {{ line.detail }}
                   @if (line.due_on) {
                     ·
@@ -318,13 +354,13 @@
 @if (walletFor(); as line) {
   <app-modal
     [open]="true"
-    [title]="line.name"
-    subtitle="Settle from their wallet"
+    [title]="line.name" [preserveHeadingCase]="true"
+    subtitle="Settle From Their Wallet"
     icon="wallet"
     size="lg"
     (closed)="closeWallet()"
   >
-    <app-wallet-panel [truckerId]="line.id" [useCashFlow]="true" (changed)="reload()" />
+    <app-wallet-panel [truckerId]="line.id" (changed)="reload()" />
   </app-modal>
 }
 

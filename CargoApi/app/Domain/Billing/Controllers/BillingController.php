@@ -14,6 +14,7 @@ use App\Domain\Billing\Services\SafeexpressCharges;
 use App\Domain\Billing\Services\StatementOfAccountService;
 use App\Domain\Billing\Support\BillingCutoff;
 use App\Domain\Customer\Models\Customer;
+use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Printing\Printables\InvoicePrintable;
 use App\Domain\Printing\Services\PrintRenderer;
 use App\Domain\Shared\Enums\BookingSource;
@@ -124,16 +125,22 @@ class BillingController extends ApiController
             'cutoff' => ['required', 'date_format:Y-m-d'],
             'customer_id' => ['sometimes', 'required', 'string', 'max:26'],
         ]);
-        $cutoff = BillingCutoff::forAccount($data['cutoff'], $data['customer_id'] ?? null);
-        $query = BillingCutoff::receivables($cutoff);
         if (isset($data['customer_id'])) {
-            $query->where('customer_id', $data['customer_id'] === 'unassigned' ? null : $data['customer_id']);
-        } elseif ($weeklyIds = BillingCutoff::weeklyCustomerIds()) {
-            $weekly = BillingCutoff::forDate(Carbon::parse($data['cutoff'], BillingCutoff::TIMEZONE), weekly: true);
-            $regular = $query->where(fn ($q) => $q->whereNull('customer_id')->orWhereNotIn('customer_id', $weeklyIds));
-            $weeklyTrips = BillingCutoff::receivables($weekly)->whereIn('customer_id', $weeklyIds);
-            $query = Invoice::query()->where(fn ($q) => $q->whereIn('id', $regular->select('id'))
-                ->orWhereIn('id', $weeklyTrips->select('id')));
+            $cutoff = BillingCutoff::forAccount($data['cutoff'], $data['customer_id']);
+            $query = BillingCutoff::receivables($cutoff)
+                ->where('customer_id', $data['customer_id'] === 'unassigned' ? null : $data['customer_id']);
+        } else {
+            $date = Carbon::parse($data['cutoff'], BillingCutoff::TIMEZONE);
+            $calendars = BillingCutoff::calendars();
+            $query = Invoice::query()->where(function ($query) use ($date, $calendars): void {
+                foreach (array_keys($calendars) as $calendar) {
+                    $cutoff = BillingCutoff::forCalendar($date, $calendar);
+                    $invoices = BillingCutoff::calendarInvoices($cutoff, $calendar, $calendars);
+                    if ($invoices !== null) {
+                        $query->orWhereIn('id', $invoices->select('id'));
+                    }
+                }
+            });
         }
         $invoices = $query->where('status', '!=', StatusValue::Cancelled->value)
             ->with('trip.deliveryLog')
@@ -261,7 +268,7 @@ class BillingController extends ApiController
         $rows = $trips->getCollection()->map(static fn (Trip $trip): array => [
             ...$trip->only(['id', 'reference', 'customer_id', 'origin', 'destination', 'scheduled_at', 'status', 'price_cents', 'currency']),
             'customer' => $trip->customer?->name ?? 'Unknown',
-            'scheduled_cutoff' => $trip->scheduled_at ? BillingCutoff::forDate($trip->scheduled_at, $trip->customer?->isSafeexpress() ?? false) : null,
+            'scheduled_cutoff' => $trip->scheduled_at ? BillingCutoff::forCustomer($trip->scheduled_at, $trip->customer) : null,
         ]);
 
         return $this->payload($rows->all(), [
@@ -303,6 +310,8 @@ class BillingController extends ApiController
     public function settle(Request $request, Invoice $invoice): JsonResponse
     {
         $details = $request->validate([
+            ...($invoice->direction === InvoiceDirection::Payable && strtoupper($invoice->currency) === 'PHP'
+                ? CashFlowFunds::paymentRules() : []),
             'paid_on' => ['sometimes', 'date'],
             'method' => ['sometimes', 'string', 'max:40'],
             'reference' => ['nullable', 'string', 'max:80'],

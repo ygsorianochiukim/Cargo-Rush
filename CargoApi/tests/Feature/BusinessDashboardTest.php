@@ -17,6 +17,7 @@ use Database\Seeders\ExpenseCategorySeeder;
 use Database\Seeders\NavigationSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(cashOnHand: 30_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(FleetSeeder::class);
     $this->seed(ChartOfAccountsSeeder::class);

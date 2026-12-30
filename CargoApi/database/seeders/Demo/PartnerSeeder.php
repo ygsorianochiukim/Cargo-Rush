@@ -22,6 +22,7 @@ use Database\Seeders\Concerns\AdoptsTrashedRows;
 use Database\Seeders\Concerns\SeedsIntoACompany;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class PartnerSeeder extends Seeder
@@ -207,23 +208,26 @@ class PartnerSeeder extends Seeder
             return;
         }
 
-        $owed = WalletEntry::query()
-            ->where('trucker_id', $partner->getKey())
-            ->where('kind', WalletEntryKind::Earning->value)
-            ->whereNull('settled_by')
-            ->exists();
-
-        if (! $owed) {
-            return;
-        }
-
-        $this->wallet->payOut(
-            trucker: $partner,
-            reference: $reference,
-            note: $cleared ? 'Cash across the desk.' : 'Bank transfer, in flight.',
-            occurredOn: now()->subDays($cleared ? 3 : 1),
-            cleared: $cleared,
-        );
+        // Historical sample payouts only cover demo runs and must never debit a company account.
+        DB::transaction(function () use ($partner, $reference, $cleared): void {
+            $entries = WalletEntry::query()->landed()->where('trucker_id', $partner->getKey())
+                ->whereIn('trip_id', Trip::query()->whereIn('reference', array_column(self::RUNS, 0))->select('id'))
+                ->whereIn('kind', [WalletEntryKind::Earning->value, WalletEntryKind::Commission->value])
+                ->whereNull('settled_by')->lockForUpdate()->get();
+            $owed = $entries->sum('amount_cents');
+            if ($owed <= 0) {
+                return;
+            }
+            $payout = WalletEntry::create([
+                'trucker_id' => $partner->getKey(), 'kind' => WalletEntryKind::Payout,
+                'amount_cents' => -$owed, 'reference' => $reference,
+                'status' => $cleared ? StatusValue::Paid : StatusValue::Pending,
+                'method' => $cleared ? 'cash' : 'bank_transfer',
+                'note' => $cleared ? 'Cash across the desk.' : 'Bank transfer, in flight.',
+                'occurred_on' => now()->subDays($cleared ? 3 : 1),
+            ]);
+            WalletEntry::whereKey($entries->modelKeys())->update(['settled_by' => $payout->id, 'settled_at' => now()]);
+        });
     }
 
     private function adjust(string $phone, int $cents, string $note): void

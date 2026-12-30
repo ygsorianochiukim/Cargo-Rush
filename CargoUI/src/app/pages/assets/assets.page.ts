@@ -13,6 +13,7 @@ import { Modal } from '../../shared/modal';
 import { recordList } from '../../shared/record-list';
 import { ErrorState } from '../../shared/states';
 import { StatusPill } from '../../shared/status-pill';
+import { TableView } from '../../shared/table-view';
 import { AssetTurnoverDialog } from './asset-turnover-dialog';
 
 const FILTERS: { key: StatusValue | 'all'; label: string }[] = [
@@ -30,7 +31,7 @@ import { allPages } from '../../services/shared/all-pages';
 @Component({
   selector: 'app-assets',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DataTable, ListToolbar, ErrorState, Modal, StatusPill, AssetTurnoverDialog],
+  imports: [Card, DataTable, ListToolbar, ErrorState, Modal, StatusPill, TableView, AssetTurnoverDialog],
   template: `
     <app-list-toolbar
       [count]="shown()?.length ?? null"
@@ -64,6 +65,8 @@ import { allPages } from '../../services/shared/all-pages';
         <app-error-state [message]="message" (retry)="list.refresh()" />
       } @else {
         <app-data-table
+          [pageSize]="5"
+          [filterKey]="filter()"
           [columns]="columns"
           [rows]="shown()"
           [minWidth]="1080"
@@ -83,7 +86,7 @@ import { allPages } from '../../services/shared/all-pages';
     @if (selected(); as asset) {
       <app-modal
         [open]="true"
-        [title]="asset.name"
+        [title]="asset.name" [preserveHeadingCase]="true"
         [subtitle]="asset.tag ?? 'No tag'"
         icon="clipboard"
         size="md"
@@ -91,52 +94,52 @@ import { allPages } from '../../services/shared/all-pages';
       >
         <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-[13px]">
           <div>
-            <dt class="cr-meta">HELD BY</dt>
+            <dt class="cr-meta">Held By</dt>
             <dd class="mt-0.5 font-semibold">{{ asset.custodian_name ?? 'Nobody — in stock' }}</dd>
             @if (asset.assigned_on) {
               <dd class="text-cr-ink-muted">since {{ date(asset.assigned_on) }}</dd>
             }
           </div>
           <div>
-            <dt class="cr-meta">STATUS</dt>
+            <dt class="cr-meta">Status</dt>
             <dd class="mt-1"><app-status-pill [status]="asset.status" /></dd>
           </div>
           <div>
-            <dt class="cr-meta">PURCHASED</dt>
+            <dt class="cr-meta">Purchased</dt>
             <dd class="mt-0.5">{{ asset.purchased_on ? date(asset.purchased_on) : '—' }}</dd>
             @if (asset.cost_cents !== null) {
               <dd class="cr-num text-cr-ink-muted">{{ money(asset.cost_cents) }}</dd>
             }
           </div>
           <div>
-            <dt class="cr-meta">BOUGHT FROM</dt>
+            <dt class="cr-meta">Bought From</dt>
             <dd class="mt-0.5">{{ asset.supplier_name ?? '—' }}</dd>
           </div>
           <div>
-            <dt class="cr-meta">CATEGORY</dt>
+            <dt class="cr-meta">Category</dt>
             <dd class="mt-0.5">{{ asset.category_name ?? '—' }}</dd>
           </div>
           <div>
-            <dt class="cr-meta">CONDITION</dt>
+            <dt class="cr-meta">Condition</dt>
             <dd class="mt-0.5">{{ condition(asset.condition) }}</dd>
           </div>
           <div>
-            <dt class="cr-meta">SERIAL NO.</dt>
+            <dt class="cr-meta">Serial No.</dt>
             <dd class="mt-0.5">{{ asset.serial_no ?? '—' }}</dd>
           </div>
           <div>
-            <dt class="cr-meta">LOCATION</dt>
+            <dt class="cr-meta">Location</dt>
             <dd class="mt-0.5">{{ asset.location ?? '—' }}</dd>
           </div>
           @if (asset.note) {
             <div class="col-span-2">
-              <dt class="cr-meta">NOTE</dt>
+              <dt class="cr-meta">Note</dt>
               <dd class="mt-0.5">{{ asset.note }}</dd>
             </div>
           }
         </dl>
 
-        <h3 class="cr-meta mt-6">TURNOVER HISTORY</h3>
+        <h3 class="cr-meta mt-6">Turnover History</h3>
         @if (history() === null) {
           <p class="mt-2 text-[13px] text-cr-ink-muted">Loading…</p>
         } @else if (history()!.length === 0) {
@@ -144,29 +147,33 @@ import { allPages } from '../../services/shared/all-pages';
             Never handed over. It has stayed in stock since it was registered.
           </p>
         } @else {
-          <ol class="mt-2 divide-y divide-cr-line rounded-control border border-cr-line">
-            @for (row of history(); track row.id) {
-              <li class="px-3 py-2 text-[13px]">
-                <div class="flex items-baseline justify-between gap-3">
-                  <span class="font-semibold">
-                    {{ row.from_name ?? 'Stock' }} → {{ row.to_name ?? 'Stock' }}
-                  </span>
-                  <span class="cr-num flex-none text-cr-ink-muted">{{
-                    date(row.turned_over_on)
-                  }}</span>
-                </div>
-                <p class="text-[12px] text-cr-ink-muted">
-                  {{ condition(row.condition) }} condition
-                  @if (row.recorded_by_name) {
-                    · recorded by {{ row.recorded_by_name }}
+          <app-table-view #turnovers [rows]="history()" [pageSize]="5"
+            [fields]="['from_name', 'to_name', 'condition', 'turned_over_on', 'note', 'recorded_by_name']"
+            label="Search turnover history">
+            <ol class="divide-y divide-cr-line rounded-control border border-cr-line">
+              @for (row of turnovers.page(); track row.id) {
+                <li class="px-3 py-2 text-[13px]">
+                  <div class="flex items-baseline justify-between gap-3">
+                    <span class="font-semibold">
+                      {{ row.from_name ?? 'Stock' }} → {{ row.to_name ?? 'Stock' }}
+                    </span>
+                    <span class="cr-num flex-none text-cr-ink-muted">{{
+                      date(row.turned_over_on)
+                    }}</span>
+                  </div>
+                  <p class="text-[12px] text-cr-ink-muted">
+                    {{ condition(row.condition) }} condition
+                    @if (row.recorded_by_name) {
+                      · recorded by {{ row.recorded_by_name }}
+                    }
+                  </p>
+                  @if (row.note) {
+                    <p class="mt-0.5 text-[12px]">{{ row.note }}</p>
                   }
-                </p>
-                @if (row.note) {
-                  <p class="mt-0.5 text-[12px]">{{ row.note }}</p>
-                }
-              </li>
-            }
-          </ol>
+                </li>
+              }
+            </ol>
+          </app-table-view>
         }
 
         @if (canManage) {
@@ -272,8 +279,8 @@ export class AssetsPage {
     this.selected.set(asset);
     this.history.set(null);
     this.assetsApi.turnovers(asset.id).subscribe({
-      next: (rows) => this.history.set(rows),
-      error: () => this.history.set([]),
+      next: (rows) => { if (this.selected()?.id === asset.id) this.history.set(rows); },
+      error: () => { if (this.selected()?.id === asset.id) this.history.set([]); },
     });
   }
 

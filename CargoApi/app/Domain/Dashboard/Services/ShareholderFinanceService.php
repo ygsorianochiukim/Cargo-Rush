@@ -7,6 +7,7 @@ namespace App\Domain\Dashboard\Services;
 use App\Domain\Accounting\Models\JournalLine;
 use App\Domain\Accounting\Services\FinancialStatementService;
 use App\Domain\Accounting\Services\GeneralLedgerService;
+use App\Domain\Asset\Models\Asset;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\Payment;
 use App\Domain\Billing\Repositories\InvoiceRepository;
@@ -29,6 +30,56 @@ class ShareholderFinanceService
         private readonly GeneralLedgerService $ledger,
         private readonly FinancialStatementService $statements,
     ) {}
+
+    /** @return array{count: int, cost_cents: int, missing_cost_count: int} */
+    public function assetTotals(?Builder $query = null): array
+    {
+        $totals = ($query ?? Asset::query())->toBase()
+            ->selectRaw('COUNT(*) AS quantity, COUNT(cost_cents) AS priced, SUM(cost_cents) AS cost')
+            ->first();
+
+        return [
+            'count' => (int) $totals->quantity,
+            'cost_cents' => (int) $totals->cost,
+            'missing_cost_count' => (int) $totals->quantity - (int) $totals->priced,
+        ];
+    }
+
+    public function assetRegister(string $search, string $sort, int $page, int $perPage): array
+    {
+        $assets = Asset::query();
+        if ($search !== '') {
+            $pattern = '%'.$search.'%';
+            $assets->where(fn (Builder $query) => $query->whereLike('name', $pattern)
+                ->orWhereLike('tag', $pattern)
+                ->orWhereHas('category', fn (Builder $category) => $category->whereLike('name', $pattern)));
+        }
+
+        $totals = $this->assetTotals(clone $assets);
+        $lastPage = max(1, (int) ceil($totals['count'] / $perPage));
+        $page = min($page, $lastPage);
+        match ($sort) {
+            'cost' => $assets->orderByRaw('cost_cents IS NULL')->orderByDesc('cost_cents'),
+            'name' => $assets->orderBy('name'),
+            default => $assets->orderByRaw('purchased_on IS NULL')->orderByDesc('purchased_on'),
+        };
+        $records = $assets->orderByDesc('id')->forPage($page, $perPage)->with('category:id,name')
+            ->get(['id', 'name', 'tag', 'category_id', 'purchased_on', 'cost_cents', 'condition', 'status'])
+            ->map(static fn (Asset $asset): array => [
+                'id' => $asset->id,
+                'name' => $asset->name,
+                'tag' => $asset->tag,
+                'category' => $asset->category?->name,
+                'purchased_on' => $asset->purchased_on?->toDateString(),
+                'cost_cents' => $asset->cost_cents,
+                'condition' => $asset->condition,
+                'status' => $asset->status->value,
+            ]);
+
+        return [
+            'totals' => $totals, 'records' => $records, 'page' => $page, 'last_page' => $lastPage, 'per_page' => $perPage,
+        ];
+    }
 
     /** @return array{billed_cents: int, collected_cents: int, supplier_payments_cents: int} */
     public function billingBetween(CarbonInterface $from, CarbonInterface $to): array

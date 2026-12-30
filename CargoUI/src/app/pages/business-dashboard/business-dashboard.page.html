@@ -5,7 +5,7 @@
         <app-icon name="trend" [size]="22" />
       </span>
       <div>
-        <h2 class="text-[11px] font-semibold tracking-[0.08em] text-cr-ink-muted uppercase">Business overview</h2>
+        <h2 class="text-[11px] font-semibold tracking-[0.08em] text-cr-ink-muted">Business overview</h2>
         <p class="text-[18px] leading-tight font-semibold">{{ data()?.label ?? '…' }}</p>
       </div>
     </div>
@@ -59,40 +59,46 @@
   </div>
 } @else if (data(); as d) {
   <!-- KPIs -->
-  <section aria-label="Headline figures" class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-    @for (k of d.kpis; track k.key) {
-      <div class="rounded-card bg-cr-surface p-4 shadow-card ring-1 ring-cr-line/60">
-        <div class="flex items-center gap-2">
-          <span class="flex h-8 w-8 items-center justify-center rounded-control bg-cr-tint text-cr-blue">
-            <app-icon [name]="kpiIcon(k)" [size]="16" />
-          </span>
-          <p class="cr-meta text-cr-ink-muted">{{ k.label }}</p>
-        </div>
-        <p
-          class="cr-num mt-3 text-[26px] leading-none font-semibold"
-          [class.text-cr-red]="(k.key === 'net' && (k.value_cents ?? 0) < 0) || (k.key === 'margin' && (k.ratio ?? 0) < 0)">
-          {{ kpiValue(k) }}
-        </p>
-        @if (kpiChange(k); as c) {
-          <p class="mt-2 flex items-center gap-1.5 text-[12px]">
-            <span
-              class="cr-num rounded-full px-1.5 py-0.5 font-semibold"
-              [class.bg-cr-success-bg]="c.good === true"
-              [class.text-cr-success]="c.good === true"
-              [class.bg-cr-red-bg]="c.good === false"
-              [class.text-cr-red]="c.good === false"
-              [class.bg-cr-tint]="c.good === null"
-              [class.text-cr-ink-muted]="c.good === null">
-              {{ c.text }}
+  <app-dashboard-summary class="mt-4" dashboard="business" title="Financial overview" heading="Income by source" [money]="true" [total]="fmt.pesos(breakdownTotal())" [segments]="segments()">
+    <section aria-label="Headline figures" class="dash-tiles">
+      @for (k of d.kpis; track k.key) {
+        <div class="dash-tile">
+          <div class="flex items-center gap-2">
+            <span class="flex h-8 w-8 items-center justify-center rounded-control bg-cr-tint text-cr-blue">
+              <app-icon [name]="kpiIcon(k)" [size]="16" />
             </span>
-            <span class="text-cr-ink-muted">vs {{ previousLabel() }}</span>
+            <p class="cr-meta text-cr-ink-muted">{{ k.label }}</p>
+          </div>
+          <p
+            class="dash-value"
+            [class.text-cr-red]="(k.key === 'net' && (k.value_cents ?? 0) < 0) || (k.key === 'margin' && (k.ratio ?? 0) < 0)">
+            {{ kpiValue(k) }}
           </p>
-        } @else {
-          <p class="mt-2 text-[12px] text-cr-ink-muted">Nothing to compare in {{ previousLabel() }}</p>
-        }
-      </div>
-    }
-  </section>
+          @if (k.key !== 'margin') {
+            <app-dashboard-spark [label]="k.label + ' over the last 12 months'" [periods]="trends().periods"
+              [money]="true" [values]="trends()[k.key]" />
+          }
+          @if (kpiChange(k); as c) {
+            <p class="mt-2 flex items-center gap-1.5 text-[12px]">
+              <span
+                class="cr-num rounded-full px-1.5 py-0.5 font-semibold"
+                [class.bg-cr-success-bg]="c.good === true"
+                [class.text-cr-success]="c.good === true"
+                [class.bg-cr-red-bg]="c.good === false"
+                [class.text-cr-red]="c.good === false"
+                [class.bg-cr-tint]="c.good === null"
+                [class.text-cr-ink-muted]="c.good === null">
+                {{ c.text }}
+              </span>
+              <span class="text-cr-ink-muted">vs {{ previousLabel() }}</span>
+            </p>
+          } @else {
+            <p class="mt-2 text-[12px] text-cr-ink-muted">Nothing to compare in {{ previousLabel() }}</p>
+          }
+        </div>
+      }
+    </section>
+  </app-dashboard-summary>
 
   <!-- Trend + income -->
   <div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
@@ -136,7 +142,7 @@
 
       <ng-container *ngTemplateOutlet="aging; context: { $implicit: d.receivables.aging }" />
 
-      <h3 class="mt-5 text-[12px] font-semibold tracking-[0.06em] text-cr-ink-muted uppercase">Biggest balances</h3>
+      <h3 class="mt-5 text-[12px] font-semibold tracking-[0.06em] text-cr-ink-muted">Biggest balances</h3>
       <ul class="mt-2 divide-y divide-cr-line/70">
         @for (r of d.receivables.top_debtors; track r.name) {
           <li class="flex items-center justify-between gap-3 py-2 text-[13px]">
@@ -200,7 +206,7 @@
       </ul>
 
       @if (agingTotal(d.payables.bill_aging) > 0) {
-        <h3 class="mt-4 text-[12px] font-semibold tracking-[0.06em] text-cr-ink-muted uppercase">Supplier bills by age</h3>
+        <h3 class="mt-4 text-[12px] font-semibold tracking-[0.06em] text-cr-ink-muted">Supplier bills by age</h3>
         <ng-container *ngTemplateOutlet="aging; context: { $implicit: d.payables.bill_aging }" />
       }
       <a routerLink="/payables" class="mt-3 inline-block text-[13px] font-semibold text-cr-blue hover:underline">Open Payables →</a>
@@ -271,15 +277,26 @@
 }
 
 <ng-template #aging let-buckets>
-  <div class="mt-4">
-    <div class="flex h-3 w-full gap-[2px] overflow-hidden rounded-full bg-cr-line/60" role="img"
+  <div class="relative mt-4">
+    <div class="flex h-3 w-full gap-[2px] overflow-hidden rounded-full bg-cr-line/60" role="group"
       [attr.aria-label]="'By age: ' + agingLabel(buckets)">
       @for (b of buckets; track b.key) {
         @if (b.cents > 0) {
-          <span class="h-full" [class]="toneFor(b.key)" [style.width.%]="agingPct(b, buckets)"></span>
+          <button type="button" class="h-full cursor-crosshair" [class]="toneFor(b.key)" [style.width.%]="agingPct(b, buckets)"
+            [attr.aria-label]="b.label + ' ' + fmt.pesos(b.cents)"
+            (pointerenter)="inspectedAge.set(b)" (pointerleave)="$event.pointerType !== 'touch' && inspectedAge.set(null)"
+            (focus)="inspectedAge.set(b)" (blur)="inspectedAge.set(null)" (keydown.escape)="inspectedAge.set(null)">
+          </button>
         }
       }
     </div>
+    @if (inspectedAge(); as age) {
+      @if (buckets.includes(age)) {
+        <div class="dash-tip bottom-full left-1/2 mb-2 -translate-x-1/2" role="tooltip">
+          {{ age.label }} <strong>{{ fmt.pesos(age.cents) }} · {{ agingPct(age, buckets).toFixed(1) }}%</strong>
+        </div>
+      }
+    }
     <ul class="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-[12px] sm:grid-cols-2">
       @for (b of buckets; track b.key) {
         <li class="flex items-center justify-between gap-2">

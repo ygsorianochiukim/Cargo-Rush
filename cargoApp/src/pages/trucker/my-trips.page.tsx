@@ -1,5 +1,7 @@
+import { DashboardTheme, dashboardStyles } from '@/hooks/use-dashboard-theme';
+import { TripSummary } from '@/components/dashboard-summary';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ProofOfDeliverySheet } from '@/components/proof-of-delivery-sheet';
@@ -13,7 +15,7 @@ import {
   StatusPill,
 } from '@/components/ui/primitives';
 import { fmt } from '@/constants/format';
-import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
+import { Hit, Radius, Spacing } from '@/constants/theme';
 import { Sheet } from '@/components/ui/sheet';
 import { Trip } from '@/models/trip/trip.model';
 import { TruckerDriver } from '@/models/trucker/trucker.model';
@@ -42,6 +44,8 @@ type Filter = 'active' | 'history';
  * handed to them, through the `crew/*` endpoints — no prices, no handing out.
  */
 export function MyTripsPage({ crew = false }: { crew?: boolean }) {
+  const styles = useStyles();
+  const { palette } = useContext(DashboardTheme);
   const service = crew ? crewService : truckerService;
   const trips = useApi(service.trips);
   const history = useApi(service.history);
@@ -109,6 +113,7 @@ export function MyTripsPage({ crew = false }: { crew?: boolean }) {
         </Text>
       ) : null}
 
+      {crew && rows.length > 0 && <TripSummary trips={rows} />}
       <View style={styles.filters}>
         {(
           [
@@ -164,7 +169,7 @@ export function MyTripsPage({ crew = false }: { crew?: boolean }) {
               </View>
 
               <View style={styles.routeRow}>
-                <Icon name="map-pin" size={14} color={Brand.blue} />
+                <Icon name="map-pin" size={14} color={palette.blue} />
                 <Text style={styles.route} numberOfLines={2}>
                   {trip.origin} → {trip.destination}
                 </Text>
@@ -196,7 +201,7 @@ export function MyTripsPage({ crew = false }: { crew?: boolean }) {
               */}
               {crew ? null : (
                 <View style={styles.driverRow}>
-                  <Icon name="profile" size={14} color={Brand.inkMuted} />
+                  <Icon name="profile" size={14} color={palette.inkMuted} />
                   <Text style={styles.driverText} numberOfLines={1}>
                     {trip.trucker_driver_name ? `Driver: ${trip.trucker_driver_name}` : 'You are driving'}
                     {' · '}
@@ -207,7 +212,7 @@ export function MyTripsPage({ crew = false }: { crew?: boolean }) {
                       accessibilityRole="button"
                       accessibilityLabel={`Choose a driver for ${trip.reference}`}
                       onPress={() => setAssigning(trip)}
-                      style={({ pressed }) => [styles.driverBtn, pressed && { backgroundColor: Brand.tint }]}>
+                      style={({ pressed }) => [styles.driverBtn, pressed && { backgroundColor: palette.tint }]}>
                       <Text style={styles.driverBtnText}>Change</Text>
                     </Pressable>
                   ) : null}
@@ -236,10 +241,10 @@ export function MyTripsPage({ crew = false }: { crew?: boolean }) {
                   onPress={() => start(trip)}
                   style={({ pressed }) => [
                     styles.action,
-                    pressed && { backgroundColor: Brand.blueHover },
+                    pressed && { backgroundColor: palette.blueHover },
                     starting !== null && { opacity: 0.5 },
                   ]}>
-                  <Icon name="map-pin" size={15} color={Brand.surface} />
+                  <Icon name="map-pin" size={15} color={palette.surface} />
                   <Text style={styles.actionText}>
                     {starting === trip.id
                       ? 'Starting…'
@@ -255,10 +260,10 @@ export function MyTripsPage({ crew = false }: { crew?: boolean }) {
                   onPress={() => setHanding(trip)}
                   style={({ pressed }) => [
                     styles.action,
-                    { backgroundColor: Brand.success },
+                    { backgroundColor: palette.success },
                     pressed && { opacity: 0.85 },
                   ]}>
-                  <Icon name="check" size={15} color={Brand.surface} />
+                  <Icon name="check" size={15} color={palette.surface} />
                   <Text style={styles.actionText}>Mark delivered</Text>
                 </Pressable>
               ) : trip.status === 'delivered' && trip.has_pod_photo === false ? (
@@ -268,8 +273,8 @@ export function MyTripsPage({ crew = false }: { crew?: boolean }) {
                   accessibilityRole="button"
                   accessibilityLabel={`Add delivery photo for ${trip.reference}`}
                   onPress={() => setPhotographing(trip)}
-                  style={({ pressed }) => [styles.actionOutline, pressed && { backgroundColor: Brand.tint }]}>
-                  <Icon name="camera" size={15} color={Brand.blue} />
+                  style={({ pressed }) => [styles.actionOutline, pressed && { backgroundColor: palette.tint }]}>
+                  <Icon name="camera" size={15} color={palette.blue} />
                   <Text style={styles.actionOutlineText}>Add delivery photo</Text>
                 </Pressable>
               ) : null}
@@ -349,6 +354,7 @@ function AssignDriverSheet({
   onClose: () => void;
   onAssigned: (message: string) => void;
 }) {
+  const styles = useStyles();
   const drivers = useApi(truckerService.drivers);
   const trucks = useApi(truckerService.vehicles);
   const [driverId, setDriverId] = useState<string | null>(trip.trucker_driver_id ?? null);
@@ -488,6 +494,8 @@ function DriverOption({
   disabled: boolean;
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const { palette } = useContext(DashboardTheme);
   return (
     <Pressable
       accessibilityRole="radio"
@@ -497,18 +505,19 @@ function DriverOption({
       style={({ pressed }) => [
         styles.option,
         picked && styles.optionPicked,
-        pressed && { backgroundColor: Brand.tint },
+        pressed && { backgroundColor: palette.tint },
       ]}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.optionText}>{label}</Text>
         {sub ? <Text style={styles.optionSub}>{sub}</Text> : null}
       </View>
-      {picked ? <Icon name="check" size={16} color={Brand.blue} /> : null}
+      {picked ? <Icon name="check" size={16} color={palette.blue} /> : null}
     </Pressable>
   );
 }
 
 function Meta({ label, value }: { label: string; value: string }) {
+  const styles = useStyles();
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
       <Text style={styles.metaLabel}>{label.toUpperCase()}</Text>
@@ -519,7 +528,7 @@ function Meta({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = dashboardStyles(Brand => StyleSheet.create({
   notice: {
     padding: Spacing.two + 2,
     borderRadius: Radius.control,
@@ -645,4 +654,4 @@ const styles = StyleSheet.create({
   optionPicked: { borderColor: Brand.blue, backgroundColor: Brand.tint },
   optionText: { fontSize: 14, fontWeight: '600', color: Brand.ink },
   optionSub: { fontSize: 12, color: Brand.inkMuted, fontVariant: ['tabular-nums'] },
-});
+}));

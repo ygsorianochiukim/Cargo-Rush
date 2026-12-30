@@ -1,10 +1,9 @@
 import { CustomerHomePage } from '@/pages/customer/customer-home.page';
-import { DashboardPage } from '@/pages/dashboard/dashboard.page';
-import { DriverPayPage } from '@/pages/driver-pay/driver-pay.page';
+import { AssignedTripsPage } from '@/pages/dashboard/assigned-trips.page';
 import { Screen } from '@/components/screen';
 import { MyTripsPage } from '@/pages/trucker/my-trips.page';
 import { TruckerHomePage } from '@/pages/trucker/trucker-home.page';
-import { hasFleetTrips, usesEmployeePayroll } from '@/services/identity/mobile-access';
+import { hasFleetTrips } from '@/services/identity/mobile-access';
 import { useSession } from '@/services/identity/session';
 
 // Choose the home screen before any role-specific requests run.
@@ -16,8 +15,8 @@ export default function Home() {
   // A trucker's driver: the runs their trucker handed them, and nothing else.
   if (me?.role === 'trucker_driver') return <MyTripsPage crew />;
   if (me?.role === 'administrator') return <Screen title="Home" brand />;
-  const fleetDriver = hasFleetTrips(me);
-  if (usesEmployeePayroll(me)) return <DriverPayPage view="payslip" fleetDriver={fleetDriver} />;
-  if (fleetDriver) return <DashboardPage tripsView />;
+  if (me?.can_view_helper_trips || hasFleetTrips(me)) {
+    return <AssignedTripsPage helper={!!me?.can_view_helper_trips} />;
+  }
   return me ? <Screen title="Home" brand /> : null;
 }

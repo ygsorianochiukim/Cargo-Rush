@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { Meaning } from './meaning';
+import { indexAt } from '../../../../shared/dashboard/inspection';
+import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output, signal } from '@angular/core';
 
 type FinancialSeries = { label: string; values: (number | null)[] };
 
@@ -30,6 +32,7 @@ function cashAxis(low: number, high: number) {
 @Component({
   selector: 'app-financial-chart',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Meaning],
   templateUrl: './financial-chart.html',
   styleUrl: './financial-chart.css',
 })
@@ -40,6 +43,36 @@ export class FinancialChart {
   readonly categories = input.required<string[]>();
   readonly series = input.required<FinancialSeries[]>();
   readonly reserve = input<number | null>(null);
+
+  readonly explanations = input<{ summary: string; detail: string }[]>([]);
+  readonly selection = input<number | null>(null);
+  readonly categorySelected = output<number>();
+
+  protected readonly indexAt = indexAt;
+  protected readonly visible = signal(false);
+  protected readonly index = linkedSignal(() => this.selection() ?? this.categories().length - 1);
+  protected readonly change = computed(() => {
+    if (this.selection() === null) return null;
+    const [selected, previous] = this.series().map(item => item.values[this.index()]);
+    if (selected == null || previous == null) return null;
+    const delta = selected - previous;
+    if (!delta) return 'Unchanged';
+    return this.currency(Math.abs(delta)) + (delta > 0 ? ' higher' : ' lower');
+  });
+
+  protected choose(index: number) {
+    this.inspect(index);
+    this.categorySelected.emit(index);
+  }
+  protected readonly spoken = computed(() => [
+    this.categories()[this.index()],
+    ...this.series().map(item => item.label + ' ' + this.currency(item.values[this.index()])),
+  ].join(', '));
+
+  protected inspect(index: number) {
+    this.index.set(index);
+    this.visible.set(true);
+  }
 
   protected readonly grouped = computed(
     () => this.kind() === 'columns' && this.series().length > 1,

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Domain\Accounting\Models\Account;
 use App\Domain\Accounting\Models\PaymentSource;
+use App\Domain\Asset\Models\Asset;
+use App\Domain\Asset\Models\AssetCategory;
 use App\Domain\Billing\Models\Invoice;
 use App\Domain\Billing\Models\Payment;
 use App\Domain\Customer\Models\Customer;
@@ -29,6 +31,50 @@ beforeEach(function (): void {
     $this->activityPath = '/api/v1/shareholders/financial-activity';
     $this->statisticsPath = '/api/v1/shareholders/financial-statistics';
     $this->registerPath = '/api/v1/shareholders/register';
+});
+
+it('shows the current company asset register separately from the selected financial period', function (): void {
+    $url = '/api/v1/shareholders/assets';
+    $this->getJson($url)->assertUnauthorized();
+    $this->actingAs($this->shareholder)->getJson($url)->assertOk()
+        ->assertJsonCount(0, 'data.records')->assertJsonPath('data.totals.cost_cents', 0);
+    $category = AssetCategory::create(['name' => 'Equipment']);
+    Asset::create([
+        'name' => 'Pallet jack', 'tag' => 'PJ-01', 'purchased_on' => '2025-03-06',
+        'category_id' => $category->id, 'cost_cents' => 153_025, 'note' => 'Private notes', 'serial_no' => 'Private serial',
+    ]);
+    Asset::create(['name' => 'Desk', 'purchased_on' => '2026-06-03', 'cost_cents' => 0]);
+    Asset::create(['name' => 'Monitor', 'status' => 'inactive']);
+    Asset::create(['name' => 'Deleted asset', 'cost_cents' => 5_000])->delete();
+    $this->asCompany($this->makeCompany('Other company'), fn () => Asset::create(['name' => 'Pallet jack', 'cost_cents' => 999_999]));
+    $totals = ['count' => 3, 'cost_cents' => 153_025, 'missing_cost_count' => 1];
+    $this->getJson($this->dashboardPath)->assertOk()->assertJsonPath('data.asset_register', $totals);
+    $this->getJson($url)->assertOk()->assertJsonPath('data.totals', $totals)
+        ->assertJsonCount(3, 'data.records')->assertJsonPath('data.records.0.cost_cents', 0)
+        ->assertJsonPath('data.records.1.category', 'Equipment')->assertJsonPath('data.records.1.tag', 'PJ-01')
+        ->assertJsonPath('data.records.2.cost_cents', null)->assertJsonPath('data.records.2.status', 'inactive')
+        ->assertJsonMissingPath('data.records.1.serial_no')->assertJsonMissingPath('data.records.1.note')
+        ->assertJsonMissingPath('data.records.1.custodian_id');
+    foreach (['pallet', 'PJ-01', 'equipment'] as $search) {
+        $this->getJson($url.'?search='.$search)->assertOk()->assertJsonCount(1, 'data.records')
+            ->assertJsonPath('data.totals.cost_cents', 153_025)->assertJsonPath('data.totals.missing_cost_count', 0);
+    }
+    $this->getJson('/api/v1/assets')->assertForbidden();
+});
+
+it('keeps purchase costs across pages and orders the most expensive assets first', function (): void {
+    foreach (range(1, 21) as $cost) {
+        Asset::create(['name' => 'Tool '.$cost, 'cost_cents' => $cost]);
+    }
+    $url = '/api/v1/shareholders/assets?sort=cost';
+    $this->actingAs($this->shareholder)->getJson($url)->assertOk()->assertJsonCount(20, 'data.records')
+        ->assertJsonPath('data.records.0.cost_cents', 21)->assertJsonPath('data.totals.cost_cents', 231);
+    $this->getJson($url.'&page=2')->assertOk()->assertJsonCount(1, 'data.records')
+        ->assertJsonPath('data.records.0.cost_cents', 1)->assertJsonPath('data.totals.cost_cents', 231);
+    $this->getJson($url.'&page=2&per_page=5')->assertOk()->assertJsonCount(5, 'data.records')
+        ->assertJsonPath('data.records.0.cost_cents', 16)->assertJsonPath('data.last_page', 5)
+        ->assertJsonPath('data.totals.cost_cents', 231);
+    $this->getJson($url.'&per_page=0')->assertUnprocessable();
 });
 
 it('reads posted accounts for the selected and prior periods and uses Manila dates', function (): void {
@@ -62,6 +108,9 @@ it('reads posted accounts for the selected and prior periods and uses Manila dat
         ->assertJsonPath('data.income.gross_profit_cents', 60_000)
         ->assertJsonPath('data.income.net_income_cents', 50_000)
         ->assertJsonPath('data.previous.revenue_cents', 20_000)
+        ->assertJsonPath('data.previous.revenue.groups.0.accounts.0.code', '4010')
+        ->assertJsonPath('data.previous.expenses.groups.0.accounts.0.balance_cents', 10_000)
+        ->assertJsonPath('data.previous.expenses.total_cents', 10_000)
         ->assertJsonPath('data.balance_sheet.assets.total_cents', 120_000)
         ->assertJsonPath('data.balance_sheet.equity.total_cents', 60_000)
         ->assertJsonMissingPath('data.outstanding');
@@ -140,6 +189,7 @@ it('restricts register edits to company managers and rejects stale updates', fun
 
     $driver = $this->asCompany($this->company, fn () => User::factory()->create(['role' => 'driver']));
     $this->actingAs($driver)->getJson($this->dashboardPath)->assertForbidden();
+    $this->getJson('/api/v1/shareholders/assets')->assertForbidden();
     $this->getJson($this->activityPath)->assertForbidden();
     $this->getJson($this->statisticsPath)->assertForbidden();
     $this->getJson('/api/v1/shareholders/quarterly-summary')->assertForbidden();
@@ -253,6 +303,7 @@ it('updates shareholder balances from company finance records without exposing c
         ->postJson('/api/v1/payments', [
             'customer_id' => $customer->id, 'direction' => $direction, 'paid_on' => '2026-06-08',
             'amount_cents' => $cents, 'method' => 'bank_transfer',
+            ...($direction === 'payable' ? ['funding_source' => 'savings', 'budget_subcategory' => 'Operational'] : []),
             'reference' => 'Private bank reference', 'notes' => 'Private payment note',
             'allocations' => [['invoice_id' => $invoiceId, 'amount_cents' => $cents]],
         ])->assertCreated();
@@ -292,6 +343,10 @@ it('updates shareholder balances from company finance records without exposing c
     $this->actingAs($this->shareholder)->getJson($this->dashboardPath)->assertOk()
         ->assertJsonPath('data.receivables_cents', 0)
         ->assertJsonPath('data.previous.receivables_cents', $customerDue)
+        ->assertJsonPath('data.previous.invoices.issued_cents', $customerDue)
+        ->assertJsonPath('data.previous.invoices.applied_cents', 0)
+        ->assertJsonPath('data.invoices.issued_cents', 0)
+        ->assertJsonPath('data.invoices.open_count', 0)
         ->assertDontSee('Private customer account');
     $this->getJson($this->dashboardPath.'?from=2026-06-01&to=2026-06-07')->assertOk()
         ->assertJsonPath('data.receivables_cents', 0);
@@ -306,7 +361,15 @@ it('updates shareholder balances from company finance records without exposing c
         ->assertJsonPath('data.records.0.status', 'Overdue');
     $cutoffDue = Invoice::findOrFail($cutoffInvoice)->dueCents();
     $this->getJson($this->dashboardPath.'?from=2026-06-01&to=2026-06-07')->assertOk()
-        ->assertJsonPath('data.receivables_cents', $cutoffDue);
+        ->assertJsonPath('data.receivables_cents', $cutoffDue)
+        ->assertJsonPath('data.invoices.open_count', 1)
+        ->assertJsonPath('data.invoices.overdue_cents', $cutoffDue)
+        ->assertJsonPath('data.invoices.applied_cents', 0);
+    $this->getJson($this->dashboardPath.'?from=2026-06-01&to=2026-06-08')->assertOk()
+        ->assertJsonPath('data.invoices.issued_cents', $cutoffDue)
+        ->assertJsonPath('data.invoices.applied_cents', 20_000)
+        ->assertJsonPath('data.receivables_cents', $cutoffDue - 20_000)
+        ->assertDontSee('Private customer account');
     $this->getJson('/api/v1/shareholders/quarterly-summary')->assertOk()
         ->assertJsonPath('data.quarters.1.receivables_cents', $customerDue + $cutoffDue - 50_000);
 

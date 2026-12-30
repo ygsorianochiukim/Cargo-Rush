@@ -8,6 +8,7 @@ export interface PayableHistoryRow {
   reference: string;
   detail: string | null;
   source: string;
+  budget_subcategory?: string | null;
   status: 'Paid' | 'Reversal' | 'In transit';
   amount_cents: number;
   currency: string;
@@ -85,6 +86,10 @@ export interface PayableLine {
   settle_at: string;
   truck_scope?: OwnerTruckScope;
   scheduled?: boolean;
+  recorded_on?: string | null;
+  is_credit_card_charge?: boolean;
+  credit_card_id?: string | null;
+  credit_card_label?: string | null;
 
   trucker_id?: string;
   period_start?: string;
@@ -239,6 +244,7 @@ export interface OwnerStatement {
 
 export interface OwnerCutoffSettlePayload {
   funding_source?: CashFlowSource;
+  budget_subcategory?: string;
   start: string;
   end: string;
   method?: string;

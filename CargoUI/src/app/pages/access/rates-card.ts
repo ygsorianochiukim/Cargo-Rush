@@ -95,7 +95,7 @@ import { Field } from '../../shared/field';
                 />
               </app-field>
               <app-field
-                label="PAYMENT TERMS (DAYS)"
+                label="Payment Terms (Days)"
                 hint="How long a delivered run has to pay."
                 [error]="errorFor('billing_terms_days')"
               >

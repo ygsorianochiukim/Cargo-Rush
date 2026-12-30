@@ -142,6 +142,7 @@ it('emails only the linked owner when a trip ticket is printed', function (): vo
 });
 
 it('sends the owner trip ticket through n8n while Laravel mail is set to log', function (string $confirmation): void {
+    $this->fundCashFlow(cashOnHand: 50_000);
     Queue::fake([SendOwnerDocument::class]);
     $url = 'https://workflow.example.test/webhook/cargomail';
     config([

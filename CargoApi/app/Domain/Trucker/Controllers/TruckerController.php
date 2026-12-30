@@ -161,6 +161,7 @@ class TruckerController extends ApiController
                 $data['method'] ?? WalletService::DEFAULT_METHOD,
                 (bool) ($data['cleared'] ?? false),
                 $data['funding_source'] ?? null,
+                $data['budget_subcategory'] ?? null,
             ),
             WalletEntryKind::Remittance => $this->wallet->remit(
                 $trucker,

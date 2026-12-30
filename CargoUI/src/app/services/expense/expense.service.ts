@@ -35,8 +35,10 @@ export class ExpenseService {
     return this.api.patch<Expense>(`expenses/${id}`, payload);
   }
 
-  settle(id: string, source: CashFlowSource): Observable<Expense> {
-    return this.api.post<Expense>(`expenses/${id}/settle`, { funding_source: source });
+  settle(id: string, source: CashFlowSource, subcategory: string, cardId?: string): Observable<Expense> {
+    return this.api.post<Expense>(`expenses/${id}/settle`, {
+      funding_source: source, budget_subcategory: subcategory, ...(cardId ? { payment_source_id: cardId } : {}),
+    });
   }
 
   remove(id: string): Observable<void> {

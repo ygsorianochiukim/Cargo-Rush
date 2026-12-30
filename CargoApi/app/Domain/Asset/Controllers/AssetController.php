@@ -70,6 +70,7 @@ class AssetController extends ApiController
             ->with(['from', 'to', 'recorder'])
             ->orderByDesc('turned_over_on')
             ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->get();
 
         return $this->collection(AssetTurnoverResource::collection($rows), $rows);
@@ -93,6 +94,11 @@ class AssetController extends ApiController
 
     public function log(Request $request): JsonResponse
     {
+        $request->validate([
+            'search' => ['nullable', 'string', 'max:120'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
         $history = AssetTurnover::query()
             ->when($request->query('from'), fn ($q, $from) => $q->whereDate('turned_over_on', '>=', $from))
             ->when($request->query('to'), fn ($q, $to) => $q->whereDate('turned_over_on', '<=', $to))
@@ -100,12 +106,28 @@ class AssetController extends ApiController
                 fn ($w) => $w->where('from_employee_id', $id)->orWhere('to_employee_id', $id),
             ));
 
-        $rows = (clone $history)
+        $records = (clone $history)
             ->with(['asset' => fn ($q) => $q->withTrashed(), 'from', 'to', 'recorder'])
             ->orderByDesc('turned_over_on')
             ->orderByDesc('created_at')
-            ->limit(500)
-            ->get();
+            ->orderByDesc('id');
+        foreach (preg_split('/\s+/', $request->string('search')->trim()->toString(), flags: PREG_SPLIT_NO_EMPTY) as $term) {
+            $like = '%'.$term.'%';
+            $records->where(function ($query) use ($like): void {
+                $query->whereLike('note', $like)->orWhereLike('condition', $like)->orWhereLike('status', $like)
+                    ->orWhereLike('turned_over_on', $like)
+                    ->orWhereHas('asset', fn ($asset) => $asset->withTrashed()->where(
+                        fn ($q) => $q->whereLike('name', $like)->orWhereLike('tag', $like),
+                    ))
+                    ->orWhereHas('recorder', fn ($user) => $user->whereLike('name', $like));
+                foreach (['from', 'to'] as $relation) {
+                    $query->orWhereHas($relation, fn ($person) => $person->where(
+                        fn ($q) => $q->whereLike('first_name', $like)->orWhereLike('last_name', $like),
+                    ));
+                }
+            });
+        }
+        $rows = $records->paginate($this->perPage($request, 5));
 
         $assigned = StatusValue::Assigned->value;
         $activityQuery = $history->toBase();

@@ -4,7 +4,7 @@
 }
 
 .trend {
-  --series: var(--color-cr-blue);
+  --series: var(--color-cr-violet);
   --series-tint: var(--color-cr-tint);
 }
 
@@ -104,6 +104,8 @@
 }
 
 .trend-plot {
+  cursor: crosshair;
+  touch-action: pan-y;
   position: relative;
 }
 

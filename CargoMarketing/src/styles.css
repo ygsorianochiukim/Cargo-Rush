@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@import '../../shared/dashboard/theme.css';
+@import '../../shared/dashboard/summary.css';
 
 /* ---------------------------------------------------------------------------
    Brand face — the company name only.
@@ -22,6 +24,9 @@
    These are the only brand colors. Do not add new hex values.
 --------------------------------------------------------------------------- */
 @theme {
+  --color-cr-violet: #7350c4;
+  --color-cr-mint: #1cb99e;
+  --color-cr-sky: #449ccd;
   --color-cr-blue: #15589c;
   --color-cr-blue-hover: #12497f;
   --color-cr-red: #a11807;

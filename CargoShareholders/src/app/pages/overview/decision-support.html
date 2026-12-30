@@ -1,0 +1,100 @@
+@let info = insight();
+<section class="portal-surface analysis" aria-label="Decision support">
+  <header>
+    <app-icon name="trend" [size]="19" />
+    <h2>Why it changed</h2>
+    <app-meaning [topic]="info.measure + ' change'" [message]="meaning[info.measure]"
+      [detail]="info.explanation + ' ' + info.review" />
+  </header>
+  <div class="choices" role="group" aria-label="Explain a measure">
+    @for (label of measures; track label; let i = $index) {
+      <button type="button" [attr.aria-pressed]="selected() === i" (click)="selected.set(i)">{{ label }}</button>
+    }
+  </div>
+
+  <div [appSmoothChange]="info">
+    <div aria-live="polite">
+      <div class="headline">
+        <h3>{{ info.headline }}</h3>
+        @if (info.percent !== null) {
+          <span class="badge">{{ info.delta > 0 ? '↑' : '↓' }} {{ info.percent | percent:'1.0-2' }}</span>
+        }
+      </div>
+      <p class="comparison">{{ pesos(info.prior) }} → {{ pesos(info.current) }}</p>
+      @if (!info.complete) { <p class="warning">{{ info.explanation }}</p> }
+      @if (info.overdue) { <p class="warning">{{ pesos(info.overdue) }} overdue</p> }
+    </div>
+
+    @if (info.currentDays !== info.priorDays) {
+      <div class="warning">
+        {{ info.currentDays }} days vs. {{ info.priorDays }} before
+        <app-meaning topic="Different period lengths"
+          message="A longer period can have a higher total simply because it has more days."
+          [detail]="info.daily ? 'Daily average went from ' + pesos(info.daily.prior) + ' to ' + pesos(info.daily.current) + '.'
+            : 'Customers had different amounts of time to pay their invoices.'" />
+      </div>
+    }
+    @if (info.categories.length) {
+      <div class="evidence">
+        <div class="columns"><span>Category</span><span>Effect on {{ info.measure.toLowerCase() }}</span></div>
+        @for (group of info.categories; track group.key) {
+          @let top = group.rows[0];
+          @let open = expanded() === group.key;
+          <section class="category">
+            <button class="category-toggle" type="button" [attr.aria-expanded]="open" (click)="toggle(group.key)">
+              <app-icon name="chevron-right" [size]="16" />
+              <span>
+                <span class="label">{{ group.label }}</span>
+                @if (group.rows.length > 1) {
+                  <span class="count">{{ group.rows.length }}<span class="sr-only"> accounts changed</span></span>
+                }
+                @if (top.category) {
+                  <small>{{ top.label }} {{ top.current > top.previous ? 'rose' : 'fell' }}</small>
+                } @else {
+                  {{ top.current > top.previous ? 'rose' : 'fell' }}
+                }
+              </span>
+              <strong [class.negative]="group.impact < 0">{{ group.impact > 0 ? '+' : '' }}{{ pesos(group.impact) }}</strong>
+            </button>
+            @let start = pages()[group.key] ?? 0;
+            @let end = start + pageSize;
+            <div class="reveal" [class.unfolded]="open" [attr.inert]="open ? null : ''">
+              <div class="clip">
+                <div class="accounts" [appSmoothChange]="start">
+                  @for (row of group.rows.slice(start, end); track $index) {
+                    <div class="driver">
+                      @if (row.category) {
+                        <div>{{ row.label }} · {{ row.code }}
+                          <small>{{ pesos(row.previous) }} → {{ pesos(row.current) }}</small>
+                        </div>
+                        <strong [class.negative]="row.impact < 0">{{ row.impact > 0 ? '+' : '' }}{{ pesos(row.impact) }}</strong>
+                      } @else {
+                        <span>{{ pesos(row.previous) }} → {{ pesos(row.current) }}</span>
+                      }
+                    </div>
+                  }
+                  @if (group.rows.length > pageSize) {
+                    <nav [attr.aria-label]="group.label + ' accounts'">
+                      <button type="button" [disabled]="start === 0"
+                        (click)="showPage(group.key, start - pageSize)">Previous</button>
+                      <span aria-live="polite">{{ start + 1 }}–{{ end > group.rows.length ? group.rows.length : end }} of {{ group.rows.length }}</span>
+                      <button type="button" [disabled]="end >= group.rows.length"
+                        (click)="showPage(group.key, end)">Next</button>
+                    </nav>
+                  }
+                </div>
+              </div>
+            </div>
+          </section>
+        }
+      </div>
+    }
+  </div>
+  <footer>
+    @if (info.measure === 'Receivables') {
+      <a routerLink="/shareholder/financial-activity" [queryParams]="report().income.range">View invoices →</a>
+    } @else {
+      <button type="button" (click)="breakdown().focus()">View accounts →</button>
+    }
+  </footer>
+</section>

@@ -39,6 +39,8 @@ interface FundEntry {
   cash_on_hand_change_cents: number;
   company_fund_after_cents: number | null;
   settled_amount_cents: number | null;
+  budget_subcategory?: string | null;
+  funding_source?: 'checking' | 'cash_on_hand' | 'savings' | null;
 }
 
 interface FundHistory {
@@ -56,6 +58,7 @@ interface FundHistory {
   styleUrl: '../../shared/report-controls.css',
 })
 export class CashFlowHistory {
+  protected readonly sourceNames = { checking: 'Checking', cash_on_hand: 'Cash on Hand', savings: 'Savings' };
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
   private applied = { from: '', to: '', type: '' };

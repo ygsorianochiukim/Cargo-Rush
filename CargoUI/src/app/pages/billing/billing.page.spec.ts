@@ -134,6 +134,38 @@ it('waits for an invoice number before billing selected trips', async () => {
   expect(markBilledAndDownload).toHaveBeenCalledWith(['cdi', 'second'], { cdi: '00123', second: '00123' });
 });
 
+it('keeps the CDI CDO year-end and January cutoffs separate when selecting and billing trips', async () => {
+  const common = { customer_id: 'cdi', billing_number: null, billing_status: 'pending' as const };
+  const dec = { ...invoice('dec', 'CDI - CDO', 10000), ...common, billing_cutoff: {
+    start: '2026-12-26', end: '2026-12-31', billing_from: '2027-01-02', billing_to: '2027-01-03', payment_target: '2027-01-19',
+  } };
+  const jan = { ...invoice('jan', 'CDI - CDO', 25000), ...common, billing_cutoff: {
+    start: '2027-01-01', end: '2027-01-05', billing_from: '2027-01-07', billing_to: '2027-01-08', payment_target: '2027-01-19',
+  } };
+  TestBed.configureTestingModule({ providers: [
+    provideRouter([]),
+    { provide: IdentityService, useValue: { can: () => true } },
+    { provide: CustomerService, useValue: { list: () => of({ data: [] }) } },
+    { provide: BillingService, useValue: {
+      list: () => of({ data: [dec, jan] }), awaitingDelivery: () => of({ data: [] }),
+    } },
+  ] });
+  const fixture = TestBed.createComponent(BillingPage);
+  await fixture.whenStable();
+  const page = fixture.componentInstance;
+  expect(page['rows']()).toEqual([jan]);
+  expect(page['cutoffNavigation']().hint).toBe('First cutoff of the year');
+  page['selectRows']([jan], true);
+  page['browseCutoff'](page['cutoffNavigation']().previous);
+  expect(page['rows']()).toEqual([dec]);
+  expect(page['pendingSelection']()).toEqual([]);
+  expect(page['cutoffNavigation']().hint).toBe('Year-end cutoff');
+  page['browseCutoff']('all');
+  page['selectRows']([dec, jan], true);
+  page['openBillingPrompt']();
+  expect(page['billingSheets']().map(sheet => sheet.ids)).toEqual([['jan'], ['dec']]);
+});
+
 it('keeps customers selectable while hiding scheduled trips until invoiced', async () => {
   const trip = {
     id: 'trip-safe', reference: 'CTS-121926-00281', origin: 'N&G Industrial', destination: 'AURORA',

@@ -39,7 +39,7 @@ it('adds, archives, and restores trip categories from the shared category tabs',
   const tabs = [...panel.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
     'Supplier categories', 'Expense categories', 'Asset categories', 'Trip categories',
-    'Truck categories', 'Truck sizes',
+    'Truck categories', 'Truck sizes', 'Budget Categories',
   ]);
   tabs[3].click();
   fixture.detectChanges();

@@ -129,3 +129,57 @@ export function summarizeCash(report: CashReport, budgetDisbursements: readonly 
     delayedShortfall: Math.max(0, report.reserve - delayedLow),
   };
 }
+
+const pesos = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
+const amount = (cents: number) => pesos.format(cents / 100);
+
+function direction(change: number) {
+  if (!change) return 'was unchanged';
+  return (change > 0 ? 'rose by ' : 'fell by ') + amount(Math.abs(change));
+}
+
+export function cashExplanations(cash: ReturnType<typeof summarizeCash>, reserve: number) {
+  const months = cash.months.map((month, i) => {
+    const prior = cash.months[i - 1];
+    const base = prior?.closing ?? month.opening;
+    const gap = month.opening - base;
+    const context = prior ? 'from the previous close' : 'from the opening balance';
+    const causes = [
+      ['Operations', month.operations],
+      ['Fleet and equipment', month.equipment],
+      ['Funding and repayments', month.funding],
+      ['Opening balance adjustment', gap],
+    ] as const;
+    const parts = causes.filter(([, value]) => value !== 0).map(([name, value]) =>
+      name + (value > 0 ? ' added ' : ' reduced cash by ') + amount(Math.abs(value)) + '.');
+    return {
+      summary: 'Cash ' + direction(month.closing - base),
+      detail: ['Cash ' + direction(month.closing - base) + ' ' + context + '.', ...parts].join(' '),
+    };
+  });
+  const weeks = cash.weeks.map((week, i) => {
+    const receipts = week.customer_receipts + week.other_receipts;
+    const difference = week.onSchedule - week.delayed;
+    const prior = cash.weeks[i - 1];
+    const lines = [
+      'If paid on time, we expect ' + amount(receipts) + ' in and ' + amount(receipts - week.change) + ' out.',
+    ];
+    if (week.budgetOutflow) lines.push('That includes ' + amount(week.budgetOutflow) + ' in budget releases.');
+    if (difference > 0) {
+      lines.push('A delay leaves ' + amount(difference) + ' less cash this week.');
+    } else if (prior && prior.onSchedule > prior.delayed) {
+      lines.push('The late payment of ' + amount(prior.onSchedule - prior.delayed) + ' is forecast to arrive this week.');
+    }
+    if (week.onSchedule < reserve) {
+      lines.push('Even on schedule, cash is ' + amount(reserve - week.onSchedule) + ' below the reserve target.');
+    } else if (week.delayed < reserve) {
+      lines.push('The delay puts cash ' + amount(reserve - week.delayed) + ' below the reserve target.');
+    }
+    return {
+      summary: 'If paid on time · ' + (week.change === 0 ? 'No change' :
+        (week.change > 0 ? 'Up\u00a0' : 'Down\u00a0') + amount(Math.abs(week.change))),
+      detail: lines.join(' '),
+    };
+  });
+  return { months, weeks };
+}

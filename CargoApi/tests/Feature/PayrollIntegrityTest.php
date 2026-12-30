@@ -99,7 +99,7 @@ beforeEach(function (): void {
         ]);
 
     $this->approve = fn (string $id) => $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$id}/approve");
-    $this->pay = fn (string $id) => $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$id}/pay");
+    $this->pay = fn (string $id) => $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$id}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational']);
     $this->adjust = fn (array $run, array $changes) => $this->actingAs($this->admin)
         ->patchJson("/api/v1/payroll/{$run['id']}/lines/{$run['lines'][0]['id']}", $changes);
 });
@@ -306,11 +306,12 @@ it('allows staff to request before linking payroll and keeps their request priva
     $this->actingAs($oic)->postJson($url.'/'.$id.'/decision', ['status' => 'approved'])->assertNoContent();
     $this->actingAs($this->admin)->postJson('/api/v1/payroll/fund-requests/'.$id.'/disburse', [
         'from' => '2026-09-01', 'to' => '2026-09-15', 'payment_reference' => 'REF',
+        'funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational',
     ])->assertUnprocessable();
     $this->assertDatabaseHas('payroll_fund_requests', ['id' => $id, 'status' => 'approved', 'deduction_id' => null]);
 });
 
-it('requires OIC approval before disbursing payroll funds once', function (string $kind): void {
+it('requires OIC approval before disbursing payroll funds once', function (string $kind, string $source, string $field): void {
     $employee = ($this->hireDriver)();
     $user = User::factory()->create(['role' => 'driver']);
     $employee->update(['user_id' => $user->id]);
@@ -328,7 +329,8 @@ it('requires OIC approval before disbursing payroll funds once', function (strin
     $treasury = User::factory()->create(['role' => 'treasury']);
     $releases = '/api/v1/finance/fund-releases';
     $release = $releases.'/'.$id.'/release';
-    $payment = ['from' => '2026-09-01', 'to' => '2026-09-15', 'payment_reference' => 'PAY-300'];
+    $payment = ['from' => '2026-09-01', 'to' => '2026-09-15', 'payment_reference' => 'PAY-300',
+        'funding_source' => $source, 'budget_subcategory' => 'Operational'];
     $this->actingAs($user)->postJson($decision, ['status' => 'approved'])->assertForbidden();
     $this->postJson($pay, $payment)->assertForbidden();
     $this->getJson($releases)->assertForbidden();
@@ -343,17 +345,53 @@ it('requires OIC approval before disbursing payroll funds once', function (strin
         ->assertJsonPath('meta.pending_payroll_requests.0.id', $id);
     $this->postJson($decision, ['status' => 'approved'])->assertNoContent();
     $this->postJson($decision, ['status' => 'declined'])->assertConflict();
-    $this->actingAs($this->admin)->postJson($pay, $payment)->assertUnprocessable();
+    $this->actingAs($this->admin)->postJson($pay, $payment)->assertUnprocessable()->assertJsonValidationErrors('amount_cents');
     expect(CrewCutoffDeduction::where('employee_id', $employee->id)->count())->toBe(0);
-    DB::table('company_cash_flow_accounts')->updateOrInsert(['company_id' => $user->company_id], ['cash_on_hand_cents' => 20000]);
+    $opening = ['cash_on_hand_cents' => 30000, 'checking_balance_cents' => 40000, 'savings_balance_cents' => 50000];
+    DB::table('company_cash_flow_accounts')->updateOrInsert(['company_id' => $user->company_id], [...$opening, $field => 9999]);
+    $this->postJson($pay, $payment)->assertUnprocessable()->assertJsonValidationErrors('amount_cents');
+    $this->assertDatabaseMissing('company_cash_flow_movements', ['reference' => $id]);
+    DB::table('company_cash_flow_accounts')->where('company_id', $user->company_id)->update($opening);
     $this->actingAs($treasury)->getJson($releases)->assertOk()->assertJsonPath('data.0.id', $id);
-    $this->postJson($release, $payment)->assertNoContent();
+    $this->getJson('/api/v1/finance/budget-categories')->assertOk()->assertJsonPath("data.$source.0", 'Operational');
+    $this->postJson('/api/v1/finance/budget-categories', ['source' => $source, 'name' => 'Crew Travel'])->assertOk();
+    $payment['budget_subcategory'] = 'Crew Travel';
+    $this->postJson($release, [...$payment, 'funding_source' => $source === 'checking' ? 'cash_on_hand' : 'checking'])
+        ->assertJsonValidationErrors('budget_subcategory');
+    $this->postJson($release, [...$payment, 'budget_subcategory' => 'Unknown'])->assertJsonValidationErrors('budget_subcategory');
+    $this->postJson($release, [...$payment, 'funding_source' => null])->assertJsonValidationErrors('funding_source');
+    $this->postJson($release, [...$payment, 'budget_subcategory' => null])->assertJsonValidationErrors('budget_subcategory');
+    if ($source === 'savings') {
+        $this->actingAs($this->admin)->postJson($pay, $payment)->assertNoContent();
+        $this->actingAs($treasury);
+    } else {
+        $this->postJson($release, $payment)->assertNoContent();
+    }
     $this->getJson($releases)->assertOk()->assertJsonCount(0, 'data');
     $this->actingAs($this->admin)->postJson($pay, $payment)->assertConflict();
-    $this->assertDatabaseHas('company_cash_flow_accounts', ['company_id' => $user->company_id, 'cash_on_hand_cents' => 10000]);
-    $this->assertDatabaseHas('payroll_fund_requests', ['id' => $id, 'decided_by' => $oic->id, 'status' => 'disbursed', 'payment_reference' => 'PAY-300']);
+    $this->assertDatabaseHas('company_cash_flow_accounts', ['company_id' => $user->company_id, ...$opening, $field => $opening[$field] - 10000]);
+    $this->assertDatabaseHas('payroll_fund_requests', ['id' => $id, 'decided_by' => $oic->id, 'status' => 'disbursed', 'payment_reference' => 'PAY-300',
+        'funding_source' => $source, 'budget_subcategory' => 'Crew Travel']);
+    $this->postJson('/api/v1/finance/budget-categories', ['source' => $source, 'previous' => 'Crew Travel', 'name' => 'Travel'])->assertOk();
+    $this->admin->forceFill(['portal_access' => ['shareholders' => true]])->save();
+    $this->getJson('/api/v1/shareholders/cash-flow/history?type=payables')->assertOk()
+        ->assertJsonPath('data.entries.0.funding_source', $source)
+        ->assertJsonPath('data.entries.0.budget_subcategory', 'Crew Travel');
+    $records = '/api/v1/payroll/'.($kind === 'loan' ? 'loans' : 'cash-advances');
+    $this->getJson($records.'?from=2026-09-01&to=2026-09-15')->assertOk()
+        ->assertJsonPath('data.0.disbursement.funding_source', $source)
+        ->assertJsonPath('data.0.disbursement.budget_subcategory', 'Crew Travel');
+    if ($kind === 'loan') {
+        $this->getJson($records.'?from=2026-09-16&to=2026-09-30')->assertOk()
+            ->assertJsonPath('data.0.installment_number', 2)->assertJsonPath('data.0.disbursement', null);
+    }
     expect(CrewCutoffDeduction::where('employee_id', $employee->id)->count())->toBe($kind === 'loan' ? 2 : 1);
-})->with(['cash_advance', 'loan']);
+})->with([
+    ['cash_advance', 'cash_on_hand', 'cash_on_hand_cents'],
+    ['loan', 'cash_on_hand', 'cash_on_hand_cents'],
+    ['loan', 'checking', 'checking_balance_cents'],
+    ['cash_advance', 'savings', 'savings_balance_cents'],
+]);
 
 it('schedules exact loan installments across crew cutoffs and includes them in payroll', function (): void {
     $employee = ($this->hireDriver)();
@@ -394,6 +432,7 @@ it('schedules exact loan installments across crew cutoffs and includes them in p
 });
 
 it('uses saved declining-balance rates and applies new crew advances when enabled', function (): void {
+    $this->fundCashFlow(cashOnHand: 5_000_000);
     $employee = ($this->hireDriver)();
     ($this->haul)('2026-09-05', $employee->driver_id);
     $run = ($this->open)(['scope' => 'crew'])->assertCreated()->json('data');
@@ -452,6 +491,7 @@ it('keeps a Mart balance outstanding when an office employee has no pay for the 
 });
 
 it('transfers the whole office Mart balance above the combined cap and records later repayment', function (): void {
+    $this->fundCashFlow(cashOnHand: 5_000_000);
     $employee = ($this->hire)();
     $this->admin->forceFill(['developer_access' => true])->saveOrFail();
     $this->putJson('/api/v1/automation/payroll-deduction-settings', [
@@ -627,6 +667,7 @@ it('gives a driver only their own approved cutoff pay, trips, loan records, and 
 });
 
 it('gives helpers and office staff their own payroll without trip records', function (): void {
+    $this->fundCashFlow(cashOnHand: 5_000_000);
     $helper = User::factory()->create(['role' => 'driver']);
     $record = Driver::create(['user_id' => $helper->id, 'name' => $helper->name, 'role' => 'helper']);
     $staff = User::factory()->create(['role' => 'dispatcher']);
@@ -838,6 +879,7 @@ describe('every trip paid exactly once', function (): void {
 
 describe('where the wages post', function (): void {
     it('posts crew wages to cost of services and the office to 5200, balanced', function (): void {
+        $this->fundCashFlow(cashOnHand: 5_000_000);
         $driver = ($this->hireDriver)();
         ($this->hire)();
         ($this->haul)('2026-09-05', $driver->driver_id);

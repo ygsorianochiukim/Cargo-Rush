@@ -34,7 +34,7 @@ const CONTROL =
       (closed)="closed.emit()"
     >
       <div class="rounded-control bg-cr-tint px-4 py-3">
-        <p class="cr-meta">NOW HELD BY</p>
+        <p class="cr-meta">Now Held By</p>
         <p class="mt-1 text-[15px] font-semibold">
           {{ asset().custodian_name ?? 'Nobody — in stock' }}
         </p>
@@ -42,7 +42,7 @@ const CONTROL =
 
       <div class="mt-4 space-y-3">
         <app-field
-          label="HAND OVER TO"
+          label="Hand Over To"
           hint="Choose “Return to stock” when it comes back to the office."
         >
           <select [class]="control" [value]="to()" (change)="to.set($any($event.target).value)">
@@ -61,7 +61,7 @@ const CONTROL =
           </select>
         </app-field>
 
-        <app-field label="DATE" [required]="true">
+        <app-field label="Date" [required]="true">
           <input
             type="date"
             [class]="control"
@@ -71,7 +71,7 @@ const CONTROL =
           />
         </app-field>
 
-        <app-field label="CONDITION">
+        <app-field label="Condition">
           <select
             [class]="control"
             [value]="condition()"
@@ -84,7 +84,7 @@ const CONTROL =
         </app-field>
 
         @if (returning()) {
-          <app-field label="AFTER RETURN">
+          <app-field label="After Return">
             <select
               [class]="control"
               [value]="status()"
@@ -97,7 +97,7 @@ const CONTROL =
           </app-field>
         }
 
-        <app-field label="NOTE" hint="Optional — what was handed over with it, any damage.">
+        <app-field label="Note" hint="Optional — what was handed over with it, any damage.">
           <input
             type="text"
             maxlength="255"

@@ -49,7 +49,10 @@ class ScheduledBillingNotifications
                             Tone::Warning,
                             $user->id,
                             eventKey: $reminder['id'].':'.$day,
-                            actionUrl: '/billing?cutoff='.$reminder['start'],
+                            actionUrl: '/billing?'.http_build_query([
+                                'cutoff' => $reminder['start'],
+                                'customer_id' => $reminder['customer_id'] ?? null,
+                            ]),
                         );
                     }
                 }

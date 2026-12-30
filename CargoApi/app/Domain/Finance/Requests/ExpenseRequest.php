@@ -11,6 +11,7 @@ use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Http\Requests\ApiFormRequest;
 use App\Domain\Tenancy\Support\Tenant;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ExpenseRequest extends ApiFormRequest
 {
@@ -23,6 +24,7 @@ class ExpenseRequest extends ApiFormRequest
             'trip_id' => ['nullable', 'string', 'exists:trips,id'],
             'supplier_id' => ['nullable', 'string', 'exists:suppliers,id'],
             'is_credit_card_charge' => ['sometimes', 'boolean'],
+            'budget_subcategory' => ['nullable', 'string', 'max:60'],
             'cash_flow_payment_source' => [
                 'nullable', 'string', 'prohibits:payment_source_id', Rule::in(array_keys(CashFlowFunds::PAYMENT_SOURCES)),
             ],
@@ -63,6 +65,16 @@ class ExpenseRequest extends ApiFormRequest
     public function toData(): ExpenseData
     {
         $data = $this->validated();
+        if ($this->creating() && ($data['status'] ?? 'active') === 'active'
+            && $data['amount_cents'] > 0 && strtoupper($data['currency'] ?? 'PHP') === 'PHP'
+            && empty($data['is_credit_card_charge']) && ! isset($data['payment_source_id'])
+            && ! isset($data['cash_flow_payment_source'])) {
+            $errors = ['cash_flow_payment_source' => 'Choose how this expense was paid.'];
+            if (isset($data['budget_subcategory'])) {
+                $errors['budget_subcategory'] = 'Choose a payment account first.';
+            }
+            throw ValidationException::withMessages($errors);
+        }
         if (isset($data['cash_flow_payment_source'])) {
             $data['payment_source_id'] = null;
         }

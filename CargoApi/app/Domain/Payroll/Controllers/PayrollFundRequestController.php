@@ -116,6 +116,7 @@ class PayrollFundRequestController extends ApiController
         $input = $request->validate([
             'from' => ['required', 'date_format:Y-m-d'], 'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
             'payment_reference' => ['required', 'string', 'max:120'],
+            ...CashFlowFunds::paymentRules(),
         ]);
         $period = PayrollCalendar::for($tenant->company())->matching(Carbon::parse($input['from']), Carbon::parse($input['to']));
         abort_if($period === null, 422, 'Choose a payroll cutoff.');
@@ -135,8 +136,9 @@ class PayrollFundRequestController extends ApiController
             $deduction = $row->kind === 'loan'
                 ? $payroll->scheduleCrewLoan($employee, $period, $data, $row->loan_term, $row->rate_bp)
                 : $payroll->recordCashAdvance($employee, $period, $data);
-            $funds->payFrom($row->company_id, $row->kind.'_payout', $row->id, 'cash_on_hand', $row->amount_cents, $actor);
+            $funds->payFrom($row->company_id, $row->kind.'_payout', $row->id, $input['funding_source'], $row->amount_cents, $actor, $input['budget_subcategory']);
             $row->forceFill(['status' => 'disbursed', 'employee_id' => $employee->id, 'disbursed_at' => now(), 'disbursed_by' => $actor,
+                'funding_source' => $input['funding_source'], 'budget_subcategory' => $input['budget_subcategory'],
                 'deduction_id' => $deduction->id, 'payment_reference' => $input['payment_reference']])->saveOrFail();
         }, 3);
 

@@ -116,10 +116,13 @@ beforeEach(function (): void {
         ['customer_id' => Invoice::find($invoiceId)->customer_id, 'direction' => $direction, 'amount_cents' => $cents,
             'paid_on' => $on, 'method' => 'bank_transfer', 'currency' => 'PHP'],
         [['invoice_id' => $invoiceId, 'amount_cents' => $cents]],
+        fundingSource: $direction === 'payable' ? 'checking' : null,
+        subcategory: $direction === 'payable' ? 'Operational' : null,
     );
 
     $this->spend = fn (string $key, string $date, int $cents, array $extra = []) => $this->actingAs($this->admin)
         ->postJson('/api/v1/expenses', [
+            'cash_flow_payment_source' => 'checking', 'budget_subcategory' => 'Operational',
             'category_id' => ExpenseCategory::where('key', $key)->firstOrFail()->id,
             'date' => $date,
             'amount_cents' => $cents,
@@ -135,6 +138,7 @@ beforeEach(function (): void {
 });
 
 it('keeps the books and the Finance screens in agreement over a whole quarter', function (): void {
+    $this->fundCashFlow(cashOnHand: 3_000_000, checking: 5_000_000);
     $own = ($this->unit)();
     $ownTrip = ($this->haul)($own, 1_000_000);
     $ownInvoice = Invoice::query()->where('trip_id', $ownTrip->getKey())->firstOrFail();
@@ -164,7 +168,7 @@ it('keeps the books and the Finance screens in agreement over a whole quarter', 
     ($this->partnerRun)($partner, $partnerUser, false, 500_000);
     ($this->partnerRun)($partner, $partnerUser, true, 500_000);
 
-    app(WalletService::class)->payOut($partner, occurredOn: Carbon::parse('2026-08-28'), cleared: true);
+    app(WalletService::class)->payOut($partner, occurredOn: Carbon::parse('2026-08-28'), cleared: true, fundingSource: 'checking', subcategory: 'Operational');
 
     $manual = $this->actingAs($this->admin)->postJson('/api/v1/billing', [
         'customer_id' => $this->customer->id, 'issued_at' => '2026-08-05', 'due_at' => '2026-09-05',
@@ -220,7 +224,7 @@ it('keeps the books and the Finance screens in agreement over a whole quarter', 
         'period_start' => '2026-08-01', 'period_end' => '2026-08-15', 'pay_date' => '2026-08-15',
     ])->assertCreated()->json('data');
     $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
-    $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/pay")->assertOk();
+    $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])->assertOk();
 
     $this->travelTo(Carbon::parse('2026-09-20 17:00:00'));
 

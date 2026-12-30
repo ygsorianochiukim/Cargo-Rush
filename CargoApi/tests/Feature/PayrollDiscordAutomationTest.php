@@ -82,8 +82,9 @@ it('uses a planned pay date override and generates both drafts once at their due
     $this->getJson('/api/v1/finance/payables')->assertOk()
         ->assertJsonCount(0, 'data.payroll_drafts')
         ->assertJsonPath('data.total_cents', $runs->sum(fn (PayRun $run) => $run->netCents()));
+    $this->fundCashFlow(cashOnHand: $runs->sum(fn (PayRun $run) => $run->netCents()));
     foreach ($runs as $run) {
-        $this->postJson("/api/v1/payroll/{$run->id}/pay")->assertOk()->assertJsonPath('data.status', 'paid');
+        $this->postJson("/api/v1/payroll/{$run->id}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])->assertOk()->assertJsonPath('data.status', 'paid');
     }
     $this->getJson('/api/v1/expenses/report?from=2026-11-22&to=2026-11-22')->assertOk()
         ->assertJsonCount(2, 'data.payroll_audit.runs')

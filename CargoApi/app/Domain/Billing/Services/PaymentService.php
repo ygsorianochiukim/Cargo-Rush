@@ -25,9 +25,9 @@ class PaymentService
      *
      * @throws ValidationException
      */
-    public function record(array $attributes, array $allocations, ?int $userId = null, ?string $fundingSource = null): Payment
+    public function record(array $attributes, array $allocations, ?int $userId = null, ?string $fundingSource = null, ?string $subcategory = null): Payment
     {
-        return DB::transaction(function () use ($attributes, $allocations, $userId, $fundingSource): Payment {
+        return DB::transaction(function () use ($attributes, $allocations, $userId, $fundingSource, $subcategory): Payment {
             $payment = Payment::create([...$attributes, 'recorded_by' => $userId]);
 
             foreach ($allocations as $allocation) {
@@ -43,11 +43,12 @@ class PaymentService
             }
 
             $payment->refresh();
-            if ($fundingSource !== null) {
-                if ($payment->direction !== InvoiceDirection::Payable || strtoupper($payment->currency) !== 'PHP') {
-                    throw ValidationException::withMessages(['funding_source' => 'Cash Flow accounts can pay supplier bills in PHP.']);
-                }
-                $this->funds->payFrom($payment->company_id, 'supplier_payment', $payment->id, $fundingSource, $payment->amount_cents, $userId);
+            $supplierPayment = $payment->direction === InvoiceDirection::Payable && strtoupper($payment->currency) === 'PHP';
+            if ($fundingSource !== null && ! $supplierPayment) {
+                throw ValidationException::withMessages(['funding_source' => 'Cash Flow accounts can pay supplier bills in PHP.']);
+            }
+            if ($supplierPayment) {
+                $this->funds->payFrom($payment->company_id, 'supplier_payment', $payment->id, $fundingSource, $payment->amount_cents, $userId, $subcategory);
             }
             if ($payment->direction === InvoiceDirection::Receivable && strtoupper($payment->currency) === 'PHP') {
                 $this->funds->post($payment->company_id, 'billing_receipt', $payment->id, [
@@ -93,6 +94,8 @@ class PaymentService
             ],
             [['invoice_id' => $invoice->id, 'amount_cents' => $balance]],
             $userId,
+            $attributes['funding_source'] ?? null,
+            $attributes['budget_subcategory'] ?? null,
         );
     }
 
@@ -124,6 +127,10 @@ class PaymentService
             throw ValidationException::withMessages([
                 'allocations' => ['An allocation has to be for more than nothing.'],
             ]);
+        }
+
+        if ($payment->direction !== $invoice->direction || strtoupper($payment->currency) !== strtoupper($invoice->currency)) {
+            throw ValidationException::withMessages(['allocations' => 'The payment must match the invoice direction and currency.']);
         }
 
         if ($invoice->status === StatusValue::Cancelled) {

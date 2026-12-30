@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Domain\Billing\Models\Invoice;
+use App\Domain\Billing\Services\BillingCutoffReminders;
+use App\Domain\Customer\Models\Customer;
 use App\Domain\Identity\Models\User;
 use App\Domain\Notification\Models\NotificationItem;
 use App\Domain\Trip\Models\Trip;
@@ -52,4 +54,29 @@ it('notifies billing staff once each Manila billing day while invoices are await
     $invoice->update(['billed_at' => now()]);
     $this->artisan('cargo:billing-reminders')->assertSuccessful();
     $this->getJson($path)->assertOk()->assertJsonCount(2, 'data');
+});
+
+it('links the year-end reminder to CDI CDO and keeps other customer cutoffs intact', function (): void {
+    $accountant = User::factory()->create(['role' => 'accountant']);
+    $cdo = Customer::create(['name' => 'Convenience Distribution Inc. (CDI) - CDO', 'contact' => 'Billing']);
+    foreach ([[$cdo->id, '2026-12-31'], [$cdo->id, '2027-01-01'], [null, '2026-12-31']] as [$customerId, $date]) {
+        $trip = Trip::create([
+            'origin' => 'Cagayan de Oro', 'destination' => 'Butuan', 'cargo' => 'Produce', 'weight_kg' => 100,
+            'customer_id' => $customerId, 'scheduled_at' => $date.' 03:00:00', 'status' => 'delivered',
+        ]);
+        Invoice::create([
+            'trip_id' => $trip->id, 'customer_id' => $customerId, 'direction' => 'receivable', 'status' => 'pending',
+            'amount_cents' => 100_000, 'currency' => 'PHP', 'issued_at' => $date, 'due_at' => '2027-01-19',
+        ]);
+    }
+
+    $this->travelTo(Carbon::parse('2027-01-02 01:00:00', 'UTC'));
+    $this->artisan('cargo:billing-reminders')->assertSuccessful();
+    $this->actingAs($accountant)->getJson('/api/v1/notifications')->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.action_url', '/billing?cutoff=2026-12-26&customer_id='.$cdo->id);
+
+    $events = collect(app(BillingCutoffReminders::class)->forDay('2027-01-07'))->keyBy('start');
+    expect($events)->toHaveCount(2)
+        ->and($events['2026-12-26'])->toMatchArray(['end' => '2027-01-05', 'invoice_count' => 1])
+        ->and($events['2027-01-01'])->toMatchArray(['end' => '2027-01-05', 'invoice_count' => 1, 'customer_id' => $cdo->id]);
 });

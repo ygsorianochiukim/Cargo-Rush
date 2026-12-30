@@ -81,7 +81,7 @@
     </app-card>
 
     @if (selectedRole(); as role) {
-      <app-card [heading]="role.name" icon="shield" [hint]="role.description ?? ''">
+      <app-card [heading]="role.name" [preserveHeadingCase]="true" icon="shield" [hint]="role.description ?? ''">
         <div card-actions class="ml-auto flex items-center gap-2">
           @if (!role.is_system) {
             <button

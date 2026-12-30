@@ -15,11 +15,13 @@ use App\Domain\Trucker\Models\Trucker;
 use App\Domain\Trucker\Models\TruckerVehicle;
 use App\Domain\Trucker\Models\WalletEntry;
 use Database\Seeders\Demo\FleetSeeder;
+use Database\Seeders\Demo\PartnerSeeder;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(checking: 10_000_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(PermissionSeeder::class);
     $this->seed(RoleSeeder::class);
@@ -238,8 +240,8 @@ describe('settling up', function (): void {
         $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
                 'reference' => 'BDO 449120',
-                'funding_source' => 'checking',
             ])
             ->assertCreated()
             ->assertJsonPath('data.amount_cents', -880_000)
@@ -252,7 +254,7 @@ describe('settling up', function (): void {
             ->and($earning->settlement->reference)->toBe('BDO 449120')
             ->and($earning->paymentState())->toBe('processing');
         $this->assertDatabaseHas('company_cash_flow_movements', [
-            'company_id' => $this->company->id, 'kind' => 'trucker_payout', 'reference' => $earning->settled_by,
+            'company_id' => $this->company->id, 'kind' => 'trucker_payout', 'reference' => $earning->settled_by, 'budget_subcategory' => 'Operational',
             'checking_balance_cents' => -880_000, 'savings_balance_cents' => 0, 'cash_on_hand_cents' => 0,
         ]);
     });
@@ -261,6 +263,7 @@ describe('settling up', function (): void {
         $sent = $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
                 'reference' => 'BDO 449120',
             ])
             ->assertCreated()
@@ -280,6 +283,7 @@ describe('settling up', function (): void {
         $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
                 'method' => 'cash',
                 'cleared' => true,
             ])
@@ -293,6 +297,7 @@ describe('settling up', function (): void {
     it('reports what is on its way beside what is owed', function (): void {
         $this->actingAs($this->admin)->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
             'kind' => WalletEntryKind::Payout->value,
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
         ])->assertCreated();
 
         $this->actingAs($this->admin)
@@ -306,6 +311,7 @@ describe('settling up', function (): void {
         $sent = $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             ])
             ->json('data.id');
 
@@ -324,6 +330,7 @@ describe('settling up', function (): void {
         $sent = $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             ])
             ->json('data.id');
 
@@ -336,6 +343,7 @@ describe('settling up', function (): void {
         $sent = $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             ])
             ->json('data.id');
 
@@ -360,6 +368,7 @@ describe('settling up', function (): void {
         $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
                 'entry_ids' => [$first->getKey()],
                 'reference' => 'BDO 1',
             ])
@@ -383,6 +392,7 @@ describe('settling up', function (): void {
         $pay = fn () => $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
                 'entry_ids' => [$earning->getKey()],
             ]);
 
@@ -397,6 +407,7 @@ describe('settling up', function (): void {
         $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
                 'amount_cents' => 900_000,
             ])
             ->assertStatus(422)
@@ -409,12 +420,14 @@ describe('settling up', function (): void {
         $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             ])
             ->assertCreated();
 
         $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             ])
             ->assertStatus(422);
     });
@@ -466,6 +479,7 @@ describe('settling up', function (): void {
     it('takes a remittance against a debt running the other way', function (): void {
         $this->actingAs($this->admin)->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
             'kind' => WalletEntryKind::Payout->value,
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             'method' => 'cash',
             'cleared' => true,
         ])->assertCreated();
@@ -518,6 +532,7 @@ describe('settling up', function (): void {
     it('records who at the desk moved the money', function (): void {
         $this->actingAs($this->admin)->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
             'kind' => WalletEntryKind::Payout->value,
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
         ])->assertCreated();
 
         $entry = WalletEntry::query()->where('kind', WalletEntryKind::Payout->value)->firstOrFail();
@@ -547,6 +562,7 @@ describe('who may read a wallet', function (): void {
         $this->actingAs($this->user)
             ->postJson("/api/v1/truckers/{$this->trucker->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
                 'amount_cents' => 100,
             ])
             ->assertForbidden();
@@ -561,4 +577,11 @@ describe('who may read a wallet', function (): void {
             ->assertJsonPath('data.balance_cents', -120_000)
             ->assertJsonPath('meta.commission_bp', 1200);
     });
+});
+
+it('keeps historical demo payouts separate from company cash balances', function (): void {
+    $this->seed(PartnerSeeder::class);
+    expect(WalletEntry::whereIn('reference', ['PAYOUT-DEMO-0001', 'PAYOUT-DEMO-0002'])->count())->toBe(2);
+    $this->assertDatabaseMissing('company_cash_flow_movements', ['kind' => 'trucker_payout']);
+    $this->assertDatabaseHas('company_cash_flow_accounts', ['company_id' => $this->company->id, 'checking_balance_cents' => 10_000_000]);
 });

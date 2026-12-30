@@ -1,3 +1,7 @@
+import { Meaning } from '../../shared/meaning';
+import { DecisionSupport } from './decision-support';
+import { measures } from './period-insights';
+import { DashboardSummary } from '../../shared/dashboard-summary';
 import {
   CurrencyPipe,
   DatePipe,
@@ -33,6 +37,9 @@ type DashboardPeriod = ReportRange | { cutoff: string };
   selector: 'app-shareholder-overview',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    Meaning,
+    DashboardSummary,
+    DecisionSupport,
     Card,
     CashFlowBankAccountCard,
     CurrencyPipe,
@@ -83,6 +90,17 @@ export class OverviewPage {
   protected readonly saveError = signal('');
   protected readonly saved = signal(false);
 
+  protected readonly funds = computed(() => {
+    const account = this.dashboard()?.cash_flow_account;
+    const rows = [
+      { label: 'Checking', value: account?.checking_balance_cents },
+      { label: 'Cash on hand', value: account?.cash_on_hand_cents },
+      { label: 'Savings', value: account?.savings_balance_cents },
+    ].flatMap(row => row.value == null ? [] : [{ label: row.label, value: row.value }]);
+    const total = account?.company_fund_cents ?? (rows.length ? rows.reduce((sum, row) => sum + row.value, 0) : null);
+    return { total, rows };
+  });
+
   protected readonly metrics = computed(() => {
     const report = this.dashboard();
     if (!report) return [];
@@ -90,43 +108,44 @@ export class OverviewPage {
     const { income, previous } = report;
     return [
       {
-        label: 'Sales & other revenue',
+        label: 'Revenue',
         value: income.revenue.total_cents,
         previous: previous.revenue_cents,
-        detail: 'Posted revenue',
+        detail: 'Money the company earned during these dates. Some customers may still owe part of it.',
       },
       {
-        label: 'Total expenses',
+        label: 'Expenses',
         value: income.expenses.total_cents,
         previous: previous.expenses_cents,
-        detail: 'Direct costs and operating expenses',
+        detail: 'What it cost to run the business during these dates, including fuel, repairs and pay.',
       },
       {
         label: 'Receivables',
         opensReceivables: true,
         value: report.receivables_cents,
         previous: previous.receivables_cents,
-        detail: 'Unpaid at period end on invoices issued in the range',
+        detail: 'Money customers still owed at the end of the period. Only invoices issued during these dates count.',
       },
       {
         label: 'Net income',
         value: income.net_income_cents,
         previous: previous.net_income_cents,
         margin: income.net_margin_pct,
-        detail: 'After all posted expenses',
+        detail: 'Revenue minus expenses. A positive amount is profit. A negative amount is a loss. The margin shows how much of each peso earned was left after expenses.',
       },
     ];
   });
 
-  protected readonly comparisonLabels = ['Revenue', 'Expenses', 'Receivables', 'Net income'];
+  protected readonly comparisonLabels = [...measures];
+  protected readonly selectedMeasure = signal(3);
   protected readonly comparisonSeries = computed(() => [
     { label: 'Selected period', values: this.metrics().map((metric) => metric.value) },
     { label: 'Previous period', values: this.metrics().map((metric) => metric.previous) },
   ]);
   protected readonly billingRows = [
-    ['billed_cents', 'Customer invoices issued', 'Gross totals before withholding'],
-    ['collected_cents', 'Customer collections', 'Payments applied to customer invoices'],
-    ['supplier_payments_cents', 'Supplier payments', 'Payments applied to supplier bills'],
+    ['billed_cents', 'Invoiced', 'The full amount billed to customers before they deduct any tax.'],
+    ['collected_cents', 'Collected', 'Payments credited to customer invoices during these dates, including older invoices.'],
+    ['supplier_payments_cents', 'Paid to suppliers', 'Payments credited to supplier bills during these dates.'],
   ] as const;
   protected readonly canSave = computed(
     () =>

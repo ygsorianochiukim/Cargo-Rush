@@ -26,6 +26,7 @@ export interface ListQuery {
   draft_id?: string;
   status?: string | string[];
   search?: string;
+  sort?: string;
   from?: string;
   to?: string;
   driver_id?: string;

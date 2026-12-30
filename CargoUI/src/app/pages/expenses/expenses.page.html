@@ -1,7 +1,7 @@
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
   <div role="group" aria-label="Expense views" class="flex flex-wrap gap-2">
     @for (item of views(); track item.key) {
-      <button type="button" class="h-9 rounded-control border border-cr-line px-3 text-sm font-semibold"
+      <button type="button" class="cr-subheading h-9 rounded-control border border-cr-line px-3 text-sm font-semibold"
         [class.bg-cr-blue]="view() === item.key" [class.text-white]="view() === item.key"
         [class.bg-cr-surface]="view() !== item.key" [attr.aria-pressed]="view() === item.key"
         (click)="selectView(item.key)">{{ item.label }}</button>
@@ -17,30 +17,35 @@
 </div>
 
 @if (view() === 'overview' || view() === 'payments') {
-  <app-card [heading]="view() === 'overview' ? 'Expense overview' : 'Truck payments'" icon="wallet" [padded]="false">
-    <div class="flex flex-wrap items-end justify-between gap-3 border-b border-cr-line bg-cr-tint/35 px-4 py-3">
+  <app-card [heading]="view() === 'payments' ? 'Truck payments' : undefined" icon="wallet" [padded]="false">
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-cr-line px-4 py-2.5">
       @if (view() === 'overview') {
-        <div>
-          <p class="cr-meta">Total expenses</p>
+        <div class="flex flex-wrap items-center gap-x-3">
+          <h2 class="flex items-center gap-2 text-sm font-medium text-cr-ink-muted">
+            <app-icon name="wallet" [size]="17" class="text-cr-blue" />
+            Total Expenses
+          </h2>
           @if (overview().report; as report) {
-            <p class="cr-num mt-1 text-2xl font-semibold">{{ fmt.pesos(report.total_cents) }}</p>
+            <p class="cr-num text-xl font-semibold tracking-tight">{{ fmt.pesos(report.total_cents) }}</p>
           }
         </div>
       } @else {
         <p class="text-sm text-cr-ink-muted">Wallet payouts to truck owners and partners.</p>
       }
       @if (dates(); as range) {
-        <div class="flex flex-wrap items-end gap-2">
-          <app-field label="From">
-            <input type="date" [class]="inputClass" [value]="range.from" [max]="range.to"
+        <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <div role="group" aria-label="Expense date range"
+            class="flex min-w-0 items-center rounded-control border border-cr-line text-[13px] focus-within:border-cr-blue">
+            <input type="date" aria-label="From" class="h-8 min-w-0 rounded-control bg-transparent px-2"
+              [value]="range.from" [max]="range.to"
               (change)="setRange('from', $any($event.target).value)" />
-          </app-field>
-          <app-field label="To">
-            <input type="date" [class]="inputClass" [value]="range.to" [min]="range.from"
+            <span class="text-cr-ink-muted" aria-hidden="true">–</span>
+            <input type="date" aria-label="To" class="h-8 min-w-0 rounded-control bg-transparent px-2"
+              [value]="range.to" [min]="range.from"
               (change)="setRange('to', $any($event.target).value)" />
-          </app-field>
+          </div>
           @if (!isThisMonth()) {
-            <button type="button" class="h-10 px-2 text-sm font-semibold text-cr-blue" (click)="resetRange()">This month</button>
+            <button type="button" class="h-8 text-[13px] font-semibold text-cr-blue hover:underline" (click)="resetRange()">This month</button>
           }
         </div>
       }
@@ -64,7 +69,7 @@
           }
         </div>
       }
-      <app-data-table [rows]="overviewRows()" [columns]="overviewColumns" [minWidth]="680" rowAction="Open expense source"
+      <app-data-table [rows]="overviewRows()" [columns]="overviewColumns" [minWidth]="920" rowAction="Open expense source"
         emptyIcon="wallet" emptyTitle="No expenses in this range" emptyBody="Select another date range to view more expenses."
         (open)="openOverviewLine($event)" />
     } @else {

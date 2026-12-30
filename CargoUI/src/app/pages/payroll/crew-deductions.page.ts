@@ -1,4 +1,5 @@
 import { PayrollRequestDialog } from '../../shared/payroll-request-dialog';
+import { accountLabels, FundRelease } from '../../models/finance/cash-flow-source.model';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule, NgForm } from '@angular/forms';
@@ -36,6 +37,7 @@ export class CrewDeductionsPage {
   protected readonly canManage = computed(() => this.identity.has('payroll.manage'));
   protected readonly cutoffRange = cutoffRange;
   protected readonly fmt = fmt;
+  protected readonly accountLabels = accountLabels;
   protected readonly control = 'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm';
   protected readonly month = signal('');
   protected readonly selectedStart = signal('');
@@ -98,19 +100,19 @@ export class CrewDeductionsPage {
   });
   protected readonly terms = signal<Record<string, number>>({});
 
-  protected disburse(id: string, reference: string): void {
+  protected disburse(id: string, payment: FundRelease): void {
     const period = this.period();
-    if (!this.canManage() || !period || !reference.trim() || this.saving()) return;
+    if (!this.canManage() || !period || this.saving()) return;
     this.saving.set(true);
     this.error.set('');
     this.success.set('');
-    this.payroll.disburseFunds(id, period.start, period.end, reference.trim())
+    this.payroll.disburseFunds(id, period.start, period.end, payment)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: () => {
           this.saving.set(false);
           this.selectedRequest.set(null);
           if (this.advancePanel() === 'disburse' && this.approvedRequests().length === 1) this.advancePanel.set(null);
-          this.success.set('Disbursement recorded against cash on hand.');
+          this.success.set('Disbursement recorded against ' + accountLabels[payment.funding_source] + ' · ' + payment.budget_subcategory + '.');
           this.retryRecords();
         },
         error: response => {

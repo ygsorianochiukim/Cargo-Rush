@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 
 import { FinanceService } from '../../services/finance/finance.service';
 import { IdentityService } from '../../services/identity/identity.service';
+import { ApiService } from '../../services/shared/api.service';
 import { BudgetRequisitionsPage } from './budget-requisitions.page';
 
 it('opens the loan details before an OIC decision', async () => {
@@ -26,6 +27,9 @@ it('opens the loan details before an OIC decision', async () => {
     fixture.detectChanges();
     expect(button('Review')).toBeDefined();
   });
+  expect(page.textContent).toContain('1 awaiting OIC approval');
+  expect(page.textContent).toContain('No pending budget requests.');
+  expect(page.querySelector('app-empty-state')).toBeNull();
   expect(page.textContent).not.toContain('School supplies');
   button('Review').click();
   await fixture.whenStable();
@@ -35,6 +39,11 @@ it('opens the loan details before an OIC decision', async () => {
   await fixture.whenStable();
   expect(decidePayrollRequest).toHaveBeenCalledExactlyOnceWith('loan-1', 'approved');
   expect(page.querySelector('[role="dialog"]')).toBeNull();
+  await vi.waitFor(() => {
+    fixture.detectChanges();
+    expect(page.querySelector('app-empty-state')).not.toBeNull();
+    expect(button('Review')).toBeUndefined();
+  });
 });
 
 it.each([
@@ -119,12 +128,53 @@ it('lets the requester receive an approved budget before entering a reference', 
   expect(recordBudgetReceipt).toHaveBeenCalledWith('budget', 'RCPT-27');
 });
 
+it('adds and renames subcategories under the selected account', async () => {
+  const post = vi.fn((_path, payload) => of({ checking: ['Operational'], cash_on_hand: [payload.name], savings: [] }));
+  TestBed.configureTestingModule({ providers: [
+    { provide: ActivatedRoute, useValue: { snapshot: { data: {} } } },
+    { provide: IdentityService, useValue: { can: () => true } },
+    { provide: FinanceService, useValue: { budgetRequisitions: () => of({ data: [] }) } },
+    { provide: ApiService, useValue: { get: () => of({ checking: ['Operational'], cash_on_hand: [], savings: [] }), post } },
+  ] });
+  const fixture = TestBed.createComponent(BudgetRequisitionsPage);
+  const page = fixture.nativeElement as HTMLElement;
+  fixture.detectChanges();
+  const click = (name: string) => [...page.querySelectorAll('button')].find(b => b.textContent.trim() === name)!.click();
+  click('Budget Categories');
+  await fixture.whenStable();
+  const dialog = page.querySelector('[role="dialog"]')!;
+  const cash = dialog.querySelector('section[aria-label="Cash on Hand"]')!;
+  cash.querySelector<HTMLButtonElement>('[aria-label="Add subcategory to Cash on Hand"]')!.click();
+  await fixture.whenStable();
+  expect(cash.textContent).not.toContain('Operational');
+  const enter = async (value: string) => {
+    const input = cash.querySelector('input')!;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+  };
+  await enter('Dispatch');
+  click('Add');
+  await fixture.whenStable();
+  expect(post).toHaveBeenCalledWith('finance/budget-categories', { source: 'cash_on_hand', name: 'Dispatch' });
+  cash.querySelector<HTMLButtonElement>('[aria-label="Rename Dispatch in Cash on Hand"]')!.click();
+  await fixture.whenStable();
+  expect(cash.querySelector('input')!.value).toBe('Dispatch');
+  await enter('Travel');
+  click('Save');
+  await fixture.whenStable();
+  expect(post).toHaveBeenLastCalledWith('finance/budget-categories', { source: 'cash_on_hand', name: 'Travel', previous: 'Dispatch' });
+  expect(cash.textContent).toContain('Travel');
+  expect(dialog.querySelector('section[aria-label="Checking"]')?.textContent).toContain('Operational');
+});
+
 it('submits a transfer destination through the Treasury budget request form', () => {
   const requestBudget = vi.fn(() => of({}));
   TestBed.configureTestingModule({
     providers: [
       { provide: ActivatedRoute, useValue: { snapshot: { data: {} } } },
       { provide: IdentityService, useValue: { can: (permission: string) => ['finance.view', 'expenses.manage'].includes(permission) } },
+      { provide: ApiService, useValue: { get: () => of({ checking: ['Operational'], cash_on_hand: ['Loans'] }) } },
       { provide: FinanceService, useValue: { budgetRequisitions: () => of({ data: [] }), requestBudget } },
     ],
   });
@@ -149,9 +199,15 @@ it('submits a transfer destination through the Treasury budget request form', ()
   destination.value = 'checking';
   destination.dispatchEvent(new Event('change'));
   fixture.detectChanges();
+  expect(submit.disabled).toBe(true);
+  const category = dialog.querySelector<HTMLSelectElement>('app-budget-subcategory select')!;
+  category.value = 'Operational';
+  category.dispatchEvent(new Event('change'));
+  fixture.detectChanges();
   submit.click();
 
   expect(requestBudget).toHaveBeenCalledExactlyOnceWith({
     title: 'Load checking', amount_cents: 10_025, purpose: 'Pay suppliers', needed_on: null, transfer_destination: 'checking',
+    budget_subcategory: 'Operational',
   });
 });

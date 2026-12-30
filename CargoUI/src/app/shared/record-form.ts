@@ -17,6 +17,8 @@ import {
 } from '@angular/forms';
 
 import { MoneyInput } from './money-input';
+import { CreditCardField } from './credit-card-field';
+import { BudgetSubcategoryField } from './budget-categories';
 import { Field } from './field';
 import { Modal } from './modal';
 import { FieldSpec, RecordSpec } from './record-form-spec';
@@ -25,7 +27,7 @@ import { RecordDialog } from './record-dialog';
 @Component({
   selector: 'app-record-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, Modal, Field, ReactiveFormsModule],
+  imports: [CreditCardField, BudgetSubcategoryField, MoneyInput, Modal, Field, ReactiveFormsModule],
   templateUrl: './record-form.html',
 })
 export class RecordForm {
@@ -109,7 +111,7 @@ export class RecordForm {
   }
 
   protected requiredFor(field: FieldSpec): boolean {
-    return typeof field.required === 'function' ? field.required(this.values()) : (field.required ?? false);
+    return typeof field.required === 'function' ? field.required(this.values(), this.editing() ? this.initialValues() : undefined) : (field.required ?? false);
   }
 
   constructor() {
@@ -134,6 +136,13 @@ export class RecordForm {
       untracked(() => this.applyValidators(spec, group));
 
       const changes = group.valueChanges.subscribe(() => {
+        const previous = this.values();
+        for (const field of spec.fields) {
+          const key = field.dependsOn;
+          if (key && group.get(key)?.value !== previous[key]) {
+            group.get(field.key)?.reset('', { emitEvent: false });
+          }
+        }
         this.values.set(group.getRawValue());
         this.applyValidators(spec, group);
       });

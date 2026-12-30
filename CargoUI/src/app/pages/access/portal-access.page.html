@@ -33,7 +33,7 @@
     }
   </app-card>
 
-  <app-card [heading]="selected()?.name ?? 'Portal permissions'" icon="shield">
+  <app-card [heading]="selected()?.name ?? 'Portal Permissions'" [preserveHeadingCase]="true" icon="shield">
     @if (selected(); as account) {
       <div class="mb-4 flex max-w-full gap-1 rounded-control bg-cr-tint p-1"
         role="tablist" aria-label="Account access"

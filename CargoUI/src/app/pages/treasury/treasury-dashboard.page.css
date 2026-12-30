@@ -1,0 +1,111 @@
+.statistics {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "funds" "inflow_cents" "outflow_cents" "trend" "today" "activity";
+}
+@container (min-width: 620px) {
+  .statistics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "funds inflow_cents"
+      "funds outflow_cents"
+      "trend trend"
+      "today activity";
+  }
+  .today { align-self: start; }
+}
+@container (min-width: 900px) {
+  .statistics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "funds inflow_cents outflow_cents"
+      "funds today activity"
+      "trend trend activity";
+  }
+  .today { align-self: stretch; }
+}
+.panel {
+  min-width: 0;
+  border: 1px solid var(--color-cr-line);
+  border-radius: 16px;
+  background: var(--color-cr-surface);
+  box-shadow: var(--shadow-card);
+}
+.icon-button {
+  display: grid;
+  place-items: center;
+  color: var(--color-cr-ink-muted);
+  border-radius: 8px;
+}
+.icon-button:disabled { opacity: .4; }
+.icon-button:enabled:hover { color: var(--color-cr-violet); border-color: currentColor; }
+.allocation { grid-area: funds; display: flex; flex-direction: column; }
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32%;
+  align-items: center;
+  overflow: hidden;
+}
+.flow button { align-self: stretch; }
+.trend { grid-area: trend; }
+.today {
+  grid-area: today;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34%;
+  align-items: center;
+}
+.calendar {
+  background: color-mix(in srgb, var(--color-cr-violet) 8%, transparent);
+  border-radius: 12px;
+  margin: 16px 12px 12px 0;
+  padding: 0 4px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.calendar i {
+  height: 14px;
+  width: 8px;
+  margin-top: -6px;
+  border-radius: 8px;
+  border: 2px solid var(--color-cr-violet);
+  border-right-color: transparent;
+  transform: rotate(-18deg);
+}
+.activity {
+  grid-area: activity;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.movement {
+  --tone: var(--color-cr-violet);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 16px 16px 16px 24px;
+}
+.credit { --tone: var(--color-cr-success); }
+.debit { --tone: var(--color-cr-blue); }
+.movement::before {
+  content: '';
+  position: absolute;
+  inset: 18% auto 18% 0;
+  background: var(--tone);
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+}
+.badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  border-radius: 5px;
+  padding: 3px 8px;
+}
+
+.account-arc { cursor: crosshair; }
+.account-arc.active path { stroke-width: 18; }
+.account-tip { top: 0; right: 12px; }

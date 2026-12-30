@@ -7,6 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { CrewPayReportService } from '../../services/hr/crew-pay-report.service';
 import { PayrollService } from '../../services/hr/payroll.service';
 import { IdentityService } from '../../services/identity/identity.service';
+import { ApiService } from '../../services/shared/api.service';
 import { CrewDeductionsPage } from './crew-deductions.page';
 
 it.each([
@@ -20,12 +21,14 @@ it.each([
   const deductions = vi.fn(() => of([
     {
       id: 'advance', kind: 'cash_advance', note: 'Advance record', amount_cents: 1025,
+      disbursement: { funding_source: 'cash_on_hand', budget_subcategory: 'Operational' },
       employee: { first_name: 'Office', last_name: 'Staff', position: 'Dispatcher' },
     },
     { id: 'loan', kind: 'loan', note: 'Loan record', amount_cents: 1200, loan_term: 3, installment_number: 2 },
   ]));
   TestBed.configureTestingModule({ providers: [
     provideRouter([{ path, component: CrewDeductionsPage, data: { kind } }]),
+    { provide: ApiService, useValue: { get: () => of({ cash_on_hand: ['Operational', 'Loans'], savings: ['Reserve'] }) } },
     { provide: IdentityService, useValue: { has: () => true } },
     { provide: PayrollService, useValue: {
       deductionSettings: () => of({
@@ -70,6 +73,7 @@ it.each([
 
   const queueButton = () => Array.from(element.querySelectorAll('button')).find(button => button.textContent.includes('Cash Advance Disburse'));
   if (kind === 'cash_advance') {
+    expect(element.textContent).toContain('Cash on Hand · Operational');
     expect(element.textContent).not.toContain('Payroll Cutoff');
     expect(element.textContent).not.toContain('Approved Recipient');
     expect(element.querySelector('app-search-picker')).toBeNull();
@@ -98,9 +102,24 @@ it.each([
   reference.value = 'PAY-10';
   reference.dispatchEvent(new Event('input'));
   await harness.fixture.whenStable();
+  const source = dialog.querySelector<HTMLSelectElement>('select')!;
+  expect(dialog.querySelector('app-budget-subcategory')).toBeNull();
+  const funding_source = 'cash_on_hand';
+  const budget_subcategory = kind === 'loan' ? 'Loans' : 'Operational';
+  source.value = funding_source;
+  source.dispatchEvent(new Event('change'));
+  await harness.fixture.whenStable();
+  const category = dialog.querySelector<HTMLSelectElement>('app-budget-subcategory select')!;
+  expect(category.textContent).not.toContain('Reserve');
+  expect(dialog.querySelector<HTMLButtonElement>('button.bg-cr-blue')!.disabled).toBe(true);
+  category.value = budget_subcategory;
+  category.dispatchEvent(new Event('change'));
+  await harness.fixture.whenStable();
+  expect(dialog.textContent).toContain('Cash on Hand · ' + budget_subcategory);
   Array.from(dialog.querySelectorAll('button')).find(button => button.textContent.trim() === 'Confirm disbursement')!.click();
   await harness.fixture.whenStable();
-  expect(disburse).toHaveBeenCalledExactlyOnceWith('approved', '2026-09-01', '2026-09-15', 'PAY-10');
+  expect(disburse).toHaveBeenCalledExactlyOnceWith('approved', '2026-09-01', '2026-09-15',
+    { payment_reference: 'PAY-10', funding_source, budget_subcategory });
   if (kind === 'cash_advance') {
     expect(queueButton()?.disabled).toBe(true);
     expect(queueButton()?.textContent.trim()).toMatch(/Disburse\s+0$/);

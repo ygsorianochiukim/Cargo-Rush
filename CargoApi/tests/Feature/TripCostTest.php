@@ -19,6 +19,7 @@ use Database\Seeders\ExpenseCategorySeeder;
 use Database\Seeders\NavigationSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(cashOnHand: 100_000, checking: 100_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(FleetSeeder::class);
     $this->seed(ChartOfAccountsSeeder::class);
@@ -45,6 +46,7 @@ beforeEach(function (): void {
     ])->assertCreated()->json('data.id');
 
     $this->expense = fn (string $tripId, int $cents) => $this->actingAs($this->admin)->postJson('/api/v1/expenses', [
+        'cash_flow_payment_source' => 'checking', 'budget_subcategory' => 'Operational',
         'category_id' => ExpenseCategory::where('key', 'food')->firstOrFail()->id,
         'trip_id' => $tripId,
         'date' => '2026-06-10',

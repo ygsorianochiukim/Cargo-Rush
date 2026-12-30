@@ -42,14 +42,18 @@ beforeEach(function (): void {
     ])->assertCreated()->json('data');
 
     $this->approveAndPay = function (array $payload = []): array {
+        $this->fundCashFlow(cashOnHand: $this->run['net_cents'], savings: 5_000_000);
         $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$this->run['id']}/approve")->assertOk();
 
-        return $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$this->run['id']}/pay", $payload)->assertOk()->json('data');
+        return $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$this->run['id']}/pay", [
+            'funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational', ...$payload,
+        ])->assertOk()->json('data');
     };
 
     $this->remit = fn (array $payload = []) => $this->actingAs($this->admin)
         ->postJson("/api/v1/payroll/{$this->run['id']}/remit", [
             'remitted_on' => '2026-09-18',
+            'funding_source' => 'savings', 'budget_subcategory' => 'Operational',
             'reference' => 'SSS-PRN 12345',
             ...$payload,
         ]);
@@ -83,8 +87,25 @@ it('takes the run off Payables once the remittance is recorded', function (): vo
         'cash_on_hand_cents' => -$paid['net_cents'], 'savings_balance_cents' => 0, 'checking_balance_cents' => 0,
     ]);
     $this->assertDatabaseHas('company_cash_flow_movements', [
-        'kind' => 'payroll_remittance', 'reference' => $paid['id'],
+        'kind' => 'payroll_remittance', 'reference' => $paid['id'], 'budget_subcategory' => 'Operational',
         'savings_balance_cents' => -$paid['owed_to_agencies_cents'], 'cash_on_hand_cents' => 0, 'checking_balance_cents' => 0,
+    ]);
+});
+
+it('keeps a failed cash remittance unpaid and credits the selected account on retry', function (): void {
+    $paid = ($this->approveAndPay)();
+    $amount = $paid['owed_to_agencies_cents'];
+    $payment = ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Others'];
+    ($this->remit)($payment)->assertJsonValidationErrors('amount_cents');
+    $this->assertDatabaseMissing('company_cash_flow_movements', ['kind' => 'payroll_remittance']);
+    $this->assertDatabaseMissing('journal_entries', ['source_id' => $paid['id'], 'source_rule' => 'remittance']);
+    \Illuminate\Support\Facades\DB::table('company_cash_flow_accounts')->where('company_id', $this->company->id)
+        ->update(['cash_on_hand_cents' => $amount]);
+    ($this->remit)($payment)->assertOk();
+    $entry = JournalEntry::where('source_id', $paid['id'])->where('source_rule', 'remittance')->with('lines.account')->sole();
+    expect($entry->lines->firstWhere('account.code', '1010')->credit_cents)->toBe($amount);
+    $this->assertDatabaseHas('company_cash_flow_movements', [
+        'kind' => 'payroll_remittance', 'budget_subcategory' => 'Others', 'cash_on_hand_cents' => -$amount,
     ]);
 });
 

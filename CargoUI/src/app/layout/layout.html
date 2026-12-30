@@ -62,6 +62,13 @@
       <div class="ml-auto flex flex-none items-center gap-1 sm:gap-1.5">
         <app-page-finder [loadFailed]="navigationFailed()" (retry)="loadNavigation()" />
 
+        <button type="button" aria-label="Dark mode" [attr.aria-pressed]="theme.dark()"
+          [title]="theme.dark() ? 'Switch to light mode' : 'Switch to dark mode'"
+          class="grid size-10 place-items-center rounded-control text-cr-ink-muted transition-colors hover:bg-cr-tint hover:text-cr-blue"
+          (click)="theme.toggle()">
+          <app-icon [name]="theme.dark() ? 'sun' : 'moon'" [size]="19" />
+        </button>
+
         <button
           type="button"
           aria-label="Report an issue"
@@ -95,9 +102,10 @@
             type="button"
             class="flex h-10 items-center gap-1.5 rounded-control bg-cr-blue px-3 text-sm font-semibold whitespace-nowrap text-cr-surface transition-colors hover:bg-cr-blue-hover"
             (click)="newTrip()"
+            aria-label="New trip"
           >
             <app-icon name="plus" [size]="16" />
-            New trip
+            <span class="hidden min-[400px]:inline">New trip</span>
           </button>
         }
       </div>

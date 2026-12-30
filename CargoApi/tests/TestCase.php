@@ -10,6 +10,7 @@ use App\Domain\Trip\Models\Trip;
 use App\Domain\Trip\Services\OdometerReader;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 
@@ -34,6 +35,16 @@ abstract class TestCase extends BaseTestCase
         return Company::create([
             'name' => $name,
             'code' => $code ?? Company::codeFor($name),
+        ]);
+    }
+
+    protected function fundCashFlow(int $cashOnHand = 0, int $checking = 0, int $savings = 0): void
+    {
+        DB::table('company_cash_flow_accounts')->insert([
+            'company_id' => $this->company->id,
+            'cash_on_hand_cents' => $cashOnHand,
+            'checking_balance_cents' => $checking,
+            'savings_balance_cents' => $savings,
         ]);
     }
 

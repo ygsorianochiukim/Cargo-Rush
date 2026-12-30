@@ -1,13 +1,15 @@
+import { DashboardTheme, dashboardStyles } from '@/hooks/use-dashboard-theme';
+import { DashboardSummary } from '@/components/dashboard-summary';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
 import { Icon } from '@/components/ui/icon';
 import { Card, ErrorState, SkeletonRows, StatusPill } from '@/components/ui/primitives';
 import { fmt } from '@/constants/format';
-import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
+import { Hit, Radius, Spacing } from '@/constants/theme';
 import { truckerService } from '@/services/trucker/trucker.service';
 import { useApi } from '@/hooks/use-api';
 import { useRefreshOnFocus } from '@/hooks/use-refresh-on-focus';
@@ -34,6 +36,8 @@ import { useRefreshOnFocus } from '@/hooks/use-refresh-on-focus';
  * is broken rather than like there is a queue.
  */
 export function TruckerHomePage() {
+  const styles = useStyles();
+  const { palette } = useContext(DashboardTheme);
   const profile = useApi(truckerService.me);
   const wallet = useApi(() => truckerService.wallet());
   const current = useApi(truckerService.current);
@@ -139,7 +143,7 @@ export function TruckerHomePage() {
                   onValueChange={flip}
                   disabled={toggling}
                   accessibilityLabel="Available for work"
-                  trackColor={{ true: Brand.blue, false: Brand.line }}
+                  trackColor={{ true: palette.blue, false: palette.line }}
                 />
               </View>
             ) : (
@@ -147,7 +151,7 @@ export function TruckerHomePage() {
                 <Icon
                   name={me.status === 'pending' ? 'clipboard' : 'incident'}
                   size={16}
-                  color={me.status === 'pending' ? Brand.blue : Brand.red}
+                  color={me.status === 'pending' ? palette.blue : palette.red}
                 />
                 <Text style={styles.waitingText}>
                   {me.status === 'pending'
@@ -173,7 +177,7 @@ export function TruckerHomePage() {
                     {owes ? 'YOU OWE THE FLEET' : 'THE FLEET OWES YOU'}
                   </Text>
                   <Text
-                    style={[styles.walletValue, { color: owes ? Brand.red : Brand.success }]}>
+                    style={[styles.walletValue, { color: owes ? palette.red : palette.success }]}>
                     {fmt.money(Math.abs(balance))}
                   </Text>
                   <Text style={styles.walletHint}>
@@ -181,11 +185,18 @@ export function TruckerHomePage() {
                     {(me.commission_bp / 100).toFixed(me.commission_bp % 100 === 0 ? 0 : 1)}% fee
                   </Text>
                 </View>
-                <Icon name="chevron-right" size={18} color={Brand.inkMuted} />
+                <Icon name="chevron-right" size={18} color={palette.inkMuted} />
               </View>
             </Card>
           </Pressable>
 
+          {!!me.vehicles?.length && (
+            <DashboardSummary heading="Fleet overview" rows={[
+              { label: 'Verified', value: me.vehicles.filter(v => v.verification === 'verified').length },
+              { label: 'Rejected', value: me.vehicles.filter(v => v.verification === 'rejected').length },
+              { label: 'Awaiting verification', value: me.vehicles.filter(v => !['verified', 'rejected'].includes(v.verification)).length },
+            ]} />
+          )}
           {/* The run they are on, when there is one. */}
           {current.data ? (
             <Card heading="On the road now" icon="map-pin">
@@ -205,7 +216,7 @@ export function TruckerHomePage() {
               accessibilityRole="button"
               onPress={() => router.push('/jobs')}
               style={({ pressed }) => [styles.board, pressed && { opacity: 0.9 }]}>
-              <Icon name="shipments" size={18} color={Brand.surface} />
+              <Icon name="shipments" size={18} color={palette.surface} />
               <Text style={styles.boardText}>See jobs offered to you</Text>
             </Pressable>
           ) : null}
@@ -215,7 +226,7 @@ export function TruckerHomePage() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = dashboardStyles(Brand => StyleSheet.create({
   notice: {
     padding: Spacing.two + 2,
     borderRadius: Radius.control,
@@ -278,4 +289,4 @@ const styles = StyleSheet.create({
     backgroundColor: Brand.blue,
   },
   boardText: { color: Brand.surface, fontSize: 15, fontWeight: '700' },
-});
+}));

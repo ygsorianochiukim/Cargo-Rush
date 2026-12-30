@@ -32,6 +32,7 @@ import {
 import { IdentityService } from '../services/identity/identity.service';
 import { NotificationService } from '../services/notification/notification.service';
 import { ApiService } from '../services/shared/api.service';
+import { ThemeService } from '../services/shared/theme.service';
 import { ConfirmHost } from '../shared/confirm';
 import { Icon } from '../shared/icon';
 import { LedgerForm } from '../shared/ledger-form';
@@ -63,6 +64,7 @@ import { Sidebar } from './sidebar';
   templateUrl: './layout.html',
 })
 export class Layout {
+  protected readonly theme = inject(ThemeService);
   private readonly router = inject(Router);
   private readonly identity = inject(IdentityService);
   private readonly notifications = inject(NotificationService);

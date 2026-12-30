@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
 import { AssetService } from '../../services/asset/asset.service';
@@ -8,6 +8,7 @@ import { IdentityService } from '../../services/identity/identity.service';
 import { RateCardService } from '../../services/pricing/pricing.service';
 import { SupplierService } from '../../services/supplier/supplier.service';
 import { TripService } from '../../services/trip/trip.service';
+import { BudgetCategoryEditor } from '../../shared/budget-categories';
 import { Card } from '../../shared/card';
 import { Icon } from '../../shared/icon';
 
@@ -35,10 +36,10 @@ interface CategoryList {
 @Component({
   selector: 'app-categories-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, Icon],
+  imports: [BudgetCategoryEditor, Card, Icon],
   template: `
     <app-card heading="Categories" icon="tag" hint="The choices in the dropdowns">
-      @if (lists.length === 0) {
+      @if (lists.length === 0 && !canManageBudget) {
         <p class="cr-meta">You do not have permission to change any category list.</p>
       } @else {
         <div class="inline-flex flex-wrap rounded-control border border-cr-line p-0.5" role="tablist" aria-label="Categories">
@@ -48,19 +49,27 @@ interface CategoryList {
               role="tab"
               class="h-9 rounded-control px-3 text-[13px] font-semibold transition-colors"
               [class]="
-                list.key === current().key
+                !budgetOpen() && list.key === current().key
                   ? 'bg-cr-tint text-cr-blue'
                   : 'text-cr-ink-muted hover:bg-cr-tint'
               "
-              [attr.aria-selected]="list.key === current().key"
-              [disabled]="busy()"
+              [attr.aria-selected]="!budgetOpen() && list.key === current().key"
+              [disabled]="busy() || budgetEditor()?.saving()"
               (click)="choose(list)"
             >
               {{ list.label }}
             </button>
           }
+          @if (canManageBudget) {
+            <button type="button" role="tab" [attr.aria-selected]="budgetOpen()" [disabled]="busy()"
+              class="h-9 rounded-control px-3 text-[13px] font-semibold text-cr-ink-muted transition-colors hover:bg-cr-tint aria-selected:bg-cr-tint aria-selected:text-cr-blue"
+              (click)="budgetOpen.set(true)">Budget Categories</button>
+          }
         </div>
 
+        @if (budgetOpen()) {
+          <app-budget-category-editor class="mt-4" />
+        } @else {
         <form class="mt-4 flex flex-wrap items-center gap-2" (submit)="add($event)">
           <label class="min-w-[220px] flex-1">
             <span class="sr-only">New category name</span>
@@ -214,6 +223,7 @@ interface CategoryList {
             keep their label. Deleting one that is in use switches it off instead.
           </p>
         }
+        }
       }
     </app-card>
   `,
@@ -225,6 +235,8 @@ export class CategoriesCard {
   private readonly trips = inject(TripService);
   private readonly rateCard = inject(RateCardService);
   private readonly identity = inject(IdentityService);
+  protected readonly canManageBudget = this.identity.has('finance.manage') || this.identity.has('expenses.manage');
+  protected readonly budgetEditor = viewChild(BudgetCategoryEditor);
 
   protected readonly lists: CategoryList[] = [
     ...(this.identity.has('suppliers.manage')
@@ -352,6 +364,7 @@ export class CategoriesCard {
     ] : []),
   ];
 
+  protected readonly budgetOpen = signal(this.canManageBudget && !this.lists.length);
   protected readonly current = signal<CategoryList>(this.lists[0]);
   protected readonly rows = signal<CategoryRow[]>([]);
   protected readonly showArchived = signal(false);
@@ -377,6 +390,7 @@ export class CategoriesCard {
   }
 
   protected choose(list: CategoryList): void {
+    this.budgetOpen.set(false);
     if (list.key === this.current().key) return;
 
     this.current.set(list);

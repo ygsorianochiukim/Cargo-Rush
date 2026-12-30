@@ -31,7 +31,23 @@ export interface BillingTotals {
   supplier_payments_cents: number;
 }
 
+export interface AssetTotals {
+  count: number;
+  cost_cents: number;
+  missing_cost_count: number;
+}
+
+export interface InvoiceSummary {
+  issued_cents: number;
+  applied_cents: number;
+  outstanding_cents: number;
+  open_count: number;
+  overdue_cents: number;
+}
+
 export interface ShareholderDashboard {
+  invoices?: InvoiceSummary;
+  asset_register: AssetTotals;
   today: string;
   cutoff: ReportRange | null;
   recent_cutoffs: ReportRange[];
@@ -47,6 +63,9 @@ export interface ShareholderDashboard {
     net_margin_pct: number | null;
   };
   previous: {
+    invoices?: InvoiceSummary;
+    revenue?: AccountSection;
+    expenses?: AccountSection;
     range: ReportRange;
     revenue_cents: number;
     expenses_cents: number;

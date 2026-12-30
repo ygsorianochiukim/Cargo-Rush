@@ -6,7 +6,7 @@
         <app-icon name="fleet" [size]="22" />
       </span>
       <div>
-        <h2 class="text-[11px] font-semibold tracking-[0.08em] text-cr-ink-muted uppercase">
+        <h2 class="text-[11px] font-semibold tracking-[0.08em] text-cr-ink-muted">
           Income and expenses per truck
         </h2>
         <p class="text-[18px] leading-tight font-semibold">{{ report()?.label ?? '…' }}</p>
@@ -117,7 +117,7 @@
   @for (row of active(); track row.truck.id) {
     <app-card
       class="mt-4"
-      [heading]="row.truck.label + (row.truck.plate ? ' · ' + row.truck.plate : '')"
+      [preserveHeadingCase]="true" [heading]="row.truck.label + (row.truck.plate ? ' · ' + row.truck.plate : '')"
       icon="fleet"
       [padded]="false">
       <div class="grid grid-cols-3 gap-4 border-b border-cr-line px-4 py-3">

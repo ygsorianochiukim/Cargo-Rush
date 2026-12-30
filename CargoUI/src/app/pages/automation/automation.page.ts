@@ -1,3 +1,4 @@
+import { DashboardSummary } from '../../shared/dashboard-summary';
 import { DatePipe, DecimalPipe, NgTemplateOutlet, TitleCasePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
@@ -55,7 +56,7 @@ interface RunDetail {
 @Component({
   selector: 'app-automation-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Card, DatePipe, DecimalPipe, NgTemplateOutlet, RouterLink, TableSearch, TitleCasePipe],
+  imports: [DashboardSummary, Card, DatePipe, DecimalPipe, NgTemplateOutlet, RouterLink, TableSearch, TitleCasePipe],
   templateUrl: './automation.page.html',
 })
 export class AutomationPage {
@@ -79,6 +80,17 @@ export class AutomationPage {
     failed: 'Failed',
     unconfirmed: 'Activity unconfirmed',
   };
+
+  protected readonly statistics = computed(() => {
+    const runs = this.dashboard()?.data.history ?? [];
+    return {
+      segments: (Object.keys(this.statusLabels) as AutomationRun['status'][]).map(status => ({
+        label: this.statusLabels[status],
+        value: runs.filter(run => run.status === status).length,
+      })),
+      changes: runs.reduce((sum, run) => sum + run.changed_count, 0),
+    };
+  });
 
   constructor() {
     toObservable(computed(() => ({ page: this.historyPage(), search: this.historySearch().trim() })))

@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace App\Domain\Finance\Services;
 
+use App\Domain\Accounting\Models\PaymentSource;
 use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Finance\DTO\ExpenseCategoryData;
 use App\Domain\Finance\DTO\ExpenseData;
 use App\Domain\Finance\Models\Expense;
 use App\Domain\Finance\Models\ExpenseCategory;
 use App\Domain\Finance\Repositories\ExpenseRepository;
+use App\Domain\Shared\Enums\PaymentSourceKind;
 use App\Domain\Shared\Enums\PaySchedule;
 use App\Domain\Shared\Enums\StatusValue;
 use App\Domain\Shared\Repositories\Repository;
 use App\Domain\Shared\Services\CrudService;
+use App\Domain\Tenancy\Models\Company;
 use App\Domain\Tenancy\Support\RateBook;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
@@ -39,13 +42,12 @@ class ExpenseService extends CrudService
     {
         return DB::transaction(function () use ($data, $userId): Expense {
             /** @var Expense $expense */
-            $expense = $this->expenses->create($this->withCreditCardTerms($data));
-
+            $expense = $this->expenses->create($this->withPaymentTerms($data));
             if ($expense->recorded_by === null && $userId !== null) {
                 $expense->forceFill(['recorded_by' => $userId])->save();
             }
 
-            $this->syncCashFlowPayment($expense, $userId);
+            $this->syncCashFlowPayment($expense, $userId, categoryChanged: true);
 
             return $this->attachToLedger($expense);
         }, 3);
@@ -55,46 +57,91 @@ class ExpenseService extends CrudService
     {
         return DB::transaction(function () use ($expense, $data, $actorId): Expense {
             $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+            $previousStatus = $expense->status;
             $previousAmount = $expense->amount_cents;
             $previousSource = $expense->cash_flow_payment_source;
-            $expense = $this->expenses->update($expense, $this->withCreditCardTerms($data, $expense));
+            $previousCategory = $expense->budget_subcategory;
+            $expense = $this->expenses->update($expense, $this->withPaymentTerms($data, $expense));
+            // Metadata edits on legacy records must not create a new debit.
+            if ($expense->status === StatusValue::Active && $expense->amount_cents > 0
+                && $expense->cash_flow_payment_source === null && $expense->payment_source_id === null
+                && strtoupper($expense->currency) === 'PHP'
+                && ($previousSource !== null || $previousStatus !== StatusValue::Active || $previousAmount !== $expense->amount_cents)) {
+                throw ValidationException::withMessages(['cash_flow_payment_source' => 'Choose how this expense was paid.']);
+            }
             $this->syncCashFlowPayment($expense, $actorId,
-                $expense->amount_cents !== $previousAmount || $expense->cash_flow_payment_source !== $previousSource);
+                $expense->amount_cents !== $previousAmount || $expense->cash_flow_payment_source !== $previousSource,
+                $previousCategory !== $expense->budget_subcategory || $previousSource !== $expense->cash_flow_payment_source);
 
             return $this->attachToLedger($expense);
         }, 3);
     }
 
-    private function withCreditCardTerms(ExpenseData $data, ?Expense $expense = null): ExpenseData
+    private function withPaymentTerms(ExpenseData $data, ?Expense $expense = null): ExpenseData
     {
+        $attributes = $data->persistable();
         if (! ($data->is_credit_card_charge ?? $expense?->is_credit_card_charge)) {
-            return $data;
+            if ($expense?->is_credit_card_charge) {
+                $attributes['payment_source_id'] = null;
+            }
+            $source = array_key_exists('cash_flow_payment_source', $attributes)
+                ? $data->cash_flow_payment_source : $expense?->cash_flow_payment_source;
+            if ($source !== $expense?->cash_flow_payment_source && ! array_key_exists('budget_subcategory', $attributes)) {
+                $attributes['budget_subcategory'] = null;
+            }
+
+            return ExpenseData::fromArray($attributes);
         }
 
-        $attributes = $data->persistable();
+        // The card identifies the liability. The cash account is chosen only at settlement.
+        if ($expense?->is_credit_card_charge && $expense->status !== StatusValue::Active && $data->status === StatusValue::Active) {
+            throw ValidationException::withMessages(['status' => 'Settle this credit card charge in Payables.']);
+        }
+        $existingCard = $expense?->is_credit_card_charge ? $expense->payment_source_id : null;
+        $card = array_key_exists('payment_source_id', $attributes) ? $data->payment_source_id : $existingCard;
+        if (! $expense?->is_credit_card_charge || $card !== $existingCard) {
+            $this->requireActiveCard($card);
+        }
+        unset($attributes['budget_subcategory']);
         if (! $expense?->is_credit_card_charge) {
             $attributes['status'] = ($data->status === StatusValue::Cancelled ? StatusValue::Cancelled : StatusValue::Pending)->value;
             $attributes['cash_flow_payment_source'] = null;
-            $attributes['payment_source_id'] = null;
         } else {
-            if ($expense->status !== StatusValue::Active && $data->status === StatusValue::Active) {
-                throw ValidationException::withMessages(['status' => 'Settle this credit card charge in Payables.']);
-            }
-
-            unset($attributes['cash_flow_payment_source'], $attributes['payment_source_id']);
+            unset($attributes['cash_flow_payment_source']);
             if (($data->status ?? $expense->status) !== StatusValue::Active) {
                 $attributes['cash_flow_payment_source'] = null;
             }
         }
 
+        if (array_key_exists('cash_flow_payment_source', $attributes)) {
+            $attributes['budget_subcategory'] = null;
+        }
+
         return ExpenseData::fromArray($attributes);
     }
 
-    public function settle(Expense $expense, string $source, int $actorId): Expense
+    private function requireActiveCard(?string $id): void
     {
-        return DB::transaction(function () use ($expense, $source, $actorId): Expense {
+        if ($id === null || ! PaymentSource::query()->active()->where('kind', PaymentSourceKind::CreditCard->value)
+            ->whereKey($id)->lockForUpdate()->first()) {
+            throw ValidationException::withMessages(['payment_source_id' => 'Choose an active credit card from Wallets & Cards.']);
+        }
+    }
+
+    public function settle(Expense $expense, string $source, int $actorId, string $subcategory, ?string $cardId = null): Expense
+    {
+        return DB::transaction(function () use ($expense, $source, $actorId, $subcategory, $cardId): Expense {
             $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
             abort_unless($expense->status === StatusValue::Pending, 409, 'Only a pending expense can be settled.');
+            if ($expense->is_credit_card_charge && $expense->payment_source_id === null) {
+                // Older charges had no card recorded. Assign one before debiting the account.
+                $this->requireActiveCard($cardId);
+                $expense->payment_source_id = $cardId;
+            } elseif ($cardId !== null) {
+                abort_unless($expense->is_credit_card_charge && $cardId === $expense->payment_source_id,
+                    409, 'The credit card changed. Reopen the charge to confirm the card.');
+            }
+            $expense->budget_subcategory = $subcategory;
             $expense->status = StatusValue::Active;
             $this->recordCashFlowPayment($expense, $source, $actorId);
 
@@ -111,12 +158,36 @@ class ExpenseService extends CrudService
         }, 3);
     }
 
-    private function syncCashFlowPayment(Expense $expense, ?int $actorId, bool $changed = false): void
+    private function checkSubcategory(Expense $expense, ?string $source): void
+    {
+        if ($expense->budget_subcategory === null) {
+            if ($source !== null && $expense->status !== StatusValue::Cancelled) {
+                throw ValidationException::withMessages(['budget_subcategory' => 'Choose a budget subcategory.']);
+            }
+
+            return;
+        }
+        if ($source === null) {
+            throw ValidationException::withMessages(['budget_subcategory' => 'Choose a payment account first.']);
+        }
+        $company = Company::query()->lockForUpdate()->findOrFail($expense->company_id);
+        BudgetCategories::check($company, $source, $expense->budget_subcategory);
+    }
+
+    private function syncCashFlowPayment(Expense $expense, ?int $actorId, bool $changed = false, bool $categoryChanged = false): void
     {
         $source = $expense->cash_flow_payment_source;
         $payable = $expense->status === StatusValue::Active && $source !== null && $expense->amount_cents > 0;
+        // A new debit validates inside CashFlowFunds under the same lock as the balance.
+        if ($categoryChanged && (! $payable || ($expense->cash_flow_payment_id !== null && ! $changed))) {
+            $this->checkSubcategory($expense, $source);
+        }
         if ($expense->cash_flow_payment_id !== null) {
             if ($payable && ! $changed && strtoupper($expense->currency) === 'PHP') {
+                if ($categoryChanged) {
+                    $this->tagPayment($expense);
+                }
+
                 return;
             }
             $this->reverseCashFlowPayment($expense, $actorId);
@@ -134,8 +205,15 @@ class ExpenseService extends CrudService
     {
         abort_unless(strtoupper($expense->currency) === 'PHP', 422, 'Cash Flow accounts can pay expenses in PHP.');
         $id = (string) Str::ulid();
-        $this->funds->payFrom($expense->company_id, 'expense_payment', $id, $source, $expense->amount_cents, $actorId);
+        $this->funds->payFrom($expense->company_id, 'expense_payment', $id, $source, $expense->amount_cents, $actorId, $expense->budget_subcategory);
         $expense->forceFill(['cash_flow_payment_id' => $id, 'cash_flow_payment_source' => $source])->save();
+    }
+
+    private function tagPayment(Expense $expense): void
+    {
+        DB::table('company_cash_flow_movements')->where([
+            'company_id' => $expense->company_id, 'kind' => 'expense_payment', 'reference' => $expense->cash_flow_payment_id,
+        ])->update(['budget_subcategory' => $expense->budget_subcategory]);
     }
 
     private function reverseCashFlowPayment(Expense $expense, ?int $actorId): void

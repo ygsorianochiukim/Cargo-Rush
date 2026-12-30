@@ -31,7 +31,7 @@ const categories: SettingsCategory[] = [
   { id: 'loans-and-advances', label: 'Loans & cash advances', icon: 'wallet', permission: 'developer' },
   { id: 'cutoffs-and-benefits', label: 'Cutoffs & benefits', icon: 'calendar', permission: 'company' },
   { id: 'billing-and-pricing', label: 'Billing & pricing', icon: 'billing', permission: 'billing' },
-  { id: 'fleet-and-operations', label: 'Fleet & operations', icon: 'route', permission: 'company' },
+  { id: 'fleet-and-operations', label: 'Fleet & Operations', icon: 'route', permission: 'company' },
   { id: 'printables', label: 'Printables', icon: 'clipboard', permission: 'company' },
   { id: 'access-and-people', label: 'Roles & job positions', icon: 'shield', permission: 'access' },
   { id: 'portal-access', label: 'Portal access', icon: 'customers', permission: 'developer' },

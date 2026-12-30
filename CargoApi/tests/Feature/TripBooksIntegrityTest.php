@@ -23,6 +23,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(checking: 10_000_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(PermissionSeeder::class);
     $this->seed(RoleSeeder::class);
@@ -108,7 +109,7 @@ describe('a trucker run', function (): void {
             ->and($entries->first()->amount_cents)->toBe(440_000)
             ->and($trip->refresh()->commission_cents)->toBe(60_000);
 
-        app(WalletService::class)->payOut($this->trucker, cleared: true);
+        app(WalletService::class)->payOut($this->trucker, cleared: true, fundingSource: 'checking', subcategory: 'Operational');
 
         $this->actingAs($this->admin)
             ->patchJson("/api/v1/trips/{$trip->id}", ['price_cents' => 800_000])

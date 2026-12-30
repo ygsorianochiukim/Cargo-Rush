@@ -55,6 +55,8 @@ class ShareholderDashboardController extends ApiController
         $income = $statements->incomeStatement($from, $to);
         $previous = $statements->incomeStatement($previousFrom, $previousTo);
         $balance = $statements->balanceSheet($to);
+        $invoices = $receivables->pesoPeriodSummary($from, $to);
+        $priorInvoices = $receivables->pesoPeriodSummary($previousFrom, $previousTo);
 
         $company->refresh();
 
@@ -64,21 +66,42 @@ class ShareholderDashboardController extends ApiController
             'cutoff' => $cutoff,
             'recent_cutoffs' => $this->recentCutoffs($today),
             'income' => $income,
-            'receivables_cents' => $receivables->pesoOutstandingBetween($from, $to),
+            'receivables_cents' => $invoices['outstanding_cents'],
+            'invoices' => $invoices,
             'previous' => [
                 'range' => $previous['range'],
                 'revenue_cents' => $previous['revenue']['total_cents'],
                 'expenses_cents' => $previous['expenses']['total_cents'],
                 'gross_profit_cents' => $previous['gross_profit_cents'],
-                'receivables_cents' => $receivables->pesoOutstandingBetween($previousFrom, $previousTo),
+                'receivables_cents' => $priorInvoices['outstanding_cents'],
+                'invoices' => $priorInvoices,
+                'revenue' => $previous['revenue'],
+                'expenses' => $previous['expenses'],
                 'net_income_cents' => $previous['net_income_cents'],
             ],
             'balance_sheet' => $balance,
+            'asset_register' => $finance->assetTotals(),
             'billing' => $finance->billingBetween($from, $to),
             'share_register' => $this->shares->register($company),
             'cash_flow_account' => $accounts->linked($company),
             'can_edit_cash_flow_account' => $request->user()->hasPermission(Permission::CASH_FLOW_ACCOUNT_LINK),
         ]);
+    }
+
+    public function showAssets(Request $request, ShareholderFinanceService $finance, Tenant $tenant): JsonResponse
+    {
+        abort_if($tenant->company() === null, 403);
+        $input = $request->validate([
+            'search' => ['nullable', 'string', 'max:120'],
+            'sort' => ['sometimes', Rule::in(['newest', 'cost', 'name'])],
+            'page' => ['sometimes', 'integer', 'min:1', 'max:100000'],
+            'per_page' => ['sometimes', 'integer', Rule::in([5, 10, 15, 20, 50])],
+        ]);
+
+        return $this->payload($finance->assetRegister(
+            $input['search'] ?? '', $input['sort'] ?? 'newest', (int) ($input['page'] ?? 1),
+            (int) ($input['per_page'] ?? 20),
+        ));
     }
 
     public function showQuarterlySummary(Request $request, FinancialStatementService $statements, ReceivablesService $receivables, Tenant $tenant): JsonResponse

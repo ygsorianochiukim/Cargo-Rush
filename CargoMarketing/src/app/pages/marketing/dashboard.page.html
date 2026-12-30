@@ -22,44 +22,56 @@
   </p>
 }
 @if (performance()?.data; as stats) {
-  <section aria-label="Activity totals" class="metric-grid dashboard-metrics">
-    <div class="metric-tile" data-tone="blue">
-      <p class="metric-label"><app-icon name="inbox" [size]="15" />Leads received</p>
-      <a routerLink="/marketing/leads" [queryParams]="{ days: stats.days }" class="metric-value">{{
-        stats.lead_total | number
-      }}</a>
-      <p class="metric-note">
-        @if (leadChange(); as change) {
-          {{ change > 0 ? '+' : '' }}{{ change | percent: '1.0-1' }} vs. prior {{ stats.days }} days
-        } @else if (leadChange() === 0) {
-          No change from prior {{ stats.days }} days
-        } @else {
-          {{
-            stats.lead_total === 0 ? 'No leads in this period' : 'No leads in the previous period'
-          }}
+  <app-dashboard-summary dashboard="marketing" title="Lead overview" heading="Leads by source"
+    [total]="stats.lead_total" [segments]="leadSources()">
+    <section aria-label="Activity totals" class="dash-tiles">
+      <div class="dash-tile" data-tone="blue">
+        <p class="metric-label"><app-icon name="inbox" [size]="15" />Leads received</p>
+        <a routerLink="/marketing/leads" [queryParams]="{ days: stats.days }" class="dash-value">{{
+          stats.lead_total | number
+        }}</a>
+        <app-dashboard-spark [periods]="dailyDates()" label="Daily leads" [values]="dailyLeads()" />
+        <p class="metric-note">
+          @if (leadChange(); as change) {
+            {{ change > 0 ? '+' : '' }}{{ change | percent: '1.0-1' }} vs. prior {{ stats.days }} days
+          } @else if (leadChange() === 0) {
+            No change from prior {{ stats.days }} days
+          } @else {
+            {{
+              stats.lead_total === 0 ? 'No leads in this period' : 'No leads in the previous period'
+            }}
+          }
+        </p>
+      </div>
+      <div class="dash-tile" data-tone="success">
+        <p class="metric-label"><app-icon name="check" [size]="15" />Leads won</p>
+        <a
+          routerLink="/marketing/leads"
+          [queryParams]="{ days: stats.days, status: 'won' }"
+          class="dash-value"
+          >{{ won() | number }}</a
+        >
+        <p class="metric-note">From leads received this period</p>
+      </div>
+      <div class="dash-tile" data-tone="solid">
+        <p class="metric-label"><app-icon name="trend" [size]="15" />Website page views</p>
+        <p class="dash-value">
+          {{ stats.website.received_data ? (stats.website.views | number) : '—' }}
+        </p>
+        @if (stats.website.received_data) {
+          <app-dashboard-spark [periods]="dailyDates()" label="Daily website views" [values]="dailyViews()" />
         }
-      </p>
-    </div>
-    <div class="metric-tile" data-tone="success">
-      <p class="metric-label"><app-icon name="check" [size]="15" />Leads won</p>
-      <a
-        routerLink="/marketing/leads"
-        [queryParams]="{ days: stats.days, status: 'won' }"
-        class="metric-value"
-        >{{ won() | number }}</a
-      >
-      <p class="metric-note">From leads received this period</p>
-    </div>
-    <div class="metric-tile" data-tone="solid">
-      <p class="metric-label"><app-icon name="trend" [size]="15" />Website page views</p>
-      <p class="metric-value">
-        {{ stats.website.received_data ? (stats.website.views | number) : '—' }}
-      </p>
-      <p class="metric-note">
-        {{ stats.website.received_data ? 'Public website activity' : 'Waiting for website data' }}
-      </p>
-    </div>
-  </section>
+        <p class="metric-note">
+          {{ stats.website.received_data ? 'Public website activity' : 'Waiting for website data' }}
+        </p>
+      </div>
+      <div class="dash-tile">
+        <p class="metric-label"><app-icon name="trend" [size]="15" />Win rate</p>
+        <p class="dash-value">{{ stats.lead_total ? (won() / stats.lead_total | percent: '1.0-1') : '—' }}</p>
+        <p class="metric-note">{{ won() | number }} of {{ stats.lead_total | number }} leads won</p>
+      </div>
+    </section>
+  </app-dashboard-summary>
 
   <div class="marketing-chart-pair mt-4" [class.single-visual]="!stats.posting">
     <app-marketing-daily-trend
@@ -104,7 +116,11 @@
                   <span>{{ sourceLabels[source.key] || source.key }}</span>
                   <strong class="cr-num">{{ source.total | number }}</strong>
                 </a>
-                <div class="mt-1.5 h-2 rounded-full bg-cr-tint" aria-hidden="true">
+                <div class="dash-meter mt-1.5 h-2 rounded-full bg-cr-tint" tabindex="0">
+                  <span class="dash-tip" role="tooltip">
+                    {{ sourceLabels[source.key] || source.key }}
+                    <strong>{{ source.total | number }} · {{ source.total / stats.lead_total | percent: '1.0-1' }}</strong>
+                  </span>
                   <div
                     class="h-2 rounded-full bg-cr-blue"
                     [style.width.%]="stats.lead_total ? (100 * source.total) / stats.lead_total : 0"

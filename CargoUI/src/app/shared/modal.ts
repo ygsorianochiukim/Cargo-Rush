@@ -50,7 +50,7 @@ const WIDTHS: Record<ModalSize, number> = { sm: 420, md: 560, lg: 820 };
               </span>
             }
             <div class="min-w-0 flex-1">
-              <h2 [id]="titleId" class="text-[16px] font-semibold">{{ title() }}</h2>
+              <h2 [id]="titleId" [class.normal-case]="preserveHeadingCase()" class="text-[16px] font-semibold">{{ title() }}</h2>
               @if (subtitle()) {
                 <p [id]="subtitleId" class="mt-0.5 text-[13px] text-cr-ink-muted">
                   {{ subtitle() }}
@@ -99,6 +99,7 @@ export class Modal {
 
   readonly open = model(false);
   readonly title = input.required<string>();
+  readonly preserveHeadingCase = input(false);
   readonly subtitle = input<string>();
   readonly icon = input<string>();
   readonly size = input<ModalSize>('md');

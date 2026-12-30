@@ -28,6 +28,7 @@ import { FilterBar } from '../../shared/filter-bar';
 import { fmt } from '../../shared/format';
 import { FileDelivery, deliverFile } from '../../shared/save-file';
 import { Icon } from '../../shared/icon';
+import { PayrollSettleDialog } from '../payables/payroll-settle-dialog';
 import { Modal } from '../../shared/modal';
 import { EmptyState, ErrorState } from '../../shared/states';
 
@@ -50,7 +51,7 @@ import { CrewTripHistory } from './crew-trip-history';
 @Component({
   selector: 'app-payroll',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, TableView, Card, DataTable, Field, FilterBar, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, CrewTripHistory, NgTemplateOutlet, RouterLink],
+  imports: [PayrollSettleDialog, MoneyInput, TableView, Card, DataTable, Field, FilterBar, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, CrewTripHistory, NgTemplateOutlet, RouterLink],
   templateUrl: './payroll.page.html',
 })
 export class PayrollPage {
@@ -804,20 +805,13 @@ export class PayrollPage {
     this.act(this.payroll.approve(run.id), `${run.reference} approved and locked.`);
   }
 
-  protected async pay(run: PayRun): Promise<void> {
-    const go = await this.confirm.ask({
-      title: `Record ${run.reference} as paid?`,
-      body:
-        `This deducts ${fmt.pesos(run.net_cents)} from Cash on Hand. ` +
-        `Gross pay is ${fmt.pesos(run.gross_cents)} less ${fmt.pesos(run.deductions_cents)} in deductions. ` +
-        'The posted entry can only be reversed.',
-      confirmLabel: 'Record as paid',
-      icon: 'wallet',
-    });
+  protected readonly paying = signal<PayRun | null>(null);
 
-    if (!go) return;
-
-    this.act(this.payroll.pay(run.id, 'cash_on_hand'), `${run.reference} paid. ${fmt.pesos(run.net_cents)} deducted from Cash on Hand.`);
+  protected payrollSettled(run: PayRun): void {
+    this.paying.set(null);
+    this.run.set(run);
+    this.notice.set(`${run.reference} paid. ${fmt.pesos(run.net_cents)} recorded in Cash Flow.`);
+    this.load();
   }
 
   protected async remove(run: PayRun): Promise<void> {

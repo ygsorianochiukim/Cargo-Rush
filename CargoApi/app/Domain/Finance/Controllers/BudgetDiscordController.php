@@ -188,6 +188,7 @@ class BudgetDiscordController extends ApiController
             'purpose' => $row->purpose,
             'amount_cents' => $row->amount_cents,
             'transfer_destination' => $row->transfer_destination,
+            'budget_subcategory' => $row->budget_subcategory,
             'needed_on' => $row->needed_on?->toDateString(),
             'requester_name' => $row->requester?->name,
             'reviewer_name' => $row->reviewer?->name,

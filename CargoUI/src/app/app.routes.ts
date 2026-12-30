@@ -12,28 +12,28 @@ export const routes: Routes = [
   },
   {
     path: 'login',
-    title: 'Sign in · Cargo Rush',
+    title: 'Sign In · Cargo Rush',
     canActivate: [guestGuard],
     loadComponent: () => import('./pages/auth/login.page').then((m) => m.LoginPage),
   },
 
   {
     path: 'register',
-    title: 'Register your company · Cargo Rush',
+    title: 'Register Your Company · Cargo Rush',
     canActivate: [guestGuard],
     loadComponent: () => import('./pages/auth/register.page').then((m) => m.RegisterPage),
   },
 
   {
     path: 'forgot-password',
-    title: 'Forgotten password · Cargo Rush',
+    title: 'Forgotten Password · Cargo Rush',
     canActivate: [guestGuard],
     loadComponent: () =>
       import('./pages/auth/forgot-password.page').then((m) => m.ForgotPasswordPage),
   },
   {
     path: 'reset-password',
-    title: 'Choose a new password · Cargo Rush',
+    title: 'Choose A New Password · Cargo Rush',
     canActivate: [guestGuard],
     loadComponent: () =>
       import('./pages/auth/reset-password.page').then((m) => m.ResetPasswordPage),
@@ -74,8 +74,8 @@ export const routes: Routes = [
       },
       {
         path: 'trips/:trip/ticket',
-        title: 'Trip ticket · Cargo Rush',
-        data: { title: 'Trip ticket' },
+        title: 'Trip Ticket · Cargo Rush',
+        data: { title: 'Trip Ticket' },
         loadComponent: () =>
           import('./pages/trip-ticket/trip-ticket.page').then((m) => m.TripTicketPage),
       },
@@ -134,6 +134,14 @@ export const routes: Routes = [
         title: 'Payables · Cargo Rush',
         data: { title: 'Payables' },
         loadComponent: () => import('./pages/payables/payables.page').then((m) => m.PayablesPage),
+      },
+      {
+        path: 'treasury/dashboard',
+        title: 'Treasury Dashboard · Cargo Rush',
+        data: { title: 'Treasury Dashboard' },
+        canActivate: [() => inject(IdentityService).can('finance.view') || inject(Router).createUrlTree(['/'])],
+        loadComponent: () =>
+          import('./pages/treasury/treasury-dashboard.page').then((m) => m.TreasuryDashboardPage),
       },
       {
         path: 'treasury/fund-releases',

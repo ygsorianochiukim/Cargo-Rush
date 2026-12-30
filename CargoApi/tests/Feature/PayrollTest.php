@@ -547,19 +547,20 @@ describe('approving', function (): void {
         $run = ($this->open)()->assertCreated()->json('data');
 
         $this->actingAs($this->admin)
-            ->postJson("/api/v1/payroll/{$run['id']}/pay")
+            ->postJson("/api/v1/payroll/{$run['id']}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])
             ->assertStatus(422);
     });
 });
 
 describe('paying puts it in the books', function (): void {
     beforeEach(function (): void {
+        $this->fundCashFlow(cashOnHand: 1_500_000, checking: 1_500_000);
         ($this->hire)();
         $this->run = ($this->open)()->assertCreated()->json('data');
         $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$this->run['id']}/approve")->assertOk();
 
         $this->settle = fn () => $this->actingAs($this->admin)
-            ->postJson("/api/v1/payroll/{$this->run['id']}/pay");
+            ->postJson("/api/v1/payroll/{$this->run['id']}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational']);
     });
 
     it('writes the entry an accountant would write by hand', function (): void {
@@ -591,7 +592,7 @@ describe('paying puts it in the books', function (): void {
 
     it('honours a bank payment selected in Payables', function (): void {
         $paid = $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$this->run['id']}/pay", [
-            'funding_source' => 'checking',
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
         ])->assertOk()->json('data');
         $lines = JournalEntry::findOrFail($paid['journal_entry_id'])->lines->keyBy('account.code');
         expect((int) $lines['1020']->credit_cents)->toBe($paid['net_cents']);
@@ -627,7 +628,7 @@ describe('paying puts it in the books', function (): void {
             ])->assertOk();
 
         $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/approve")->assertOk();
-        $paid = $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/pay")
+        $paid = $this->actingAs($this->admin)->postJson("/api/v1/payroll/{$run['id']}/pay", ['funding_source' => 'cash_on_hand', 'budget_subcategory' => 'Operational'])
             ->assertOk()->json('data');
 
         $lines = collect(

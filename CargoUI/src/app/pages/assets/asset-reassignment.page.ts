@@ -1,15 +1,18 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, debounceTime, distinctUntilChanged, map, of, startWith, switchMap } from 'rxjs';
 
 import { Asset, AssetLogRow, Custodian } from '../../models/asset/asset.model';
 import { AssetService } from '../../services/asset/asset.service';
 import { IdentityService } from '../../services/identity/identity.service';
+import { allPages } from '../../services/shared/all-pages';
 import { Card } from '../../shared/card';
 import { Column, DataTable } from '../../shared/data-table';
 import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
 import { ErrorState } from '../../shared/states';
+import { TablePager } from '../../shared/table-pager';
+import { TableSearch } from '../../shared/table-search';
 import { AssetActivityChart } from './asset-activity-chart';
 import { AssetTurnoverDialog } from './asset-turnover-dialog';
 
@@ -18,12 +21,12 @@ const CONTROL =
 
 const CONDITION_LABEL: Record<string, string> = { good: 'Good', fair: 'Fair', damaged: 'Damaged' };
 
-const LOADING = { rows: null, activity: null, failed: false };
+const LOADING = { rows: null, activity: null, total: 0, failed: false };
 
 @Component({
   selector: 'app-asset-reassignment',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AssetActivityChart, AssetTurnoverDialog, Card, DataTable, ErrorState, Field],
+  imports: [AssetActivityChart, AssetTurnoverDialog, Card, DataTable, ErrorState, Field, TablePager, TableSearch],
   template: `
     @if (canManage) {
       <app-card
@@ -33,7 +36,7 @@ const LOADING = { rows: null, activity: null, failed: false };
       >
         <div class="flex flex-wrap items-end gap-3">
           <div class="min-w-[260px] flex-1">
-            <app-field label="ASSET">
+            <app-field label="Asset">
               <select
                 [class]="control"
                 [value]="picked()"
@@ -64,7 +67,7 @@ const LOADING = { rows: null, activity: null, failed: false };
     <div class="mt-4">
       <app-card heading="Re-assignment history" icon="clipboard" [padded]="false">
         <div class="flex flex-wrap items-end gap-3 border-b border-cr-line px-4 py-3">
-          <app-field label="FROM">
+          <app-field label="From">
             <input
               type="date"
               [class]="control"
@@ -81,7 +84,7 @@ const LOADING = { rows: null, activity: null, failed: false };
             />
           </app-field>
           <div class="min-w-[220px]">
-            <app-field label="PERSON">
+            <app-field label="Person">
               <select
                 [class]="control"
                 [value]="employee()"
@@ -108,21 +111,23 @@ const LOADING = { rows: null, activity: null, failed: false };
                 {{ result.rows ? 'Asset movement totals are unavailable.' : 'Loading asset movements…' }}
               </p>
             }
-            @if (matchingMovements() > (result.rows?.length ?? 0)) {
-              <p class="mt-3 text-xs text-cr-ink-muted">
-                Showing the latest {{ result.rows?.length }} of {{ matchingMovements() }} movements in the table.
-              </p>
-            }
           </div>
+          <app-table-search class="px-4 py-3" label="Search movements" placeholder="Search asset or person…"
+            [maxLength]="120" [value]="term()" (valueChange)="term.set($event)" />
           <app-data-table
             [columns]="columns"
             [rows]="result.rows"
+            [paginated]="false"
+            [searchable]="false"
             [minWidth]="960"
-            searchPlaceholder="Search asset or person…"
             emptyIcon="route"
-            emptyTitle="No re-assignments in this range"
+            [emptyTitle]="term() ? 'No matching movements' : 'No re-assignments in this range'"
             emptyBody="Every hand-over and return is recorded here with the date, condition and who recorded it."
           />
+          @if (result.total) {
+            <app-table-pager [total]="result.total" [index]="pageIndex()" [size]="pageSize()"
+              (indexChange)="pageIndex.set($event)" (sizeChange)="pageSize.set($event)" />
+          }
         }
       </app-card>
     </div>
@@ -156,25 +161,29 @@ export class AssetReassignmentPage {
 
   private readonly byId = computed(() => new Map(this.assets().map((a) => [a.id, a])));
 
-  protected readonly history = toSignal(toObservable(computed(() => ({
+  protected readonly term = signal('');
+  protected readonly pageSize = signal(5);
+  private readonly search = toSignal(toObservable(this.term).pipe(
+    map(value => value.trim()), debounceTime(250), distinctUntilChanged(),
+  ), { initialValue: '' });
+  private readonly filters = computed(() => ({
     reload: this.reload(),
     from: this.from() || undefined,
     to: this.to() || undefined,
     employee_id: this.employee() || undefined,
+    search: this.search() || undefined,
+    per_page: this.pageSize(),
+  }));
+  protected readonly pageIndex = linkedSignal({ source: this.filters, computation: () => 0 });
+  protected readonly history = toSignal(toObservable(computed(() => ({
+    ...this.filters(), page: this.pageIndex() + 1,
   }))).pipe(
-    switchMap(({ from, to, employee_id }) => this.api.log({ from, to, employee_id }).pipe(
+    switchMap(({ reload, ...query }) => this.api.log(query).pipe(
       map((result) => ({ ...result, failed: false })),
       startWith(LOADING),
       catchError(() => of({ ...LOADING, failed: true })),
     )),
   ), { initialValue: LOADING });
-
-  protected readonly matchingMovements = computed(() =>
-    (this.history().activity ?? []).reduce(
-      (sum, day) => sum + day.issued + day.transferred + day.returned,
-      0,
-    ),
-  );
 
   protected readonly columns: Column<AssetLogRow>[] = [
     { label: 'Date', value: (r) => fmt.date(r.turned_over_on) },
@@ -198,9 +207,8 @@ export class AssetReassignmentPage {
   private loadAssets(): void {
     if (!this.canManage) return;
 
-    this.api
-      .list({ per_page: 100, status: ['assigned', 'available', 'maintenance'] })
-      .subscribe((res) => this.assets.set(res.data));
+    allPages(page => this.api.list({ ...page, status: ['assigned', 'available', 'maintenance'] }))
+      .subscribe(rows => this.assets.set(rows));
   }
 
   protected start(): void {

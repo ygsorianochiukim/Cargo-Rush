@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { DashboardTheme } from '@/hooks/use-dashboard-theme';
 import { Image } from 'expo-image';
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
@@ -32,6 +34,7 @@ export function Wordmark({
   style,
 }: WordmarkProps) {
   // The mark reads as the same weight as the type a little above cap height.
+  const { dark, palette } = useContext(DashboardTheme);
   const markHeight = Math.round(size * 1.35);
 
   const mark = (
@@ -54,8 +57,8 @@ export function Wordmark({
       accessibilityLabel="Cargo Rush — Fleet Management System">
       {variant === 'full' ? mark : null}
       <View style={styles.type}>
-        <Text style={[styles.name, { fontSize: size, lineHeight: size * 1.1 }]}>
-          CARGO<Text style={styles.accent}>RUSH</Text>
+        <Text style={[styles.name, dark && { color: palette.blue }, { fontSize: size, lineHeight: size * 1.1 }]}>
+          CARGO<Text style={[styles.accent, dark && { color: palette.red }]}>RUSH</Text>
         </Text>
         {tagline ? <Text style={styles.tagline}>Fleet Management System</Text> : null}
       </View>

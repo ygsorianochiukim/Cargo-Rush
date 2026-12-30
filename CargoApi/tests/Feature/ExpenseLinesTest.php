@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Accounting\Models\PaymentSource;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Finance\Models\ExpenseCategory;
 use App\Domain\Finance\Models\LedgerEntry;
@@ -18,8 +19,11 @@ use App\Domain\Vehicle\Services\TruckRentService;
 use Database\Seeders\ExpenseCategorySeeder;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
+    $this->creditCard = PaymentSource::create(['name' => 'Fleet Visa', 'kind' => 'credit_card', 'last_four' => '0412']);
+    $this->fundCashFlow(checking: 2_000_000);
     $this->seed(PermissionSeeder::class);
     $this->seed(NavigationSeeder::class);
     $this->seed(ExpenseCategorySeeder::class);
@@ -49,6 +53,7 @@ beforeEach(function (): void {
 
     $this->spend = fn (string $date, int $cents, array $extra = []) => $this->actingAs($this->admin)
         ->postJson('/api/v1/expenses', [
+            ...(! empty($extra['is_credit_card_charge']) ? [] : ['cash_flow_payment_source' => 'checking', 'budget_subcategory' => 'Operational']),
             'category_id' => ExpenseCategory::where('key', 'office')->firstOrFail()->id,
             'date' => $date,
             'amount_cents' => $cents,
@@ -68,6 +73,7 @@ beforeEach(function (): void {
         $this->actingAs($this->admin)->postJson('/api/v1/payments', [
             'customer_id' => $this->supplier->id,
             'direction' => 'payable',
+            'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
             'amount_cents' => $cents,
             'paid_on' => $paidOn,
             'method' => 'bank_transfer',
@@ -106,6 +112,35 @@ it('adds up to the Summary total, with every source in it', function (): void {
         ->and($report['total_cents'])->toBe(620_000 + 150_000 + 1_200_000 + 640_000)
         ->and(array_column($report['lines'], 'source'))
         ->toBe(['supplier_bill', 'expense', 'sheet', 'sheet']);
+});
+
+it('counts a card charge on its purchase date exactly once before and after settlement', function (): void {
+
+    $id = ($this->spend)('2026-07-15', 45_000, ['is_credit_card_charge' => true, 'payment_source_id' => $this->creditCard->id])
+        ->assertJsonPath('data.status', 'pending')->json('data.id');
+    ($this->spend)('2026-07-16', 10_000, ['status' => 'pending']);
+    ($this->spend)('2026-07-17', 20_000, ['is_credit_card_charge' => true, 'payment_source_id' => $this->creditCard->id, 'status' => 'cancelled']);
+    ($this->spend)('2026-06-30', 30_000, ['is_credit_card_charge' => true, 'payment_source_id' => $this->creditCard->id]);
+
+    $assertOverview = function (string $paidWith) use ($id): void {
+        $this->getJson('/api/v1/expenses/overview?from=2026-07-01&to=2026-07-31')
+            ->assertOk()->assertJsonCount(1, 'data.lines')
+            ->assertJsonPath('data.lines.0.record_id', $id)
+            ->assertJsonPath('data.lines.0.date', '2026-07-15')
+            ->assertJsonPath('data.lines.0.paid_with', $paidWith)
+            ->assertJsonPath('data.lines.0.credit_card_label', $this->creditCard->label())
+            ->assertJsonPath('data.lines.0.budget_subcategory', $paidWith === 'Credit card' ? null : 'Operational')
+            ->assertJsonPath('data.total_cents', 45_000);
+        expect(($this->quarterTotal)())->toBe(45_000);
+    };
+
+    $assertOverview('Credit card');
+    $this->postJson("/api/v1/expenses/{$id}/settle", ['funding_source' => 'checking', 'budget_subcategory' => 'Operational'])->assertOk();
+    $assertOverview('Credit card · settled from Checking');
+    $this->admin->forceFill(['portal_access' => ['shareholders' => true]])->save();
+    $this->actingAs($this->admin)->getJson('/api/v1/shareholders/cash-flow/history?type=payables')
+        ->assertOk()->assertJsonPath('data.entries.0.funding_source', 'checking')
+        ->assertJsonPath('data.entries.0.budget_subcategory', 'Operational');
 });
 
 it('groups rental and subcontract costs and shows the truck payment without counting it again', function (): void {

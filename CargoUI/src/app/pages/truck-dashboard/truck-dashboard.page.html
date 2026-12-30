@@ -5,7 +5,7 @@
         <app-icon name="fleet" [size]="22" />
       </span>
       <div>
-        <h2 class="text-[11px] font-semibold tracking-[0.08em] text-cr-ink-muted uppercase">Truck overview</h2>
+        <h2 class="text-[11px] font-semibold tracking-[0.08em] text-cr-ink-muted">Truck overview</h2>
         <p class="text-[18px] leading-tight font-semibold">{{ data()?.label ?? '…' }}</p>
       </div>
     </div>
@@ -78,38 +78,44 @@
     Could not load this truck. Check the connection and try again.
   </div>
 } @else if (data(); as d) {
-  <section aria-label="Headline figures" class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-    @for (k of d.kpis; track k.key) {
-      <div class="rounded-card bg-cr-surface p-4 shadow-card ring-1 ring-cr-line/60">
-        <div class="flex items-center gap-2">
-          <span class="flex h-8 w-8 items-center justify-center rounded-control bg-cr-tint text-cr-blue">
-            <app-icon [name]="kpiIcon(k)" [size]="16" />
-          </span>
-          <p class="cr-meta text-cr-ink-muted">{{ k.label }}</p>
-        </div>
-        <p class="cr-num mt-3 text-[26px] leading-none font-semibold" [class.text-cr-red]="kpiNegative(k)">
-          {{ kpiValue(k) }}
-        </p>
-        @if (kpiChange(k); as c) {
-          <p class="mt-2 flex items-center gap-1.5 text-[12px]">
-            <span
-              class="cr-num rounded-full px-1.5 py-0.5 font-semibold"
-              [class.bg-cr-success-bg]="c.good === true"
-              [class.text-cr-success]="c.good === true"
-              [class.bg-cr-red-bg]="c.good === false"
-              [class.text-cr-red]="c.good === false"
-              [class.bg-cr-tint]="c.good === null"
-              [class.text-cr-ink-muted]="c.good === null">
-              {{ c.up ? '▲' : c.good === null ? '■' : '▼' }} {{ c.text }}
+  <app-dashboard-summary class="mt-4" dashboard="truck" title="Truck performance" heading="Trips by customer" [total]="d.trips" [segments]="segments()">
+    <section aria-label="Headline figures" class="dash-tiles">
+      @for (k of d.kpis; track k.key) {
+        <div class="dash-tile">
+          <div class="flex items-center gap-2">
+            <span class="flex h-8 w-8 items-center justify-center rounded-control bg-cr-tint text-cr-blue">
+              <app-icon [name]="kpiIcon(k)" [size]="16" />
             </span>
-            <span class="text-cr-ink-muted">vs {{ previousLabel() }}</span>
+            <p class="cr-meta text-cr-ink-muted">{{ k.label }}</p>
+          </div>
+          <p class="dash-value" [class.text-cr-red]="kpiNegative(k)">
+            {{ kpiValue(k) }}
           </p>
-        } @else {
-          <p class="mt-2 text-[12px] text-cr-ink-muted">Nothing to compare in {{ previousLabel() }}</p>
-        }
-      </div>
-    }
-  </section>
+          @if (k.key !== 'margin') {
+            <app-dashboard-spark [label]="k.label + ' over the last 12 months'" [periods]="trends().periods"
+              [money]="true" [values]="trends()[k.key]" />
+          }
+          @if (kpiChange(k); as c) {
+            <p class="mt-2 flex items-center gap-1.5 text-[12px]">
+              <span
+                class="cr-num rounded-full px-1.5 py-0.5 font-semibold"
+                [class.bg-cr-success-bg]="c.good === true"
+                [class.text-cr-success]="c.good === true"
+                [class.bg-cr-red-bg]="c.good === false"
+                [class.text-cr-red]="c.good === false"
+                [class.bg-cr-tint]="c.good === null"
+                [class.text-cr-ink-muted]="c.good === null">
+                {{ c.up ? '▲' : c.good === null ? '■' : '▼' }} {{ c.text }}
+              </span>
+              <span class="text-cr-ink-muted">vs {{ previousLabel() }}</span>
+            </p>
+          } @else {
+            <p class="mt-2 text-[12px] text-cr-ink-muted">Nothing to compare in {{ previousLabel() }}</p>
+          }
+        </div>
+      }
+    </section>
+  </app-dashboard-summary>
 
   <div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
     <app-card heading="Income per customer" icon="customers" [hint]="d.label">
@@ -145,7 +151,7 @@
           <div class="overflow-x-auto">
             <table class="w-full min-w-[520px] text-[13px]">
               <thead>
-                <tr class="border-b border-cr-line text-left text-[11px] font-semibold tracking-[0.06em] text-cr-ink-muted uppercase">
+                <tr class="border-b border-cr-line text-left text-[11px] font-semibold tracking-[0.06em] text-cr-ink-muted">
                   <th class="py-2 pr-3 font-semibold">Cost</th>
                   <th class="py-2 pr-3 text-right font-semibold">{{ previousLabel() }}</th>
                   <th class="py-2 pr-3 text-right font-semibold">{{ d.label }}</th>

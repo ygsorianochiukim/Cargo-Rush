@@ -21,6 +21,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 
 beforeEach(function (): void {
+    $this->fundCashFlow(checking: 10_000_000);
     $this->seed(NavigationSeeder::class);
     $this->seed(PermissionSeeder::class);
     $this->seed(RoleSeeder::class);
@@ -199,6 +200,7 @@ describe('a ten-wheeler rented on a share', function (): void {
         $this->actingAs($this->admin)
             ->postJson("/api/v1/truckers/{$this->owner->id}/wallet", [
                 'kind' => WalletEntryKind::Payout->value,
+                'funding_source' => 'checking', 'budget_subcategory' => 'Operational',
                 'reference' => 'BDO 7781',
             ])
             ->assertCreated()

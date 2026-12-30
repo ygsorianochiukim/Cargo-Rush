@@ -29,7 +29,7 @@ class BudgetRequisition extends Model
 
     public const CASH_ON_HAND = 'cash_on_hand';
 
-    protected $fillable = ['requested_by', 'title', 'purpose', 'amount_cents', 'needed_on', 'transfer_destination'];
+    protected $fillable = ['requested_by', 'title', 'purpose', 'amount_cents', 'needed_on', 'transfer_destination', 'budget_subcategory'];
 
     protected function casts(): array
     {
@@ -78,13 +78,12 @@ class BudgetRequisition extends Model
 
         return DB::transaction(function () use ($reviewer, $status, $note): self {
             $destination = $this->transfer_destination;
-            $source = $destination === null ? self::CASH_ON_HAND : self::SAVINGS;
             $updated = self::query()->whereKey($this->id)->where('status', self::PENDING)->update([
                 'status' => $status,
                 'decision_note' => $note,
                 'decided_by' => $reviewer->id,
                 'decided_at' => now(),
-                'funding_source' => $status === self::APPROVED ? $source : null,
+                'funding_source' => $status === self::APPROVED ? self::SAVINGS : null,
             ]);
             abort_unless($updated === 1, 409, 'This budget request has already been decided.');
 
@@ -99,12 +98,12 @@ class BudgetRequisition extends Model
             if ($status === self::APPROVED) {
                 $funds = app(CashFlowFunds::class);
                 if ($destination !== null) {
-                    $funds->transfer($reviewer, $this->id, $destination, $this->amount_cents);
+                    $funds->transfer($reviewer, $this->id, $destination, $this->amount_cents, $this->budget_subcategory);
                 } else {
                     $funds->post($this->company_id, 'budget_approval', $this->id, [
                         'savings_balance_cents' => -$this->amount_cents,
                         'cash_on_hand_cents' => $this->amount_cents,
-                    ], $reviewer->id);
+                    ], $reviewer->id, subcategory: $this->budget_subcategory);
                 }
             }
 

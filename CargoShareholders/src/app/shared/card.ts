@@ -1,3 +1,4 @@
+import { Meaning } from './meaning';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 import { Icon } from './icon';
@@ -5,7 +6,7 @@ import { Icon } from './icon';
 @Component({
   selector: 'app-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [Meaning, Icon],
   host: { class: 'block' },
   template: `
     <section
@@ -16,6 +17,9 @@ import { Icon } from './icon';
             <app-icon [name]="icon()!" [size]="18" class="text-cr-blue" />
           }
           <h2 class="text-[16px] font-semibold">{{ heading() }}</h2>
+          @if (help()) {
+            <app-meaning [topic]="heading()!" [message]="help()" />
+          }
           @if (hint()) {
             <span class="ml-auto text-[12px] text-cr-ink-muted">{{ hint() }}</span>
           }
@@ -31,6 +35,7 @@ import { Icon } from './icon';
 export class Card {
   readonly heading = input<string>();
   readonly icon = input<string>();
+  readonly help = input('');
   readonly hint = input<string>();
   readonly padded = input(true);
 }

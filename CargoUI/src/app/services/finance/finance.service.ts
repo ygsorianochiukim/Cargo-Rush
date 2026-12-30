@@ -4,6 +4,7 @@ import { Observable, tap } from 'rxjs';
 import { saveDownload } from '../../shared/save-file';
 
 import { BudgetDecision, BudgetRequisition, BudgetRequisitionPayload } from '../../models/finance/budget-requisition.model';
+import { TreasuryDashboard } from '../../models/finance/cash-flow-source.model';
 import {
   OwnerCutoffSettlePayload,
   OwnerStatement,
@@ -33,6 +34,10 @@ import { Envelope, ListQuery } from '../../models/shared/envelope.model';
 @Injectable({ providedIn: 'root' })
 export class FinanceService {
   private readonly api = inject(ApiService);
+
+  treasuryDashboard(): Observable<TreasuryDashboard> {
+    return this.api.get<TreasuryDashboard>('finance/treasury-dashboard');
+  }
 
   budgetRequisitions(view: 'requests' | 'approvals', query: ListQuery): Observable<Envelope<BudgetRequisition[]>> {
     const path = view === 'approvals' ? 'finance/budget-requisitions/approvals' : 'finance/budget-requisitions';

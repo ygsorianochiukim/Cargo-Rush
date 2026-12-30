@@ -161,6 +161,7 @@ class WalletService
         string $method = self::DEFAULT_METHOD,
         bool $cleared = false,
         ?string $fundingSource = null,
+        ?string $subcategory = null,
     ): WalletEntry {
         return $this->settle(
             trucker: $trucker,
@@ -175,6 +176,7 @@ class WalletService
             method: $method,
             cleared: $cleared,
             fundingSource: $fundingSource,
+            subcategory: $subcategory,
         );
     }
 
@@ -243,10 +245,11 @@ class WalletService
         string $method = self::DEFAULT_METHOD,
         bool $cleared = false,
         ?string $fundingSource = null,
+        ?string $subcategory = null,
     ): WalletEntry {
         return DB::transaction(function () use (
             $trucker, $settling, $with, $entryIds, $nothingOwed, $reference, $note,
-            $recordedBy, $occurredOn, $method, $cleared, $fundingSource
+            $recordedBy, $occurredOn, $method, $cleared, $fundingSource, $subcategory
         ): WalletEntry {
             $netting = $entryIds === [] && $with === WalletEntryKind::Payout;
 
@@ -314,7 +317,9 @@ class WalletService
                     'settled_at' => now(),
                 ]);
 
-            $this->funds->payFrom($trucker->company_id, 'trucker_payout', $settlement->id, $fundingSource, $total, $recordedBy);
+            if ($with === WalletEntryKind::Payout) {
+                $this->funds->payFrom($trucker->company_id, 'trucker_payout', $settlement->id, $fundingSource, $total, $recordedBy, $subcategory);
+            }
 
             return $settlement;
         });
@@ -336,10 +341,11 @@ class WalletService
         string $method = self::DEFAULT_METHOD,
         bool $cleared = false,
         ?string $fundingSource = null,
+        ?string $subcategory = null,
     ): WalletEntry {
         return DB::transaction(function () use (
             $trucker, $entryIds, $costsCents, $costsNote, $periodStart, $periodEnd, $periodLabel,
-            $reference, $note, $recordedBy, $occurredOn, $method, $cleared, $fundingSource
+            $reference, $note, $recordedBy, $occurredOn, $method, $cleared, $fundingSource, $subcategory
         ): WalletEntry {
             Trucker::query()->lockForUpdate()->findOrFail($trucker->getKey());
 
@@ -422,7 +428,7 @@ class WalletService
                 ->whereIn('id', $settled)
                 ->update(['settled_by' => $payout->getKey(), 'settled_at' => now()]);
 
-            $this->funds->payFrom($trucker->company_id, 'owner_payout', $payout->id, $fundingSource, $net, $recordedBy);
+            $this->funds->payFrom($trucker->company_id, 'owner_payout', $payout->id, $fundingSource, $net, $recordedBy, $subcategory);
 
             return $payout;
         });

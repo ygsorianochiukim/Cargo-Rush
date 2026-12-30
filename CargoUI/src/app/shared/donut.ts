@@ -44,7 +44,9 @@ const STEPS = [1, 0.78, 0.6, 0.45, 0.33, 0.24, 0.17, 0.12];
             stroke-width="18"
             [attr.stroke-dasharray]="a.length + ' ' + (circumference - a.length)"
             [attr.stroke-dashoffset]="-a.offset"
-            class="transition-[stroke-opacity] duration-150" />
+            (pointerenter)="active.set(a.key)" (pointerdown)="active.set(a.key)"
+            (pointerleave)="active.set(null)"
+            class="cursor-crosshair transition-[stroke-opacity] duration-150" />
         }
       </svg>
 

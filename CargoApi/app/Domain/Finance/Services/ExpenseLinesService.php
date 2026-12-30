@@ -254,6 +254,8 @@ class ExpenseLinesService
                     recordId: $expense->id,
                     truckId: $truck?->id,
                     paidWith: $expense->paidWith(),
+                    creditCardLabel: $expense->creditCardLabel(),
+                    budgetSubcategory: $expense->budget_subcategory,
                     category: $expense->category?->key === TruckRentService::CATEGORY_KEY ? 'Truck rental' : 'Operating expenses',
                 );
             })
@@ -363,6 +365,8 @@ class ExpenseLinesService
         ?string $paidWith = null,
         ?string $category = null,
         ?string $route = null,
+        ?string $budgetSubcategory = null,
+        ?string $creditCardLabel = null,
     ): array {
         return [
             'key' => $key,
@@ -378,6 +382,8 @@ class ExpenseLinesService
             'truck' => $truck,
             'truck_id' => $truckId,
             'paid_with' => $paidWith,
+            'credit_card_label' => $creditCardLabel,
+            'budget_subcategory' => $budgetSubcategory,
             'amount_cents' => $cents,
             'record_id' => $recordId,
             'route' => $route,

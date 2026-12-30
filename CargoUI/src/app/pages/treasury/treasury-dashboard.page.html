@@ -1,0 +1,326 @@
+@let data = dashboard();
+@if (data === false) {
+  <app-card><app-error-state message="Could not load Treasury balances." (retry)="refresh.next()" /></app-card>
+} @else if (!data) {
+  <app-card><app-skeleton-rows /></app-card>
+} @else {
+  <div class="@container">
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="wrap-anywhere text-2xl font-semibold tracking-tight normal-case">
+          {{ firstName() ? 'Hello, ' + firstName() : 'Treasury Overview' }}
+        </h2>
+        <p class="mt-1 text-[13px] text-cr-ink-muted">
+          @if (series().at(-1); as today) { {{ today.date | date:'EEEE, MMMM d, y' }} · }
+          Updated {{ data.updated }}
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 @max-[440px]:w-full">
+        <button type="button" aria-label="Refresh" title="Refresh" (click)="refresh.next()"
+          class="icon-button size-10 border border-cr-line bg-cr-surface">
+          <app-icon name="refresh" [size]="17" />
+        </button>
+        <select class="h-10 rounded-control border border-cr-line bg-cr-surface px-3 text-sm font-medium @max-[440px]:grow"
+          aria-label="Cash flow period" [value]="days()" (change)="days.set(+$any($event.target).value)">
+          @for (length of [7, 30, 90]; track length) {
+            <option [value]="length" [selected]="length === days()">Last {{ length }} days</option>
+          }
+        </select>
+        <button type="button" class="inline-flex h-10 items-center justify-center gap-2 rounded-control border border-cr-line bg-cr-surface px-3 text-sm font-medium hover:text-cr-violet"
+          aria-label="Edit dashboard" title="Edit dashboard" (click)="editing.set(true)">
+          <app-icon name="edit" [size]="16" /><span class="hidden @min-[920px]:inline">Edit dashboard</span>
+        </button>
+        <a routerLink="/budget-requisitions"
+          class="inline-flex h-10 grow items-center justify-center gap-2 rounded-control bg-cr-violet px-4 text-sm font-semibold text-cr-surface transition-opacity hover:opacity-90">
+          Budget Requests <app-icon name="chevron-right" [size]="16" />
+        </a>
+      </div>
+    </div>
+
+    @if (editing()) {
+      <app-modal [open]="true" title="Edit dashboard" icon="dashboard" size="sm" (closed)="editing.set(false)">
+        <div class="grid gap-4 text-sm">
+          <label class="grid gap-1 font-medium">Default period
+            <select #periodSelect class="h-10 rounded-control border border-cr-line bg-cr-surface px-3">
+              @for (length of [7, 30, 90]; track length) {
+                <option [value]="length" [selected]="length === days()">Last {{ length }} days</option>
+              }
+            </select>
+          </label>
+          <label class="grid gap-1 font-medium">Default chart
+            <select #metricSelect class="h-10 rounded-control border border-cr-line bg-cr-surface px-3" [value]="metric()">
+              <option value="balance_cents">Balance</option>
+              <option value="inflow_cents">Money in</option>
+              <option value="outflow_cents">Money out</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-2"><input #first type="checkbox" class="size-4 accent-cr-violet" [checked]="fundingFirst()" />Show category funding first</label>
+          <label class="flex items-center gap-2"><input #unused type="checkbox" class="size-4 accent-cr-violet" [checked]="hideUnused()" />Hide unused categories</label>
+          <p class="text-xs text-cr-ink-muted">These preferences apply to your account in this browser.</p>
+        </div>
+        <ng-container modal-footer>
+          <button type="button" class="h-10 rounded-control px-4 font-medium hover:bg-cr-tint" (click)="editing.set(false)">Cancel</button>
+          <button type="button" class="h-10 rounded-control bg-cr-violet px-4 font-semibold text-cr-surface"
+            (click)="saveView(+periodSelect.value, $any(metricSelect.value), first.checked, unused.checked)">Save changes</button>
+        </ng-container>
+      </app-modal>
+    }
+    @if (fundingFirst()) {
+      <div class="mb-5"><ng-container [ngTemplateOutlet]="funding" /></div>
+    }
+    <div class="statistics">
+      <section class="panel allocation">
+        <div class="px-5 pt-5">
+          <h3 class="text-sm font-semibold">Total Funds</h3>
+          <p class="cr-num mt-1 wrap-anywhere text-3xl font-semibold tracking-tight" [class.text-cr-red]="data.total_cents < 0">
+            {{ fmt.pesos(data.total_cents) }}
+          </p>
+        </div>
+        <figure class="relative flex flex-1 items-center gap-4 py-4 pr-5" (keydown.escape)="accountIndex.set(null)" aria-label="Account balances">
+          @if (data.showDistribution) {
+            <svg class="w-[35%] max-w-36 shrink-0" viewBox="0 0 122 244" aria-hidden="true">
+              @for (account of data.accounts; track account.source; let i = $index) {
+                @let r = 110 - i * 25;
+                @let arc = 'M0 ' + (122 - r) + ' A' + r + ' ' + r + ' 0 0 1 0 ' + (122 + r);
+                <g class="account-arc" tabindex="-1" [class.active]="accountIndex() === i"
+                  (pointerenter)="accountIndex.set(i)" (pointerdown)="accountIndex.set(i)"
+                  (pointerleave)="$event.pointerType !== 'touch' && accountIndex.set(null)" (blur)="accountIndex.set(null)">
+                  <path [attr.d]="arc" fill="none" stroke="currentColor" stroke-width="14" class="text-cr-line/65" />
+                  @if (account.balance_cents > 0) {
+                    <path [attr.d]="arc" pathLength="100" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="14"
+                      [class]="appearance[account.source].color" [attr.stroke-dasharray]="100 * account.balance_cents / data.total_cents + ' 100'" />
+                  }
+                </g>
+              }
+            </svg>
+          }
+          <ul class="min-w-0 flex-1 space-y-5" [class.pl-5]="!data.showDistribution">
+            @for (account of data.accounts; track account.source; let i = $index) {
+              <li class="grid grid-cols-[auto_1fr] gap-x-2 rounded-control" tabindex="0"
+                [class.bg-cr-tint]="accountIndex() === i"
+                (pointerenter)="accountIndex.set(i)" (pointerleave)="$event.pointerType !== 'touch' && accountIndex.set(null)"
+                (focus)="accountIndex.set(i)" (blur)="accountIndex.set(null)">
+                <span class="mt-1.5 size-2.5 rounded-full bg-current" [class]="appearance[account.source].color"></span>
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center justify-between gap-x-2">
+                    <span class="text-[13px] font-medium">{{ labels[account.source] }}</span>
+                    @if (data.showDistribution) {
+                      <span class="cr-num text-xs text-cr-ink-muted">{{ account.balance_cents / data.total_cents | percent:'1.1-1' }}</span>
+                    }
+                  </div>
+                  <p class="cr-num mt-0.5 wrap-anywhere text-lg font-semibold tracking-tight">{{ fmt.pesos(account.balance_cents) }}</p>
+                </div>
+              </li>
+            }
+          </ul>
+          @if (data.accounts[accountIndex() ?? -1]; as account) {
+            <div class="dash-tip account-tip" role="tooltip">
+              {{ labels[account.source] }}
+              <strong>{{ fmt.pesos(account.balance_cents) }}
+                @if (data.showDistribution) { · {{ account.balance_cents / data.total_cents | percent:'1.1-1' }} }
+              </strong>
+            </div>
+          }
+        </figure>
+      </section>
+
+      @for (flow of flows(); track flow.key) {
+        <section class="panel flow" [style.grid-area]="flow.key">
+          <div class="min-w-0 p-4">
+            <h3 class="text-sm font-semibold">{{ flow.title }}</h3>
+            <p class="cr-num my-2 wrap-anywhere text-[clamp(18px,2.1cqw,28px)] leading-tight font-semibold tracking-tight">{{ fmt.pesos(flow.amount) }}</p>
+            <p class="text-xs text-cr-ink-muted">
+              @if (flow.previous) {
+                <span class="cr-num font-semibold" [class.text-cr-success]="flow.amount > flow.previous"
+                  [class.text-cr-red]="flow.amount < flow.previous">
+                  {{ flow.amount > flow.previous ? '+' : '' }}{{ (flow.amount - flow.previous) / flow.previous | percent:'1.0-1' }}
+                </span> vs prior {{ days() }} days
+              } @else {
+                {{ flow.amount ? 'No prior activity' : 'No activity' }}
+              }
+            </p>
+          </div>
+          <button class="relative flex min-h-32 items-end border-l border-cr-line hover:bg-cr-violet/5"
+            (pointermove)="spark.inspect($event)" (pointerdown)="spark.inspect($event)"
+            (pointerleave)="$event.pointerType !== 'touch' && spark.preview.set(false)"
+            (focus)="spark.preview.set(true)" (blur)="spark.preview.set(false)"
+            (keydown)="spark.navigate($event)"
+            aria-description="Use the left and right arrow keys to inspect daily amounts."
+            type="button" [attr.aria-label]="'Explore ' + flow.title + ' trend'" (click)="metric.set(flow.key); trend.scrollIntoView({ block: 'nearest' })">
+            <app-icon class="absolute top-3 right-3 text-cr-ink-muted" name="expand" [size]="15" />
+            <app-treasury-chart #spark class="h-20 w-full" [class]="flow.color" [mini]="true" [metric]="flow.key" [rows]="series()" />
+          </button>
+        </section>
+      }
+      @if (series().at(-1); as today) {
+        <section class="panel today">
+          <div class="flex min-w-0 flex-col justify-center gap-3 p-4">
+            <h3 class="text-sm font-semibold normal-case">Today’s Activity</h3>
+            <div class="flex items-center gap-2">
+              <span class="size-2 shrink-0 rounded-full bg-cr-violet"></span>
+              <span class="text-xs text-cr-ink-muted">Money in <strong class="cr-num block wrap-anywhere text-sm font-semibold text-cr-ink">{{ fmt.pesos(today.inflow_cents) }}</strong></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="size-2 shrink-0 rounded-full bg-cr-mint"></span>
+              <span class="text-xs text-cr-ink-muted">Money out <strong class="cr-num block wrap-anywhere text-sm font-semibold text-cr-ink">{{ fmt.pesos(today.outflow_cents) }}</strong></span>
+            </div>
+          </div>
+          <div class="calendar">
+            <span class="flex justify-center gap-1" aria-hidden="true">
+              @for (ring of [1,2,3,4,5]; track ring) { <i></i> }
+            </span>
+            <span class="mt-3 text-xs font-medium">{{ today.date | date:'EEEE' }}</span>
+            <strong class="text-3xl font-semibold">{{ today.date | date:'d' }}</strong>
+            <span class="text-xs font-semibold text-cr-violet">{{ today.date | date:'MMMM' }}</span>
+          </div>
+        </section>
+      }
+      <section #trend class="panel trend p-5">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="text-sm font-semibold">{{ metric() === 'balance_cents' ? 'Balance Trend' : metric() === 'inflow_cents' ? 'Money In' : 'Money Out' }}</h3>
+            @if (period(); as period) {
+              @let amount = metric() === 'balance_cents' ? period.change_cents : metric() === 'inflow_cents' ? period.inflow_cents : period.outflow_cents;
+              <p class="mt-1 flex flex-wrap items-baseline gap-x-2">
+                <strong class="cr-num wrap-anywhere text-2xl font-semibold tracking-tight">{{ metric() === 'balance_cents' && amount > 0 ? '+' : '' }}{{ fmt.pesos(amount) }}</strong>
+                <span class="text-xs text-cr-ink-muted">{{ metric() === 'balance_cents' ? 'net change' : 'total' }} over {{ days() }} days</span>
+              </p>
+            }
+          </div>
+          <select aria-label="Chart metric" class="h-9 rounded-control border border-cr-line bg-cr-surface px-2 text-[13px] font-medium"
+            [value]="metric()" (change)="metric.set($any($event.target).value)">
+            <option value="balance_cents">Balance</option>
+            <option value="inflow_cents">Money in</option>
+            <option value="outflow_cents">Money out</option>
+          </select>
+        </div>
+        <app-treasury-chart class="mb-6 mt-4" [class]="metric() === 'outflow_cents' ? 'text-cr-mint' : 'text-cr-violet'"
+          [metric]="metric()" [rows]="series()" />
+      </section>
+
+      <section class="activity">
+        <header class="flex items-center justify-between gap-2">
+          <h3 class="text-base font-semibold">Recent Activity</h3>
+          @if (data.recent.length > 3) {
+            <div class="flex items-center gap-2">
+              <button type="button" class="icon-button size-8 border border-cr-line bg-cr-surface" aria-label="Newer activity"
+                [disabled]="!recentIndex()" (click)="recentIndex.set(recentIndex() - 1)"><app-icon name="chevron-left" [size]="16" /></button>
+              <button type="button" class="icon-button size-8 border border-cr-line bg-cr-surface" aria-label="Older activity"
+                [disabled]="(recentIndex() + 1) * 3 >= data.recent.length" (click)="recentIndex.set(recentIndex() + 1)"><app-icon name="chevron-right" [size]="16" /></button>
+            </div>
+          }
+        </header>
+        <ul class="grid flex-1 auto-rows-fr gap-3" aria-live="polite">
+          @for (row of recent(); track row.id) {
+            @let transfer = !row.net_cents && row.kind !== 'balance_edit';
+            <li class="panel movement" [class.credit]="row.net_cents > 0" [class.debit]="row.net_cents < 0">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="badge">{{ row.kind === 'balance_edit' ? 'Adjustment' : transfer ? 'Transfer' : row.net_cents > 0 ? 'Money in' : 'Money out' }}</span>
+                <time class="text-xs text-cr-ink-muted" [attr.datetime]="row.posted_at">{{ row.posted_at | date:'MMM d, h:mm a':'+0800' }}</time>
+              </div>
+              <p class="mt-2 flex flex-wrap items-baseline justify-between gap-x-2 font-semibold">
+                <span>{{ movementTitle(row) }}</span>
+                <span class="cr-num wrap-anywhere">{{ row.net_cents > 0 ? '+' : row.net_cents < 0 ? '−' : '' }}{{ fmt.pesos(row.amount_cents) }}</span>
+              </p>
+              <p class="mt-1 wrap-anywhere text-xs text-cr-ink-muted">{{ movementDetail(row) }}</p>
+            </li>
+          } @empty {
+            <li class="panel grid place-content-center justify-items-center gap-3 p-6 text-center text-sm text-cr-ink-muted">
+              <app-icon name="inbox" [size]="28" /> No transactions recorded yet.
+            </li>
+          }
+        </ul>
+      </section>
+    </div>
+
+    @if (!fundingFirst()) {
+      <ng-container [ngTemplateOutlet]="funding" />
+    }
+    <ng-template #funding>
+    <div class="mb-3 mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      <h2 class="text-lg font-semibold normal-case">Available Funding by Category</h2>
+      <label class="flex min-h-9 cursor-pointer items-center gap-2 text-[13px] font-medium">
+        <input type="checkbox" role="switch" class="peer sr-only" [checked]="hideUnused()" (change)="hideUnused.set(!hideUnused())" />
+        <span class="flex h-5 w-9 items-center rounded-full bg-cr-ink-muted p-0.5 transition-colors peer-checked:bg-cr-blue peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-cr-blue peer-checked:*:translate-x-4">
+          <span class="size-4 rounded-full bg-cr-surface shadow-sm transition-transform"></span>
+        </span>
+        Hide unused categories
+      </label>
+    </div>
+
+    <div class="grid grid-cols-1 gap-4 @min-[860px]:grid-cols-3">
+      @for (account of accounts(); track account.source) {
+        <app-card class="min-w-0" [padded]="false">
+          <header class="p-4 @min-[1100px]:p-5">
+            <div class="flex items-center gap-3">
+              <span class="grid size-12 shrink-0 place-items-center rounded-card" [class]="appearance[account.source].tile">
+                <app-icon [name]="appearance[account.source].icon" [size]="24" [strokeWidth]="1.8" />
+              </span>
+              <div class="min-w-0">
+                <h3 class="text-sm font-medium text-cr-ink-muted normal-case">{{ labels[account.source] }}</h3>
+                <p class="cr-num wrap-anywhere text-2xl font-semibold tracking-tight @min-[1100px]:text-[28px]"
+                  [class.text-cr-red]="account.balance_cents < 0">{{ fmt.pesos(account.balance_cents) }}</p>
+              </div>
+            </div>
+            @if (account.shortfall_cents) {
+              <p class="cr-num mt-4 flex items-center gap-2 rounded-control bg-cr-red-bg px-3 py-2 text-[13px] text-cr-red">
+                <app-icon name="incident" [size]="16" />
+                <span>Funding shortfall of <strong class="font-semibold">{{ fmt.pesos(account.shortfall_cents) }}</strong></span>
+              </p>
+            } @else {
+              <p class="cr-num mt-4 flex items-center gap-2 rounded-control bg-cr-tint/60 px-3 py-2 text-[13px] text-cr-blue">
+                <app-icon name="info" [size]="16" />
+                <span><strong class="font-semibold">{{ fmt.pesos(account.unallocated_cents) }}</strong> unallocated</span>
+              </p>
+            }
+          </header>
+          <div class="flex justify-between gap-3 border-y border-cr-line bg-cr-line/25 px-4 py-2 text-xs font-semibold text-cr-ink-muted @min-[1100px]:px-5" aria-hidden="true">
+            <span>Category</span><span>Available</span>
+          </div>
+          <dl class="divide-y divide-cr-line px-4 @min-[1100px]:px-5">
+            @for (category of account.categories; track category.name) {
+              <div class="grid min-h-12 grid-cols-[minmax(0,1fr)_minmax(0,auto)] content-center gap-x-3 gap-y-1 py-3 text-sm">
+                <dt class="wrap-anywhere font-medium normal-case">
+                  {{ category.name }}
+                  @if (category.historical) {
+                    <span class="block text-xs text-cr-ink-muted">Previous name</span>
+                  }
+                </dt>
+                <dd class="cr-num wrap-anywhere text-right font-semibold"
+                  [class.text-cr-success]="category.available_cents > 0" [class.text-cr-ink-muted]="!category.available_cents">
+                  <span class="sr-only">Available </span>{{ fmt.pesos(category.available_cents) }}
+                </dd>
+                @if (category.funded_cents || category.spent_cents) {
+                  <dd class="cr-num col-span-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-cr-ink-muted">
+                    <span>{{ fmt.pesos(category.funded_cents) }} funded</span>
+                    <span>{{ fmt.pesos(category.spent_cents) }} spent</span>
+                    @if (category.over_budget_cents) {
+                      <span class="font-medium text-cr-red">{{ fmt.pesos(category.over_budget_cents) }} over budget</span>
+                    }
+                  </dd>
+                }
+              </div>
+            } @empty {
+              <div class="py-5 text-center text-sm text-cr-ink-muted">
+                <dt class="normal-case">{{ hideUnused() ? 'No category activity' : 'No categories configured' }}</dt>
+                <dd></dd>
+              </div>
+            }
+          </dl>
+        </app-card>
+      }
+    </div>
+    <details class="group mt-3 text-sm">
+      <summary class="flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 font-medium text-cr-blue normal-case">
+        <app-icon name="info" [size]="16" /> How funding is calculated
+        <app-icon name="chevron-right" [size]="14" class="transition-transform group-open:rotate-90" />
+      </summary>
+      <p class="max-w-3xl pb-3 leading-relaxed">
+        Each category shows posted funding minus spending, capped at the account balance. Categories share that balance.
+        A shortfall means the remaining allocations exceed the balance. Pending requests are excluded.
+        Transfers fund the destination category. Unallocated funds stay in the account.
+      </p>
+    </details>
+    </ng-template>
+  </div>
+}

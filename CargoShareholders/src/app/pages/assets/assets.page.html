@@ -1,0 +1,95 @@
+<app-card heading="Asset Register" icon="shipments" [padded]="false">
+  <button card-actions class="report-button ml-auto text-sm" type="button" (click)="load()">Refresh</button>
+  <div class="flex flex-wrap items-center gap-3 border-b border-cr-line p-4">
+    <label class="relative min-w-0 flex-[1_1_16rem]">
+      <span class="sr-only">Search by name, tag or category</span>
+      <app-icon name="search" [size]="16" class="absolute left-3 top-3 text-cr-ink-muted" />
+      <input type="search" class="report-input w-full" style="padding-left: 2.25rem" maxlength="120"
+        placeholder="Search name, tag or category" (input)="terms.next($any($event.target).value.trim())" />
+    </label>
+    <select class="report-input max-w-full" aria-label="Sort assets" (change)="load(1, $any($event.target).value)">
+      <option value="newest">Newest purchases</option>
+      <option value="cost">Highest cost</option>
+      <option value="name">Name A–Z</option>
+    </select>
+  </div>
+  @let report = result();
+  @if (report === 'error') {
+    <div class="flex flex-wrap items-center gap-3 p-4" role="alert">
+      Could not load the asset register.
+      <button type="button" class="report-button" (click)="load()">Try again</button>
+    </div>
+  } @else if (!report) {
+    <p class="p-4 text-cr-ink-muted" role="status">Loading assets…</p>
+  } @else if (!report.totals.count) {
+    <p class="p-6 text-center text-cr-ink-muted" role="status">
+      {{ search() ? 'No assets match your search.' : 'No assets have been recorded yet.' }}
+    </p>
+  } @else {
+    @let totals = report.totals;
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-cr-tint/35 px-4 py-3" role="status">
+      <div>
+        <p class="text-sm text-cr-ink-muted">{{ search() ? 'Matching Purchase Cost' : 'Total Purchase Cost' }}</p>
+        <p class="portal-metric-value">
+          {{ totals.missing_cost_count === totals.count ? 'Not recorded' : (totals.cost_cents / 100 | currency: 'PHP' : '₱') }}
+        </p>
+      </div>
+      <div>
+        <p class="font-semibold">{{ totals.count | number }} {{ totals.count === 1 ? 'asset' : 'assets' }}</p>
+        <p class="text-sm text-cr-ink-muted">
+          @if (totals.missing_cost_count) {
+            {{ totals.missing_cost_count | number }} without a recorded cost
+          } @else { All costs recorded }
+        </p>
+      </div>
+    </div>
+    <table aria-label="Company assets">
+      <thead><tr>
+        <th scope="col">Asset</th><th scope="col">Category</th><th scope="col">Purchased</th>
+        <th scope="col">Condition</th><th scope="col">Status</th><th scope="col" class="text-right">Purchase Cost</th>
+      </tr></thead>
+      <tbody>
+        @for (asset of report.records; track asset.id) {
+          <tr>
+            <th scope="row" class="font-semibold">
+              {{ asset.name }}
+              @if (asset.tag) { <span class="block text-xs font-normal text-cr-ink-muted">{{ asset.tag }}</span> }
+            </th>
+            <td><span class="mobile-label">Category</span>{{ asset.category ?? 'Uncategorised' }}</td>
+            <td><span class="mobile-label">Purchased</span>{{ asset.purchased_on ? (asset.purchased_on | date: 'MMM d, y') : '—' }}</td>
+            <td><span class="mobile-label">Condition</span>{{ asset.condition | titlecase }}</td>
+            <td>
+              <span class="mobile-label">Status</span>
+              <span class="state" [attr.data-status]="asset.status">{{ asset.status | titlecase }}</span>
+            </td>
+            <td class="cr-num text-right font-semibold">
+              <span class="mobile-label">Purchase Cost</span>
+              @if (asset.cost_cents === null) {
+                <span class="font-normal text-cr-ink-muted">Not recorded</span>
+              } @else { {{ asset.cost_cents / 100 | currency: 'PHP' : '₱' }} }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    <nav aria-label="Asset pages" class="flex flex-wrap items-center justify-between gap-3 border-t border-cr-line px-4 py-3 text-sm">
+      <label class="flex items-center gap-2 text-cr-ink-muted">
+        Rows per page
+        <select class="report-input" (change)="load(1, undefined, +$any($event.target).value)">
+          @for (size of [5, 10, 15, 20, 50]; track size) {
+            <option [value]="size" [selected]="size === report.per_page">{{ size }}</option>
+          }
+        </select>
+      </label>
+      @let start = (report.page - 1) * report.per_page;
+      <p class="cr-num text-cr-ink-muted" aria-live="polite">
+        {{ start + 1 | number }}–{{ start + report.records.length | number }} of {{ totals.count | number }}
+      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="report-button" [disabled]="report.page === 1" (click)="load(report.page - 1)">Previous</button>
+        <span class="cr-num">{{ report.page }} / {{ report.last_page }}</span>
+        <button type="button" class="report-button" [disabled]="report.page === report.last_page" (click)="load(report.page + 1)">Next</button>
+      </div>
+    </nav>
+  }
+</app-card>
