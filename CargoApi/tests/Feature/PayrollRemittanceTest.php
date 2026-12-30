@@ -11,6 +11,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\PositionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->seed(NavigationSeeder::class);
@@ -99,7 +100,7 @@ it('keeps a failed cash remittance unpaid and credits the selected account on re
     ($this->remit)($payment)->assertJsonValidationErrors('amount_cents');
     $this->assertDatabaseMissing('company_cash_flow_movements', ['kind' => 'payroll_remittance']);
     $this->assertDatabaseMissing('journal_entries', ['source_id' => $paid['id'], 'source_rule' => 'remittance']);
-    \Illuminate\Support\Facades\DB::table('company_cash_flow_accounts')->where('company_id', $this->company->id)
+    DB::table('company_cash_flow_accounts')->where('company_id', $this->company->id)
         ->update(['cash_on_hand_cents' => $amount]);
     ($this->remit)($payment)->assertOk();
     $entry = JournalEntry::where('source_id', $paid['id'])->where('source_rule', 'remittance')->with('lines.account')->sole();

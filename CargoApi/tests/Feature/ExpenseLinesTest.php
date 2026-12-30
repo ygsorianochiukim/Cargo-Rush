@@ -19,7 +19,6 @@ use App\Domain\Vehicle\Services\TruckRentService;
 use Database\Seeders\ExpenseCategorySeeder;
 use Database\Seeders\NavigationSeeder;
 use Database\Seeders\PermissionSeeder;
-use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->creditCard = PaymentSource::create(['name' => 'Fleet Visa', 'kind' => 'credit_card', 'last_four' => '0412']);

@@ -6,7 +6,7 @@ import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { blankQuote } from '../../../shared/quotations/estimate';
 import { drivingRoadRoute, RoutePoint } from '../../../shared/quotations/road-route';
 import { calculateRouteCharges } from '../../../shared/quotations/route-charges';
@@ -65,6 +65,14 @@ it('shows one row per truck on the public rate card and quotes the selected vehi
 });
 
 it('opens mapped trucking inside New quotation and saves the ordered route and price', async () => {
+  // A Vitest worker may have no localStorage or share it with another test.
+  const storage = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => { storage.set(key, value); },
+  });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+
   const origin = { place: 'Cargorush Trucking Services', lat: 8.5, lng: 124.59 };
   const first = { place: 'East dock', lat: 8.45, lng: 124.63 };
   const last = { place: 'West warehouse', lat: 8.23, lng: 124.24 };
@@ -149,7 +157,9 @@ it('opens mapped trucking inside New quotation and saves the ordered route and p
   button('Save quotation').click();
   await harness.fixture.whenStable();
   const store = TestBed.inject(QuoteStore);
+  expect(store.saved()).toHaveLength(1);
   const saved = store.saved()[0];
+  expect(new QuoteStore().saved()).toEqual([saved]);
   expect(saved.estimate.routeStops).toEqual(['East dock', 'West warehouse']);
   expect(saved.estimate.total).toBe(762.5);
   expect(saved.estimate.provisionalRates).toBe(true);
