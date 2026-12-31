@@ -69,19 +69,57 @@ function runLine(event: z.infer<typeof run>): string {
   return "Overdue invoice check " + event.status + " · " + event.changed_count + " invoices marked overdue · run " + event.id;
 }
 
-function reminderMessage(event: z.infer<typeof cutoffReminder>): string {
+const calendarDate = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+});
+const dateLabel = (day: string) => calendarDate.format(new Date(day + "T00:00:00Z"));
+const period = (start: string, end: string) => start === end ? dateLabel(start) : dateLabel(start) + " to " + dateLabel(end);
+const nextStep = (value: string) => ({ name: "Next step", value });
+
+function reminderCard(event: z.infer<typeof cutoffReminder>) {
   const billing = event.kind === "billing";
-  const count = event.invoice_count;
+  const invoices = event.invoice_count + (event.invoice_count === 1 ? " invoice" : " invoices");
   const balances = event.balances.map(({ currency, balance_cents }) =>
     new Intl.NumberFormat("en-PH", { style: "currency", currency }).format(balance_cents / 100),
   ).join(" + ");
+  const target = dateLabel(event.payment_target);
+  return {
+    title: invoices + (billing ? " ready for billing" : " awaiting payment"),
+    color: billing ? 0x3677ca : 0xe6a127,
+    description: (balances ? "**" + balances + (billing ? " total" : " unpaid") + "**\n" : "") +
+      "Trips from " + period(event.start, event.end) + ".",
+    fields: [
+      ...(billing ? [{ name: "Send invoices", value: period(event.billing_from, event.billing_to) }] : []),
+      { name: "Target payment date", value: target },
+      nextStep(billing ? "Send the invoices, then mark them as billed in Cargo Rush."
+        : "Check for payments, then follow up with customers about any unpaid balances."),
+    ],
+  };
+}
 
-  return (billing ? "**Billing cutoff reminder**" : "**Payment follow-up reminder**") + "\n" +
-    "Trip cutoff " + event.start + " to " + event.end + "\n" +
-    "Billing window " + event.billing_from + " to " + event.billing_to + "\n" +
-    "Recommended payment date " + event.payment_target + "\n" +
-    count + (count === 1 ? " trip invoice " : " trip invoices ") +
-    (billing ? "to mark as billed" : "with an outstanding balance") + " · **" + balances + "**";
+function paymentCard(event: z.infer<typeof payment>) {
+  const sent = event.direction === "payable";
+  const amount = new Intl.NumberFormat("en-PH", { style: "currency", currency: event.currency }).format(event.amount_cents / 100);
+  return {
+    title: event.voided ? "Payment voided" : sent ? "Payment sent" : "Payment received",
+    color: event.voided ? 0xb42318 : sent ? 0x3677ca : 0x17854b,
+    description: "**" + amount + "**" + (event.paid_on ? " · " + dateLabel(event.paid_on) : ""),
+    fields: [nextStep(event.voided ? "Check the original payment record before reconciling."
+      : sent ? "Match the payment to the supplier bill." : "Match the receipt to the customer's payment record.")],
+    footer: { text: "Payment ID · " + event.id },
+  };
+}
+
+function overdueCard(event: z.infer<typeof run>) {
+  const failed = event.status === "failed";
+  return {
+    title: failed ? "Overdue invoice check failed" : event.changed_count + (event.changed_count === 1 ? " invoice is overdue" : " invoices are overdue"),
+    color: 0xb42318,
+    description: failed ? "The automatic check could not finish." : "The payment due date has passed.",
+    fields: [nextStep(failed ? "Review the failed check in Cargo Rush and verify overdue invoices manually."
+      : "Open Billing & Invoice and check the outstanding balances before following up.")],
+    footer: { text: "Invoice check · " + event.id },
+  };
 }
 
 export class FinanceReports {
@@ -120,14 +158,14 @@ export class FinanceReports {
         for await (const page of this.pages("runs", day, run, true)) {
           for (const event of page.events) {
             await this.send(client, alerts, state, day, "run:" + event.id, {
-              content: (event.status === "failed" ? "**Finance Bot failed**\n" : "**New overdue invoices**\n") + runLine(event),
+              embeds: [overdueCard(event)],
             });
           }
         }
         for await (const page of this.pages("payments", day, payment, true)) {
           for (const event of page.events) {
             await this.send(client, alerts, state, day, "payment:" + event.id, {
-              content: "**Large payment recorded**\n" + paymentLine(event),
+              embeds: [paymentCard(event)],
             });
           }
         }
@@ -142,7 +180,7 @@ export class FinanceReports {
         for await (const page of this.pages("cutoff-reminders", cutoffDay, cutoffReminder, true, CUTOFF_TIMEZONE)) {
           for (const reminder of page.events) {
             await this.send(client, alerts, state, cutoffDay, "cutoff:" + reminder.id, {
-              content: reminderMessage(reminder),
+              embeds: [reminderCard(reminder)],
             });
           }
         }

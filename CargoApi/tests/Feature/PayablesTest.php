@@ -63,7 +63,8 @@ beforeEach(function (): void {
         ]);
 });
 
-it('prints only the SOA for a valid settled rental', function (): void {
+it('prints only the SOA for a valid settled rental including expenses through month end', function (): void {
+    $this->travelTo(Carbon::parse('2026-12-31 08:00:00', 'UTC'));
     $this->fundCashFlow(cashOnHand: 5_000_000);
     $this->company->forceFill(['code' => 'cargorush-trucking-services', 'logo_path' => null, 'tin' => '123-456-789'])->save();
     $category = ExpenseCategory::create(['name' => 'Truck rent', 'key' => 'truck-rental']);
@@ -85,6 +86,12 @@ it('prints only the SOA for a valid settled rental', function (): void {
         'category_id' => $fees->id, 'vehicle_id' => $vehicle->id, 'date' => now()->toDateString(),
         'currency' => 'PHP', 'amount_cents' => 12500, 'status' => 'active',
     ]);
+    foreach (['2026-11-30', '2027-01-01'] as $outsideMonth) {
+        Expense::create([
+            'category_id' => $fees->id, 'vehicle_id' => $vehicle->id, 'date' => $outsideMonth,
+            'currency' => 'PHP', 'amount_cents' => 20000, 'status' => 'active',
+        ]);
+    }
     $expense = Expense::create([
         'truck_id' => $truck->id, 'vehicle_id' => $vehicle->id,
         'category_id' => $category->id, 'date' => now()->toDateString(), 'payee' => 'Test Owner',

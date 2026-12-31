@@ -15,6 +15,7 @@ import {
 import { AssistantService } from '../services/assistant/assistant.service';
 import { IdentityService } from '../services/identity/identity.service';
 import { Card } from './card';
+import { DailyFundRun } from './daily-fund-run';
 import { Field } from './field';
 
 const CHANNELS = [
@@ -29,6 +30,8 @@ const CHANNELS = [
 
 const CONFIGURATION_KEYS = [
   'enabled',
+  'discord_finance_actions',
+  'daily_funds_email',
   'discord_assistant_channel_id',
   'discord_finance_channel_id',
   'discord_finance_alerts_channel_id',
@@ -43,7 +46,7 @@ const CONFIGURATION_KEYS = [
 @Component({
   selector: 'app-discord-bot-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, Card, DatePipe, Field, RouterLink],
+  imports: [MoneyInput, Card, DailyFundRun, DatePipe, Field, RouterLink],
   templateUrl: './discord-bot-settings.html',
 })
 export class DiscordBotSettings {
@@ -124,6 +127,14 @@ export class DiscordBotSettings {
     this.draft.update((draft) => draft && { ...draft, enabled });
   }
 
+  protected setDailyFundsEmail(address: string): void {
+    this.draft.update(draft => draft && { ...draft, daily_funds_email: address.trim() || null });
+  }
+
+  protected setFinanceActions(enabled: boolean): void {
+    this.draft.update((draft) => draft && { ...draft, discord_finance_actions: enabled });
+  }
+
   protected setChannel(key: AssistantChannelField, input: string): void {
     const value = input.trim();
     const link = /^https:\/\/(?:discord\.com|discordapp\.com)\/channels\/\d{17,20}\/(\d{17,20})\/?$/.exec(value);
@@ -179,7 +190,7 @@ export class DiscordBotSettings {
       next: (settings) => {
         this.settings.set(settings);
         this.draft.set(settings);
-        this.notice.set('Discord bot settings saved.');
+        this.notice.set('Discord and report settings saved.');
       },
       error: (error: unknown) => {
         if (error instanceof HttpErrorResponse && error.status === 422) {

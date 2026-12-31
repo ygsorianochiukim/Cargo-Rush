@@ -50,7 +50,7 @@ export interface ListQuery {
   period?: string;
   date?: string;
   cutoff?: string;
-  basis?: 'owner' | 'payroll';
+  basis?: 'owner' | 'payroll' | 'subcontracted';
   kind?: string;
   payment_source_id?: string;
   vatable?: boolean | number;

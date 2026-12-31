@@ -33,46 +33,49 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
     <app-modal
       [open]="true"
       [title]="line().name" [preserveHeadingCase]="true"
-      [subtitle]="'Cutoff ' + (line().period_label ?? '')"
+      [subtitle]="billingSummary()"
       icon="fleet"
       size="lg"
       [locked]="busy()"
       (closed)="closed.emit()"
     >
-      <div class="flex flex-wrap items-center gap-2" role="tablist">
-        @for (
-          option of [
-            { key: 'cutoff', label: 'This cutoff' },
-            { key: 'history', label: 'Transaction history' },
-          ];
-          track option.key
-        ) {
-          <button
-            type="button"
-            role="tab"
-            [attr.aria-selected]="tab() === option.key"
-            class="inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors"
-            [class]="
-              tab() === option.key
-                ? 'border-cr-blue bg-cr-tint font-semibold text-cr-blue'
-                : 'border-cr-line bg-cr-surface text-cr-ink hover:bg-cr-tint'
-            "
-            (click)="tab.set($any(option.key))"
-          >
-            {{ option.label }}
-          </button>
-        }
+      @if (tab() === 'payment') {
+        <h3 class="text-sm font-semibold">{{ (cutoff()?.net_cents ?? 0) > 0 ? 'Payment details' : 'Wallet charge' }}</h3>
+      } @else {
+        <div class="flex flex-wrap items-center gap-2" role="tablist">
+          @for (
+            option of [
+              { key: 'cutoff', label: 'Billing statement' },
+              { key: 'history', label: 'Transaction history' },
+            ];
+            track option.key
+          ) {
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="tab() === option.key"
+              class="inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors"
+              [class]="
+                tab() === option.key
+                  ? 'border-cr-blue bg-cr-tint font-semibold text-cr-blue'
+                  : 'border-cr-line bg-cr-surface text-cr-ink hover:bg-cr-tint'
+              "
+              (click)="tab.set($any(option.key))"
+            >
+              {{ option.label }}
+            </button>
+          }
 
-        @if (cutoff(); as c) {
-          <span
-            class="ml-auto rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-[0.06em] uppercase"
-            [class]="state(c).tone"
-          >
-            {{ state(c).label }}
-          </span>
-        }
-      </div>
-
+          @if (cutoff(); as c) {
+            <span
+              class="ml-auto rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-[0.06em] uppercase"
+              [class]="state(c).tone"
+            >
+              {{ state(c).label }}
+            </span>
+          }
+        </div>
+      }
       @if (tab() === 'history') {
         <div class="mt-4">
           <app-owner-history-list [truckerId]="line().trucker_id ?? ''" />
@@ -112,7 +115,6 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
             >
               {{ money(c.net_cents < 0 ? -c.net_cents : c.net_cents) }}
             </p>
-            <p class="text-[11px] text-cr-ink-muted">Scheduled payment {{ date(c.due_on) }}</p>
             @if (c.state === 'paid' && c.settlement; as settlement) {
               <p class="text-[11px] text-cr-ink-muted">
                 {{ settlement.kind === 'payout' ? 'Paid' : 'Costs charged' }} {{ date(settlement.occurred_on) }}
@@ -121,163 +123,164 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
           </div>
         </div>
 
-        @if (c.paid_elsewhere_cents > 0) {
-          <p class="mt-3 text-[12px] text-cr-ink-muted">
-            {{ money(c.paid_elsewhere_cents) }} of this cutoff's runs were already paid from the
-            wallet and are not counted here.
-          </p>
-        }
+        @if (tab() === 'cutoff') {
+          @if (c.paid_elsewhere_cents > 0) {
+            <p class="mt-3 text-[12px] text-cr-ink-muted">
+              {{ money(c.paid_elsewhere_cents) }} of this cutoff's runs were already paid from the
+              wallet and are not counted here.
+            </p>
+          }
 
-        <app-table-view
-          #records0
-          [rows]="c.runs"
-          [fields]="[
-            'reference',
-            'customer',
-            'origin',
-            'destination',
-            'on',
-            'plate',
-            'price_cents',
-            'commission_cents',
-            'share_cents',
-          ]"
-          label="Search cutoff trips"
-        >
-          <div class="mt-4 overflow-x-auto rounded-control border border-cr-line">
-            <table class="w-full min-w-[560px] text-[12px]">
-              <thead class="bg-cr-tint text-left">
-                <tr>
-                  <th class="px-3 py-2 font-semibold" colspan="2">
-                    Runs · how each share comes about
-                  </th>
-                  <th class="px-3 py-2 text-right font-semibold">Income</th>
-                  <th class="px-3 py-2 text-right font-semibold">Company</th>
-                  <th class="px-3 py-2 text-right font-semibold">Owner</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (run of records0.page(); track run.id) {
-                  <tr class="border-t border-cr-line/70" [class.opacity-50]="!run.counted">
-                    <td class="px-3 py-2">
-                      <span class="block font-semibold">{{ run.reference ?? '—' }}</span>
-                      <span class="block text-cr-ink-muted"
-                        >{{ date(run.on) }} · {{ run.plate }}</span
-                      >
-                    </td>
-                    <td class="px-3 py-2">
-                      {{ run.origin }} → {{ run.destination }}
-                      @if (run.customer) {
-                        <span class="block text-cr-ink-muted">{{ run.customer }}</span>
-                      }
-                      @if (run.paid_elsewhere) {
-                        <span class="block text-cr-warning">paid · {{ run.paid_elsewhere }}</span>
-                      }
-                      @if (run.fuel_paid_by_owner) {
-                        <span class="block text-cr-ink-muted">KFuel paid by owner</span>
-                      }
-                    </td>
-                    <td class="cr-num px-3 py-2 text-right">
-                      {{ money(run.gross_cents) }}
-                      @if (run.vat_in_price_cents > 0) {
-                        <span class="block text-[10px] text-cr-ink-muted">
-                          {{ money(run.price_cents) }} less VAT
-                        </span>
-                      }
-                    </td>
-                    <td class="cr-num px-3 py-2 text-right text-cr-ink-muted">
-                      − {{ money(run.commission_cents) }}
-                      <span class="block text-[10px]">{{ percent(run.fleet_keeps_bp) }}</span>
-                    </td>
-                    <td class="cr-num px-3 py-2 text-right font-semibold">
-                      {{ money(run.share_cents) }}
-                    </td>
-                  </tr>
-                } @empty {
-                  <tr>
-                    <td colspan="5" class="px-3 py-3 text-center text-cr-ink-muted">
-                      No runs on this cutoff.
-                    </td>
-                  </tr>
-                }
-                <tr class="border-t border-cr-ink/20 bg-cr-tint/60">
-                  <td class="px-3 py-2 font-semibold" colspan="2">Their share</td>
-                  <td class="cr-num px-3 py-2 text-right">{{ money(c.gross_cents) }}</td>
-                  <td class="cr-num px-3 py-2 text-right text-cr-ink-muted">
-                    − {{ money(c.commission_cents) }}
-                  </td>
-                  <td class="cr-num px-3 py-2 text-right font-bold">{{ money(c.share_cents) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </app-table-view>
-
-        @if (c.costs.length > 0) {
           <app-table-view
-            #records1
-            [rows]="c.costs"
-            [fields]="['label', 'detail', 'kind', 'plate', 'on', 'paid_with', 'cents', 'litres']"
-            label="Search cutoff costs"
+            #records0
+            [rows]="c.runs"
+            [fields]="[
+              'reference',
+              'customer',
+              'origin',
+              'destination',
+              'on',
+              'plate',
+              'price_cents',
+              'commission_cents',
+              'share_cents',
+            ]"
+            label="Search cutoff trips"
           >
-            <div class="mt-3 overflow-x-auto rounded-control border border-cr-line">
+            <div class="mt-4 overflow-x-auto rounded-control border border-cr-line">
               <table class="w-full min-w-[560px] text-[12px]">
                 <thead class="bg-cr-tint text-left">
                   <tr>
-                    <th class="px-3 py-2 font-semibold" colspan="3">
-                      Costs the fleet put into their truck · taken off the share
+                    <th class="px-3 py-2 font-semibold" colspan="2">
+                      Runs · how each share comes about
                     </th>
-                    <th class="px-3 py-2 text-right font-semibold">Amount</th>
+                    <th class="px-3 py-2 text-right font-semibold">Income</th>
+                    <th class="px-3 py-2 text-right font-semibold">Company</th>
+                    <th class="px-3 py-2 text-right font-semibold">Owner</th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (cost of records1.page(); track $index) {
-                    <tr class="border-t border-cr-line/70">
+                  @for (run of records0.page(); track run.id) {
+                    <tr class="border-t border-cr-line/70" [class.opacity-50]="!run.counted">
                       <td class="px-3 py-2">
-                        <span class="block font-semibold">{{ costWord(cost.kind) }}</span>
-                        <span class="block text-cr-ink-muted">
-                          {{ cost.on ? date(cost.on) : '—' }} · {{ cost.plate ?? '—' }}
-                        </span>
+                        <span class="block font-semibold">{{ run.reference ?? '—' }}</span>
+                        <span class="block text-cr-ink-muted"
+                          >{{ date(run.on) }} · {{ run.plate }}</span
+                        >
                       </td>
-                      <td class="px-3 py-2" colspan="2">
-                        {{ cost.label }}
-                        @if (cost.detail) {
-                          <span class="block text-cr-ink-muted">{{ cost.detail }}</span>
+                      <td class="px-3 py-2">
+                        {{ run.origin }} → {{ run.destination }}
+                        @if (run.customer) {
+                          <span class="block text-cr-ink-muted">{{ run.customer }}</span>
                         }
-                        @if (cost.litres !== null || cost.paid_with) {
-                          <span class="block text-cr-ink-muted">
-                            {{ cost.litres !== null ? litres(cost.litres) : '' }}
-                            {{ cost.litres !== null && cost.paid_with ? '·' : '' }}
-                            {{ cost.paid_with ?? '' }}
+                        @if (run.paid_elsewhere) {
+                          <span class="block text-cr-warning">paid · {{ run.paid_elsewhere }}</span>
+                        }
+                        @if (run.fuel_paid_by_owner) {
+                          <span class="block text-cr-ink-muted">KFuel paid by owner</span>
+                        }
+                      </td>
+                      <td class="cr-num px-3 py-2 text-right">
+                        {{ money(run.gross_cents) }}
+                        @if (run.vat_in_price_cents > 0) {
+                          <span class="block text-[10px] text-cr-ink-muted">
+                            {{ money(run.price_cents) }} less VAT
                           </span>
                         }
                       </td>
-                      <td class="cr-num px-3 py-2 text-right font-semibold text-cr-red">
-                        − {{ money(cost.cents) }}
+                      <td class="cr-num px-3 py-2 text-right text-cr-ink-muted">
+                        − {{ money(run.commission_cents) }}
+                        <span class="block text-[10px]">{{ percent(run.fleet_keeps_bp) }}</span>
+                      </td>
+                      <td class="cr-num px-3 py-2 text-right font-semibold">
+                        {{ money(run.share_cents) }}
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td colspan="5" class="px-3 py-3 text-center text-cr-ink-muted">
+                        No runs on this cutoff.
                       </td>
                     </tr>
                   }
                   <tr class="border-t border-cr-ink/20 bg-cr-tint/60">
-                    <td class="px-3 py-2 font-semibold" colspan="3">
-                      {{ c.net_cents < 0 ? 'Owner owes the fleet' : 'To settle to the owner' }}
-                      <span class="cr-num block text-[11px] font-normal text-cr-ink-muted">
-                        {{ formula(c) }}
-                      </span>
+                    <td class="px-3 py-2 font-semibold" colspan="2">Their share</td>
+                    <td class="cr-num px-3 py-2 text-right">{{ money(c.gross_cents) }}</td>
+                    <td class="cr-num px-3 py-2 text-right text-cr-ink-muted">
+                      − {{ money(c.commission_cents) }}
                     </td>
-                    <td
-                      class="cr-num px-3 py-2 text-right text-[14px] font-bold"
-                      [class]="c.net_cents < 0 ? 'text-cr-red' : 'text-cr-blue'"
-                    >
-                      {{ money(c.net_cents < 0 ? -c.net_cents : c.net_cents) }}
-                    </td>
+                    <td class="cr-num px-3 py-2 text-right font-bold">{{ money(c.share_cents) }}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
           </app-table-view>
-        }
 
-        @if (c.state === 'unpaid') {
+          @if (c.costs.length > 0) {
+            <app-table-view
+              #records1
+              [rows]="c.costs"
+              [fields]="['label', 'detail', 'kind', 'plate', 'on', 'paid_with', 'cents', 'litres']"
+              label="Search cutoff costs"
+            >
+              <div class="mt-3 overflow-x-auto rounded-control border border-cr-line">
+                <table class="w-full min-w-[560px] text-[12px]">
+                  <thead class="bg-cr-tint text-left">
+                    <tr>
+                      <th class="px-3 py-2 font-semibold" colspan="3">
+                        Costs the fleet put into their truck · taken off the share
+                      </th>
+                      <th class="px-3 py-2 text-right font-semibold">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (cost of records1.page(); track $index) {
+                      <tr class="border-t border-cr-line/70">
+                        <td class="px-3 py-2">
+                          <span class="block font-semibold">{{ costWord(cost.kind) }}</span>
+                          <span class="block text-cr-ink-muted">
+                            {{ cost.on ? date(cost.on) : '—' }} · {{ cost.plate ?? '—' }}
+                          </span>
+                        </td>
+                        <td class="px-3 py-2" colspan="2">
+                          {{ cost.label }}
+                          @if (cost.detail) {
+                            <span class="block text-cr-ink-muted">{{ cost.detail }}</span>
+                          }
+                          @if (cost.litres !== null || cost.paid_with) {
+                            <span class="block text-cr-ink-muted">
+                              {{ cost.litres !== null ? litres(cost.litres) : '' }}
+                              {{ cost.litres !== null && cost.paid_with ? '·' : '' }}
+                              {{ cost.paid_with ?? '' }}
+                            </span>
+                          }
+                        </td>
+                        <td class="cr-num px-3 py-2 text-right font-semibold text-cr-red">
+                          − {{ money(cost.cents) }}
+                        </td>
+                      </tr>
+                    }
+                    <tr class="border-t border-cr-ink/20 bg-cr-tint/60">
+                      <td class="px-3 py-2 font-semibold" colspan="3">
+                        {{ c.net_cents < 0 ? 'Owner owes the fleet' : 'To settle to the owner' }}
+                        <span class="cr-num block text-[11px] font-normal text-cr-ink-muted">
+                          {{ formula(c) }}
+                        </span>
+                      </td>
+                      <td
+                        class="cr-num px-3 py-2 text-right text-[14px] font-bold"
+                        [class]="c.net_cents < 0 ? 'text-cr-red' : 'text-cr-blue'"
+                      >
+                        {{ money(c.net_cents < 0 ? -c.net_cents : c.net_cents) }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </app-table-view>
+          }
+        }
+        @if (tab() === 'payment' && c.state === 'unpaid') {
           <div class="mt-4 grid gap-3 sm:grid-cols-2">
             <app-field [label]="c.net_cents > 0 ? 'Payment date' : 'Date charged'">
               <input
@@ -288,27 +291,29 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
                 (input)="on.set($any($event.target).value)"
               />
             </app-field>
-            <app-field label="HOW">
-              <select
-                [class]="inputClass"
-                [value]="method()"
-                (change)="method.set($any($event.target).value)"
-              >
-                <option value="bank_transfer">Bank transfer</option>
-                <option value="cash">Cash</option>
-                <option value="cheque">Cheque</option>
-                <option value="online">Online</option>
-              </select>
-            </app-field>
-            <app-field label="Reference" hint="A cheque number or a transfer reference.">
-              <input
-                type="text"
-                maxlength="120"
-                [class]="inputClass"
-                [value]="reference()"
-                (input)="reference.set($any($event.target).value)"
-              />
-            </app-field>
+            @if (c.net_cents > 0) {
+              <app-field label="Payment method">
+                <select
+                  [class]="inputClass"
+                  [value]="method()"
+                  (change)="method.set($any($event.target).value)"
+                >
+                  <option value="bank_transfer">Bank transfer</option>
+                  <option value="cash">Cash</option>
+                  <option value="cheque">Cheque</option>
+                  <option value="online">Online</option>
+                </select>
+              </app-field>
+              <app-field label="Reference" hint="A cheque number or a transfer reference.">
+                <input
+                  type="text"
+                  maxlength="120"
+                  [class]="inputClass"
+                  [value]="reference()"
+                  (input)="reference.set($any($event.target).value)"
+                />
+              </app-field>
+            }
             <app-field label="Note" hint="Optional.">
               <input
                 type="text"
@@ -339,8 +344,8 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
             </label>
           } @else {
             <p class="mt-3 text-[13px]">
-              The costs come to more than their share. Nothing goes out; the costs are charged to
-              their wallet and the difference carries forward.
+              The costs will be charged to the owner's wallet. Any remaining balance carries
+              forward. No payment will be sent.
             </p>
           }
         } @else if (c.state === 'processing') {
@@ -360,7 +365,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
         <p role="alert" class="mt-3 text-[12px] font-medium text-cr-red">{{ message }}</p>
       }
 
-      <ng-container modal-footer>
+      <div modal-footer class="flex w-full flex-wrap items-center justify-end gap-2">
         @if (tab() === 'cutoff' && cutoff() && line().trucker_id) {
           <app-owner-statement-download class="mr-auto" [cutoff]="cutoff()!" [ownerId]="line().trucker_id!" />
         }
@@ -368,11 +373,19 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
           type="button"
           class="h-10 rounded-control px-4 text-[14px] font-semibold text-cr-ink transition-colors hover:bg-cr-tint disabled:opacity-60"
           [disabled]="busy()"
-          (click)="closed.emit()"
+          (click)="tab() === 'payment' ? tab.set('cutoff') : closed.emit()"
         >
-          Close
+          {{ tab() === 'payment' ? 'Back to billing' : 'Close' }}
         </button>
         @if (tab() === 'cutoff' && cutoff()?.state === 'unpaid') {
+          <button
+            type="button"
+            class="h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface hover:bg-cr-blue-hover"
+            (click)="tab.set('payment')"
+          >
+            {{ (cutoff()?.net_cents ?? 0) > 0 ? 'Continue to payment' : 'Review wallet charge' }}
+          </button>
+        } @else if (tab() === 'payment' && cutoff()?.state === 'unpaid') {
           <button
             type="button"
             class="h-10 rounded-control bg-cr-blue px-4 text-[14px] font-semibold text-cr-surface transition-colors hover:bg-cr-blue-hover disabled:opacity-60"
@@ -382,7 +395,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
             {{ busy() ? 'Saving…' : payLabel() }}
           </button>
         }
-      </ng-container>
+      </div>
     </app-modal>
   `,
 })
@@ -399,8 +412,13 @@ export class OwnerCutoffDialog {
 
   protected readonly today = new Date().toLocaleDateString('en-CA');
 
-  protected readonly tab = signal<'cutoff' | 'history'>('cutoff');
+  protected readonly tab = signal<'cutoff' | 'history' | 'payment'>('cutoff');
   protected readonly cutoff = signal<OwnerCutoff | null>(null);
+  protected readonly billingSummary = computed(() => {
+    const c = this.cutoff();
+    const period = c?.label ?? this.line().period_label ?? '';
+    return c ? `Billing period ${period} · Billing date ${fmt.date(c.due_on)}` : `Billing period ${period}`;
+  });
   protected readonly on = signal(this.today);
   protected readonly method = signal('bank_transfer');
   protected readonly reference = signal('');
@@ -440,7 +458,8 @@ export class OwnerCutoffDialog {
       .ownerPayables({ from: line.period_start, to: line.period_end, trucker: line.trucker_id })
       .subscribe({
         next: (statement) => {
-          const cutoff = statement.owners[0]?.cutoffs.find((c) => c.start === line.period_start && c.end === line.period_end);
+          const owner = statement.owners.find((item) => item.id === line.trucker_id);
+          const cutoff = owner?.cutoffs.find((c) => c.start === line.period_start && c.end === line.period_end);
 
           if (!cutoff) {
             this.failure.set(
@@ -462,7 +481,8 @@ export class OwnerCutoffDialog {
     const c = this.cutoff();
     const source = this.fundingSource();
 
-    if (!c || !line.trucker_id || this.busy() || (c.net_cents > 0 && (!source || !this.subcategory()))) return;
+    if (this.tab() !== 'payment' || c?.state !== 'unpaid' || !line.trucker_id || !this.on() || this.busy()
+      || (c.net_cents > 0 && (!source || !this.subcategory()))) return;
 
     this.busy.set(true);
     this.failure.set(null);

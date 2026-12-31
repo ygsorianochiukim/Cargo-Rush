@@ -9,6 +9,7 @@ use App\Domain\Payroll\Models\PayRunLine;
 use App\Domain\Payroll\Models\PayRunLineComponent;
 use App\Domain\Payroll\Models\PayRunLineTrip;
 use App\Domain\Payroll\Services\HiredOutCrew;
+use App\Domain\Payroll\Services\PayrollDebtRecovery;
 use App\Domain\Payroll\Services\PayrollService;
 use App\Domain\Payroll\Services\StoreCreditService;
 use App\Domain\Payroll\Support\PayrollDeductionSettings;
@@ -48,6 +49,13 @@ class PayRunResource extends ApiResource
                 reservations: false,
             )
             : [];
+
+        $recovery = app(PayrollDebtRecovery::class);
+        $editable = $this->isDraft() && $employeeIds !== [];
+        $due = $editable ? $recovery->due($this->resource, $employeeIds) : collect();
+        $available = $editable && ! $martConversion && ! $crewTerm
+            ? $store->available($employeeIds, $this->period_end->toDateString(), $this->id)
+            : $storeBalances;
 
         return [
             'id' => $this->id,
@@ -135,6 +143,8 @@ class PayRunResource extends ApiResource
                         'amount_cents' => $component->amount_cents,
                         'added_by_hand' => (bool) $component->added_by_hand,
                         'scheduled_debt' => $component->isScheduledDebt(),
+                        'debt_kind' => $component->relationLoaded('cutoffDeduction') ? $component->cutoffDeduction?->kind : null,
+                        'loan_interest_cents' => (int) $component->loan_interest_cents,
                         'cutoff_deduction_id' => $component->crew_cutoff_deduction_id,
                     ])->values()->all(),
 
@@ -155,6 +165,9 @@ class PayRunResource extends ApiResource
                 'employer_pagibig_cents' => $line->employer_pagibig_cents,
                 'employer_contributions_cents' => $line->employerContributionsCents(),
                 'other_deductions_cents' => $line->other_deductions_cents,
+                'deduction_options' => $editable && $line->employee_id
+                    ? $recovery->options($line, $due->get($line->employee_id, collect()), $available[$line->employee_id] ?? 0)
+                    : null,
                 'store_deduction_cents' => $line->store_deduction_cents,
                 'debt_carried_forward_cents' => $line->debt_carried_forward_cents,
                 'crew_loan' => $line->crew_loan ? array_diff_key($line->crew_loan, ['sources' => true]) : null,

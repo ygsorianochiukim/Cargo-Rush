@@ -32,6 +32,7 @@ const schema = z.object({
   finance_reports_enabled: z.boolean().optional(),
   hr_alerts_enabled: z.boolean().optional(),
   budget_approvals_enabled: z.boolean().optional(),
+  discord_finance_actions: z.boolean().optional(),
   billing_workflow_enabled: z.boolean().optional(),
   office_agents: z.array(officeAgentSchema).optional(),
 });

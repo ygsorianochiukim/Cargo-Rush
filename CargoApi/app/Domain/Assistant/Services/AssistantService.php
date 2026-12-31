@@ -37,7 +37,7 @@ class AssistantService
             $settings = AssistantSetting::query()->lockForUpdate()->findOrFail($id);
             $settings->fill(array_intersect_key($input, array_flip([
                 'enabled', 'llm_provider', 'llm_model', 'llm_thinking', 'bot_role',
-                ...AssistantSetting::CHANNEL_FIELDS, 'discord_payment_alert_pesos', 'discord_billing_guild_id',
+                'daily_funds_email', ...AssistantSetting::CHANNEL_FIELDS, 'discord_payment_alert_pesos', 'discord_billing_guild_id', 'discord_finance_actions',
             ])));
 
             $key = isset($input['api_key']) ? trim((string) $input['api_key']) : '';
@@ -180,6 +180,7 @@ class AssistantService
             'enabled' => $settings->enabled,
             ...$settings->only(AssistantSetting::CHANNEL_FIELDS),
             'discord_payment_alert_pesos' => $settings->discord_payment_alert_pesos,
+            'discord_finance_actions' => $settings->discord_finance_actions,
             'discord_billing_guild_id' => $settings->discord_billing_guild_id,
         ];
     }
@@ -235,16 +236,18 @@ class AssistantService
     public function botConfig(): array
     {
         $settings = $this->settings();
+        $key = $settings->readableCredential('llm_api_key');
 
         return [
-            'enabled' => $settings->enabled && $settings->llm_api_key !== null,
+            'enabled' => $settings->enabled && $key !== null,
             'company' => $this->tenant->company()->name,
             'company_id' => $this->tenant->id(),
             'provider' => $settings->llm_provider,
             'model' => $settings->modelName(),
-            'api_key' => $settings->llm_api_key,
+            'api_key' => $key,
             'thinking' => $settings->llm_thinking,
-            'discord_token' => $settings->discord_token,
+            'discord_token' => $settings->readableCredential('discord_token'),
+            'discord_finance_actions' => $settings->enabled && $settings->discord_finance_actions,
             ...$settings->only(AssistantSetting::CHANNEL_FIELDS),
             'discord_billing_guild_id' => $settings->discord_billing_guild_id,
             'finance_reports_enabled' => $settings->enabled && $settings->discord_finance_channel_id !== null,

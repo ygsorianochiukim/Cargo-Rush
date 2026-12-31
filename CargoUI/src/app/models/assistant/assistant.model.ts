@@ -12,6 +12,8 @@ export type AssistantChannelField =
 
 export interface DiscordBotConfiguration extends Record<AssistantChannelField, string | null> {
   enabled: boolean;
+  daily_funds_email?: string | null;
+  discord_finance_actions?: boolean;
   discord_payment_alert_pesos: number | null;
   discord_billing_guild_id: string | null;
 }
@@ -21,6 +23,26 @@ export interface DiscordBotSettings extends DiscordBotConfiguration {
   chat_configured: boolean;
   discord_status: AssistantDiscordStatus | null;
   test_alert?: DiscordTestAlert | null;
+  manual_daily_funds?: boolean;
+  daily_funds_email_ready?: boolean;
+}
+
+export type DailyFundPeriod = 'yesterday' | 'today';
+
+export interface DailyFundPreview {
+  date: string;
+  channel: string;
+  email: string | null;
+  email_ready: boolean;
+  preview_key: string;
+  lines: string[];
+}
+
+export interface DailyFundDelivery {
+  discord_failed: boolean;
+  email_status: 'disabled' | 'unavailable' | 'failed' | 'already_sent' | 'sent';
+  changes: number;
+  message_url: string | null;
 }
 
 export interface DiscordTestAlert {

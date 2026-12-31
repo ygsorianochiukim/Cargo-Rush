@@ -130,7 +130,7 @@ describe('Cash Flow menu', () => {
     const transfer = {
       id: 1,
       kind: 'transfer',
-      approver_name: 'Maria Reyes',
+      approver_name: 'Maria Reyes', recorder_name: 'Maria Reyes',
       recorded_at: '2026-06-08T02:00:00Z',
       savings_change_cents: -20_000,
       checking_change_cents: 20_000,
@@ -139,20 +139,40 @@ describe('Cash Flow menu', () => {
       settled_amount_cents: null,
     };
     const payout = {
-      ...transfer, id: 2, kind: 'loan_payout', approver_name: null,
+      ...transfer, id: 2, kind: 'loan_payout', recorder_name: 'John Cruz',
       funding_source: 'cash_on_hand', budget_subcategory: 'Crew Travel',
       savings_change_cents: 0, checking_change_cents: 0, cash_on_hand_change_cents: -10_000, settled_amount_cents: 10_000,
     };
-    http.expectOne(history + '?page=1').flush({ data: { entries: [transfer, payout], page: 1, last_page: 1, total: 2 } });
+    const allowance = {
+      ...payout, id: 3, kind: 'trip_allowance', approver_name: null, budget_subcategory: null,
+      company_fund_after_cents: null, settled_amount_cents: null,
+    };
+    http.expectOne(history + '?page=1').flush({ data: { entries: [transfer, payout, allowance], page: 1, last_page: 1, total: 3 } });
     harness.detectChanges();
     await harness.fixture.whenStable();
-    const row = page.querySelector('app-cash-flow-history tbody tr')?.textContent;
-    expect(row).toContain('Savings to Checking');
-    expect(row).toContain('Approved by Maria Reyes');
-    expect(page.querySelector('app-cash-flow-history tbody tr:last-child')?.textContent).toContain('Cash on Hand · Crew Travel');
-    expect(row).toContain('-₱200.00');
-    expect(row).toContain('+₱200.00');
-    expect(row).toContain('₱1,262.00');
+    const table = page.querySelector<HTMLTableElement>('app-cash-flow-history table')!;
+    const [movement, loan, trip] = Array.from(table.tBodies[0].rows);
+    const cell = (row: HTMLTableRowElement, heading: string) => {
+      const index = Array.from(table.tHead!.rows[0].cells).findIndex(th => th.textContent.trim() === heading);
+      return row.cells[index].textContent.trim();
+    };
+    expect(cell(movement, 'Activity')).toBe('Savings to Checking');
+    expect(cell(movement, 'Payment source')).toBe('Savings');
+    expect(cell(movement, 'Handled by')).toBe('Approved by Maria Reyes');
+    expect(cell(movement, 'Savings')).toBe('-₱200.00');
+    expect(cell(movement, 'Checking')).toBe('+₱200.00');
+    expect(cell(movement, 'Fund after')).toBe('₱1,262.00');
+    expect(cell(loan, 'Activity')).toBe('Loan disbursed');
+    expect(cell(loan, 'Payment source')).toContain('Cash on Hand');
+    expect(cell(loan, 'Payment source')).toContain('Crew Travel');
+    expect(cell(loan, 'Handled by')).toContain('Approved by Maria Reyes');
+    expect(cell(loan, 'Handled by')).toContain('Recorded by John Cruz');
+    expect(cell(loan, 'Cash on hand')).toBe('-₱100.00');
+    expect(loan.textContent).not.toContain('₱100.00 paid');
+    expect(cell(trip, 'Activity')).toBe('Trip allowance');
+    expect(cell(trip, 'Payment source')).toBe('Cash on Hand');
+    expect(cell(trip, 'Handled by')).toBe('Recorded by John Cruz');
+    expect(cell(trip, 'Fund after')).toBe('Unavailable');
 
     const type = page.querySelector<HTMLSelectElement>('select[name="type"]')!;
     type.value = 'budget';

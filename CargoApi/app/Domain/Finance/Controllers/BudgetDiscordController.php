@@ -6,6 +6,7 @@ namespace App\Domain\Finance\Controllers;
 
 use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Finance\Models\BudgetRequisition;
+use App\Domain\Finance\Services\FinanceQueue;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Models\PayrollFundRequest;
@@ -31,6 +32,8 @@ class BudgetDiscordController extends ApiController
             'Set up the Budget approvals channel in Discord bot settings first.');
 
         $user = $request->user();
+        abort_unless($user->hasPermission(Permission::BUDGET_APPROVE)
+            || ($settings->discord_finance_actions && FinanceQueue::canSettle($user)), 403);
         $code = Str::random(32);
         Cache::put($this->linkKey($code, $user->company_id), [
             'user_id' => $user->id,
@@ -50,13 +53,15 @@ class BudgetDiscordController extends ApiController
         $key = $this->linkKey($input['code'], $request->user()->company_id);
         $linked = Cache::lock($key.':lock', 15)->get(function () use ($key, $input, $channel): bool {
             $link = Cache::get($key);
-            abort_unless($link && $link['channel_id'] === $channel, 422, 'This code is invalid or expired. Get a new code in Cargo Rush Budget Approvals.');
+            abort_unless($link && $link['channel_id'] === $channel, 422, 'This code is invalid or expired. Get a new code in Treasury or Budget Approvals.');
             $approver = User::query()->find($link['user_id']);
-            abort_unless($approver?->hasPermission(Permission::BUDGET_APPROVE), 403, 'This Cargo Rush account no longer has budget approval access.');
+            abort_unless($approver && ($approver->hasPermission(Permission::BUDGET_APPROVE)
+                || ($this->assistant->settings()->discord_finance_actions && FinanceQueue::canSettle($approver))),
+                403, 'This Cargo Rush account no longer has finance access.');
             try {
                 $approver->forceFill(['discord_budget_user_id' => $input['discord_user_id']])->saveOrFail();
             } catch (UniqueConstraintViolationException) {
-                abort(409, 'This Discord account is already linked to another budget approver.');
+                abort(409, 'This Discord account is already linked to another Cargo Rush account.');
             }
             Cache::forget($key);
 
@@ -111,7 +116,11 @@ class BudgetDiscordController extends ApiController
     {
         $row = $this->postedRequest($request, $requisition);
         abort_if($row->status === BudgetRequisition::PENDING, 409);
-        $row->newQuery()->whereKey($row->id)->update(['discord_resolved_at' => now()]);
+        // An approval acknowledgement may arrive after Treasury has released the funds.
+        if ($row instanceof PayrollFundRequest) {
+            abort_if($request->boolean('released') !== ($row->status === 'disbursed'), 409);
+        }
+        $row->newQuery()->whereKey($row->id)->where('status', $row->status)->update(['discord_resolved_at' => now()]);
 
         return $this->noContent();
     }
@@ -124,7 +133,7 @@ class BudgetDiscordController extends ApiController
             'status' => ['required', 'in:approved,declined'],
         ]);
         $reviewer = User::query()->where('discord_budget_user_id', $input['discord_user_id'])->first();
-        abort_unless($reviewer?->hasPermission(Permission::BUDGET_APPROVE), 403,
+        abort_unless($reviewer?->hasPermission(Permission::BUDGET_APPROVE) && ($reviewer->roleRecord?->isActive() ?? true), 403,
             'Link your Cargo Rush budget approver account before using these buttons.');
 
         return $this->payload($this->summary($row->recordDecision($reviewer, $input['status'])));
@@ -172,6 +181,7 @@ class BudgetDiscordController extends ApiController
                 'id' => $row->id,
                 'kind' => $row->kind,
                 'status' => $row->status === 'disbursed' ? 'approved' : $row->status,
+                'released' => $row->status === 'disbursed',
                 'title' => $employee ? trim($employee->first_name.' '.$employee->last_name) : ($row->requester?->name ?? 'Employee'),
                 'purpose' => $row->note ?: 'Payroll request for OIC approval.',
                 'amount_cents' => $row->amount_cents,

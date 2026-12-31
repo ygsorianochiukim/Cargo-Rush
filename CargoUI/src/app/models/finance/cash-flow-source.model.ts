@@ -26,6 +26,17 @@ export interface TreasuryMovement {
 
 export interface TreasuryDashboard {
   total_cents: number;
+  can_link_discord?: boolean;
+  actions?: {
+    label: string;
+    path: string;
+    count: number;
+    tab?: string | null;
+    cutoff?: string | null;
+    overdue?: number;
+    amount_cents?: number;
+    currency?: string;
+  }[];
   history: TreasuryDay[];
   periods: {
     days: number;

@@ -123,6 +123,9 @@ class TreasuryDashboard
                     }
                 }
                 $net = array_sum($changes);
+                if ($net === 0 && count($changes) === 2) {
+                    asort($changes, SORT_NUMERIC); // Show the source before the destination.
+                }
 
                 return [
                     'id' => $row->id, 'kind' => $row->kind, 'category' => $row->budget_subcategory,

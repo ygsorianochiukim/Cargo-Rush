@@ -46,7 +46,7 @@ it("delivers every page of the local-day digest and deduplicates alerts and repo
   try {
     expect(await new FinanceReports(cargo, file, "Asia/Manila").tick(client, settings, afterMidnight)).toEqual([]);
     expect(alerts).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      content: expect.stringContaining("Finance Bot failed"), enforceNonce: true,
+      embeds: [expect.objectContaining({ title: "Overdue invoice check failed" })], enforceNonce: true,
     }));
     expect(finance).toHaveBeenCalledTimes(3);
     expect(finance.mock.calls[0]?.[0].files[0].attachment.toString()).toContain(first.id);
@@ -56,6 +56,32 @@ it("delivers every page of the local-day digest and deduplicates alerts and repo
     expect(await new FinanceReports(cargo, file, "Asia/Manila").tick(client, settings, afterMidnight)).toEqual([]);
     expect(alerts).toHaveBeenCalledTimes(1);
     expect(finance).toHaveBeenCalledTimes(3);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("keeps overdue reminders and payments on separate cards", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cargo-finance-"));
+  const send = vi.fn().mockResolvedValue(undefined);
+  const client = { channels: { fetch: async () => ({
+    type: ChannelType.GuildText, guild: { roles: { everyone: {} } },
+    permissionsFor: () => ({ has: () => false }), send,
+  }) } } as unknown as Client;
+  const event = { id: "sample", occurred_at: afterMidnight.toISOString() };
+  const payment = { ...event, amount_cents: 6000000, currency: "PHP", paid_on: "2026-11-21", voided: false };
+  const cargo = { financeActivity: async ({ kind, alerts }: Record<string, unknown>) => {
+    const events = !alerts ? [] : kind === "runs" ? [{ ...event, status: "success", changed_count: 1 }]
+      : kind === "payments" ? [{ ...payment, direction: "receivable" }, { ...payment, id: "out", direction: "payable" }] : [];
+    return { data: { events, next: null } };
+  } } as unknown as CargoClient;
+  try {
+    const reports = new FinanceReports(cargo, join(directory, "state.json"), "Asia/Manila");
+    expect(await reports.tick(client, settings, afterMidnight)).toEqual([]);
+    const cards = send.mock.calls.filter(([message]) => message.embeds).map(([message]) => message.embeds);
+    expect(cards.map(([card]) => card.title)).toEqual(["1 invoice is overdue", "Payment received", "Payment sent"]);
+    expect(cards.every(group => group.length === 1)).toBe(true);
+    expect(cards[1][0].description).toContain("₱60,000.00");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -116,11 +142,19 @@ it("posts each day's cutoff reminders in the Finance Alerts channel without dupl
     expect(await tick("2026-11-28T01:01:00Z")).toEqual([]);
     expect(alerts).toHaveBeenCalledTimes(3);
     expect(alerts).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      content: expect.stringMatching(/Billing cutoff reminder[\s\S]*2 trip invoices to mark as billed[\s\S]*1,700\.00/),
+      embeds: [expect.objectContaining({
+        title: "2 invoices ready for billing",
+        description: expect.stringContaining("₱1,700.00 total"),
+        fields: expect.arrayContaining([{ name: "Send invoices", value: "Nov 17, 2026 to Nov 18, 2026" }]),
+      })],
       enforceNonce: true,
     }));
     expect(alerts).toHaveBeenNthCalledWith(3, expect.objectContaining({
-      content: expect.stringMatching(/Payment follow-up reminder[\s\S]*Recommended payment date 2026-11-28[\s\S]*1 trip invoice with an outstanding balance/),
+      embeds: [expect.objectContaining({
+        title: "1 invoice awaiting payment",
+        description: expect.stringContaining("₱1,700.00 unpaid"),
+        fields: expect.arrayContaining([{ name: "Target payment date", value: "Nov 28, 2026" }]),
+      })],
     }));
     expect(financeActivity).toHaveBeenCalledWith(expect.objectContaining({
       kind: "cutoff-reminders", day: "2026-11-28", timezone: "Asia/Manila",

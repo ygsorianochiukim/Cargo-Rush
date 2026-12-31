@@ -162,7 +162,9 @@ final class RentalSettlementPdf
                 }
             }
         }
-        $other = Expense::counted()->whereBetween('date', [$from->toDateString(), $to->toDateString()])
+        // Include the last day even when the database stores the date with a time.
+        $other = Expense::counted()->where('date', '>=', $from->toDateString())
+            ->where('date', '<', $month->startOfMonth()->addMonth()->toDateString())
             ->where('currency', 'PHP')->whereDoesntHave('category', fn ($q) => $q->where('key', TruckRentService::CATEGORY_KEY))
             ->where(function ($q) use ($truckId, $vehicleId) {
                 if ($truckId) {
