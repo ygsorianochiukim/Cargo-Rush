@@ -168,7 +168,30 @@ export interface PayRunEmployerContributions {
   total: number;
 }
 
+export type DebtKind = 'cash_advance' | 'loan' | 'other';
+
+export interface DeductionPlan {
+  mart_cents: number;
+  payments: { id: string; amount_cents: number }[];
+}
+
+export interface DeductionOptions {
+  manual: boolean;
+  limit_cents: number;
+  mart_cents: number;
+  items: {
+    id: string;
+    kind: DebtKind;
+    label: string;
+    due: string;
+    balance_cents: number;
+    interest_cents: number;
+    selected_cents: number;
+  }[];
+}
+
 export interface PayRunLine {
+  deduction_options?: DeductionOptions | null;
   id: string;
   employee_id: string;
   employee_no: string | null;
@@ -325,6 +348,8 @@ export interface PayslipComponent {
   amount_cents: number;
   added_by_hand: boolean;
   scheduled_debt?: boolean;
+  loan_interest_cents?: number;
+  debt_kind?: DebtKind | null;
   cutoff_deduction_id?: string | null;
 }
 
@@ -445,6 +470,7 @@ export interface PayRunPayload {
 }
 
 export interface PayRunLinePayload {
+  deduction_plan?: DeductionPlan | null;
   allowance_cents?: number;
   overtime_cents?: number;
   adjustments_cents?: number;

@@ -5,8 +5,11 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 
+import { PayrollDeductions } from './payroll-deductions';
 import { MoneyInput } from '../../shared/money-input';
 import {
+  DebtKind,
+  DeductionPlan,
   PayComponent,
   PayPeriodOption,
   PayrollCalendar,
@@ -51,7 +54,7 @@ import { CrewTripHistory } from './crew-trip-history';
 @Component({
   selector: 'app-payroll',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PayrollSettleDialog, MoneyInput, TableView, Card, DataTable, Field, FilterBar, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, CrewTripHistory, NgTemplateOutlet, RouterLink],
+  imports: [PayrollDeductions, PayrollSettleDialog, MoneyInput, TableView, Card, DataTable, Field, FilterBar, Icon, Modal, EmptyState, ErrorState, CrewSalaryRecords, CrewTripHistory, NgTemplateOutlet, RouterLink],
   templateUrl: './payroll.page.html',
 })
 export class PayrollPage {
@@ -83,7 +86,7 @@ export class PayrollPage {
   protected readonly filterRunsByCutoff = signal(this.linkedRunId === null || this.linkedCutoff !== null);
   protected readonly officeDraftOpen = signal(false);
   protected readonly officeDraftError = signal('');
-  protected readonly canSetUpOfficePayroll = computed(() => this.identity.has('payroll.manage'));
+  protected readonly canManagePayroll = computed(() => this.identity.has('payroll.manage'));
 
   protected readonly nobodyCopy = computed(() =>
     this.isCrew()
@@ -218,6 +221,42 @@ export class PayrollPage {
   private crewRoleOf(line: PayRunLine): string | undefined {
     return line.crew_role ?? line.position?.trim().toLowerCase();
   }
+
+  protected readonly deductionLine = signal<PayRunLine | null>(null);
+  protected readonly deductionError = signal<string | null>(null);
+
+  protected reviewDeductions(line: PayRunLine): void {
+    this.deductionError.set(null);
+    this.deductionLine.set(line);
+  }
+
+  protected saveDeductions(run: PayRun, line: PayRunLine, plan: DeductionPlan | null): void {
+    if (this.busy() || !run.can_edit || !this.identity.has('payroll.manage')) return;
+    this.busy.set(true);
+    this.deductionError.set(null);
+    this.payroll.adjustLine(run.id, line.id, { deduction_plan: plan }).subscribe({
+      next: fresh => {
+        this.busy.set(false);
+        this.deductionLine.set(null);
+        this.run.set(fresh);
+        this.notice.set('Deductions updated for ' + line.name + '.');
+      },
+      error: (failure: HttpErrorResponse) => {
+        this.busy.set(false);
+        this.deductionError.set(failure.error?.message ?? 'Could not save these deductions.');
+      },
+    });
+  }
+
+  protected debtAmount(line: PayRunLine, kind: DebtKind): number {
+    return (line.components ?? []).reduce((total, item) =>
+      total + (item.debt_kind === kind ? item.amount_cents : 0), 0);
+  }
+
+  protected readonly advancesTotal = computed(() => this.visibleRun()?.lines
+    .reduce((sum, line) => sum + this.debtAmount(line, 'cash_advance'), 0) ?? 0);
+  protected readonly loansTotal = computed(() => this.visibleRun()?.lines
+    .reduce((sum, line) => sum + this.debtAmount(line, 'loan'), 0) ?? 0);
 
   protected readonly martUtangTotal = computed(() =>
     this.visibleRun()?.lines.reduce((total, line) => total + (line.store_deduction_cents ?? 0), 0) ?? 0,
@@ -427,7 +466,7 @@ export class PayrollPage {
   }
 
   protected openOfficeDraft(index: number): void {
-    if (!this.canSetUpOfficePayroll()) return;
+    if (!this.canManagePayroll()) return;
     this.choosePeriod(index);
     this.officeDraftError.set('');
     this.officeDraftOpen.set(true);
@@ -539,6 +578,7 @@ export class PayrollPage {
     const request = ++this.runRequest;
     const scope = this.scope();
     if (this.linkedRunId === id) this.linkedRunId = null;
+    this.deductionLine.set(null);
     this.loadingRun.set(true);
     this.runError.set(null);
     this.payslip.set(null);
@@ -692,8 +732,8 @@ export class PayrollPage {
         field: null,
       },
       {
-        label: 'Advance or other deduction',
-        why: 'Something the company is recovering — a cash advance, say. This goes back to the company, not to an agency.',
+        label: 'Other deduction',
+        why: 'Use this for one-off deductions. Review Mart, cash advances and loan payments separately.',
         cents: line.other_deductions_cents,
         field: 'other_deductions_cents',
       },
@@ -710,6 +750,7 @@ export class PayrollPage {
   }
 
   private martUtangExplanation(run: PayRun, line: PayRunLine): string {
+    if (line.deduction_options?.manual) return 'Manually selected for this cutoff. Any unpaid balance stays on the Mart account.';
     if (line.mart_transferred_cents) return `${fmt.pesos(line.mart_transferred_cents)} transferred to a loan.`;
     if (line.debt_limit_exceeded) return 'Review the loan and cash advance deductions before approval. They already exceed 50% of take-home pay before debt deductions.';
     if (line.mart_pending_transfer_cents) return `${fmt.pesos(line.mart_pending_transfer_cents)} will transfer to a loan on approval. Repayments start next cutoff.`;
@@ -731,7 +772,7 @@ export class PayrollPage {
     if (this.busy() || period === null || this.cutoffRun() || !this.payDate()) return;
 
     const office = !this.isCrew();
-    if (office && !this.canSetUpOfficePayroll()) return;
+    if (office && !this.canManagePayroll()) return;
     this.officeDraftError.set('');
     this.busy.set(true);
 

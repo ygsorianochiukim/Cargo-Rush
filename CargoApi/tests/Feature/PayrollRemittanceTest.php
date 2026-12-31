@@ -93,6 +93,14 @@ it('takes the run off Payables once the remittance is recorded', function (): vo
     ]);
 });
 
+it('retains an overdue remittance in live payables until recorded', function (): void {
+    $paid = ($this->approveAndPay)(['funding_source' => 'cash_on_hand']);
+    Carbon::setTestNow('2026-11-03 09:00:00');
+    expect(($this->statutoryLine)()[0]['amount_cents'])->toBe($paid['owed_to_agencies_cents']);
+    ($this->remit)(['remitted_on' => '2026-11-03', 'funding_source' => 'savings'])->assertOk();
+    expect(($this->statutoryLine)())->toBe([]);
+});
+
 it('keeps a failed cash remittance unpaid and credits the selected account on retry', function (): void {
     $paid = ($this->approveAndPay)();
     $amount = $paid['owed_to_agencies_cents'];

@@ -1,0 +1,54 @@
+<p class="cr-meta mt-1">Preview real transactions before sending. A repeat run updates the same day's Discord report.</p>
+<div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+  <label for="daily-fund-period">Report day (Manila)</label>
+  <select #day id="daily-fund-period" class="h-9 rounded-control border border-cr-line bg-cr-surface px-2"
+    [value]="period()" [disabled]="busy()" (change)="reset(day.value === 'today' ? 'today' : 'yesterday')">
+    <option value="today">Today · So far</option>
+    <option value="yesterday">Yesterday · Full day</option>
+  </select>
+  @if (!preview()) {
+    <button type="button" class="h-9 rounded-control bg-cr-blue px-4 font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50"
+      [disabled]="busy()" (click)="run()">{{ busy() ? 'Preparing…' : 'Run now' }}</button>
+  }
+</div>
+@if (preview(); as current) {
+  <div class="mt-3 rounded-control border border-cr-line p-3 text-sm">
+    <p class="font-semibold">Preview · {{ current.date }} · #{{ current.channel }}</p>
+    <div class="my-3 max-h-64 overflow-y-auto whitespace-pre-wrap break-words border-y border-cr-line py-2 leading-6 tabular-nums" tabindex="0">{{ report() }}</div>
+    <p class="cr-meta mb-2 break-words">Send to private #{{ current.channel }}
+      @if (current.email && current.email_ready) {
+        and {{ current.email }}
+      } @else if (current.email) {
+        · Email unavailable for {{ current.email }}
+      } @else {
+        · Email off
+      }
+    </p>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="h-9 rounded-control bg-cr-blue px-4 font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50"
+        [disabled]="busy()" (click)="send()">{{ busy() ? 'Sending…' : current.email && current.email_ready ? 'Send to Discord and email' : 'Send to Discord' }}</button>
+      <button type="button" class="h-9 rounded-control border border-cr-line px-3 hover:bg-cr-tint disabled:opacity-50"
+        [disabled]="busy()" (click)="reset()">Cancel</button>
+    </div>
+  </div>
+}
+@if (error()) {
+  <p role="alert" class="mt-2 text-sm text-cr-red">{{ error() }}</p>
+} @else if (delivery(); as result) {
+  <p role="status" class="mt-2 text-sm">
+    @if (result.discord_failed) {
+      <span class="text-cr-red">Discord delivery unconfirmed. Check the channel before retrying.</span>
+    } @else {
+      {{ result.changes ? 'Discord report posted or updated.' : 'This report is already up to date.' }}
+    }
+    @if (result.message_url) {
+      <a [href]="result.message_url" class="font-semibold text-cr-blue hover:underline" target="_blank" rel="noopener noreferrer">View in Discord</a>
+    }
+    @switch (result.email_status) {
+      @case ('sent') { <span class="block">Email accepted for delivery.</span> }
+      @case ('already_sent') { <span class="block">This report was already emailed.</span> }
+      @case ('unavailable') { <span class="block text-cr-red">Email unavailable. Configure outgoing mail on the server.</span> }
+      @case ('failed') { <span class="block text-cr-red">Email delivery unconfirmed. Check the mailbox before retrying.</span> }
+    }
+  </p>
+}

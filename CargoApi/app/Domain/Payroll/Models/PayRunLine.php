@@ -39,6 +39,7 @@ class PayRunLine extends Model
             'pay_basis' => PayBasis::class,
             'crew' => 'boolean',
             'crew_loan' => 'array',
+            'deduction_plan' => 'array',
             'days_worked' => 'integer',
             'sheet_days' => 'integer',
             'trips' => 'integer',
@@ -184,7 +185,7 @@ class PayRunLine extends Model
 
     public function pendingMartTransferCents(int $balance): int
     {
-        if (! $this->canConvertMartBalance()) {
+        if ($this->deduction_plan !== null || ! $this->canConvertMartBalance()) {
             return 0;
         }
 

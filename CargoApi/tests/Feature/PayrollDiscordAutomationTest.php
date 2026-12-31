@@ -62,6 +62,11 @@ it('uses a planned pay date override and generates both drafts once at their due
     $items = $this->getJson('/api/v1/assistant/payroll-alerts?channel_id='.$this->hrChannel)
         ->assertOk()->assertJsonCount(2, 'data')->json('data');
     $office = collect($items)->firstWhere('scope', 'office');
+    expect($office['run_id'])->toBe($runs['office']->id);
+    $review = '/api/v1/assistant/payroll-alerts/review?channel_id=';
+    $this->getJson($review.$this->hrChannel.'&run_id='.$office['run_id'])->assertOk()
+        ->assertJsonPath('data.net_cents', $runs['office']->netCents())->assertJsonMissingPath('data.payments');
+    $this->getJson($review.'222222222222222222&run_id='.$office['run_id'])->assertForbidden();
     expect($office['payments'][0])->toBe(['name' => 'Elena Bautista', 'net_cents' => $runs['office']->netCents()])
         ->and($office['total_cost_cents'])->toBe($runs['office']->grossCents() + $runs['office']->employerContributionsCents()['total']);
     $this->postJson("/api/v1/assistant/payroll-alerts/{$office['id']}/delivered", ['channel_id' => $this->hrChannel])
@@ -99,6 +104,21 @@ it('uses a planned pay date override and generates both drafts once at their due
         expect($events->keys()->sort()->values()->all())->toBe(['approved', 'paid'])
             ->and($events['paid']['paid_date'])->toBe('2026-11-22');
     }
+});
+
+it('reviews current finance payroll runs privately from the first cutoff without showing employee rows', function (): void {
+    $channel = '222222222222222222';
+    $this->assistant->update(['discord_finance_actions' => true, 'discord_budget_channel_id' => $channel]);
+    foreach (['2026-11-26', '2026-12-06', '2026-12-16'] as $start) {
+        $date = Carbon::parse($start)->addDays(9);
+        $run = PayRun::create(['period_start' => $start, 'period_end' => $date, 'pay_date' => $date, 'status' => 'draft']);
+    }
+    $url = '/api/v1/assistant/payroll-alerts/review?channel_id='.$channel;
+    $this->withToken($this->assistant->issueToken())->getJson($url.'&index=1')->assertOk()
+        ->assertJsonPath('data.count', 2)->assertJsonPath('data.run_id', $run->id)
+        ->assertJsonMissingPath('data.payments');
+    $this->getJson($url.'&run_id='.$run->id)->assertForbidden();
+    $this->getJson('/api/v1/assistant/payroll-alerts?channel_id='.$channel)->assertForbidden();
 });
 
 it('validates date overrides and can clear them to use the normal delay', function (): void {

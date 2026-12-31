@@ -26,7 +26,7 @@ const cutoffLabels: Record<Cutoff['state'], string> = {
 const pages = ['Trips', 'History', 'Billing', 'GPS', 'Settings'] as const;
 type Page = typeof pages[number];
 const initialPage: Page = 'History';
-const initialCutoff: CutoffSelection = { start: '2026-12-05' };
+const initialCutoff: CutoffSelection = { start: '2026-12-06' };
 const pageHeaders = {
   History: { title: 'Trip history', color: '#ffb535', ink: '#492800' },
   Billing: { title: 'Billing', color: '#007f61', ink: '#fff' },

@@ -126,12 +126,26 @@ export class CargoClient {
     });
   }
 
+  payrollReview(channelId: string, target: { run_id: string } | { index: number }): Promise<unknown> {
+    return this.fetch("assistant/payroll-alerts/review", { channel_id: channelId, ...target });
+  }
+
   payrollAlerts(channelId: string): Promise<unknown> {
     return this.fetch("assistant/payroll-alerts", { channel_id: channelId });
   }
 
   budgetApprovals(channelId: string): Promise<unknown> {
     return this.fetch("assistant/budget-approvals", { channel_id: channelId });
+  }
+
+  financeQueue(channelId: string): Promise<unknown> {
+    return this.fetch("assistant/finance-actions", { channel_id: channelId });
+  }
+
+  financeAction(path: "channel" | "review" | "settle", input: object): Promise<unknown> {
+    return this.fetch("assistant/finance-actions/" + path, {}, {
+      method: "POST", body: JSON.stringify(input), headers: { "Content-Type": "application/json" },
+    });
   }
 
   shareholderResolutions(channelId: string): Promise<unknown> {

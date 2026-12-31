@@ -32,6 +32,9 @@ class RestrictAssistantWrites
                 'assistant.budget.delivered',
                 'assistant.budget.resolved',
                 'assistant.budget.decide',
+                'assistant.finance.channel',
+                'assistant.finance.review',
+                'assistant.finance.settle',
                 'assistant.shareholder-resolutions.delivered',
             ), 403);
         }

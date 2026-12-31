@@ -13,10 +13,12 @@ const request = z.object({
   id: z.string(),
   kind: z.enum(["cash_advance", "loan"]).optional(),
   status: z.enum(["pending", "approved", "declined"]),
+  released: z.boolean().optional(),
   title: z.string(),
   purpose: z.string(),
   amount_cents: z.number(),
   transfer_destination: z.enum(["checking", "cash_on_hand"]).nullish(),
+  budget_subcategory: z.string().nullish(),
   needed_on: z.string().nullable(),
   requester_name: z.string().nullable(),
   reviewer_name: z.string().nullable(),
@@ -35,13 +37,15 @@ function requestType(row: z.infer<typeof request>): string {
 }
 
 function card(row: z.infer<typeof request>) {
-  const status = { pending: "Pending", approved: "Approved", declined: "Declined" }[row.status];
+  const waiting = row.kind && row.status === "approved" && !row.released;
+  const status = row.released ? "Released" : waiting ? "Approved · Awaiting release"
+    : { pending: "Pending", approved: "Approved", declined: "Declined · Closed" }[row.status];
   const colors = { pending: 0xe0a32e, approved: 0x17854b, declined: 0xb42318 };
   const destination = row.transfer_destination;
   const embed = new EmbedBuilder()
     .setTitle(requestType(row) + " · " + escapeMarkdown(row.title).slice(0, 235))
     .setDescription(escapeMarkdown(row.purpose).slice(0, 4096))
-    .setColor(colors[row.status])
+    .setColor(waiting ? 0xe0a32e : colors[row.status])
     .addFields(
       { name: "Amount", value: amounts.format(row.amount_cents / 100), inline: true },
       { name: "Needed by", value: row.needed_on ?? "Unspecified", inline: true },
@@ -49,7 +53,17 @@ function card(row: z.infer<typeof request>) {
       { name: "Requested by", value: escapeMarkdown(row.requester_name ?? "Former user").slice(0, 1024) },
     )
     .setFooter({ text: row.id });
-  if (destination) embed.addFields({ name: "Transfer", value: `Savings → ${destination === "checking" ? "Checking" : "Cash on hand"}` });
+  if (row.status === "declined") {
+    embed.addFields({ name: "Request closed", value: "No money was sent. No further action is needed." });
+  }
+  if (row.kind) {
+    if (row.status === "pending") embed.addFields({ name: "After approval", value: "Release separately in Cargo Rush under Fund releases." });
+    if (waiting) embed.addFields({ name: "Next step", value: "No money has been sent yet. Open **Fund releases** in Cargo Rush to review and release the funds." });
+    if (row.released) embed.addFields({ name: "Payment complete", value: "Treasury released the funds. No further payment is needed." });
+  } else {
+    embed.addFields({ name: destination ? "Transfer" : "Budget funding", value: `Savings → ${destination === "checking" ? "Checking" : "Cash on hand"}` });
+    if (row.budget_subcategory) embed.addFields({ name: "Subcategory", value: escapeMarkdown(row.budget_subcategory) });
+  }
   if (row.reviewer_name) embed.addFields({ name: "Decided by", value: escapeMarkdown(row.reviewer_name).slice(0, 1024) });
 
   const components = row.status === "pending" ? [new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -78,7 +92,9 @@ export async function deliverBudgetApprovals(client: Client, cargo: CargoClient,
         await channel.messages.edit(row.message_id, card(row)).catch((error: unknown) => {
           if (!(error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMessage)) throw error;
         });
-        await cargo.budgetApprovalAction(`${row.id}/resolved`, { channel_id: channelId, message_id: row.message_id });
+        await cargo.budgetApprovalAction(`${row.id}/resolved`, {
+          channel_id: channelId, message_id: row.message_id, ...(row.released ? { released: true } : {}),
+        });
       }
     } catch {
       failed = true;
@@ -99,18 +115,18 @@ export async function reviewBudgetRequest(interaction: Interaction, cargo: Cargo
       });
     } catch (error) {
       await interaction.editReply(error instanceof CargoApiError && error.status < 500
-        ? error.apiMessage ?? "Get a new code in Cargo Rush Budget Approvals."
+        ? error.apiMessage ?? "Get a new code in Treasury or Budget Approvals."
         : "Use the private budget approvals channel and try again.");
       return;
     }
-    await interaction.editReply("Discord account linked. You can now review budget requests using the buttons.");
+    await interaction.editReply("Discord account linked. Your Cargo Rush permissions apply here.");
     return;
   }
   if (!interaction.isButton() || interaction.message.author.id !== interaction.client.user.id) return;
   if (interaction.customId === linkButton) {
     await interaction.showModal(new ModalBuilder().setCustomId(linkModal).setTitle("Link Cargo Rush")
       .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder().setCustomId("code").setLabel("Code from Cargo Rush Budget Approvals")
+        new TextInputBuilder().setCustomId("code").setLabel("Code from Treasury or Budget Approvals")
           .setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(64),
       )));
     return;

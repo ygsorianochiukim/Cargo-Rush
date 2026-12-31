@@ -28,7 +28,7 @@ function fieldValue(row: unknown, path: string): string {
     @if (term() && !matched().length) {
       <p class="px-4 py-3 text-[13px] text-cr-ink-muted" role="status">No rows match “{{ term() }}”.</p>
     }
-    @if (matched().length) {
+    @if (matched().length && (!hideSinglePage() || matched().length > size() || size() !== pageSize())) {
       <app-table-pager
         class="cr-no-print"
         [total]="matched().length"
@@ -45,6 +45,7 @@ export class TableView<T> {
   readonly fields = input.required<readonly string[]>();
   readonly label = input('Search this table');
   readonly pageSize = input(10);
+  readonly hideSinglePage = input(false);
   readonly billingCutoff = input<CutoffForRow<T> | null>(null);
 
   protected readonly term = signal('');

@@ -45,6 +45,19 @@ export class TreasuryDashboardPage {
     savings: { icon: 'coins', tile: 'bg-cr-sky/10 text-cr-sky', color: 'text-cr-sky' },
   };
   protected readonly refresh = new Subject<void>();
+  protected readonly linkCode = signal('');
+  protected readonly linking = signal(false);
+  protected readonly linkError = signal(false);
+
+  protected linkDiscord(): void {
+    if (this.linking()) return;
+    this.linking.set(true);
+    this.linkError.set(false);
+    this.finance.financeDiscordLink().subscribe({
+      next: ({ code }) => { this.linkCode.set(code); this.linking.set(false); },
+      error: () => { this.linkError.set(true); this.linking.set(false); },
+    });
+  }
   protected readonly dashboard = toSignal(this.refresh.pipe(
     startWith(undefined),
     switchMap(() => this.finance.treasuryDashboard().pipe(
@@ -112,7 +125,9 @@ export class TreasuryDashboardPage {
   }
 
   protected movementDetail(row: TreasuryMovement): string {
-    return row.category ?? row.accounts.map(key => accountLabels[key]).join(' · ');
+    const separator = row.net_cents === 0 && row.accounts.length === 2 ? ' → ' : ' · ';
+    const accounts = row.accounts.map(key => accountLabels[key]).join(separator);
+    return [accounts, row.category].filter(Boolean).join(' · ');
   }
 
   protected readonly accounts = computed(() => {

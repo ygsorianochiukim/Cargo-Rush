@@ -25,7 +25,7 @@ use Illuminate\Support\Collection;
 
 class OwnerPayablesService
 {
-    public const FIRST_PORTAL_CUTOFF = '2026-12-05';
+    public const FIRST_PORTAL_CUTOFF = '2026-12-06';
 
     public const SETTLE_AT = '/payables/owners';
 
@@ -82,7 +82,7 @@ class OwnerPayablesService
                     continue;
                 }
 
-                $cutoff = $this->cutoff($owner, $trucks, $period, $calendar);
+                $cutoff = $this->cutoff($owner, $trucks, $period, $calendar, summarizeByTruck: true);
 
                 if (in_array($cutoff['state'], [self::PAID, self::NOTHING, self::OPEN], true)) {
                     continue;
@@ -192,7 +192,7 @@ class OwnerPayablesService
         return [
             'from' => $periods === [] ? $from->toDateString() : $periods[0]->start->toDateString(),
             'to' => $periods === [] ? $to->toDateString() : end($periods)->end->toDateString(),
-            'calendar' => 'Owner billing cutoffs normally run from the 26th to the 5th, the 6th to the 15th, and the 16th to the 25th. The first Owners app cutoff is December 5–15, 2026. Billing is 25 calendar days after cutoff.',
+            'calendar' => 'Owner billing cutoffs run from the 26th to the 5th, the 6th to the 15th, and the 16th to the 25th. Subcontracted payables and the Owners app start with December 6–15, 2026. Billing is 25 calendar days after cutoff.',
             'owners' => $owners,
         ];
     }
@@ -656,10 +656,17 @@ class OwnerPayablesService
         $processing = $cutoff['state'] === self::PROCESSING;
         $sent = $processing ? (int) $cutoff['settlement']['amount_cents'] : 0;
         $runs = (int) $cutoff['runs_count'];
+        $breakdown = [];
+        foreach ($trucks as $truck) {
+            $net = $cutoff['net_by_vehicle'][$truck->getKey()] ?? 0;
+            if ($net !== 0) {
+                $breakdown[] = ['vehicle_id' => $truck->getKey(), 'plate' => $truck->plate, 'net_cents' => (int) $net];
+            }
+        }
 
         $detail = sprintf(
             '%s · %s · %d %s %s',
-            $trucks->pluck('plate')->implode(', '),
+            $breakdown ? implode(', ', array_column($breakdown, 'plate')) : $trucks->pluck('plate')->implode(', '),
             $cutoff['label'],
             $runs,
             $runs === 1 ? 'run' : 'runs',
@@ -682,6 +689,7 @@ class OwnerPayablesService
             'period_start' => $cutoff['start'],
             'period_end' => $cutoff['end'],
             'period_label' => $cutoff['label'],
+            'truck_breakdown' => $breakdown,
             'name' => $owner->name,
             'detail' => $detail,
             'truck_scope' => $this->truckScope($trucks),
@@ -790,10 +798,7 @@ class OwnerPayablesService
 
     public function calendar(): PayrollCalendar
     {
-        // Put December 5 in the launch cutoff without overlapping the earlier period.
-        $previousEnd = Carbon::parse(self::FIRST_PORTAL_CUTOFF)->subDay()->toDateString();
-
-        return PayrollCalendar::of([5, 15, 25], 25, [self::FIRST_PORTAL_CUTOFF => $previousEnd]);
+        return PayrollCalendar::of([5, 15, 25], 25);
     }
 
     private function peso(int $cents): string

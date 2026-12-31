@@ -253,6 +253,58 @@ describe('the store tab', function (): void {
         ])->assertCreated();
     });
 
+    it('splits Mart, advances and interest through this cutoff and collects only the remainder later', function (): void {
+        $base = ['employee_id' => $this->employee['id'], 'payroll_scope' => 'office',
+            'period_start' => '2026-09-01', 'period_end' => '2026-09-15', 'apply_to_payroll' => true];
+        $ca = CrewCutoffDeduction::create([...$base, 'kind' => 'cash_advance', 'amount_cents' => 12000]);
+        $loan = CrewCutoffDeduction::create([...$base, 'kind' => 'loan', 'amount_cents' => 54000, 'loan_interest_cents' => 4000]);
+        $future = CrewCutoffDeduction::create([...$base, 'kind' => 'loan', 'amount_cents' => 53000, 'loan_interest_cents' => 3000,
+            'period_start' => '2026-09-16', 'period_end' => '2026-09-30']);
+        $run = ($this->open)()->assertCreated()->assertJsonCount(2, 'data.lines.0.deduction_options.items')->json('data');
+        $plan = ['mart_cents' => 15000, 'payments' => [
+            ['id' => $ca->id, 'amount_cents' => 5000], ['id' => $loan->id, 'amount_cents' => 2000],
+        ]];
+        foreach ([[$future, 100], [$ca, 12001]] as [$row, $amount]) {
+            ($this->adjust)($run, ['deduction_plan' => ['mart_cents' => 0,
+                'payments' => [['id' => $row->id, 'amount_cents' => $amount]]]])->assertUnprocessable();
+        }
+        ($this->adjust)($run, ['deduction_plan' => [...$plan, 'mart_cents' => 50001]])->assertUnprocessable();
+        ($this->adjust)($run, ['deduction_plan' => $plan])->assertOk()->assertJsonPath('data.lines.0.debt_carried_forward_cents', 59000);
+        ($this->adjust)($run, ['deduction_plan' => null])->assertOk()->assertJsonPath('data.lines.0.component_deductions_cents', 66000);
+        ($this->adjust)($run, ['deduction_plan' => $plan])->assertOk();
+        $id = $run['id'];
+        $this->postJson("/api/v1/payroll/{$id}/rebuild")->assertOk()->assertJsonPath('data.lines.0.deduction_options.manual', true);
+        $approved = ($this->approve)($id)->assertOk()->assertJsonPath('data.lines.0.store_deduction_cents', 15000)
+            ->assertJsonPath('data.lines.0.component_deductions_cents', 7000)->json('data');
+        expect(collect($approved['lines'][0]['components'])->sum('loan_interest_cents'))->toBe(2000);
+        ($this->adjust)($approved, ['deduction_plan' => null])->assertUnprocessable();
+        $next = ($this->open)(['period_start' => '2026-09-16', 'period_end' => '2026-09-30'])
+            ->assertCreated()->assertJsonPath('data.lines.0.store_deduction_cents', 35000)
+            ->assertJsonPath('data.lines.0.component_deductions_cents', 112000)->json('data.lines.0');
+        expect(collect($next['components'])->sum('loan_interest_cents'))->toBe(5000);
+    });
+
+    it('requires another review if earlier collections change the interest split', function (): void {
+        $loan = CrewCutoffDeduction::create(['employee_id' => $this->employee['id'], 'payroll_scope' => 'office',
+            'period_start' => '2026-09-01', 'period_end' => '2026-09-15', 'apply_to_payroll' => true,
+            'kind' => 'loan', 'amount_cents' => 54000, 'loan_interest_cents' => 4000]);
+        $first = ($this->open)()->assertCreated()->json('data');
+        $next = ($this->open)(['period_start' => '2026-09-16', 'period_end' => '2026-09-30'])->assertCreated()->json('data');
+        $partial = ['deduction_plan' => ['mart_cents' => 0, 'payments' => [['id' => $loan->id, 'amount_cents' => 3000]]]];
+        ($this->adjust)($first, $partial)->assertOk();
+        ($this->adjust)($next, $partial)->assertOk();
+        ($this->approve)($first['id'])->assertOk();
+        ($this->approve)($next['id'])->assertConflict();
+        ($this->adjust)($next, $partial)->assertOk();
+        ($this->approve)($next['id'])->assertOk()->assertJsonPath('data.lines.0.components.0.loan_interest_cents', 1000);
+    });
+
+    it('rejects a manual Mart payment beyond the payroll limit', function (): void {
+        $run = ($this->open)()->assertCreated()->json('data');
+        ($this->adjust)($run, ['adjustments_cents' => 1000 - $run['lines'][0]['net_cents'] - 50000,
+            'deduction_plan' => ['mart_cents' => 501, 'payments' => []]])->assertUnprocessable();
+    });
+
     it('is not taken by two open drafts at once', function (): void {
         $first = ($this->open)()->assertCreated()->json('data.lines.0');
         $second = ($this->open)(['period_start' => '2026-09-16', 'period_end' => '2026-09-30'])
@@ -355,6 +407,7 @@ it('requires OIC approval before disbursing payroll funds once', function (strin
     $this->actingAs($treasury)->getJson($releases)->assertOk()->assertJsonPath('data.0.id', $id);
     $this->getJson('/api/v1/finance/budget-categories')->assertOk()->assertJsonPath("data.$source.0", 'Operational');
     $this->postJson('/api/v1/finance/budget-categories', ['source' => $source, 'name' => 'Crew Travel'])->assertOk();
+    DB::table('payroll_fund_requests')->where('id', $id)->update(['discord_resolved_at' => now()]);
     $payment['budget_subcategory'] = 'Crew Travel';
     $this->postJson($release, [...$payment, 'funding_source' => $source === 'checking' ? 'cash_on_hand' : 'checking'])
         ->assertJsonValidationErrors('budget_subcategory');
@@ -370,11 +423,13 @@ it('requires OIC approval before disbursing payroll funds once', function (strin
     $this->getJson($releases)->assertOk()->assertJsonCount(0, 'data');
     $this->actingAs($this->admin)->postJson($pay, $payment)->assertConflict();
     $this->assertDatabaseHas('company_cash_flow_accounts', ['company_id' => $user->company_id, ...$opening, $field => $opening[$field] - 10000]);
-    $this->assertDatabaseHas('payroll_fund_requests', ['id' => $id, 'decided_by' => $oic->id, 'status' => 'disbursed', 'payment_reference' => 'PAY-300',
+    $this->assertDatabaseHas('payroll_fund_requests', ['id' => $id, 'decided_by' => $oic->id, 'status' => 'disbursed', 'discord_resolved_at' => null, 'payment_reference' => 'PAY-300',
         'funding_source' => $source, 'budget_subcategory' => 'Crew Travel']);
     $this->postJson('/api/v1/finance/budget-categories', ['source' => $source, 'previous' => 'Crew Travel', 'name' => 'Travel'])->assertOk();
     $this->admin->forceFill(['portal_access' => ['shareholders' => true]])->save();
     $this->getJson('/api/v1/shareholders/cash-flow/history?type=payables')->assertOk()
+        ->assertJsonPath('data.entries.0.approver_name', $oic->name)
+        ->assertJsonPath('data.entries.0.recorder_name', $source === 'savings' ? $this->admin->name : $treasury->name)
         ->assertJsonPath('data.entries.0.funding_source', $source)
         ->assertJsonPath('data.entries.0.budget_subcategory', 'Crew Travel');
     $records = '/api/v1/payroll/'.($kind === 'loan' ? 'loans' : 'cash-advances');
@@ -946,6 +1001,26 @@ it('routes unpaid advances and Mart through pay date to Loans before approval', 
     $this->getJson($ledger)->assertOk()->assertJsonPath('meta.balance_cents', 10_000);
     expect(CrewCutoffDeduction::whereNotNull('source_line_id')->count())->toBe(2);
 });
+
+it('keeps manually deferred crew debts on the original balances instead of issuing a new loan', function (string $setting): void {
+    $this->company->forceFill(['payroll_deduction_settings' => [$setting => 3]])->saveOrFail();
+    $employee = ($this->hireDriver)();
+    ($this->haul)('2026-09-05', $employee->driver_id)->forceFill(['driver_salary_cents' => 1_000_000])->save();
+    $run = ($this->open)(['scope' => 'crew'])->assertCreated()->json('data');
+    $advance = $this->postJson('/api/v1/payroll/cash-advances/'.$employee->id, [
+        'from' => '2026-09-01', 'to' => '2026-09-15', 'amount_cents' => 600_000,
+    ])->assertCreated()->json('data.id');
+    $ledger = '/api/v1/payroll/store-credits/employees/'.$employee->id;
+    $this->postJson($ledger, ['kind' => 'charge', 'amount_cents' => 600_000, 'charged_on' => '2026-09-05'])->assertCreated();
+    ($this->adjust)($run, ['deduction_plan' => ['mart_cents' => 100_000,
+        'payments' => [['id' => $advance, 'amount_cents' => 120_000]]]])->assertOk()
+        ->assertJsonPath('data.lines.0.crew_loan', null)->assertJsonPath('data.lines.0.mart_pending_transfer_cents', 0)
+        ->assertJsonPath('data.lines.0.components.0.debt_kind', 'cash_advance');
+    ($this->approve)($run['id'])->assertOk()->assertJsonPath('data.lines.0.debt_carried_forward_cents', 480_000)
+        ->assertJsonPath('data.lines.0.store_deduction_cents', 100_000);
+    $this->getJson($ledger)->assertOk()->assertJsonPath('meta.balance_cents', 500_000);
+    expect(MartLoanTransition::count())->toBe(0)->and(CrewCutoffDeduction::count())->toBe(1);
+})->with(['crew_loan_term', 'mart_loan_term']);
 
 it('caps combined crew debt, transfers only the remainder and collects the flat schedule once', function (): void {
     $this->company->forceFill(['payroll_deduction_settings' => ['crew_loan_term' => 3]])->saveOrFail();

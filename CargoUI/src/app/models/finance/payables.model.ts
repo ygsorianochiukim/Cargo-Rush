@@ -35,7 +35,8 @@ export interface TruckPayablesCutoff {
   start: string;
   end: string;
   label: string;
-  previous: string;
+  minimum: string | null;
+  previous: string | null;
   next: string;
   billing_on: string | null;
   open: boolean;

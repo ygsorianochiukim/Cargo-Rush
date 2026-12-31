@@ -4,6 +4,9 @@ import { Observable } from 'rxjs';
 import {
   AssistantSettings,
   AssistantSettingsPayload,
+  DailyFundDelivery,
+  DailyFundPeriod,
+  DailyFundPreview,
   DiscordBotConfiguration,
   DiscordBotSettings,
   DiscordTestAlert,
@@ -28,6 +31,16 @@ export class AssistantService {
 
   saveDiscordSettings(payload: Partial<DiscordBotConfiguration>): Observable<DiscordBotSettings> {
     return this.api.put<DiscordBotSettings>('automation/bots/discord', payload);
+  }
+
+  previewDailyFunds(period: DailyFundPeriod): Observable<DailyFundPreview> {
+    return this.api.post<DailyFundPreview>('automation/bots/discord/daily-funds', { action: 'preview', period });
+  }
+
+  sendDailyFunds(period: DailyFundPeriod, previewKey: string, email: string | null): Observable<DailyFundDelivery> {
+    return this.api.post<DailyFundDelivery>('automation/bots/discord/daily-funds', {
+      action: 'send', period, preview_key: previewKey, ...(email ? { confirm_email: email } : {}),
+    });
   }
 
   sendDiscordTestAlert(target: DiscordTestAlert['target']): Observable<DiscordTestAlert> {

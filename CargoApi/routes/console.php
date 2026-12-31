@@ -135,6 +135,10 @@ Schedule::command('cargo:billing-reminders')->cron('0 9-23 * * *')->timezone(Bil
 */
 Schedule::command('cargo:truck-rent')->dailyAt('00:15')->withoutOverlapping();
 Schedule::command('cargo:scheduled-expenses')->dailyAt('08:00')->timezone('Asia/Manila')->withoutOverlapping();
+if (app()->environment('production', 'staging') && config('services.discord.finance_reports')) {
+    Schedule::command('cargo:finance-dates --daily-funds')->dailyAt('20:00')->timezone(BillingCutoff::TIMEZONE)->withoutOverlapping();
+    Schedule::command('cargo:finance-dates')->cron('0 9-23 * * *')->timezone(BillingCutoff::TIMEZONE)->withoutOverlapping();
+}
 
 Artisan::command('cargo:owner-billing-emails', function (): void {
     app(OwnerDocumentEmails::class)->queueStatements(now('Asia/Manila'));

@@ -24,7 +24,7 @@ class CashFlowHistoryController extends ApiController
         'budget' => ['budget_approval', 'budget_approval_reversal', 'budget_disbursement', 'budget_paid'],
         'payables' => ['cash_advance_payout', 'loan_payout', 'owner_payout', 'trucker_payout', 'supplier_payment', 'supplier_payment_reversal',
             'expense_payment', 'expense_payment_reversal', 'payroll_payment', 'payroll_remittance', TripAllowanceCashFlow::KIND],
-        'transfer' => ['transfer'],
+        'transfer' => ['transfer', 'transfer_reversal'],
         'refund' => ['savings_refund'],
         'manual' => ['balance_edit'],
     ];
@@ -56,10 +56,13 @@ class CashFlowHistoryController extends ApiController
                 $join->on('approver.id', '=', 'requisition.decided_by')
                     ->on('approver.company_id', '=', 'requisition.company_id');
             })
+            ->leftJoin('users as payout_approver', function (JoinClause $join): void {
+                $join->on('payout_approver.id', '=', 'payout.decided_by')
+                    ->on('payout_approver.company_id', '=', 'payout.company_id');
+            })
             ->leftJoin('users as recorder', function (JoinClause $join): void {
                 $join->on('recorder.id', '=', 'movement.recorded_by')
-                    ->on('recorder.company_id', '=', 'movement.company_id')
-                    ->where('movement.kind', 'savings_refund');
+                    ->on('recorder.company_id', '=', 'movement.company_id');
             })
             ->where('movement.company_id', $company->id);
         if (isset($filters['type'])) {
@@ -74,17 +77,17 @@ class CashFlowHistoryController extends ApiController
         $page = $rows->orderByDesc('movement.created_at')->orderByDesc('movement.id')
             ->paginate(25, ['movement.*', 'approver.name as approver_name', 'recorder.name as recorder_name',
                 'requisition.budget_subcategory as request_category', 'payout.budget_subcategory as payout_category',
-                'payout.funding_source as payout_source']);
+                'payout.funding_source as payout_source', 'payout_approver.name as payout_approver_name']);
 
         return $this->payload([
             'entries' => $page->getCollection()->map(static fn (object $row): array => [
                 'id' => $row->id,
                 'kind' => $row->kind,
-                'budget_subcategory' => $row->request_category ?? $row->payout_category ?? $row->budget_subcategory,
+                'budget_subcategory' => $row->budget_subcategory ?? $row->request_category ?? $row->payout_category,
                 'funding_source' => $row->payout_source ?? (in_array($row->kind, self::TYPES['payables'], true)
                     ? collect(CashFlowFunds::PAYMENT_SOURCES)->search(fn (string $field): bool => (int) $row->{$field} !== 0) ?: null
                     : null),
-                'approver_name' => $row->approver_name,
+                'approver_name' => $row->approver_name ?? $row->payout_approver_name,
                 'recorder_name' => $row->recorder_name,
                 'recorded_at' => CarbonImmutable::parse($row->created_at, 'UTC')->toIso8601String(),
                 'savings_change_cents' => (int) $row->savings_balance_cents,

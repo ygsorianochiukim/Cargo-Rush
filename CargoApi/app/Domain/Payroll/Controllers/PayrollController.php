@@ -251,6 +251,12 @@ class PayrollController extends ApiController
             'employer_pagibig_cents' => ['sometimes', 'integer', 'min:0'],
             'other_deductions_cents' => ['sometimes', 'integer', 'min:0'],
             'deduction_note' => ['nullable', 'string', 'max:255'],
+            'deduction_plan' => ['sometimes', 'nullable', 'array:mart_cents,payments', 'required_array_keys:mart_cents,payments'],
+            'deduction_plan.mart_cents' => ['integer', 'min:0'],
+            'deduction_plan.payments' => ['array', 'list'],
+            'deduction_plan.payments.*' => ['array:id,amount_cents', 'required_array_keys:id,amount_cents'],
+            'deduction_plan.payments.*.id' => ['ulid', 'distinct:strict'],
+            'deduction_plan.payments.*.amount_cents' => ['integer', 'min:0'],
         ]);
 
         $this->payroll->adjustLine($line, $validated);

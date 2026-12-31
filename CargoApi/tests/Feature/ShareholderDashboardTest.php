@@ -660,6 +660,7 @@ it('filters the fund history by Manila dates and keeps it within the shareholder
     $this->getJson($history.'?from=2026-06-08&to=2026-06-07')->assertUnprocessable();
     $this->getJson($history.'?to=2026-06-08')->assertOk()->assertJsonCount(3, 'data.entries');
     $this->getJson($history.'?type=transfer')->assertOk()->assertJsonCount(1, 'data.entries')
+        ->assertJsonPath('data.entries.0.recorder_name', $this->manager->name)
         ->assertJsonPath('data.entries.0.approver_name', null);
     $this->actingAs($otherOwner)->getJson($history)->assertOk()->assertJsonCount(1, 'data.entries');
 });

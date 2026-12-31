@@ -52,6 +52,13 @@ it('delivers payroll requests to Discord and requires a linked OIC to decide', f
     $this->getJson($list)->assertOk()->assertJsonPath('data.0.message_id', $identity['message_id']);
     $this->postJson("$card/resolved", $identity)->assertNoContent();
     $this->getJson($list)->assertOk()->assertJsonCount(0, 'data');
+
+    $row->forceFill(['status' => 'disbursed', 'discord_resolved_at' => null])->save();
+    $this->postJson("$card/resolved", $identity)->assertConflict();
+    $this->getJson($list)->assertOk()->assertJsonPath('data.0.released', true)
+        ->assertJsonPath('data.0.message_id', $identity['message_id']);
+    $this->postJson("$card/resolved", [...$identity, 'released' => true])->assertNoContent();
+    $this->getJson($list)->assertOk()->assertJsonCount(0, 'data');
 })->with(['cash_advance', 'loan']);
 
 it('lets treasury request a budget and see the manager’s recorded decision', function (): void {

@@ -43,19 +43,50 @@ class PayrollDebtRecovery
             || $row->amount_cents <= (int) $row->collected_cents)->groupBy('employee_id');
     }
 
+    public function options(PayRunLine $line, Collection $due, int $mart): ?array
+    {
+        if ($line->issuedAtSetup() || isset($line->crew_loan['request_status'])
+            || ($mart === 0 && $due->isEmpty() && $line->deduction_plan === null && ! $line->store_deduction_cents && ! $line->scheduledDebtCents())) {
+            return null;
+        }
+
+        $selected = $line->components->pluck('amount_cents', 'crew_cutoff_deduction_id');
+
+        return [
+            'manual' => $line->deduction_plan !== null,
+            'limit_cents' => $line->debtDeductionLimitCents($line->scheduledDebtCents()),
+            'mart_cents' => $mart,
+            'items' => $due->map(static fn (CrewCutoffDeduction $row): array => [
+                'id' => $row->id,
+                'label' => $row->payrollLabel(),
+                'kind' => $row->kind,
+                'due' => $row->period_end,
+                'balance_cents' => $row->amount_cents - (int) $row->collected_cents,
+                'interest_cents' => max(0, (int) $row->loan_interest_cents - (int) $row->collected_interest_cents),
+                'selected_cents' => (int) $selected->get($row->id, 0),
+            ])->values(),
+        ];
+    }
+
     /** @return array<string, int> Unpaid original principal eligible for conversion. */
     public function apply(PayRunLine $line, Collection $due): array
     {
         $existing = $line->components->filter(fn (PayRunLineComponent $row): bool => $row->isScheduledDebt());
         $line->component_deductions_cents -= (int) $existing->sum('amount_cents');
         $room = $line->debtDeductionLimitCents(0);
+        $plan = $line->deduction_plan;
+        $payments = collect($plan['payments'] ?? [])->pluck('amount_cents', 'id');
+        abort_if($payments->keys()->diff($due->pluck('id'))->isNotEmpty(), 422,
+            'A selected deduction is no longer due for this employee. Review the balances again.');
         $pending = 0;
         $components = [];
         $sources = [];
 
         foreach ($due as $row) {
             $outstanding = $row->amount_cents - (int) $row->collected_cents;
-            $payment = min($outstanding, $room);
+            $payment = $plan === null ? min($outstanding, $room) : (int) $payments->get($row->id, 0);
+            abort_if($payment < 0 || $payment > $outstanding, 422, 'A deduction exceeds the outstanding balance.');
+            abort_if($payment > $room, 422, 'Deductions exceed the 50% limit. Reduce the selected amounts.');
             $room -= $payment;
             $pending += $outstanding - $payment;
             $interest = max(0, (int) $row->loan_interest_cents - (int) $row->collected_interest_cents);

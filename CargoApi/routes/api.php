@@ -42,6 +42,7 @@ use App\Domain\Finance\Controllers\BudgetRequisitionController;
 use App\Domain\Finance\Controllers\DiscordExpenseReceiptController;
 use App\Domain\Finance\Controllers\ExpenseController;
 use App\Domain\Finance\Controllers\FinanceController;
+use App\Domain\Finance\Controllers\FinanceDiscordController;
 use App\Domain\Finance\Controllers\OwnerPayablesController;
 use App\Domain\Finance\Controllers\PayablesController;
 use App\Domain\Finance\Controllers\ScheduledExpenseController;
@@ -908,6 +909,8 @@ Route::prefix('v1')->group(function (): void {
 
         Route::prefix('finance')->group(function (): void {
             Route::get('treasury-dashboard', TreasuryDashboardController::class)->middleware('permission:finance.view');
+            Route::post('treasury-dashboard/discord-link', [BudgetDiscordController::class, 'linkCode'])
+                ->middleware(['permission:finance.view', 'throttle:6,1']);
             Route::get('budget-categories', [BudgetCategoryController::class, 'index'])
                 ->middleware('permission:finance.view,expenses.manage,finance.manage,payroll.manage,truckers.manage,billing.manage,'.Permission::FUND_RELEASE);
             Route::post('budget-categories', [BudgetCategoryController::class, 'save'])
@@ -1610,6 +1613,8 @@ Route::prefix('v1')->group(function (): void {
             Route::get('runs/{run}', [AutomationController::class, 'show'])->whereUlid('run');
             Route::get('bots/discord', [AutomationBotController::class, 'show']);
             Route::put('bots/discord', [AutomationBotController::class, 'update']);
+            Route::post('bots/discord/daily-funds', [AutomationBotController::class, 'dailyFunds'])
+                ->middleware(['permission:finance.view', 'throttle:10,1']);
             Route::post('bots/discord/test-alert', [AutomationBotController::class, 'test'])->middleware('throttle:6,1');
         });
 
@@ -1617,6 +1622,12 @@ Route::prefix('v1')->group(function (): void {
             Route::prefix('shareholder-resolutions')->controller(ShareholderResolutionDiscordController::class)->group(function (): void {
                 Route::get('/', 'index');
                 Route::post('{id}/delivered', 'delivered')->whereUlid('id')->name('assistant.shareholder-resolutions.delivered');
+            });
+            Route::prefix('finance-actions')->controller(FinanceDiscordController::class)->group(function (): void {
+                Route::get('/', 'index')->middleware('throttle:12,1');
+                Route::post('channel', 'register')->name('assistant.finance.channel');
+                Route::post('review', 'review')->middleware('throttle:60,1')->name('assistant.finance.review');
+                Route::post('settle', 'settle')->middleware('throttle:30,1')->name('assistant.finance.settle');
             });
             Route::prefix('budget-approvals')->controller(BudgetDiscordController::class)->group(function (): void {
                 Route::get('/', 'index');
@@ -1644,6 +1655,7 @@ Route::prefix('v1')->group(function (): void {
                 ->whereUlid('test')->name('assistant.test-alert.finish');
             Route::get('finance-activity', [AssistantController::class, 'financeActivity']);
             Route::get('payroll-alerts', [PayrollDiscordAlertController::class, 'index']);
+            Route::get('payroll-alerts/review', [PayrollDiscordAlertController::class, 'review']);
             Route::post('payroll-alerts/{alert}/delivered', [PayrollDiscordAlertController::class, 'delivered'])
                 ->whereUlid('alert')->name('assistant.payroll-alerts.delivered');
             Route::post('receipts', [DiscordExpenseReceiptController::class, 'store'])->name('assistant.receipts.store');

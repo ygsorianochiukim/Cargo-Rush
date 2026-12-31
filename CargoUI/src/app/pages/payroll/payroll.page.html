@@ -117,7 +117,7 @@
                   @if (cutoff.run; as item) {
                     <button type="button" class="rounded-control border border-cr-line px-3 py-1.5 font-semibold text-cr-blue hover:bg-cr-tint"
                       [attr.aria-label]="'View payroll for ' + cutoff.label" (click)="choose(item.id)">View payroll</button>
-                  } @else if (!cutoff.overlap && cutoff.index !== null && canSetUpOfficePayroll()) {
+                  } @else if (!cutoff.overlap && cutoff.index !== null && canManagePayroll()) {
                     <button type="button" class="rounded-control bg-cr-blue px-3 py-1.5 text-xs font-semibold text-cr-surface hover:bg-cr-blue-hover"
                       [attr.aria-label]="'Set up payroll for ' + cutoff.label" (click)="openOfficeDraft(cutoff.index)">Set up</button>
                   }
@@ -419,6 +419,11 @@
     } @else if (runError(); as failure) {
       <app-error-state [message]="failure.message" (retry)="choose(failure.id, failure.employeeId)" />
     } @else if (visibleRun(); as current) {
+      @if (deductionLine(); as employee) {
+        <app-payroll-deductions [line]="employee" [period]="current.period_label" [busy]="busy()"
+          [error]="deductionError()" (closed)="deductionLine.set(null)"
+          (save)="saveDeductions(current, employee, $event)" />
+      }
       @if (tripRecord(); as person) {
         <app-crew-trip-history [line]="person" (closed)="tripRecord.set(null)" />
       }
@@ -543,14 +548,18 @@
 
                 @for (component of slip.components; track component.id) {
                   @if (component.kind === 'deduction') {
-                    <dt>{{ component.name }}</dt>
+                    <dt>{{ component.name }}
+                      @if (component.loan_interest_cents; as interest) {
+                        <span class="block text-xs text-cr-ink-muted">Includes {{ fmt.pesos(interest) }} interest</span>
+                      }
+                    </dt>
                     <dd class="cr-num text-right">{{ fmt.pesos(component.amount_cents) }}</dd>
                   }
                 }
 
                 @if (slip.other_deductions_cents) {
                   <dt>
-                    Advance or other
+                    Other deduction
                     @if (slip.deduction_note) {
                       <span class="block text-[12px] text-cr-ink-muted">{{
                         slip.deduction_note
@@ -674,7 +683,7 @@
               </div>
 
               <div class="cr-no-print flex flex-wrap items-center gap-2">
-                @if (current.can_edit && canSetUpOfficePayroll()) {
+                @if (current.can_edit && canManagePayroll()) {
                   <button type="button"
                     class="flex h-9 items-center gap-1.5 rounded-control px-3 text-[13px] font-semibold text-cr-blue ring-1 ring-cr-line hover:bg-cr-tint disabled:opacity-60"
                     [disabled]="busy()" (click)="refreshMartUtang(current)">
@@ -737,7 +746,7 @@
               <section class="mt-4 rounded-control border border-cr-line p-4 text-sm" aria-label="Crew loan schedule">
                 <h3 class="font-semibold">{{ current.can_edit ? 'Crew loans' : 'Crew loans issued' }} · {{ crewLoans().length }}</h3>
                 <p class="mt-1 text-xs text-cr-ink-muted">
-                  This schedule covers all crew on the run. Half of take-home pay before debt is protected.
+                  This schedule covers automatic crew loan conversions. Half of take-home pay before debt is protected.
                   Repayments start next cutoff at 3% flat interest per cutoff.
                   @if (current.can_edit) { Review before approval. Employees without earnings carry their balances forward. }
                 </p>
@@ -1068,6 +1077,16 @@
                         </div>
                       </div>
 
+                      @if (current.can_edit && line.deduction_options && canManagePayroll()) {
+                        <div class="cr-no-print flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-cr-line/70 px-4 py-2 text-xs">
+                          <span>Mart <strong>{{ fmt.pesos(line.store_deduction_cents) }}</strong></span>
+                          <span>CA <strong>{{ fmt.pesos(debtAmount(line, 'cash_advance')) }}</strong></span>
+                          <span>Loans <strong>{{ fmt.pesos(debtAmount(line, 'loan')) }}</strong></span>
+                          <button type="button" class="ml-auto rounded-control border border-cr-line px-3 py-1.5 font-semibold text-cr-blue hover:bg-cr-tint"
+                            [disabled]="busy()" (click)="reviewDeductions(line)">Review deductions</button>
+                        </div>
+                      }
+
                       @if (isOpen(line.id)) {
                         @if (line.zero_explanation; as why) {
                           <div class="border-t border-cr-line/70 px-4 pt-4">
@@ -1171,11 +1190,16 @@
                                   <div class="min-w-0 flex-1">
                                     <p class="text-[13px]">{{ charge.name }}</p>
                                     <p class="text-[12px] text-cr-ink-muted">
-                                      {{
-                                        charge.added_by_hand
-                                          ? 'Added on this run.'
-                                          : 'From the salary structure — end the assignment to stop it.'
-                                      }}
+                                      @if (charge.scheduled_debt) {
+                                        Scheduled for payroll.
+                                        @if (charge.loan_interest_cents; as interest) { Includes {{ fmt.pesos(interest) }} interest. }
+                                      } @else {
+                                        {{
+                                          charge.added_by_hand
+                                            ? 'Added on this run.'
+                                            : 'From the salary structure — end the assignment to stop it.'
+                                        }}
+                                      }
                                     </p>
                                   </div>
                                   <p class="cr-num w-24 flex-none text-right text-[13px]">
@@ -1377,7 +1401,9 @@
                         <th class="cr-meta py-2 text-right">PhilHealth</th>
                         <th class="cr-meta py-2 text-right">Pag-IBIG</th>
                         <th class="cr-meta py-2 text-right">Tax</th>
-                        <th class="cr-meta py-2 text-right">Advance</th>
+                        <th class="cr-meta py-2 text-right">Other</th>
+                        <th class="cr-meta py-2 text-right">CA</th>
+                        <th class="cr-meta py-2 text-right">Loans</th>
                         <th class="cr-meta py-2 text-right">Mart Utang</th>
                         <th class="cr-meta py-2 text-right">Take-home</th>
                         <th class="cr-meta py-2"></th>
@@ -1538,8 +1564,14 @@
                             </td>
                           }
 
+                          <td class="cr-num py-2 text-right">{{ fmt.pesos(debtAmount(line, 'cash_advance')) }}</td>
+                          <td class="cr-num py-2 text-right">{{ fmt.pesos(debtAmount(line, 'loan')) }}</td>
                           <td class="cr-num py-2 text-right">
                             {{ fmt.pesos(line.store_deduction_cents) }}
+                            @if (current.can_edit && line.deduction_options && canManagePayroll()) {
+                              <button type="button" class="cr-no-print block whitespace-nowrap text-xs font-semibold text-cr-blue hover:underline"
+                                [disabled]="busy()" (click)="reviewDeductions(line)">Review deductions</button>
+                            }
                             @if (line.debt_carried_forward_cents; as amount) {
                               <span class="block text-[12px] text-cr-ink-muted">{{ fmt.pesos(amount) }} in loans or advances carried forward</span>
                             }
@@ -1575,7 +1607,7 @@
                       }
                       @if (!current.lines.length) {
                         <tr>
-                          <td class="py-8 text-center text-cr-ink-muted" colspan="14">
+                          <td class="py-8 text-center text-cr-ink-muted" colspan="16">
                             Nobody is on this run. {{ nobodyCopy() }}
                           </td>
                         </tr>
@@ -1601,7 +1633,11 @@
                           {{ fmt.pesos(current.statutory.withholding_tax) }}
                         </td>
                         <td class="cr-num py-2 text-right font-bold">
-                          {{ fmt.pesos(current.statutory.other - martUtangTotal()) }}
+                          {{ fmt.pesos(current.statutory.other - martUtangTotal() - advancesTotal() - loansTotal()) }}
+                        </td>
+                        <td class="cr-num py-2 text-right font-bold">{{ fmt.pesos(advancesTotal()) }}</td>
+                        <td class="cr-num py-2 text-right font-bold">
+                          {{ fmt.pesos(loansTotal()) }}
                         </td>
                         <td class="cr-num py-2 text-right font-bold">
                           {{ fmt.pesos(martUtangTotal()) }}

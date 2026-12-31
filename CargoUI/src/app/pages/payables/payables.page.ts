@@ -1,7 +1,8 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable, Subject, catchError, map, of, startWith, switchMap } from 'rxjs';
 
 import { OwnerPaymentRow, PayableGroup, Payables, PayableLine, TruckPayablesCutoff } from '../../models/finance/payables.model';
@@ -46,6 +47,7 @@ const PAYABLE_TABS = [
     Card,
     Icon,
     Modal,
+    NgTemplateOutlet,
     ErrorState,
     SkeletonRows,
     OwnerCutoffDialog,
@@ -100,7 +102,7 @@ export class PayablesPage {
   );
   protected readonly cutoffDate = signal('');
   protected readonly cutoffBasis = signal<'owner' | 'payroll'>('owner');
-  protected readonly activeBasis = computed(() => this.tab() === 'subcontracted' ? 'owner' : this.cutoffBasis());
+  protected readonly activeBasis = computed(() => this.tab() === 'subcontracted' ? 'subcontracted' as const : this.cutoffBasis());
   private readonly cutoffQuery = computed(() => ({ date: this.cutoffDate(), basis: this.activeBasis() }));
   protected readonly ratesOpen = signal(false);
   private readonly refreshTruckPayables = new Subject<void>();
@@ -121,12 +123,27 @@ export class PayablesPage {
     // Hide the previous payment actions immediately, even before the new request starts.
     return result?.query === this.cutoffQuery() ? result : { report: null, failed: false };
   });
+  protected readonly selectedDate = computed(() => {
+    const report = this.truckPayables().report;
+    const date = this.cutoffDate();
+    return report?.minimum && date && date < report.minimum ? report.minimum : date || report?.end || '';
+  });
+
+  protected selectDate(input: HTMLInputElement): void {
+    if (input.validity.rangeUnderflow) input.value = input.min;
+    this.cutoffDate.set(input.value);
+  }
 
   protected retryScheduleCategories(): void {
     this.retryCategories.next();
   }
 
   constructor() {
+    const query = inject(ActivatedRoute).snapshot.queryParamMap;
+    const requested = PAYABLE_TABS.find(item => item.key === query.get('tab'));
+    if (requested) this.tab.set(requested.key);
+    const cutoff = query.get('cutoff');
+    if (requested?.key === 'subcontracted' && cutoff && /^\d{4}-\d{2}-\d{2}$/.test(cutoff)) this.cutoffDate.set(cutoff);
     this.reload();
 
     this.payments.recorded.pipe(takeUntilDestroyed()).subscribe(() => this.reload());
@@ -174,6 +191,13 @@ export class PayablesPage {
   protected readonly cutoffTotal = computed(() =>
     this.cutoffTrucks().reduce((total, truck) => total + truck.total_cents, 0),
   );
+  protected readonly truckExtras = computed(() =>
+    this.cutoffTrucks().reduce((total, truck) => total + truck.expense_cents + truck.supplier_cents, 0),
+  );
+  protected readonly showTrucks = linkedSignal({
+    source: () => this.truckPayables().report?.start,
+    computation: () => false,
+  });
   protected readonly ownerPayments = computed(() =>
     (this.truckPayables().report?.owner_payments ?? []).filter((owner) =>
       this.tab() === 'rented' ? owner.truck_scope === 'rented_share'
@@ -203,8 +227,11 @@ export class PayablesPage {
   });
   protected readonly outstandingCutoffs = computed(() => {
     const periods = new Map<string, string>();
+    const report = this.truckPayables().report;
+    if (!report?.minimum) return [];
     for (const line of this.subcontractorLines()) {
-      if (line.period_start && line.period_end && line.period_label) {
+      if (line.period_end === report.end) continue;
+      if (line.period_start && line.period_start >= report.minimum && line.period_end && line.period_label) {
         periods.set(line.period_end, line.period_label);
       }
     }
@@ -234,10 +261,17 @@ export class PayablesPage {
   protected readonly payrollFor = signal<PayableLine | null>(null);
 
   protected readonly ownerFor = signal<OwnerCutoffSelection | null>(null);
-  protected readonly ownerState = cutoffState;
+  protected ownerState(owner: OwnerPaymentRow) {
+    if (this.tab() !== 'subcontracted') return cutoffState(owner);
+    if (owner.state === 'processing') return { label: 'In transit', tone: 'bg-cr-blue/10 text-cr-blue' };
+    if (owner.state === 'unpaid' && owner.net_cents > 0 && this.overdueOwners().has(owner.id)) {
+      return { label: 'Overdue', tone: 'bg-cr-red-bg text-cr-red' };
+    }
+    return cutoffState(owner);
+  }
 
   protected openOwnerPayment(owner: OwnerPaymentRow, report: TruckPayablesCutoff): void {
-    if (this.activeBasis() !== 'owner' || this.truckPayables().report !== report) return;
+    if (this.activeBasis() === 'payroll' || this.truckPayables().report !== report) return;
     this.ownerFor.set({
       name: owner.name,
       trucker_id: owner.id,

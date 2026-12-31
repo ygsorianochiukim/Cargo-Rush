@@ -14,6 +14,11 @@ return [
     |
     */
 
+    'discord' => [
+        'finance_reports' => env('DISCORD_FINANCE_REPORTS', false),
+        'manual_daily_funds' => env('DISCORD_MANUAL_DAILY_FUNDS', true),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],
