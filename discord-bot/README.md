@@ -2,7 +2,7 @@
 
 A conversational assistant on Discord that answers questions about the business from live Cargo Rush data: sales, income, expenses, trips and trip history, schedules, trucks, drivers, customers, invoices, assets, payroll.
 
-Everything about it is managed in Cargo Rush under **Administration → Assistant Settings**: on/off, the AI provider (DeepSeek or OpenAI) and its key, what it may see, and which Discord accounts may message it. Changes reach the bot within a minute, with no restart. It can only read.
+Use **Administration → Assistant Settings** to enable the bot, select an AI provider and manage access to chat. Changes reach the bot within a minute. AI chat is read-only. Separate buttons and forms handle authorized finance actions.
 
 ## How people use it
 
@@ -48,6 +48,35 @@ Under **Benefits → Payroll cutoff**, set any planned pay date overrides and en
 Save a private text channel under **Development → Automation Dashboard → Manage Discord bots → Budget approvals channel**. Give the bot access to view the channel, send messages, embed links, and read message history. The bot checks for budget and transfer requests every five seconds. If someone decides a request before its first delivery, the bot posts the decision and reviewer in the channel.
 
 Each approver opens **Budget Approvals → Link Discord** in Cargo Rush, clicks **Link Cargo Rush** on a request in Discord, and pastes the one-time code in the dialog. The bot records **Approve** and **Decline** under the linked Cargo Rush account and updates the card when a request is decided in either app.
+
+## Finance approvals and settlements
+
+1. Deploy the API with its migrations, the web app and the paired Discord bot. Check that the bot is connected in **Administration → Assistant Settings**. Finance buttons work independently of the AI key.
+2. In **Development → Automation Dashboard → Manage Discord bots**, enable **Finance approvals and settlements**. Enter an existing private **Budget approvals channel** or leave it empty to create **#finance-approvals** on the same server as the private **Finance channel**. Automatic creation requires **Manage Channels**. The bot saves the new ID as the Budget approvals channel.
+3. Grant access to authorized Finance staff in Discord. A new channel starts with access for the bot and server administrators. Keep **View Channel** off for **@everyone**. Everyone in the channel can see request cards and aggregate balances.
+4. Each reviewer selects **Link Discord** in Treasury or Budget Approvals, then **Link Cargo Rush** in Discord and enters the code within ten minutes. Never post codes in chat. Cargo Rush checks the linked user's current permissions on each action.
+
+The bot updates one queue message each minute. Keep the bot data directory persistent across restarts. The queue excludes nonpositive balances and transfers already in transit. Older owner balances remain available in statements.
+
+Each outstanding PHP truck rental and each positive truck share on a closed owner cutoff gets its own settlement card. **Review & settle** opens the linked bill privately. A truck card stays tied to that bill when the queue changes. A changed bill requires a fresh review. Once a bill leaves the queue the bot removes the card's controls on its next sync.
+
+When several trucks share an owner cutoff, **Review owner payout** shows all truck shares, including deductions, and the combined transfer amount. Record the full transfer once. The other cards for that payout close together. The cards record completed payments using the linked staff member's existing permissions.
+
+The server's Laravel scheduler posts the **Finance · due dates and cutoffs** report at 9 AM Manila time when there are dates to report. It checks hourly through 11 PM, updating the same day's message if anything changes. Longer reports use additional pages. It covers overdue items, today and the following seven days, including scheduled bills, owner and payroll cutoffs, office and crew pay dates, outstanding remittances and today's billing follow-ups. Payroll drafts are flagged for review. Individual pay and employee names stay out of this report.
+
+Finance cutoff reporting begins with 6–15 December 2026. Open subcontracted cutoffs appear first, including those with billing dates beyond the seven-day preview. Older periods remain in historical statements. Standalone bills follow their own due dates.
+
+Deployment enables recurring delivery only in the server environment running the Discord bot. Confirm that the server has the correct channel ID, a readable token and the Finance approvals switch enabled. Use `php artisan cargo:finance-dates --company=COMPANY_CODE --preview` for a read-only preview.
+
+The same private channel receives a daily fund report at 8 PM Manila time for the current day from midnight through the run. Preview it with `php artisan cargo:finance-dates --daily-funds --company=COMPANY_CODE --preview`. It lists posted cash movements, separates transfers and reversals, and shows the closing total across cash, checking and savings. The existing finance activity digest and deadline reports continue independently.
+
+For a live test, open Settings → Automation & integrations → Manage Discord bots → Daily cash report. Operators with automation management and finance access can choose yesterday or today (Manila), then select **Run now** to preview actual cash movements. The preview shows the saved private Budget approvals channel and email recipient. **Send to Discord and email** refreshes the Discord post for that date and sends the report to the saved mailbox. Finance managers can change **Daily cash report email** or clear it to use Discord alone. The scheduled report uses the same destinations. A manual test may send an additional email before the 8 PM report. Today is selected by default. The scheduled report shows its snapshot time. For later transactions, run it again that evening or select yesterday the following day. Set `DISCORD_MANUAL_DAILY_FUNDS=false` on the API and refresh Laravel's configuration cache to hide the control and disable the endpoint. The scheduled report is controlled separately.
+
+- **Approve** or **Decline** applies the existing budget and OIC approval rules. Budget approval moves funds from savings to the indicated account in the ledger. Approved employee loans and advances still need a separate **Fund releases** action.
+- **Review settlements** displays one bill privately. For a completed PHP expense payment or owner bank transfer, enter the exact peso amount without commas, funding account and budget subcategory. Owner transfers require a bank reference and remain in transit until receipt is confirmed. Reviews expire after five minutes and a changed bill requires a fresh review.
+- Recording a payment updates Cash Flow. It never instructs a bank to transfer funds. Use Cargo Rush for payroll, supplier invoices, unassigned cards, other currencies and other payment types.
+
+Disabling **Finance approvals and settlements** stops the settlement queue and blocks payment submissions. The existing Budget approvals channel continues to receive request cards while configured and enabled.
 
 ## Billing fuel reviews
 

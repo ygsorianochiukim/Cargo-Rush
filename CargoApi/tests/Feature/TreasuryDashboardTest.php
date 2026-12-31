@@ -49,6 +49,7 @@ it('compares Manila days, carries balances forward and excludes transfers and ba
         ->assertJsonPath('data.periods.0.change_cents', 9600)
         ->assertJsonPath('data.periods.1.inflow_cents', 15000)
         ->assertJsonPath('data.recent.2.net_cents', 0)
+        ->assertJsonPath('data.recent.2.accounts', ['savings', 'checking'])
         ->assertJsonPath('data.recent.2.amount_cents', 4000);
 });
 

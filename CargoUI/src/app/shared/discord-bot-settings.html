@@ -95,6 +95,43 @@
           </div>
         }
       </section>
+      <section class="mt-4 rounded-control border border-cr-line p-4">
+        <label class="flex items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" [checked]="form.discord_finance_actions" [disabled]="saving()"
+            (change)="setFinanceActions($any($event.target).checked)" />
+          Finance approvals and settlements
+        </label>
+        <p class="mt-2 text-xs text-cr-ink-muted">
+          Use the private Budget approvals channel for requests and payment reviews. If blank, the bot creates
+          #finance-approvals on the server of your private Finance channel. Give the bot Manage Channels
+          and grant channel access only to authorized Finance staff.
+        </p>
+        <p class="mt-2 text-xs text-cr-ink-muted">
+          The daily cash report is scheduled for 8 PM Manila time. It covers cash movements recorded since midnight.
+          It goes to the private Budget approvals channel and the saved email recipient.
+        </p>
+        @if (bot.daily_funds_email_ready !== undefined) {
+          <div class="mt-3 max-w-lg">
+            <app-field label="Daily cash report email" hint="One authorized recipient. Clear and save to turn off email only."
+              [error]="fieldError('daily_funds_email')">
+              <input type="email" autocomplete="off" maxlength="254" placeholder="finance@example.com"
+                class="h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-sm"
+                [value]="form.daily_funds_email ?? ''" [disabled]="saving()"
+                (input)="setDailyFundsEmail($any($event.target).value)" />
+            </app-field>
+            @if (form.daily_funds_email && !bot.daily_funds_email_ready) {
+              <p class="mt-2 text-sm text-cr-red" role="alert">Outgoing mail is unavailable on this server. Only Discord can deliver the report.</p>
+            }
+          </div>
+        }
+        <p class="mt-2 text-xs text-cr-ink-muted">
+          The due dates and cutoffs report starts at 9 AM Manila time and covers overdue items, the next seven days of
+          scheduled bills, owner cutoffs, payroll and remittances. Changes update the same report hourly.
+        </p>
+        @if (form.discord_finance_actions && !form.discord_budget_channel_id && !form.discord_finance_channel_id) {
+          <p class="mt-2 text-sm text-cr-red">Choose a Finance channel or an existing Budget approvals channel.</p>
+        }
+      </section>
       <div class="mt-3">
         <app-field
           label="Large payment alert (PHP)"
@@ -139,8 +176,20 @@
         [disabled]="saving() || !dirty()"
         (click)="save()"
       >
-        {{ saving() ? 'Saving…' : 'Save Discord settings' }}
+        {{ saving() ? 'Saving…' : 'Save Discord and report settings' }}
       </button>
+      @if (bot.manual_daily_funds) {
+        <section class="mt-4 border-t border-cr-line pt-4">
+          <h3 class="text-sm font-semibold">Daily cash report · Temporary manual run</h3>
+          @if (dirty() || saving()) {
+            <p class="cr-meta mt-1">Save your changes before running a report.</p>
+          } @else if (!bot.enabled || !bot.discord_finance_actions || !bot.discord_budget_channel_id) {
+            <p class="cr-meta mt-1">Enable the bot and Finance approvals, then save a private Budget approvals channel.</p>
+          } @else {
+            <app-daily-fund-run />
+          }
+        </section>
+      }
       <div class="mt-4 border-t border-cr-line pt-4">
         <div class="flex flex-wrap gap-2">
           <button

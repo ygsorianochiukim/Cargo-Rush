@@ -22,7 +22,8 @@ const ACTIVITY_LABELS: Record<string, string> = {
   payroll_payment: 'Payroll paid',
   payroll_remittance: 'Payroll remittance',
   trip_allowance: 'Trip allowance',
-  budget_approval_reversal: 'Budget funds released',
+  budget_approval_reversal: 'Budget approval reversed',
+  transfer_reversal: 'Fund transfer reversed',
   budget_disbursement: 'Budget disbursed',
   budget_paid: 'Budget payout recorded',
   balance_edit: 'Manual balance entry',
@@ -38,7 +39,6 @@ interface FundEntry {
   checking_change_cents: number;
   cash_on_hand_change_cents: number;
   company_fund_after_cents: number | null;
-  settled_amount_cents: number | null;
   budget_subcategory?: string | null;
   funding_source?: 'checking' | 'cash_on_hand' | 'savings' | null;
 }
@@ -55,10 +55,11 @@ interface FundHistory {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Card, CurrencyPipe, DatePipe, FormsModule],
   templateUrl: './cash-flow-history.html',
-  styleUrl: '../../shared/report-controls.css',
+  styleUrls: ['../../shared/report-controls.css', './cash-flow-history.css'],
 })
 export class CashFlowHistory {
-  protected readonly sourceNames = { checking: 'Checking', cash_on_hand: 'Cash on Hand', savings: 'Savings' };
+  protected readonly amountHeadings = ['Savings', 'Checking', 'Cash on hand', 'Fund change', 'Fund after'];
+  private readonly sourceNames = { checking: 'Checking', cash_on_hand: 'Cash on Hand', savings: 'Savings' };
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
   private applied = { from: '', to: '', type: '' };
@@ -89,6 +90,16 @@ export class CashFlowHistory {
         next: result => this.result.set(result),
         error: () => this.failed.set(true),
       });
+  }
+
+  protected paymentSource(entry: FundEntry): string | null {
+    if (entry.funding_source) return this.sourceNames[entry.funding_source];
+    if (entry.kind === 'transfer' || entry.kind === 'savings_refund' || entry.kind === 'budget_approval') {
+      if (entry.savings_change_cents < 0) return this.sourceNames.savings;
+      if (entry.checking_change_cents < 0) return this.sourceNames.checking;
+      if (entry.cash_on_hand_change_cents < 0) return this.sourceNames.cash_on_hand;
+    }
+    return null;
   }
 
   protected label(entry: FundEntry): string {

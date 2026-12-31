@@ -20,6 +20,7 @@ use App\Domain\Dispatch\Models\DispatchRecord;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Console\BackfillLedgerRowsCommand;
 use App\Domain\Finance\Console\RaiseScheduledExpensesCommand;
+use App\Domain\Finance\Console\ReportFinanceDatesCommand;
 use App\Domain\Finance\Models\Expense;
 use App\Domain\Finance\Models\ExpenseCategory;
 use App\Domain\Finance\Models\LedgerEntry;
@@ -127,6 +128,7 @@ class DomainServiceProvider extends ServiceProvider
                 ReconcileOverdueInvoicesCommand::class,
                 GenerateDuePayrollDraftsCommand::class,
                 RaiseScheduledExpensesCommand::class,
+                ReportFinanceDatesCommand::class,
                 RequoteInvoicesCommand::class,
                 QuoteUnpricedTripsCommand::class,
                 RemeasureTripsCommand::class,

@@ -10,11 +10,12 @@ import { CargoApiError, CargoClient } from "./cargo.js";
 import { privateTextChannel } from "./channels.js";
 import { loadConfig } from "./config.js";
 import { FinanceReports } from "./finance-reports.js";
+import { financeInteraction, syncFinance } from "./finance-actions.js";
 import { reviewMarketingPost } from "./marketing-review.js";
 import { ConversationMemory, KeyedQueue } from "./memory.js";
 import { OFFICE_AGENT_TOPIC_PREFIX, officeAgentTopic, provisionOfficeAgents } from "./office-agents.js";
 import { CredentialStore, pair } from "./pairing.js";
-import { deliverPayrollAlerts } from "./payroll-alerts.js";
+import { deliverPayrollAlerts, reviewPayroll } from "./payroll-alerts.js";
 import { stampFor } from "./prompt.js";
 import { ReceiptWorkflow } from "./receipts.js";
 import { type BotSettings, type OfficeAgent, channelScope, mayAsk, RemoteSettings } from "./settings.js";
@@ -316,6 +317,8 @@ function newDiscordClient(): Client {
     void receipts.interact(interaction).catch(() => console.error("Receipt interaction failed."));
     void reviewMarketingPost(interaction, cargo).catch(() => console.error("Marketing review interaction failed."));
     void reviewBudgetRequest(interaction, cargo).catch(() => console.error("Budget approval interaction failed."));
+    void reviewPayroll(interaction, cargo).catch(() => console.error("Payroll review failed."));
+    void financeInteraction(interaction, cargo).catch(() => console.error("Finance interaction failed."));
   });
 
   return client;
@@ -389,6 +392,9 @@ async function syncReports(current: BotSettings): Promise<void> {
     console.error(stamp() + " Could not sync the private Billing channel.");
   });
   const errors = await reports.tick(discord, current);
+  await syncFinance(discord, cargo, current, join(config.DATA_DIR, "finance-queue.json")).catch(() => {
+    errors.push("Finance queue unavailable. Check the private Finance and Budget approvals channels and bot permissions.");
+  });
   let payrollError: string | null = null;
   try {
     await deliverPayrollAlerts(discord, cargo, current);

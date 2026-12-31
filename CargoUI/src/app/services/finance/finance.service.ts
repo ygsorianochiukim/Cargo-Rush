@@ -39,6 +39,10 @@ export class FinanceService {
     return this.api.get<TreasuryDashboard>('finance/treasury-dashboard');
   }
 
+  financeDiscordLink(): Observable<{ code: string }> {
+    return this.api.post<{ code: string }>('finance/treasury-dashboard/discord-link', {});
+  }
+
   budgetRequisitions(view: 'requests' | 'approvals', query: ListQuery): Observable<Envelope<BudgetRequisition[]>> {
     const path = view === 'approvals' ? 'finance/budget-requisitions/approvals' : 'finance/budget-requisitions';
     return this.api.envelope<BudgetRequisition[]>(path, query);
@@ -131,7 +135,7 @@ export class FinanceService {
     return this.api.get<Payables>('finance/payables');
   }
 
-  truckPayables(date?: string, basis?: 'owner' | 'payroll'): Observable<TruckPayablesCutoff> {
+  truckPayables(date?: string, basis?: 'owner' | 'payroll' | 'subcontracted'): Observable<TruckPayablesCutoff> {
     return this.api.get<TruckPayablesCutoff>('finance/payables/trucks', { date, basis });
   }
 

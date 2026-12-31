@@ -80,7 +80,7 @@ class PayrollCostService
         ];
     }
 
-    /** @return array<int, array{id: string, name: string, detail: string, amount_cents: int, costed_cents: int, due_on: ?string}> */
+    /** @return array<int, array{id: string, name: string, detail: string, amount_cents: int, costed_cents: int, due_on: ?string, period_start: ?string, settle_at: string}> */
     public function owedAsOf(CarbonInterface $asOf, bool $current = false): array
     {
         $day = Carbon::parse($asOf->toDateString())->endOfDay();
@@ -100,6 +100,7 @@ class PayrollCostService
 
                 $lines[] = [
                     'id' => $run->getKey(),
+                    'period_start' => $run->period_start?->toDateString(),
                     'name' => "Payroll {$run->reference}",
                     'detail' => 'Net pay, approved and not yet paid · '.$run->periodLabel(),
                     'amount_cents' => $run->netCents(),
@@ -112,9 +113,10 @@ class PayrollCostService
                 ];
             }
 
-            $stillOwed = $run->isRemitted()
+            // The live queue must retain overdue remittances until someone records payment.
+            $stillOwed = $current ? ! $run->isRemitted() : ($run->isRemitted()
                 ? $day->toDateString() < $run->remitted_on->toDateString()
-                : $day->lessThanOrEqualTo($this->remittedBy($run));
+                : $day->lessThanOrEqualTo($this->remittedBy($run)));
 
             if ($paidBy && $stillOwed) {
                 $withheld = $this->withheldCents($run);
@@ -122,6 +124,7 @@ class PayrollCostService
                 if ($withheld > 0) {
                     $lines[] = [
                         'id' => $run->getKey().':statutory',
+                        'period_start' => $run->period_start?->toDateString(),
                         'name' => "Payroll {$run->reference}",
                         'detail' => 'SSS, PhilHealth, Pag-IBIG and withholding tax withheld, plus the employer share, to remit · '.$run->periodLabel(),
                         'amount_cents' => $withheld,

@@ -57,8 +57,10 @@ class PayablesService
         ];
     }
 
-    public function truckCutoff(?string $date, bool $ownerBilling = false): array
+    public function truckCutoff(?string $date, string $basis = 'payroll'): array
     {
+        $ownerBilling = $basis !== 'payroll';
+        $minimum = $basis === 'subcontracted' ? OwnerPayablesService::FIRST_PORTAL_CUTOFF : null;
         $calendar = $ownerBilling ? $this->owners->calendar() : PayrollCalendar::for($this->tenant->company());
         $billingDay = $ownerBilling
             ? Carbon::parse(now(BillingCutoff::TIMEZONE)->toDateString())->subDays($calendar->releaseLagDays)->addDay()
@@ -66,6 +68,10 @@ class PayablesService
         $period = $date === null
             ? $calendar->justClosed($billingDay)
             : $calendar->between(Carbon::parse($date), Carbon::parse($date))[0];
+        if ($minimum !== null && $period->start->toDateString() < $minimum) {
+            $first = Carbon::parse($minimum);
+            $period = $calendar->between($first, $first)[0];
+        }
         $start = $period->start->toDateString();
         $end = $period->end->toDateString();
         $today = now();
@@ -138,7 +144,8 @@ class PayablesService
             'end' => $end,
             'label' => $period->label(),
             'billing_on' => $ownerBilling ? $calendar->releaseFor($period->end)->toDateString() : null,
-            'previous' => $period->start->copy()->subDay()->toDateString(),
+            'minimum' => $minimum,
+            'previous' => $start === $minimum ? null : $period->start->copy()->subDay()->toDateString(),
             'next' => $period->end->copy()->addDay()->toDateString(),
             'open' => $period->end->gte($today->copy()->startOfDay()),
             'trucks' => $rows->all(),
@@ -342,6 +349,9 @@ class PayablesService
             ->map(static fn (Expense $expense): array => [
                 'id' => $expense->getKey(),
                 'name' => $expense->vehicle?->plate ?? 'Rented truck',
+                'rent_plate' => $expense->vehicle?->plate,
+                'rent_payee' => $expense->payee ?? $expense->vehicle?->owner_name,
+                'rent_month' => Carbon::parse($expense->rent_period ?? $expense->date)->format('F Y'),
                 'currency' => $expense->currency,
                 'recorded_on' => $expense->date?->toDateString(),
                 'is_credit_card_charge' => $expense->is_credit_card_charge,
@@ -392,6 +402,7 @@ class PayablesService
             'amount_cents' => $line['amount_cents'],
             'in_flight_cents' => 0,
             'due_on' => $line['due_on'],
+            'period_start' => $line['period_start'],
             'settle_at' => $line['settle_at'] ?? '/payroll',
         ], $this->payroll->owedAsOf($businessTime, current: true));
 

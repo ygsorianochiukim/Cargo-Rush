@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Domain\Assistant\Services\AssistantService;
 use App\Domain\Customer\Models\Customer;
 use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Delivery\Services\TripCostPostingService;
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Finance\Jobs\SendOwnerDocument;
 use App\Domain\Finance\Mail\OwnerDocument;
+use App\Domain\Finance\Services\FinanceCalendar;
+use App\Domain\Finance\Services\FinanceQueue;
 use App\Domain\Finance\Services\OwnerBillingStatement;
 use App\Domain\Finance\Services\OwnerPayablesService;
 use App\Domain\Finance\Services\RentalSettlementPdf;
@@ -147,6 +150,65 @@ beforeEach(function (): void {
         ->firstWhere('start', $start);
 });
 
+it('targets separate Discord truck cards to the same owner payout and closes them together', function (): void {
+    $another = Vehicle::create([
+        'plate' => 'SUB-2', 'model' => 'Hino', 'registration_no' => 'R22',
+        'capacity_kg' => 15000, 'status' => StatusValue::Available->value,
+        'arrangement' => VehicleArrangement::SubContracted->value,
+        'share_bp' => 1200, 'owner_trucker_id' => $this->owner->getKey(),
+    ]);
+    ($this->haul)(200_000, Carbon::parse('2026-12-05'));
+    ($this->haul)(500_000, Carbon::parse('2026-12-06'));
+    ($this->haul)(100_000, Carbon::parse('2026-12-07'), $another);
+    $this->travelTo(Carbon::parse('2026-12-31 09:00:00'));
+    $assistant = app(AssistantService::class);
+    $identity = ['channel_id' => '111111111111111111', 'discord_user_id' => '222222222222222222'];
+    $assistant->update(['enabled' => true, 'discord_budget_channel_id' => $identity['channel_id'], 'discord_finance_actions' => true]);
+    $this->admin->forceFill(['discord_budget_user_id' => $identity['discord_user_id']])->save();
+    $token = $assistant->issueToken();
+    $base = '/api/v1/assistant/finance-actions';
+    $this->app['auth']->forgetGuards();
+    $url = $base.'?channel_id='.$identity['channel_id'];
+    $cards = $this->withToken($token)->getJson($url)->assertOk()->assertJsonCount(2, 'data.truck_cards')->json('data.truck_cards');
+    expect(array_column($cards, 'plate'))->toBe(['SUB-1', 'SUB-2'])
+        ->and(array_column($cards, 'truck_cents'))->toBe([440000, 88000])
+        ->and(array_column($cards, 'payment_cents'))->toBe([528000, 528000])
+        ->and($cards[0]['key'])->not->toBe($cards[1]['key']);
+    $review = [...$identity, 'truck_key' => $cards[1]['key'], 'version' => $cards[1]['version']];
+    $this->postJson($base.'/review', [...$review, 'index' => 0])->assertUnprocessable();
+    $this->postJson($base.'/review', [...$review, 'version' => str_repeat('a', 24)])->assertConflict();
+    $approval = $this->postJson($base.'/review', $review)->assertOk()
+        ->assertJsonPath('data.bill.trucks.1.net_cents', 88000)->assertJsonPath('data.bill.amount_cents', 528000)->json('data.token');
+    $payment = [...$identity, 'token' => $approval, 'amount_cents' => 88000, 'funding_source' => 'checking',
+        'budget_subcategory' => 'Operational', 'reference' => 'TX-2'];
+    $this->postJson($base.'/settle', $payment)->assertConflict();
+    $this->postJson($base.'/settle', [...$payment, 'amount_cents' => 528000])->assertOk();
+    $this->getJson($url)->assertOk()->assertJsonCount(0, 'data.truck_cards');
+    $this->postJson($base.'/review', [...$review, 'truck_key' => $cards[0]['key']])->assertConflict();
+});
+
+it('records an owner transfer from a reviewed Discord cutoff only once and keeps it in transit', function (): void {
+    ($this->haul)(500_000, Carbon::parse('2026-12-06'));
+    $this->travelTo(Carbon::parse('2026-12-31 09:00:00'));
+    $assistant = app(AssistantService::class);
+    $identity = ['channel_id' => '111111111111111111', 'discord_user_id' => '222222222222222222'];
+    $assistant->update(['enabled' => true, 'discord_budget_channel_id' => $identity['channel_id'], 'discord_finance_actions' => true]);
+    $this->admin->forceFill(['discord_budget_user_id' => $identity['discord_user_id']])->save();
+    $token = $assistant->issueToken();
+    $base = '/api/v1/assistant/finance-actions';
+    $this->app['auth']->forgetGuards();
+    $review = $this->withToken($token)->postJson($base.'/review', [...$identity, 'index' => 0])->assertOk()
+        ->assertJsonPath('data.bill.period_start', '2026-12-06')->assertJsonPath('data.bill.amount_cents', 440000)
+        ->assertJsonPath('data.bill.due_on', '2027-01-09')->json('data.token');
+    $payment = [...$identity, 'token' => $review, 'amount_cents' => 440000, 'funding_source' => 'checking', 'budget_subcategory' => 'Operational'];
+    $this->postJson($base.'/settle', $payment)->assertUnprocessable();
+    $this->postJson($base.'/settle', [...$payment, 'reference' => 'TX-1'])->assertOk()->assertJsonPath('data.owner_transfer', true);
+    $this->postJson($base.'/settle', [...$payment, 'reference' => 'TX-1'])->assertConflict();
+    $this->postJson($base.'/review', [...$identity, 'index' => 0])->assertOk()->assertJsonPath('data.count', 0);
+    $this->assertDatabaseHas('trucker_wallet_entries', ['reference' => 'TX-1', 'status' => 'pending', 'amount_cents' => -440000]);
+    $this->assertDatabaseHas('company_cash_flow_movements', ['kind' => 'owner_payout', 'checking_balance_cents' => -440000, 'recorded_by' => $this->admin->id]);
+});
+
 it('groups new and existing unpaid owner runs by stored delivery day at the cutoff', function (): void {
     $date = Carbon::parse('2026-12-15', 'UTC');
     $early = ($this->haul)(100_000, $date, utcHour: 20);
@@ -166,9 +228,9 @@ it('groups new and existing unpaid owner runs by stored delivery day at the cuto
     $costMigration->up();
 
     $statement = $this->actingAs($this->admin)
-        ->getJson('/api/v1/finance/payables/owners?from=2026-12-05&to=2026-12-25&trucker='.$this->owner->id)
+        ->getJson('/api/v1/finance/payables/owners?from=2026-12-06&to=2026-12-25&trucker='.$this->owner->id)
         ->assertOk()->json('data');
-    $first = ($this->cutoff)($statement, '2026-12-05');
+    $first = ($this->cutoff)($statement, '2026-12-06');
     $second = ($this->cutoff)($statement, '2026-12-16');
     expect(array_column($first['runs'], 'trip_id'))->toBe([$early->id])
         ->and($second['end'])->toBe('2026-12-25')
@@ -181,31 +243,59 @@ it('groups new and existing unpaid owner runs by stored delivery day at the cuto
         ->toBe($second['net_cents']);
 });
 
-it('starts the Owners app with the December 5–15 cutoff and preserves earlier runs in the back office', function (): void {
-    $before = ($this->haul)(100_000, Carbon::parse('2026-12-04'));
-    $firstDay = ($this->haul)(500_000, Carbon::parse('2026-12-05'));
+it('starts the Owners app with the December 6–15 cutoff and preserves earlier runs in the back office', function (): void {
+    $before = ($this->haul)(100_000, Carbon::parse('2026-12-05'));
+    $firstDay = ($this->haul)(500_000, Carbon::parse('2026-12-06'));
     $lastDay = ($this->haul)(200_000, Carbon::parse('2026-12-15'));
     $this->travelTo(Carbon::parse('2026-12-21 09:00:00'));
 
     $report = $this->actingAs($this->admin)
-        ->getJson('/api/v1/finance/payables/owners?from=2026-12-04&to=2026-12-21&trucker='.$this->owner->id)
+        ->getJson('/api/v1/finance/payables/owners?from=2026-12-05&to=2026-12-21&trucker='.$this->owner->id)
         ->assertOk()->json('data');
     $previous = ($this->cutoff)($report, '2026-11-26');
-    expect($previous['end'])->toBe('2026-12-04')
+    expect($previous['end'])->toBe('2026-12-05')
         ->and(array_column($previous['runs'], 'trip_id'))->toBe([$before->id]);
+
+    $calendar = app(FinanceCalendar::class)->lines($this->company, '2026-12-21');
+    expect($calendar[0])->toContain('6–15 Dec 2026', 'billing 9 Jan 2027', 'PHP 6,160.00');
+    expect(implode("\n", $calendar))->not->toContain('26 Nov–5 Dec');
+    $queue = app(FinanceQueue::class);
+    expect(array_column($queue->summary(forDiscord: true), 'label'))->not->toContain('Earlier owner balances');
+    expect(array_column($queue->summary($this->admin), 'label'))->toContain('Earlier owner balances');
+
+    $url = '/api/v1/finance/payables/trucks?basis=subcontracted';
+    foreach ([$url, $url.'&date=2026-12-05'] as $request) {
+        $this->getJson($request)->assertOk()
+            ->assertJsonPath('data.minimum', '2026-12-06')
+            ->assertJsonPath('data.start', '2026-12-06')->assertJsonPath('data.end', '2026-12-15')
+            ->assertJsonPath('data.previous', null)->assertJsonPath('data.next', '2026-12-16')
+            ->assertJsonPath('data.billing_on', '2027-01-09')
+            ->assertJsonPath('data.owner_payments.0.net_cents', 616_000);
+    }
 
     $login = User::factory()->create(['role' => Role::Trucker]);
     $this->owner->update(['user_id' => $login->id]);
     $this->actingAs($login)->getJson('/api/v1/owners/me/statement')->assertOk()
-        ->assertJsonPath('data.from', '2026-12-05')->assertJsonCount(2, 'data.cutoffs')
-        ->assertJsonPath('data.cutoffs.1.start', '2026-12-05')->assertJsonPath('data.cutoffs.1.end', '2026-12-15')
+        ->assertJsonPath('data.from', '2026-12-06')->assertJsonCount(2, 'data.cutoffs')
+        ->assertJsonPath('data.cutoffs.1.start', '2026-12-06')->assertJsonPath('data.cutoffs.1.end', '2026-12-15')
         ->assertJsonPath('data.cutoffs.1.due_on', '2027-01-09')->assertJsonPath('data.cutoffs.1.runs_count', 2)
         ->assertJsonPath('data.unpaid_cents', 616_000);
-    $this->getJson('/api/v1/owners/me/trips?view=history&cutoff=2026-12-05&cutoff_end=2026-12-15')->assertOk()
+    $this->getJson('/api/v1/owners/me/trips?view=history&cutoff=2026-12-06&cutoff_end=2026-12-15')->assertOk()
         ->assertJsonPath('data.cutoff.previous', null)->assertJsonPath('data.cutoff.next', '2026-12-16')
         ->assertJsonPath('data.trips.0.id', $lastDay->id)->assertJsonPath('data.trips.1.id', $firstDay->id);
-    $this->get('/api/v1/owners/me/statement.pdf?from=2026-12-05&to=2026-12-15')->assertOk()
+    $this->get('/api/v1/owners/me/statement.pdf?from=2026-12-06&to=2026-12-15')->assertOk()
         ->assertHeader('Content-Type', 'application/pdf');
+});
+
+it('advances subcontracted payables with the billing schedule after the first cutoff', function (): void {
+    $this->travelTo(Carbon::parse('2027-01-19 09:00:00'));
+    $url = '/api/v1/finance/payables/trucks?basis=subcontracted';
+    $this->actingAs($this->admin)->getJson($url)->assertOk()
+        ->assertJsonPath('data.start', '2026-12-16')->assertJsonPath('data.end', '2026-12-25')
+        ->assertJsonPath('data.previous', '2026-12-15')->assertJsonPath('data.next', '2026-12-26');
+    $this->getJson($url.'&date=2026-12-26')->assertOk()
+        ->assertJsonPath('data.start', '2026-12-26')->assertJsonPath('data.end', '2027-01-05')
+        ->assertJsonPath('data.next', '2027-01-06');
 });
 
 it('shows signed-in truck owners only their own cutoffs and lets them download a statement', function (): void {

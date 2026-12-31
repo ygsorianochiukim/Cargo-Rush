@@ -38,10 +38,10 @@ class PayablesController extends ApiController
     {
         $input = $request->validate([
             'date' => ['sometimes', 'required', 'date_format:Y-m-d'],
-            'basis' => ['sometimes', 'in:owner,payroll'],
+            'basis' => ['sometimes', 'in:owner,payroll,subcontracted'],
         ]);
 
-        return $this->payload($this->payables->truckCutoff($input['date'] ?? null, ($input['basis'] ?? null) === 'owner'));
+        return $this->payload($this->payables->truckCutoff($input['date'] ?? null, $input['basis'] ?? 'payroll'));
     }
 
     public function subcontractorRates(): JsonResponse

@@ -31,13 +31,14 @@ class AssistantSetting extends Model
     protected $fillable = [
         'enabled', 'llm_provider', 'llm_model', 'llm_api_key', 'llm_key_hint', 'llm_thinking',
         'discord_token', 'discord_token_hint', 'bot_role', 'bot_user_id',
-        ...self::CHANNEL_FIELDS, 'discord_payment_alert_pesos', 'discord_billing_guild_id',
+        'daily_funds_email', ...self::CHANNEL_FIELDS, 'discord_payment_alert_pesos', 'discord_billing_guild_id', 'discord_finance_actions',
     ];
 
-    protected $hidden = ['llm_api_key', 'discord_token'];
+    protected $hidden = ['llm_api_key', 'discord_token', 'daily_funds_email'];
 
     protected $attributes = [
         'enabled' => false,
+        'discord_finance_actions' => false,
         'llm_provider' => 'deepseek',
         'llm_thinking' => false,
         'bot_role' => 'accountant',
@@ -49,6 +50,7 @@ class AssistantSetting extends Model
     {
         return [
             'enabled' => 'boolean',
+            'discord_finance_actions' => 'boolean',
             'llm_thinking' => 'boolean',
             'llm_api_key' => 'encrypted',
             'discord_token' => 'encrypted',

@@ -1,0 +1,129 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.history {
+  container-type: inline-size;
+  overflow: hidden;
+}
+
+.ledger {
+  max-height: clamp(18rem, 60vh, 35rem);
+  overflow: auto;
+}
+
+th, td {
+  padding: 0.375rem 0.625rem;
+  vertical-align: middle;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  padding-block: 0.5rem;
+  background: var(--color-cr-tint);
+  white-space: nowrap;
+}
+
+.activity, .funding, .people {
+  overflow-wrap: anywhere;
+}
+
+.secondary {
+  color: var(--color-cr-ink-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.people .secondary {
+  display: block;
+}
+
+.people div:not(:only-child) .secondary {
+  display: inline;
+}
+
+.money {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@container (width < 70rem) {
+  th, td {
+    padding-inline: 0.375rem;
+  }
+}
+
+/* Keep the same rows and headings, with labels beside amounts on narrow screens. */
+@container (width < 58rem) {
+  .ledger {
+    max-height: none;
+  }
+
+  table, tbody {
+    display: block;
+  }
+
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+  tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(12rem, 1.25fr);
+    gap: 0.25rem 0.75rem;
+    padding: 0.625rem 0.75rem;
+  }
+
+  td {
+    padding: 0;
+  }
+
+  .activity { grid-area: 1 / 1; }
+  .recorded { grid-area: 1 / 2; }
+  .funding { grid-area: 2 / 1; }
+  .people { grid-area: 2 / 2; }
+
+  .funding::before, .money::before {
+    font-size: 0.75rem;
+    color: var(--color-cr-ink-muted);
+    font-weight: 400;
+  }
+
+  .funding::before {
+    content: 'Payment source';
+    display: block;
+  }
+
+  .money {
+    grid-column: 3;
+    display: flex;
+    justify-content: space-between;
+    gap: 0.25rem;
+  }
+
+  .money::before { content: attr(data-label); }
+  .money.empty { display: none; }
+}
+
+@container (38rem <= width < 58rem) {
+  tbody tr { grid-template-rows: repeat(4, auto); }
+  .funding, .people { grid-row: 2 / 5; }
+  .recorded span { display: inline; margin-left: 0.25rem; }
+}
+
+@container (width < 38rem) {
+  tbody tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .recorded, .people { text-align: right; }
+  .people div:not(:only-child) .secondary { display: block; }
+  .money { grid-column: 1 / -1; }
+}

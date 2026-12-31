@@ -14,6 +14,7 @@ class AssistantSettingsRequest extends ApiFormRequest
     {
         return [
             'enabled' => ['sometimes', 'boolean'],
+            'discord_finance_actions' => ['sometimes', 'boolean'],
             'llm_provider' => ['sometimes', Rule::in(array_keys(AssistantSetting::PROVIDERS))],
             'llm_model' => ['sometimes', 'nullable', 'string', 'max:80', 'regex:/^[A-Za-z0-9._:\/-]+$/'],
             'llm_thinking' => ['sometimes', 'boolean'],

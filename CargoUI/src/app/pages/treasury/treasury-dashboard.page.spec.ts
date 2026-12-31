@@ -6,6 +6,25 @@ import { expect, it, vi } from 'vitest';
 import { ApiService } from '../../services/shared/api.service';
 import { TreasuryDashboardPage } from './treasury-dashboard.page';
 
+it('links a payment group to the correct cutoff and keeps Discord codes out of the dashboard until requested', async () => {
+  const get = () => of({ total_cents: 75000, accounts: [], history: [], periods: [], recent: [],
+    can_link_discord: true, actions: [{ label: 'Owner payments', count: 2, tab: 'subcontracted', path: '/payables',
+      cutoff: '2026-12-15', overdue: 1, amount_cents: 12500, currency: 'PHP' }] });
+  const post = vi.fn(() => of({ code: 'one-use-test-code' }));
+  TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: ApiService, useValue: { get, post } }] });
+  const fixture = TestBed.createComponent(TreasuryDashboardPage);
+  fixture.detectChanges();
+  const section = fixture.nativeElement.querySelector('[aria-label="Finance queue"]') as HTMLElement;
+  expect(section.textContent).toContain('₱125.00');
+  expect(section.textContent).toContain('1 overdue');
+  expect(section.querySelector('a')?.getAttribute('href')).toBe('/payables?tab=subcontracted&cutoff=2026-12-15');
+  expect(post).not.toHaveBeenCalled();
+  section.querySelector('button')!.click();
+  await fixture.whenStable();
+  expect(section.textContent).toContain('one-use-test-code');
+  expect(post).toHaveBeenCalledWith('finance/treasury-dashboard/discord-link', {});
+});
+
 it('switches reporting periods and inspects daily cash flows without changing the current balance', async () => {
   const history = Array.from({ length: 30 }, (_, i) => ({
     date: '2026-12-' + String(i + 1).padStart(2, '0'), balance_cents: 5000 + i * 100,

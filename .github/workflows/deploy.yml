@@ -267,6 +267,7 @@ jobs:
           MARKETING_FACEBOOK_TEST_PAGE_TOKEN: ${{ secrets.MARKETING_FACEBOOK_TEST_PAGE_TOKEN }}
           MARKETING_DISCORD_REVIEWER_ID: ${{ vars.MARKETING_DISCORD_REVIEWER_ID }}
           CARGO_INTERNAL_DRIVER_SIGN_IN: ${{ vars.CARGO_INTERNAL_DRIVER_SIGN_IN }}
+          DISCORD_BOT: ${{ vars.DISCORD_BOT || 'off' }}
           ENV_OVERRIDES: ${{ secrets.ENV_OVERRIDES }}
         run: |
           set -euo pipefail
@@ -374,6 +375,12 @@ jobs:
               printf 'MARKETING_DISCORD_REVIEWER_ID=%s\n' "$MARKETING_DISCORD_REVIEWER_ID"
             fi
             printf '%s\n' "$ENV_OVERRIDES" | tr -d '\r'
+            # Only the environment running the Discord bot may send scheduled finance reports.
+            if [ "$DISCORD_BOT" = on ]; then
+              echo "DISCORD_FINANCE_REPORTS=true"
+            else
+              echo "DISCORD_FINANCE_REPORTS=false"
+            fi
             # An explicit environment switch takes precedence over an old override.
             case "$CARGO_INTERNAL_DRIVER_SIGN_IN" in
               true|false) echo "CARGO_INTERNAL_DRIVER_SIGN_IN=$CARGO_INTERNAL_DRIVER_SIGN_IN" ;;

@@ -137,7 +137,7 @@ class PayrollFundRequestController extends ApiController
                 ? $payroll->scheduleCrewLoan($employee, $period, $data, $row->loan_term, $row->rate_bp)
                 : $payroll->recordCashAdvance($employee, $period, $data);
             $funds->payFrom($row->company_id, $row->kind.'_payout', $row->id, $input['funding_source'], $row->amount_cents, $actor, $input['budget_subcategory']);
-            $row->forceFill(['status' => 'disbursed', 'employee_id' => $employee->id, 'disbursed_at' => now(), 'disbursed_by' => $actor,
+            $row->forceFill(['status' => 'disbursed', 'discord_resolved_at' => null, 'employee_id' => $employee->id, 'disbursed_at' => now(), 'disbursed_by' => $actor,
                 'funding_source' => $input['funding_source'], 'budget_subcategory' => $input['budget_subcategory'],
                 'deduction_id' => $deduction->id, 'payment_reference' => $input['payment_reference']])->saveOrFail();
         }, 3);
