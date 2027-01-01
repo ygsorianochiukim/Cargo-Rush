@@ -49,10 +49,10 @@ export class EmptyState {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Icon],
   template: `
-    <div class="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center" role="alert">
+    <div class="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
       <app-icon name="bell" [size]="32" class="text-cr-red" />
       <h3 class="mt-1 text-[16px] font-semibold">Could not load this panel</h3>
-      <p class="max-w-sm text-[14px] text-cr-ink-muted">{{ message() }}</p>
+      <p role="alert" class="max-w-sm text-[14px] text-cr-ink-muted">{{ message() }}</p>
       <button
         type="button"
         class="mt-2 h-10 rounded-control border border-cr-blue px-4 text-[14px] font-semibold text-cr-blue transition-colors hover:bg-cr-tint"

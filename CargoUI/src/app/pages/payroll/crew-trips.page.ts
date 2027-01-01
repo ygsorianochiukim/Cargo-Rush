@@ -57,7 +57,7 @@ function martNote(person: CrewCutoffSalary): string | undefined {
   if (mart.pending_transfer_cents > 0) return `${fmt.pesos(mart.pending_transfer_cents)} Mart Utang to loan on approval`;
   if (mart.cutoff_balance_cents > 0 && !person.run) return `${fmt.pesos(mart.cutoff_balance_cents)} Mart Utang awaiting payroll`;
   if (mart.cutoff_balance_cents > 0 && mart.deduction_cents === 0) return `${fmt.pesos(mart.cutoff_balance_cents)} Mart Utang outstanding`;
-  if (mart.later_balance_cents > 0) return `${fmt.pesos(mart.later_balance_cents)} Mart Utang after this cutoff`;
+  if (mart.later_balance_cents > 0) return `${fmt.pesos(mart.later_balance_cents)} Mart Utang outside this payroll`;
   return undefined;
 }
 

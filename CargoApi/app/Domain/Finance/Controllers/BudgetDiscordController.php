@@ -85,9 +85,11 @@ class BudgetDiscordController extends ApiController
 
         $requisitions = $queued(BudgetRequisition::query())->toBase()
             ->concat($queued(PayrollFundRequest::query()->with('employee:id,first_name,last_name')));
+        $channelApproval = $this->assistant->settings()->allowsChannelCashAdvanceDecisions();
 
         return $this->payload($requisitions->map(fn ($requisition): array => [
             ...$this->summary($requisition),
+            'channel_approval' => $channelApproval && $requisition instanceof PayrollFundRequest && $requisition->kind === 'cash_advance',
             'message_id' => $requisition->discord_channel_id === $channel ? $requisition->discord_message_id : null,
         ])->all())->header('Cache-Control', 'private, no-store');
     }
@@ -133,6 +135,11 @@ class BudgetDiscordController extends ApiController
             'status' => ['required', 'in:approved,declined'],
         ]);
         $reviewer = User::query()->where('discord_budget_user_id', $input['discord_user_id'])->first();
+        if ($row instanceof PayrollFundRequest && $row->kind === 'cash_advance'
+            && $this->assistant->settings()->allowsChannelCashAdvanceDecisions()) {
+            return $this->payload($this->summary($row->recordChannelDecision($input['discord_user_id'], $input['status'], $reviewer)));
+        }
+
         abort_unless($reviewer?->hasPermission(Permission::BUDGET_APPROVE) && ($reviewer->roleRecord?->isActive() ?? true), 403,
             'Link your Cargo Rush budget approver account before using these buttons.');
 
@@ -183,11 +190,11 @@ class BudgetDiscordController extends ApiController
                 'status' => $row->status === 'disbursed' ? 'approved' : $row->status,
                 'released' => $row->status === 'disbursed',
                 'title' => $employee ? trim($employee->first_name.' '.$employee->last_name) : ($row->requester?->name ?? 'Employee'),
-                'purpose' => $row->note ?: 'Payroll request for OIC approval.',
+                'purpose' => $row->note ?: 'Payroll request for approval.',
                 'amount_cents' => $row->amount_cents,
                 'needed_on' => null,
                 'requester_name' => $row->requester?->name,
-                'reviewer_name' => $row->reviewer?->name,
+                'reviewer_name' => $row->reviewer?->name ?? ($row->decided_by_discord_id ? 'Discord user '.$row->decided_by_discord_id : null),
             ];
         }
 

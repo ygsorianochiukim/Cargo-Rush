@@ -118,7 +118,6 @@ export class CrewDeductionsPage {
         error: response => {
           this.saving.set(false);
           if (response.status === 409) this.selectedRequest.set(null);
-          this.error.set(response.error?.message ?? 'Could not disburse funds.');
           this.retryRecords();
         },
       });

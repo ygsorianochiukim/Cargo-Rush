@@ -8,6 +8,7 @@ use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Hr\Models\Employee;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Models\PayrollFundRequest;
+use App\Domain\Payroll\Services\CashAdvanceDiscord;
 use App\Domain\Payroll\Services\DriverPayService;
 use App\Domain\Payroll\Services\PayrollService;
 use App\Domain\Payroll\Support\PayrollCalendar;
@@ -21,6 +22,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+
+use function Illuminate\Support\defer;
 
 class PayrollFundRequestController extends ApiController
 {
@@ -44,12 +47,15 @@ class PayrollFundRequestController extends ApiController
         return $this->payload(['mine' => $mine->toArray(), 'pending' => PayrollFundRequest::pendingForReview($user)]);
     }
 
-    public function requestAdvance(Request $request, Tenant $tenant): JsonResponse
+    public function requestAdvance(Request $request, Tenant $tenant, CashAdvanceDiscord $discord): JsonResponse
     {
         $this->staff($request->user());
         $employees = DriverPayService::employeesFor($request->user());
 
-        return $this->create($request, $tenant, $employees->count() === 1 ? $employees->first() : null, 'cash_advance');
+        $row = $this->create($request, $tenant, $employees->count() === 1 ? $employees->first() : null, 'cash_advance');
+        defer(fn () => $tenant->use($row->company_id, fn () => $discord->notifyIfOffline($row->id)));
+
+        return $this->payload($row->toArray())->setStatusCode(201);
     }
 
     public function approved(): JsonResponse
@@ -70,10 +76,10 @@ class PayrollFundRequestController extends ApiController
     {
         $kind = $request->validate(['kind' => ['required', Rule::in(['cash_advance', 'loan'])]])['kind'];
 
-        return $this->create($request, $tenant, $employee, $kind);
+        return $this->payload($this->create($request, $tenant, $employee, $kind)->toArray())->setStatusCode(201);
     }
 
-    private function create(Request $request, Tenant $tenant, ?Employee $employee, string $kind): JsonResponse
+    private function create(Request $request, Tenant $tenant, ?Employee $employee, string $kind): PayrollFundRequest
     {
         if ($employee !== null) {
             $this->eligible($employee, $kind);
@@ -91,7 +97,7 @@ class PayrollFundRequestController extends ApiController
         }
         $row = PayrollFundRequest::create([...$details, 'kind' => $kind, 'employee_id' => $employee?->id, 'requested_by' => $request->user()->id]);
 
-        return $this->payload($row->refresh()->toArray())->setStatusCode(201);
+        return $row->refresh();
     }
 
     private function eligible(Employee $employee, string $kind): void

@@ -13,6 +13,8 @@ import {
 
 import { CdkScrollable } from '@angular/cdk/scrolling';
 import { Icon } from './icon';
+import { ResponseAlerts } from '../services/shared/response-alert.service';
+import { ResponseAlert } from './response-alert';
 
 export type ModalSize = 'sm' | 'md' | 'lg';
 
@@ -21,7 +23,7 @@ const WIDTHS: Record<ModalSize, number> = { sm: 420, md: 560, lg: 820 };
 @Component({
   selector: 'app-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, CdkScrollable],
+  imports: [Icon, CdkScrollable, ResponseAlert],
   template: `
     @if (open()) {
       <div class="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
@@ -71,6 +73,7 @@ const WIDTHS: Record<ModalSize, number> = { sm: 420, md: 560, lg: 820 };
             <ng-content />
           </div>
 
+          <app-response-alert [dialogId]="titleId" (popupDismissed)="restoreFormFocus()" />
           <footer
             class="flex flex-none items-center justify-end gap-2 border-t border-cr-line bg-cr-tint/40 px-5 py-3 [&:not(:has(*))]:hidden"
           >
@@ -96,6 +99,7 @@ const WIDTHS: Record<ModalSize, number> = { sm: 420, md: 560, lg: 820 };
 })
 export class Modal {
   private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly alerts = inject(ResponseAlerts);
 
   readonly open = model(false);
   readonly title = input.required<string>();
@@ -121,8 +125,9 @@ export class Modal {
   }
 
   constructor() {
-    effect(() => {
+    effect(onCleanup => {
       if (this.open()) {
+        onCleanup(this.alerts.registerDialog(this.titleId));
         this.restoreTo = document.activeElement as HTMLElement | null;
         queueMicrotask(() => this.focusFirst());
       } else if (this.restoreTo) {
@@ -134,8 +139,14 @@ export class Modal {
 
   protected dismiss(): void {
     if (this.locked()) return;
+    this.alerts.dismiss();
     this.open.set(false);
     this.closed.emit();
+  }
+
+  protected restoreFormFocus(): void {
+    // Disabling the submit button during a request can leave focus on the document.
+    if (!this.contains(document.activeElement)) this.focusFirst();
   }
 
   @HostListener('document:keydown.escape')

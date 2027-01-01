@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { routes } from './app.routes';
 import { authInterceptor } from './services/shared/auth.interceptor';
 import { csrfInterceptor } from './services/shared/csrf.interceptor';
+import { responseAlertInterceptor } from './services/shared/response-alert.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -14,7 +15,7 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(
       withFetch(),
       withNoXsrfProtection(),
-      withInterceptors([csrfInterceptor, authInterceptor]),
+      withInterceptors([csrfInterceptor, authInterceptor, responseAlertInterceptor]),
     ),
   ],
 };

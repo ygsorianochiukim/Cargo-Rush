@@ -12,6 +12,7 @@ import type { BotSettings } from "./settings.js";
 const request = z.object({
   id: z.string(),
   kind: z.enum(["cash_advance", "loan"]).optional(),
+  channel_approval: z.boolean().optional(),
   status: z.enum(["pending", "approved", "declined"]),
   released: z.boolean().optional(),
   title: z.string(),
@@ -28,7 +29,7 @@ const result = z.object({ data: request });
 const amounts = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" });
 const linkButton = "budget-approval:link";
 const linkModal = "budget-approval:link-code";
-const decisions = /^budget-approval:([0-9a-hjkmnp-tv-z]{26}):(approved|declined)$/i;
+const decisions = /^(?:budget-approval|cash-advance):([0-9a-hjkmnp-tv-z]{26}):(approved|declined)$/i;
 
 function requestType(row: z.infer<typeof request>): string {
   if (row.kind === "cash_advance") return "Cash advance";
@@ -66,11 +67,14 @@ function card(row: z.infer<typeof request>) {
   }
   if (row.reviewer_name) embed.addFields({ name: "Decided by", value: escapeMarkdown(row.reviewer_name).slice(0, 1024) });
 
-  const components = row.status === "pending" ? [new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`budget-approval:${row.id}:approved`).setLabel("Approve").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(`budget-approval:${row.id}:declined`).setLabel("Decline").setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId(linkButton).setLabel("Link Cargo Rush").setStyle(ButtonStyle.Secondary),
-  )] : [];
+  const direct = row.kind === "cash_advance" && row.channel_approval;
+  const prefix = direct ? "cash-advance" : "budget-approval";
+  const controls = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`${prefix}:${row.id}:approved`).setLabel("Approve").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`${prefix}:${row.id}:declined`).setLabel("Decline").setStyle(ButtonStyle.Danger),
+  );
+  if (!direct) controls.addComponents(new ButtonBuilder().setCustomId(linkButton).setLabel("Link Cargo Rush").setStyle(ButtonStyle.Secondary));
+  const components = row.status === "pending" ? [controls] : [];
   return { embeds: [embed], components, allowedMentions: { parse: [] as [] } };
 }
 

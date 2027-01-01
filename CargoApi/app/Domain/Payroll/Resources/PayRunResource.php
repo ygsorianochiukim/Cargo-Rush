@@ -37,14 +37,15 @@ class PayRunResource extends ApiResource
             ? $lines->pluck('employee_id')->filter()->all()
             : [];
         $store = app(StoreCreditService::class);
-        $settings = PayrollDeductionSettings::for(app(Tenant::class)->company());
+        $company = app(Tenant::class)->company();
+        $settings = PayrollDeductionSettings::for($company);
         $crewTerm = $this->isCrewRun() ? $settings['crew_loan_term'] : null;
         $martConversion = ! $crewTerm && $settings['mart_loan_term'] !== null;
         $storeOutstanding = $store->balances($employeeIds);
         $storeBalances = $this->isDraft()
             ? $store->available(
                 $employeeIds,
-                $this->period_end->toDateString(),
+                $store->payrollDate(),
                 $this->id,
                 reservations: false,
             )
@@ -54,7 +55,7 @@ class PayRunResource extends ApiResource
         $editable = $this->isDraft() && $employeeIds !== [];
         $due = $editable ? $recovery->due($this->resource, $employeeIds) : collect();
         $available = $editable && ! $martConversion && ! $crewTerm
-            ? $store->available($employeeIds, $this->period_end->toDateString(), $this->id)
+            ? $store->available($employeeIds, $store->payrollDate(), $this->id)
             : $storeBalances;
 
         return [
@@ -172,13 +173,16 @@ class PayRunResource extends ApiResource
                 'debt_carried_forward_cents' => $line->debt_carried_forward_cents,
                 'crew_loan' => $line->crew_loan ? array_diff_key($line->crew_loan, ['sources' => true]) : null,
                 'store_outstanding_cents' => $storeOutstanding[$line->employee_id] ?? null,
+                'store_available_cents' => $available[$line->employee_id] ?? null,
+                'store_reserved_cents' => isset($available[$line->employee_id])
+                    ? $storeBalances[$line->employee_id] - $available[$line->employee_id] : null,
                 'debt_limit_exceeded' => $martConversion && $this->isDraft()
                     && $line->scheduledDebtCents() > $line->debtDeductionLimitCents($line->scheduledDebtCents()),
                 'mart_pending_transfer_cents' => $martConversion && isset($storeBalances[$line->employee_id])
                     ? $line->pendingMartTransferCents($storeBalances[$line->employee_id]) : ($this->isDraft() && ! $line->issuedAtSetup() ? ($line->crew_loan['mart_cents'] ?? 0) : 0),
                 'mart_transferred_cents' => $line->relationLoaded('martLoanTransition') ? ($line->martLoanTransition?->principal_cents ?? 0) : 0,
-                'store_carry_forward_cents' => isset($storeBalances[$line->employee_id])
-                    ? max(0, $storeBalances[$line->employee_id] - $line->store_deduction_cents
+                'store_carry_forward_cents' => isset($available[$line->employee_id])
+                    ? max(0, $available[$line->employee_id] - $line->store_deduction_cents
                         - ($martConversion ? $line->pendingMartTransferCents($storeBalances[$line->employee_id]) : ($line->crew_loan['mart_cents'] ?? 0)))
                     : null,
                 'deduction_note' => $line->deduction_note,

@@ -28,7 +28,7 @@
 
     @if (pages() === null) {
       @if (loadFailed()) {
-        <p role="status" class="text-sm text-cr-ink-muted">Could not load the page list.</p>
+        <p role="alert" class="text-sm text-cr-ink-muted">Could not load the page list.</p>
         <button
           type="button"
           class="min-h-10 rounded-control px-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint"

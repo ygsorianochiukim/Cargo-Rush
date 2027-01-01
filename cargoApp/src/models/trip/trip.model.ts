@@ -6,6 +6,7 @@ export type AssignedTrip = Pick<Trip,
   | 'customer' | 'driver_name' | 'vehicle_plate' | 'cargo' | 'handling' | 'pieces' | 'weight_kg'
 > & {
   assignment_role: 'driver' | 'helper';
+  delivered_at?: string | null;
   helper_names: string[];
   warehouse_name: string | null;
   store_description: string | null;
@@ -198,8 +199,9 @@ export interface CurrentTrip {
   cargo: string;
   weight_kg: number;
   customer: string | null;
-  /** Matches the ledger sheet for this unit. Survives a plate correction. */
   vehicle_id: string | null;
+  /** Omitted without cab entry permission, null for a vehicle without a ledger. */
+  ledger_truck_id?: string | null;
   vehicle_plate: string | null;
   start_odometer_km?: number | null;
   /** Who is riding along today, by name. Empty when the driver is alone. */

@@ -124,9 +124,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // here can use the token again regardless.
       if (!stored.remember) {
         api.setToken(stored.token);
-        await identityService.logout().catch(() => undefined);
-        api.setToken(null);
-        await tokenStore.clear();
+        await Promise.all([identityService.logout().catch(() => undefined), tokenStore.clear()]);
 
         if (!cancelled) setRestoring(false);
 
@@ -226,13 +224,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
-    // Cleared locally first: a driver who taps sign out is signed out whether
-    // or not the network agrees.
+    // Local sign-out does not depend on the network.
     setMe(null);
-    api.setToken(null);
-    await tokenStore.clear();
-
-    await identityService.logout().catch(() => undefined);
+    await Promise.all([identityService.logout().catch(() => undefined), tokenStore.clear()]);
   }, []);
 
   const linkAdministrator = useCallback(async () => {

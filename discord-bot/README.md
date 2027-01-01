@@ -72,11 +72,15 @@ The same private channel receives a daily fund report at 8 PM Manila time for th
 
 For a live test, open Settings → Automation & integrations → Manage Discord bots → Daily cash report. Operators with automation management and finance access can choose yesterday or today (Manila), then select **Run now** to preview actual cash movements. The preview shows the saved private Budget approvals channel and email recipient. **Send to Discord and email** refreshes the Discord post for that date and sends the report to the saved mailbox. Finance managers can change **Daily cash report email** or clear it to use Discord alone. The scheduled report uses the same destinations. A manual test may send an additional email before the 8 PM report. Today is selected by default. The scheduled report shows its snapshot time. For later transactions, run it again that evening or select yesterday the following day. Set `DISCORD_MANUAL_DAILY_FUNDS=false` on the API and refresh Laravel's configuration cache to hide the control and disable the endpoint. The scheduled report is controlled separately.
 
-- **Approve** or **Decline** applies the existing budget and OIC approval rules. Budget approval moves funds from savings to the indicated account in the ledger. Approved employee loans and advances still need a separate **Fund releases** action.
+- **Approve** and **Decline** normally require a linked approver. When a company's `discord_cash_advance_approval_channel_id` matches its private Budget approvals channel, anyone with access to that channel can decide cash advances without account linking or the OIC role. The API records the Discord user ID. Keep channel membership limited to authorized reviewers. Loans and budget requests retain their usual rules. Approved employee loans and advances still need a separate **Fund releases** action.
 - **Review settlements** displays one bill privately. For a completed PHP expense payment or owner bank transfer, enter the exact peso amount without commas, funding account and budget subcategory. Owner transfers require a bank reference and remain in transit until receipt is confirmed. Reviews expire after five minutes and a changed bill requires a fresh review.
 - Recording a payment updates Cash Flow. It never instructs a bank to transfer funds. Use Cargo Rush for payroll, supplier invoices, unassigned cards, other currencies and other payment types.
 
 Disabling **Finance approvals and settlements** stops the settlement queue and blocks payment submissions. The existing Budget approvals channel continues to receive request cards while configured and enabled.
+
+### Local cash advance buttons
+
+When a development API shares the deployed Discord application, you can run only the cash advance buttons for that API. Run `npm run build` and then `npm run start:cash-advances`. The listener defaults to `http://127.0.0.1:8000/api/v1` and stores its pairing in `data/local-advances`. Check any `CARGO_API_URL`, `DATA_DIR` and `CARGO_BOT_TOKEN` overrides before starting it. Approve the connection code in the local Assistant Settings if prompted. This process handles channel-based cash advance decisions while the API sends the cards. Use one listener per channel. The full bot already handles these buttons when paired with the same API.
 
 ## Billing fuel reviews
 

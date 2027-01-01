@@ -58,6 +58,12 @@ class AssistantSetting extends Model
         ];
     }
 
+    public function allowsChannelCashAdvanceDecisions(): bool
+    {
+        return $this->enabled && $this->discord_budget_channel_id !== null
+            && $this->discord_budget_channel_id === $this->discord_cash_advance_approval_channel_id;
+    }
+
     public function botUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'bot_user_id');

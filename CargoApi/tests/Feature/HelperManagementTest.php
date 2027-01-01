@@ -61,7 +61,9 @@ describe('the helper roster', function (): void {
             ->and($employee->driver->name)->toBe($user->name)
             ->and($employee->driver->contact)->toBe('09175550112');
         $this->postJson('/api/v1/driver-login', $login + ['contact' => $payload['contact']])->assertUnprocessable();
-        $this->postJson('/api/v1/driver-login', $login + ['contact' => '+63 917 555 0112'])->assertCreated()->assertJsonPath('data.id', $user->id);
+        $this->postJson('/api/v1/driver-login', $login + ['contact' => '+63 917 555 0112'])->assertCreated()
+            ->assertJsonPath('data.id', $user->id)
+            ->assertJsonPath('data.can_view_helper_trips', $role === 'helper');
 
         $this->actingAs($this->admin)->patchJson('/api/v1/drivers/'.$id, ['contact' => '09175550113'])->assertOk();
         expect($user->refresh()->phone)->toBe('09175550113')
@@ -82,7 +84,8 @@ describe('the helper roster', function (): void {
         expect($employee->refresh()->contact)->toBe('')->and($user->refresh()->phone)->toBeNull()
             ->and($user->password)->toBe($hash);
         $this->postJson('/api/v1/driver-login', $login + ['contact' => '09175550114'])->assertUnprocessable();
-        $this->postJson('/api/v1/driver-login', $login + ['contact' => $employee->employee_no])->assertCreated();
+        $this->postJson('/api/v1/driver-login', $login + ['contact' => $employee->employee_no])->assertCreated()
+            ->assertJsonPath('data.can_view_helper_trips', $role === 'helper');
     })->with(['driver', 'helper']);
 
     it('requires a birthday to add a driver or helper', function (): void {
@@ -194,6 +197,13 @@ it('shows helpers only their open assignments and operational details', function
     $next->update(['status' => StatusValue::Cancelled]);
     $current->update(['status' => StatusValue::Delivered]);
     $this->getJson('/api/v1/me/helper-trips')->assertOk()->assertJsonPath('data', []);
+    $this->getJson('/api/v1/me/helper-trips?status=delivered&driver_id='.$other)->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $current->id)
+        ->assertJsonPath('data.0.assignment_role', 'helper')
+        ->assertJsonPath('data.0.delivered_at', null)
+        ->assertJsonMissingPath('data.0.helper_salary_cents');
+    $this->actingAs($this->admin)->getJson('/api/v1/me/helper-trips?status=delivered')->assertForbidden();
     $this->actingAs($this->admin)->getJson('/api/v1/me/helper-trips')->assertForbidden();
 });
 

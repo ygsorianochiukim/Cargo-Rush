@@ -738,7 +738,7 @@
             </header>
             @if (current.can_edit) {
               <p class="cr-no-print mt-3 text-[12px] text-cr-ink-muted">
-                Refresh Mart Utang after adding charges dated on or before this cutoff.
+                Mart Utang includes unpaid charges through today, even after this cutoff. Refresh Mart Utang to check the latest balance.
               </p>
             }
 
@@ -810,7 +810,7 @@
                 <app-icon name="bell" [size]="16" class="mt-0.5 flex-none text-cr-warning" />
                 <div class="min-w-0 flex-1">
                   @if (missing.everybody) {
-                    <p class="font-semibold">
+                    <p class="font-semibold" data-warning="Missing contributions">
                       Nobody on this run has SSS, PhilHealth or Pag-IBIG deducted.
                     </p>
                     @if (!isCrew()) {
@@ -820,7 +820,7 @@
                       </p>
                     }
                   } @else {
-                    <p class="font-semibold">
+                    <p class="font-semibold" data-warning="Missing contributions">
                       {{ missing.people.length }}
                       {{ missing.people.length === 1 ? 'person is' : 'people are' }}
                       going out without every contribution.
@@ -1019,6 +1019,10 @@
                           @if (line.store_outstanding_cents; as balance) {
                             <p class="cr-no-print mt-1 text-[12px] text-cr-ink-muted">
                               Mart Utang outstanding <span class="cr-num font-semibold text-cr-ink">{{ fmt.pesos(balance) }}</span>
+                              @if (current.can_edit && balance > line.store_deduction_cents && !line.crew_loan?.issued_at_setup) {
+                                <button type="button" class="ml-1 font-semibold text-cr-blue hover:underline"
+                                  [attr.aria-label]="'Mart deduction details for ' + line.name" (click)="explainMart(current, line)">{{ line.store_deduction_cents ? 'Deduction details' : 'Why ₱0?' }}</button>
+                              }
                               @if (current.can_edit && line.net_cents <= 0 && !line.store_deduction_cents) {
                                 <span> · No pay available for deduction</span>
                               }
@@ -1588,6 +1592,10 @@
                             }
                             @if (line.store_outstanding_cents; as balance) {
                               <span class="cr-no-print block whitespace-nowrap text-[12px] text-cr-ink-muted">{{ fmt.pesos(balance) }} outstanding</span>
+                              @if (current.can_edit && balance > line.store_deduction_cents && !line.crew_loan?.issued_at_setup) {
+                                <button type="button" class="cr-no-print text-[12px] font-semibold text-cr-blue hover:underline"
+                                  [attr.aria-label]="'Mart deduction details for ' + line.name" (click)="explainMart(current, line)">{{ line.store_deduction_cents ? 'Deduction details' : 'Why ₱0?' }}</button>
+                              }
                             }
                           </td>
                           <td class="cr-num py-2 text-right font-bold">

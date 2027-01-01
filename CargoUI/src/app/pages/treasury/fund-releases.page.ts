@@ -36,7 +36,6 @@ const path = 'finance/fund-releases';
         <button type="button" class="rounded-control border border-cr-line px-3 py-2 text-sm" [disabled]="busy()" (click)="refresh()">Refresh</button>
       </div>
       @if (feedback()) { <p role="status" class="mb-3 text-sm text-cr-success">{{ feedback() }}</p> }
-      @if (error()) { <p role="alert" class="mb-3 text-sm text-cr-red">{{ error() }}</p> }
       @if (data() === false) {
         <app-error-state message="Could not load approved releases or payroll cutoffs." (retry)="refresh()" />
       } @else if (!data()) {
@@ -50,13 +49,13 @@ const path = 'finance/fund-releases';
           </div>
           <strong class="cr-num whitespace-nowrap">{{ fmt.pesos(row.amount_cents) }}</strong>
           <button type="button" class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue hover:bg-cr-tint"
-            [disabled]="busy() || !period()" (click)="error.set(''); selectedRequest.set(row)">Release funds</button>
+            [disabled]="busy() || !period()" (click)="selectedRequest.set(row)">Release funds</button>
         </div>
         } @empty { <p class="text-sm text-cr-ink-muted">No approved cash advances or loans are waiting for release.</p> }
       }
     </app-card>
     @if (selectedRequest(); as row) {
-      <app-payroll-request-dialog [request]="row" [period]="period()" [busy]="busy()" [error]="error()"
+      <app-payroll-request-dialog [request]="row" [period]="period()" [busy]="busy()"
         (dismissed)="selectedRequest.set(null)" (confirmed)="release(row, $event)" />
     }
   `,
@@ -70,7 +69,6 @@ export class FundReleasesPage {
   private readonly version = signal(0);
   protected readonly busy = signal(false);
   protected readonly feedback = signal('');
-  protected readonly error = signal('');
   protected readonly fmt = fmt;
   protected readonly cutoffRange = cutoffRange;
   protected readonly data = toSignal(toObservable(computed(() => ({ month: this.month(), version: this.version() }))).pipe(
@@ -91,7 +89,6 @@ export class FundReleasesPage {
     const period = this.period();
     if (this.busy() || !period) return;
     this.feedback.set('');
-    this.error.set('');
     this.busy.set(true);
     this.api.postVoid(path + '/' + row.id + '/release', {
       from: period.start, to: period.end, ...payment,
@@ -103,7 +100,6 @@ export class FundReleasesPage {
         this.refresh();
       },
       error: response => {
-        this.error.set(response.error?.message ?? 'Could not record the release.');
         if (response.status === 409) { this.selectedRequest.set(null); this.refresh(); }
       },
     });

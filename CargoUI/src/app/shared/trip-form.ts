@@ -138,7 +138,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
             @if (customerHasNoRates()) {
               <p class="cr-meta">{{ canPrice() ? 'This customer has no active rates. Enter the agreed price below.' : 'This customer has no active rates. Ask a pricing manager to add a rate or enter the agreed price.' }}</p>
             } @else if (customerRates()?.failed) {
-              <p class="cr-meta" role="status">Could not load customer rates.
+              <p class="cr-meta" role="alert">Could not load customer rates.
                 <button type="button" class="font-semibold text-cr-blue hover:underline" (click)="reloadCustomerRates()">Retry</button>
               </p>
             } @else {
@@ -358,7 +358,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                 Save delivery stores
               </button>
               @if (storeFeedback(); as feedback) {
-                <span [class.text-cr-red]="!feedback.saved" role="status">{{ feedback.message }}</span>
+                <span [class.text-cr-red]="!feedback.saved" [attr.role]="feedback.saved ? 'status' : 'alert'">{{ feedback.message }}</span>
               }
             </div>
           }
@@ -381,7 +381,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
           </app-field>
 
           @if (options === false) {
-            <p class="mt-1 text-xs text-cr-red" role="status">Could not load trip categories. Reopen the trip to retry.</p>
+            <p class="mt-1 text-xs text-cr-red" role="alert">Could not load trip categories. Reopen the trip to retry.</p>
           } @else if (options && options.length === 0) {
             <p class="mt-1 text-xs text-cr-ink-muted">No active trip categories.</p>
           }
@@ -443,7 +443,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
               <p class="mt-1 text-[12px] text-cr-ink-muted" role="status">{{ message }}</p>
             }
             @if (truckClassLoadFailed()) {
-              <p role="status" class="mt-1 text-xs text-cr-red">Could not load truck classes. Reopen the trip to retry.</p>
+              <p role="alert" class="mt-1 text-xs text-cr-red">Could not load truck classes. Reopen the trip to retry.</p>
             }
           </app-field>
         }
@@ -626,7 +626,7 @@ const STATUSES: StatusValue[] = ['scheduled', 'assigned', 'pending', 'in_transit
                   }
                 </select>
                 @if (zoneLoadFailed()) {
-                  <p class="mt-1 text-xs text-cr-red" role="status">Could not load pricing zones.</p>
+                  <p class="mt-1 text-xs text-cr-red" role="alert">Could not load pricing zones.</p>
                 }
               </app-field>
             }

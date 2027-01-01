@@ -294,8 +294,10 @@ class PayrollController extends ApiController
 
     public function approve(Request $request, PayRun $run): JsonResponse
     {
+        $data = $request->validate(['expected_net_cents' => ['sometimes', 'integer', 'min:0']]);
+
         return $this->item(new PayRunResource(
-            $this->payroll->approve($run, $this->user($request)),
+            $this->payroll->approve($run, $this->user($request), $data['expected_net_cents'] ?? null),
         ));
     }
 

@@ -17,9 +17,10 @@ class AssignedTripResource extends ApiResource
         return [
             'id' => $this->id,
             'reference' => $this->reference,
-            'assignment_role' => $this->driver_id === $request->user()->driver->id ? 'driver' : 'helper',
+            'assignment_role' => $this->assignment_role ?? ($this->driver_id === $request->user()->driver->id ? 'driver' : 'helper'),
             'status' => $this->status->value,
             'scheduled_at' => $this->iso($this->scheduled_at),
+            'delivered_at' => $this->whenHas('delivered_at', fn ($date) => $this->iso($date)),
             'eta' => $this->iso($this->eta),
             'origin' => $this->origin,
             'destination' => $this->destination,

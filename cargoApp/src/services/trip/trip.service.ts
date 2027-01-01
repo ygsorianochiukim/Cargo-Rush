@@ -1,4 +1,5 @@
 import { ProofOfDelivery, ProofPhoto } from '@/models/delivery/delivery.model';
+import type { TripCutoffMonth } from '@/models/payroll/driver-pay.model';
 import { proofForm } from '../delivery/delivery.service';
 import {
   AssignedTrip,
@@ -19,12 +20,27 @@ import { appendPhoto } from '../shared/form-file';
  * handset, so one driver cannot read another's run by changing a number.
  */
 export const tripService = {
+  tripCutoffs(month: string | null): Promise<TripCutoffMonth> {
+    return api.get<TripCutoffMonth>('me/trip-cutoffs', month ? { month } : undefined);
+  },
+
   helperAssignments(): Promise<AssignedTrip[]> {
     return api.get<AssignedTrip[]>('me/helper-trips');
   },
 
   driverAssignments(): Promise<AssignedTrip[]> {
     return api.get<AssignedTrip[]>('trips/assignments');
+  },
+
+  async completedTrips(helper: boolean, page: number, perPage: number) {
+    const path = helper ? 'me/helper-trips' : 'trips/assignments';
+    const { data, meta } = await api.envelope<AssignedTrip[]>(path, {
+      status: 'delivered', page, per_page: perPage,
+    });
+    // Older servers ignore the status filter and return open assignments.
+    const trips = data.filter(trip => trip.status === 'delivered');
+    const total = trips.length === data.length ? Number(meta?.total ?? trips.length) : trips.length;
+    return { trips, page, pages: Math.max(1, Math.ceil(total / perPage)), total };
   },
 
   /** The trip they are on right now. Null when they are between runs. */

@@ -1,22 +1,20 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Icon } from '@/components/ui/icon';
 import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
 import { DashboardPage } from '@/pages/dashboard/dashboard.page';
 import { AssignedTripsPage } from '@/pages/dashboard/assigned-trips.page';
-import { CompletedTripsPage } from '@/pages/driver-pay/driver-pay.page';
-import { hasFleetTrips, usesEmployeePayroll } from '@/services/identity/mobile-access';
+import { TripCutoffsPage } from '@/pages/driver-pay/driver-pay.page';
+import { hasFleetTrips } from '@/services/identity/mobile-access';
 import { useSession } from '@/services/identity/session';
 
-const TRIP_VIEWS = ['Assigned', 'Completed'] as const;
+const TRIP_VIEWS = ['Assigned', 'Completed', 'By cutoff'] as const;
 
 export default function DriverTrips() {
   const { me } = useSession();
-  const [view, setView] = useState<(typeof TRIP_VIEWS)[number]>('Assigned');
-  if (me?.can_view_helper_trips) return <AssignedTripsPage helper />;
-  if (!hasFleetTrips(me)) return null;
-  if (!usesEmployeePayroll(me)) return <DashboardPage tripsView />;
+  const [active, setView] = useState<(typeof TRIP_VIEWS)[number]>('Assigned');
+  const helper = !!me?.can_view_helper_trips;
+  if (!helper && !hasFleetTrips(me)) return null;
 
   const navigation = (
     <View style={styles.tabs}>
@@ -24,20 +22,18 @@ export default function DriverTrips() {
         <Pressable
           key={label}
           accessibilityRole="tab"
-          accessibilityState={{ selected: label === view }}
+          accessibilityState={{ selected: label === active }}
           onPress={() => setView(label)}
-          style={({ pressed }) => [styles.tab, label === view && styles.active, pressed && styles.pressed]}>
-          <Icon name={label === 'Assigned' ? 'calendar' : 'check'} size={17}
-            color={label === view ? Brand.surface : Brand.blue} />
-          <Text style={[styles.label, label === view && styles.activeLabel]}>{label}</Text>
+          style={({ pressed }) => [styles.tab, label === active && styles.active, pressed && styles.pressed]}>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.label, label === active && styles.activeLabel]}>{label}</Text>
         </Pressable>
       ))}
     </View>
   );
 
-  return view === 'Assigned'
-    ? <DashboardPage tripsView tripNavigation={navigation} />
-    : <CompletedTripsPage navigation={navigation} />;
+  if (active === 'By cutoff') return <TripCutoffsPage key={me?.id} navigation={navigation} />;
+  if (active === 'Assigned' && !helper) return <DashboardPage tripsView tripNavigation={navigation} />;
+  return <AssignedTripsPage helper={helper} view={active} navigation={navigation} />;
 }
 
 const styles = StyleSheet.create({

@@ -109,7 +109,7 @@ class DriverPayService
         ];
     }
 
-    private function tripCutoffs(Employee $employee, Carbon $start, Carbon $end): array
+    public function tripCutoffs(Employee $employee, Carbon $start, Carbon $end): array
     {
         $report = $this->crew->forEmployee($employee, $start, $end);
         $first = $start->toDateString();
