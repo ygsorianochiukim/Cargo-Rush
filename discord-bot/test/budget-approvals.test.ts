@@ -1,7 +1,7 @@
-import { ChannelType, type Client } from "discord.js";
+import { ChannelType, type Client, type Interaction } from "discord.js";
 import { expect, it, vi } from "vitest";
 
-import { deliverBudgetApprovals } from "../src/budget-approvals.js";
+import { deliverBudgetApprovals, reviewBudgetRequest } from "../src/budget-approvals.js";
 import type { CargoClient } from "../src/cargo.js";
 import type { BotSettings } from "../src/settings.js";
 
@@ -46,6 +46,35 @@ it("posts budget decisions as buttons and closes cards decided in Cargo Rush", a
   expect(acknowledge).toHaveBeenCalledWith(`${pending.id}/delivered`, { channel_id: "budget", message_id: "new-card" });
   expect(edit).toHaveBeenCalledWith("old-card", expect.objectContaining({ components: [] }));
   expect(acknowledge).toHaveBeenCalledWith("decided/resolved", { channel_id: "budget", message_id: "old-card" });
+});
+
+it("uses only decision buttons for channel-approved cash advances and keeps the real Discord actor", async () => {
+  const { send, cargo, client, acknowledge } = fixture();
+  const advance = { ...pending, kind: "cash_advance", channel_approval: true };
+  cargo.budgetApprovals = async () => ({ data: [advance, { ...advance, kind: "loan" }] });
+  await deliverBudgetApprovals(client, cargo, settings);
+  const buttons = send.mock.calls[0]?.[0].components[0].toJSON().components;
+  expect(buttons.map((b: { label: string }) => b.label)).toEqual(["Approve", "Decline"]);
+  expect(send.mock.calls[1]?.[0].components[0].toJSON().components).toHaveLength(3);
+  const edit = vi.fn().mockResolvedValue(undefined);
+  const interaction = {
+    inGuild: () => true, isModalSubmit: () => false, isButton: () => true,
+    channelId: "budget", customId: buttons[0].custom_id, user: { id: "channel-user" },
+    client: { channels: client.channels, user: { id: "bot" } },
+    message: { author: { id: "bot" }, id: "advance", edit }, deferReply: vi.fn(), editReply: vi.fn(),
+  } as unknown as Interaction;
+  acknowledge.mockResolvedValueOnce({ data: { ...advance, status: "approved" } });
+  await reviewBudgetRequest(interaction, cargo);
+  expect(acknowledge).toHaveBeenCalledWith(`${pending.id}/decision`, {
+    channel_id: "budget", message_id: "advance", discord_user_id: "channel-user", status: "approved",
+  });
+  expect(edit).toHaveBeenCalledWith(expect.objectContaining({ components: [] }));
+  const { client: publicClient } = fixture(true);
+  acknowledge.mockClear();
+  await reviewBudgetRequest({
+    ...interaction, client: { channels: publicClient.channels, user: { id: "bot" } },
+  } as unknown as Interaction, cargo);
+  expect(acknowledge).not.toHaveBeenCalled();
 });
 
 it("shows how approval affects cash before a reviewer decides", async () => {

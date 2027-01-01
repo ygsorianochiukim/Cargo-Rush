@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, isIconName } from '@/components/ui/icon';
 import { NavigationLink } from '@/components/navigation-link';
-import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
+import { Brand, DrawerColors, Hit, Radius, Spacing } from '@/constants/theme';
 import { bottomLinks, MobileTabs, tabTone } from '@/layout/mobile-tabs';
 import { NavItem } from '@/models/identity/identity.model';
 import { trackingService } from '@/services/gps/tracking.service';
@@ -34,19 +34,17 @@ const PAY_HISTORY_TAB: TabDef = { name: 'pay', key: 'pay-history', href: '/pay',
 const LOANS_TAB: TabDef = { name: 'loans', key: 'loans', href: '/loans', label: 'Loans', icon: 'billing' };
 const PAYROLL_TABS: TabDef[] = [LOANS_TAB, PAY_HISTORY_TAB];
 const PAYROLL_SETUP_TABS: TabDef[] = [PAYSLIP_TAB, PAY_HISTORY_TAB];
-const MORE_TAB: TabDef = { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' };
-const ACCOUNT_TAB: TabDef = { ...MORE_TAB, key: 'account', label: 'Account' };
+const ACCOUNT_TAB: TabDef = { name: 'more', key: 'account', href: '/more', label: 'Account', icon: 'profile' };
 const EMART_TAB: TabDef = { name: 'emart', key: 'emart', href: '/emart', label: 'eMart', icon: 'shipments' };
-const STORES_TAB: TabDef = { name: 'stores', key: 'stores', href: '/stores', label: 'Stores', icon: 'map-pin' };
+const STORES_TAB: TabDef = { name: 'stores', key: 'stores', href: '/stores', label: 'Store management', icon: 'map-pin' };
 
-const EMPLOYEE_TABS: TabDef[] = [HOME_TAB, LOANS_TAB, PAY_HISTORY_TAB, PAYSLIP_TAB, ACCOUNT_TAB];
+const EMPLOYEE_TABS: TabDef[] = [HOME_TAB, LOANS_TAB, PAY_HISTORY_TAB, PAYSLIP_TAB];
 const TRIPS_TAB: TabDef = { name: 'driver-trips', key: 'driver-trips', href: '/driver-trips', label: 'Trips', icon: 'route' };
-const HOME_TABS: TabDef[] = [HOME_TAB, ...PAYROLL_SETUP_TABS, ACCOUNT_TAB];
+const HOME_TABS: TabDef[] = [HOME_TAB, ...PAYROLL_SETUP_TABS];
 const FLEET_TRIPS_TABS: TabDef[] = [
   HOME_TAB,
   TRIPS_TAB,
   ...PAYROLL_SETUP_TABS,
-  MORE_TAB,
   { name: 'cargo', key: 'cargo', href: '/cargo', label: 'Cargo', icon: 'shipments', hidden: true },
 ];
 
@@ -55,7 +53,6 @@ const FLEET_DRIVER_TABS: TabDef[] = [
   PAYSLIP_TAB,
   TRIPS_TAB,
   ...PAYROLL_TABS,
-  MORE_TAB,
   { name: 'cargo', key: 'cargo', href: '/cargo', label: 'Cargo', icon: 'shipments', hidden: true },
 ];
 
@@ -64,11 +61,10 @@ const CUSTOMER_TABS: TabDef[] = [
   { name: 'request', key: 'request', href: '/request', label: 'Request', icon: 'plus' },
   { name: 'orders', key: 'requests', href: '/orders', label: 'Deliveries', icon: 'shipments' },
   { name: 'invoices', key: 'invoices', href: '/invoices', label: 'Invoices', icon: 'billing' },
-  { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' },
 ];
 
 /**
- * The partner trucker's five.
+ * The partner trucker's main tabs.
  *
  * Jobs first after the dashboard, because it is what they opened the app for,
  * and it is the one tab here that carries a badge — work sitting on the board
@@ -80,7 +76,6 @@ const TRUCKER_TABS: TabDef[] = [
   { name: 'jobs', key: 'jobs', href: '/jobs', label: 'Jobs', icon: 'shipments' },
   { name: 'my-trips', key: 'my-trips', href: '/my-trips', label: 'My Trips', icon: 'route' },
   { name: 'wallet', key: 'wallet', href: '/wallet', label: 'Wallet', icon: 'wallet' },
-  { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' },
 ];
 
 /**
@@ -96,7 +91,6 @@ const CREW_TABS: TabDef[] = [
   { name: 'index', key: 'crew-trips', href: '/', label: 'My Trips', icon: 'route' },
   { name: 'tracking', key: 'tracking', href: '/tracking', label: 'Tracking', icon: 'map-pin' },
   { name: 'inspect', key: 'inspect', href: '/inspect', label: 'Inspect', icon: 'clipboard' },
-  { name: 'more', key: 'more', href: '/more', label: 'More', icon: 'profile' },
 ];
 
 export function AppLayout() {
@@ -118,14 +112,14 @@ export function AppLayout() {
           : me?.role === 'administrator'
             ? [...HOME_TABS, { ...LOANS_TAB, hidden: !payroll }]
             : me?.can_view_helper_trips
-              ? [HOME_TAB, PAYSLIP_TAB, TRIPS_TAB, ...(payroll ? PAYROLL_TABS : [PAY_HISTORY_TAB]), ACCOUNT_TAB]
+              ? [HOME_TAB, PAYSLIP_TAB, TRIPS_TAB, ...(payroll ? PAYROLL_TABS : [PAY_HISTORY_TAB])]
               : fleetDriver
                 ? (payroll ? FLEET_DRIVER_TABS : FLEET_TRIPS_TABS)
                 : (payroll ? EMPLOYEE_TABS : HOME_TABS);
 
   const [remoteItems, setRemoteItems] = useState<NavItem[]>([]);
   // The signed-in account determines routes. Navigation metadata can update labels, icons and badges.
-  const available = [...local];
+  const available = [...local, ACCOUNT_TAB];
   if (isCompanyAccount(me)) {
     available.push({ name: 'cash-advances', key: 'cash-advances', href: '/cash-advances', label: 'Cash advance', icon: 'wallet' });
   }
@@ -133,9 +127,10 @@ export function AppLayout() {
   if (me?.portal_access?.shareholders === true) {
     available.push({ name: 'shareholders', key: 'shareholders', href: '/shareholders', label: 'Shareholders', icon: 'billing' });
   }
-  if (me?.can_manage_delivery_stores) available.push({ ...STORES_TAB, hidden: fleetDriver });
+  if (me?.can_manage_delivery_stores) available.push(STORES_TAB);
   else if (me?.can_capture_delivery_branches) available.push({ ...STORES_TAB, label: 'Branch capture', icon: 'camera' });
   const tabs = available.map((tab) => {
+    if (tab.key === 'account' || tab.key === 'stores') return tab;
     const remote = remoteItems.find((item) => item.key === tab.key);
     return remote ? {
       ...tab,
@@ -166,22 +161,24 @@ export function AppLayout() {
   }, [me?.id]);
 
   const visibleTabs = tabs.filter(tab => !tab.hidden);
+  const links = bottomLinks(visibleTabs);
   return (
     <DashboardTheme.Provider value={appearance}>
     <MobileTabs.Provider value={visibleTabs}>
       <StatusBar style={appearance.dark ? 'light' : path === '/' || tabTone(path.slice(1), visibleTabs).darkText ? 'dark' : 'light'} />
       <Tabs key={me?.id} options={{ backBehavior: 'history' }} style={[styles.root, { backgroundColor: palette.tint, paddingBottom: insets.bottom }]}>
         <TabSlot style={styles.slot} />
-        <View style={[styles.bottom, { backgroundColor: palette.surface, borderColor: palette.line }]} accessibilityRole="tablist" accessibilityLabel="Quick navigation">
-          {bottomLinks(visibleTabs).map(tab => {
+        <View style={styles.bottom} accessibilityRole="tablist" accessibilityLabel="Quick navigation">
+          {links.map(tab => {
             const selected = path === (tab.name === 'index' ? '/' : '/' + tab.name);
-            const color = selected ? palette.blue : palette.inkMuted;
+            const color = selected ? DrawerColors.navy : Brand.surface;
             return (
               <NavigationLink key={tab.name} name={tab.name} accessibilityRole="tab" accessibilityLabel={tab.label}
-                aria-selected={selected} accessibilityState={{ selected }} style={[styles.shortcut, selected && { backgroundColor: palette.tint }]}>
-                <Icon name={tab.icon} color={color} size={22} />
+                aria-selected={selected} accessibilityState={{ selected }}
+                style={[styles.shortcut, selected && styles.selectedShortcut]}>
+                <Icon name={tab.key === 'driver-trips' ? 'trip' : tab.icon} color={color} size={18} />
                 <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}
-                  style={[styles.caption, selected && styles.selectedCaption, { color }]}>{tab.label}</Text>
+                  style={[styles.caption, { color }]}>{tab.label}</Text>
               </NavigationLink>
             );
           })}
@@ -201,28 +198,26 @@ const styles = StyleSheet.create({
   slot: { flex: 1, minHeight: 0 },
   bottom: {
     alignSelf: 'center',
-    width: '96%',
+    width: '97%',
     maxWidth: 560,
     flexDirection: 'row',
     gap: Spacing.one,
     marginVertical: Spacing.two,
-    padding: Spacing.one,
+    padding: 6,
     borderRadius: Radius.panel,
     overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Brand.line,
-    backgroundColor: Brand.surface,
+    backgroundColor: DrawerColors.navy,
   },
   shortcut: {
     flex: 1,
     minWidth: 0,
-    minHeight: Hit.row,
-    paddingVertical: Spacing.two,
+    minHeight: Hit.min,
+    paddingVertical: Spacing.one,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.one,
+    gap: Spacing.half,
     borderRadius: Radius.card,
   },
-  caption: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: Brand.inkMuted },
-  selectedCaption: { fontWeight: '700', color: Brand.blue },
+  selectedShortcut: { backgroundColor: Brand.surface },
+  caption: { maxWidth: '100%', fontSize: 11, lineHeight: 14, fontWeight: '500', letterSpacing: -0.15 },
 });

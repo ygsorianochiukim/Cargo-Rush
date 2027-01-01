@@ -27,6 +27,12 @@ export const Brand = {
   redBg: '#FBE9E7',
 } as const;
 
+export const DrawerColors = {
+  navy: '#123B64',
+  muted: '#526781',
+  selected: '#EAF2FC',
+} as const;
+
 export const DashboardLight = {
   ...Brand, tint: '#F6F6FC', ink: '#1D1A38', inkMuted: '#69687E', line: '#E6E5EF',
   violet: '#7350C4', mint: '#1CB99E', sky: '#449CCD',

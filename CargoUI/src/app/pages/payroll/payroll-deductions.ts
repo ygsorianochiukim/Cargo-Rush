@@ -24,14 +24,14 @@ interface Row {
       <div class="space-y-4 text-sm">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p class="font-semibold">Due through this cutoff · {{ fmt.pesos(due()) }}</p>
+            <p class="font-semibold">Available for deduction · {{ fmt.pesos(due()) }}</p>
             <p class="text-xs text-cr-ink-muted">50% limit · {{ fmt.pesos(limit()) }}</p>
           </div>
           <button type="button" [class]="button" [disabled]="busy() || due() > limit() || !due()"
             (click)="all()">Deduct all</button>
         </div>
         @if (due() > limit()) {
-          <p class="rounded-control bg-cr-warning-bg p-3">The balance exceeds the limit. Choose partial amounts or skip a deduction.</p>
+          <p data-warning="Deduction limit" class="rounded-control bg-cr-warning-bg p-3">The balance exceeds the limit. Choose partial amounts or skip a deduction.</p>
         }
         @for (row of rows(); track row.id; let i = $index) {
           <div class="border-t border-cr-line pt-3">

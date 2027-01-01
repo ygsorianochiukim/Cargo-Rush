@@ -249,6 +249,8 @@ export interface PayRunLine {
   mart_transferred_cents?: number;
   debt_limit_exceeded?: boolean;
   store_outstanding_cents?: number | null;
+  store_available_cents?: number | null;
+  store_reserved_cents?: number | null;
   store_carry_forward_cents?: number | null;
   deduction_note: string | null;
 

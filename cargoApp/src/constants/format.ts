@@ -4,6 +4,12 @@
  * Mirrors CargoUI/src/app/shared/format.ts.
  */
 export const fmt = {
+  profileName(rawName?: string | null): string {
+    const name = rawName?.trim() ?? '';
+    if (name !== name.toUpperCase()) return name;
+    return name.toLowerCase().replace(/(^|[\s'-])\S/g, part => part.toUpperCase());
+  },
+
   dateTime(value: string | null | undefined): string {
     if (!value) return '—';
     return new Date(value).toLocaleString([], {

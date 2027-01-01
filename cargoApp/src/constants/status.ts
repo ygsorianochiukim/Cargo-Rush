@@ -9,6 +9,9 @@ export type StatusValue =
   | 'assigned'
   | 'scheduled'
   | 'pending'
+  | 'approved'
+  | 'declined'
+  | 'disbursed'
   | 'maintenance'
   | 'cancelled'
   | 'overdue'
@@ -26,6 +29,9 @@ const TONES: Record<StatusValue, StatusTone> = {
   assigned: 'info',
   scheduled: 'info',
   pending: 'warning',
+  approved: 'info',
+  declined: 'danger',
+  disbursed: 'success',
   maintenance: 'warning',
   cancelled: 'danger',
   overdue: 'danger',

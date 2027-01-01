@@ -24,6 +24,9 @@ class MeResource extends ApiResource
             : null;
 
         $access = $this->portalAccess();
+        $employees = DriverPayService::employeesFor($this->resource);
+        $employee = $employees->count() === 1 ? $employees->first() : null;
+        $position = $employee?->jobPosition;
 
         return [
             'id' => $this->id,
@@ -37,6 +40,10 @@ class MeResource extends ApiResource
 
             'role' => $this->role,
             'role_label' => $this->roleLabel(),
+            'primary_position' => $position !== null && $position->company_id === $this->company_id
+                ? $position->name
+                : $employee?->position,
+            'is_active_employee' => $employee?->isActive() ?? false,
             'avatar_url' => $this->avatar_url,
             'permissions' => $this->permissions(),
             'customer_pricing_enabled' => (bool) config('cargo.customer_pricing_enabled'),
@@ -50,7 +57,7 @@ class MeResource extends ApiResource
             'can_view_helper_trips' => $this->canViewHelperTrips(),
             'can_manage_delivery_stores' => $this->canManageDeliveryStoresOnMobile(),
             'can_capture_delivery_branches' => $this->canCaptureDeliveryBranches(),
-            'can_access_payroll' => DriverPayService::employeesFor($this->resource)->count() === 1,
+            'can_access_payroll' => $employee !== null,
             'can_access_emart' => $access['coop'] && EmartCheckout::employeeFor($this->resource) !== null,
             'licence_no' => $driver?->licence_no,
             'licence_expiry' => $driver?->licence_expiry?->toDateString(),

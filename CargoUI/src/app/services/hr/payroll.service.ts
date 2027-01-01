@@ -163,8 +163,8 @@ export class PayrollService {
     return this.api.deleteItem<PayRun>(`payroll/${id}/lines/${lineId}/deductions/${componentId}`);
   }
 
-  approve(id: string): Observable<PayRun> {
-    return this.api.post<PayRun>(`payroll/${id}/approve`, {});
+  approve(id: string, expectedNetCents: number): Observable<PayRun> {
+    return this.api.post<PayRun>(`payroll/${id}/approve`, { expected_net_cents: expectedNetCents });
   }
 
   pay(id: string, funding: PaymentFunding): Observable<PayRun> {

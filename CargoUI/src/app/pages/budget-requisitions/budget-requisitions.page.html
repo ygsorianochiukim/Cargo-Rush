@@ -254,9 +254,6 @@
         <textarea formControlName="purpose" required rows="4" maxlength="2000"
           class="w-full rounded-control border border-cr-line px-3 py-2 text-sm"></textarea>
       </app-field>
-      @if (formError(); as message) {
-        <p role="alert" class="text-sm text-cr-red sm:col-span-2">{{ message }}</p>
-      }
       <div class="flex justify-end gap-2 sm:col-span-2">
         <button type="button" class="rounded-control px-3 py-2 text-sm font-semibold" [disabled]="busy()"
           (click)="formOpen.set(false)">Cancel</button>
@@ -278,7 +275,6 @@
       } @else {
         <p>Confirm that you received the approved amount.</p>
       }
-      @if (formError(); as message) { <p role="alert" class="text-sm text-cr-red">{{ message }}</p> }
       <button type="submit" class="rounded-control bg-cr-blue px-3 py-2 text-white" [disabled]="busy() || (!!request.received_at && paymentForm.invalid)">
         {{ request.received_at ? 'Save reference' : 'Confirm receipt' }}
       </button>
@@ -303,9 +299,6 @@
         <textarea formControlName="note" maxlength="1000" rows="3"
           class="w-full rounded-control border border-cr-line px-3 py-2 text-sm"></textarea>
       </app-field>
-      @if (formError(); as message) {
-        <p role="alert" class="text-sm text-cr-red">{{ message }}</p>
-      }
       <div class="flex justify-end gap-2">
         <button type="button" class="rounded-control px-3 py-2 text-sm font-semibold" [disabled]="busy()"
           (click)="decision.set(null)">Cancel</button>
@@ -321,6 +314,5 @@
 
 @if (selectedRequest(); as row) {
   <app-payroll-request-dialog [request]="row" [review]="true" [busy]="busy()"
-    [error]="feedback()?.error ? feedback()?.message ?? '' : ''"
     (dismissed)="selectedRequest.set(null)" (decision)="reviewPayroll(row.id, $event)" />
 }

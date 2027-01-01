@@ -187,7 +187,7 @@ function Standing({
           <Text style={styles.standingTitle}>We are checking your details</Text>
           <Text style={styles.standingBody}>
             Somebody at the fleet is reviewing your details. You will get a notification the
-            moment you are approved. Then add your trucks and drivers from More, and jobs will
+            moment you are approved. Then add your trucks and drivers under Account, and jobs will
             appear here.
           </Text>
           <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.standingBtn}>
@@ -222,7 +222,7 @@ function Standing({
           <Icon name="fleet" size={28} color={Brand.blue} />
           <Text style={styles.standingTitle}>Add a truck to take jobs</Text>
           <Text style={styles.standingBody}>
-            You are approved. Add your trucks with their photos from the More tab — or put one
+            You are approved. Add your trucks with their photos under Account, or put one
             back on the road if it is marked as in the shop. Jobs appear here once Cargo Rush has
             verified a truck.
           </Text>

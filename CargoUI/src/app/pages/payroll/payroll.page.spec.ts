@@ -10,6 +10,7 @@ import { CrewPayReportService } from '../../services/hr/crew-pay-report.service'
 import { PayComponentService, PayrollService } from '../../services/hr/payroll.service';
 import { CompanyService } from '../../services/identity/company.service';
 import { IdentityService } from '../../services/identity/identity.service';
+import { ResponseAlerts } from '../../services/shared/response-alert.service';
 import { Confirm } from '../../shared/confirm';
 import { PayrollPage } from './payroll.page';
 
@@ -255,12 +256,14 @@ it('filters the salary table by crew role and browses across payroll months', as
   runs[0].lines.push({
     ...runs[0].lines[0], id: 'with-pay', employee_id: 'helper', employee_no: 'EMP-0008',
     name: 'Crew Helper', position: 'Delivery Assistant', crew_role: 'helper',
+    store_outstanding_cents: 45_000, store_available_cents: 45_000, store_carry_forward_cents: 20_000,
+    store_deduction_cents: 25_000, deductions_cents: 25_000,
     trip_details: [trip], trips: 1,
     crew_loan: {
       principal_cents: 700_000, mart_cents: 600_000, interest_cents: 63_000, total_cents: 763_000, rate_bp: 300, term: 3,
       payments: [254_333, 254_333, 254_334].map(amount_cents => ({ amount_cents, interest_cents: 21_000 })),
     },
-    basic_cents: 50_000, gross_cents: 50_000, net_cents: 50_000,
+    basic_cents: 50_000, gross_cents: 50_000, net_cents: 25_000,
   });
   await harness.navigateByUrl('/crew-pay-report', CrewHistoryRoute);
   await harness.navigateByUrl('/payroll/crew?view=runs&month=2026-11&cutoff=2026-11-16', PayrollPage);
@@ -278,6 +281,14 @@ it('filters the salary table by crew role and browses across payroll months', as
   };
   selectCutoff('1');
   expect(find).toHaveBeenLastCalledWith('nov-run');
+  const alerts = TestBed.inject(ResponseAlerts);
+  expect(alerts.warningTitle()).toContain('Crew Helper');
+  expect(alerts.message()).toContain('₱200.00 remains');
+  expect(alerts.message()).toContain('50% limit');
+  alerts.dismiss();
+  const explain = () => prepared.querySelector<HTMLButtonElement>('[aria-label="Mart deduction details for Crew Helper"]')!;
+  explain().click();
+  expect(alerts.warningTitle()).toContain('₱250.00 Mart deduction');
   const schedule = prepared.querySelector('[aria-label="Crew loan schedule"]')!;
   expect(schedule.textContent).toContain('₱7,630.00');
   expect(schedule.textContent).toContain('₱2,543.34');
@@ -355,6 +366,9 @@ it('filters the salary table by crew role and browses across payroll months', as
   exportButton('Save as PDF').click();
   expect(pdf).toHaveBeenLastCalledWith('nov-run', undefined, 'helper');
   tabView('Full register');
+  alerts.dismiss();
+  explain().click();
+  expect(alerts.message()).toContain('₱200.00 remains');
   expect(prepared.querySelector('app-table-view tbody')?.textContent).toContain('Crew Helper');
   expect(prepared.querySelector('app-table-view tbody')?.textContent).not.toContain('Crew Driver');
   tabView('By crew member');
@@ -375,6 +389,7 @@ it('filters the salary table by crew role and browses across payroll months', as
 
   tab('Run history').click();
   harness.detectChanges();
+  expect(alerts.message()).toBeNull();
   find.mockReturnValueOnce(throwError(() => ({ status: 503 })));
   prepared.querySelector<HTMLButtonElement>('[aria-label="View pay run"]')!.click();
   harness.detectChanges();

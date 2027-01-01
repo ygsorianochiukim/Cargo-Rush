@@ -3,18 +3,81 @@ import { useContext } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { Radius, Spacing } from '@/constants/theme';
+import { Icon, type IconName } from '@/components/ui/icon';
+import { Card } from '@/components/ui/primitives';
+import { DashboardPalette, Radius, Spacing } from '@/constants/theme';
 import { statusLabel, StatusValue } from '@/constants/status';
-import { DashboardTheme } from '@/hooks/use-dashboard-theme';
+import { DashboardTheme, dashboardStyles } from '@/hooks/use-dashboard-theme';
 
 type Segment = { label: string; value: number };
 
+const tripAccents: Partial<Record<StatusValue, [IconName, keyof DashboardPalette]>> = {
+  assigned: ['clipboard', 'blue'],
+  in_transit: ['fleet', 'mint'],
+  scheduled: ['calendar', 'violet'],
+  pending: ['clock', 'warning'],
+  overdue: ['incident', 'red'],
+  delivered: ['check', 'success'],
+  cancelled: ['close', 'red'],
+};
+
 export function TripSummary({ trips }: { trips: { status: StatusValue }[] }) {
+  const { palette } = useContext(DashboardTheme);
+  const tripStyles = useTripStyles();
   const counts = new Map<StatusValue, number>();
   for (const trip of trips) counts.set(trip.status, (counts.get(trip.status) ?? 0) + 1);
-  return <DashboardSummary heading="Trips by status"
-    rows={Array.from(counts, ([status, value]) => ({ label: statusLabel(status), value }))} />;
+  if (!counts.size) return null;
+
+  return (
+    <Card>
+      <View style={tripStyles.list}>
+        {counts.size > 1 && (
+          <View style={tripStyles.line}>
+            <Text style={tripStyles.title}>Trips by status</Text>
+            <Text style={tripStyles.count}>{trips.length} trips</Text>
+          </View>
+        )}
+        {Array.from(counts, ([status, count]) => {
+          const [icon, accent] = tripAccents[status] ?? ['route', 'blue'];
+          const color = palette[accent];
+          const share = count / trips.length;
+          const label = statusLabel(status);
+          const quantity = count === 1 ? '1 trip' : `${count} trips`;
+          const percent = `${Math.round(share * 100)}%`;
+          return (
+            <View key={status} style={tripStyles.line} accessible accessibilityLabel={`${label}, ${quantity}, ${percent}`}>
+              <View style={[tripStyles.icon, { backgroundColor: color + '18' }]}>
+                <Icon name={icon} size={20} color={color} />
+              </View>
+              <View style={tripStyles.metric}>
+                <View style={tripStyles.line}>
+                  <Text style={tripStyles.title}>{label}</Text>
+                  <Text style={tripStyles.count}>{quantity}</Text>
+                  <Text style={tripStyles.share}>{percent}</Text>
+                </View>
+                <View style={tripStyles.track}>
+                  <View style={[tripStyles.fill, { width: `${share * 100}%`, backgroundColor: color }]} />
+                </View>
+              </View>
+            </View>
+          );
+        })}
+      </View>
+    </Card>
+  );
 }
+
+const useTripStyles = dashboardStyles(palette => StyleSheet.create({
+  list: { gap: Spacing.three },
+  line: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  icon: { width: 40, height: 40, borderRadius: Radius.card, alignItems: 'center', justifyContent: 'center' },
+  metric: { flex: 1, gap: Spacing.two },
+  title: { flex: 1, color: palette.ink, fontWeight: '600', fontSize: 15 },
+  count: { color: palette.ink, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  share: { minWidth: Spacing.five, textAlign: 'right', color: palette.inkMuted, fontSize: 13, fontVariant: ['tabular-nums'] },
+  track: { height: 6, backgroundColor: palette.line, borderRadius: Radius.full },
+  fill: { height: '100%', borderRadius: Radius.full },
+}));
 
 export function DashboardSummary({ heading, rows, money = false }: {
   heading: string; rows: Segment[]; money?: boolean;

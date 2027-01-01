@@ -68,7 +68,7 @@ import { fmt } from './format';
             <p class="text-cr-ink-muted">{{ result.analysis_notice }}</p>
           }
         } @else if (error(); as message) {
-          <p class="text-cr-red">{{ message }}</p>
+          <p role="alert" class="text-cr-red">{{ message }}</p>
         } @else if (!ready()) {
           <p class="text-cr-ink-muted">Add the route or planned kilometers to run a projection.</p>
         }

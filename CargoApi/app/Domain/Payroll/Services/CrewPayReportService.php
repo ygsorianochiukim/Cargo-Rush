@@ -185,7 +185,8 @@ class CrewPayReportService
             $withoutPayroll,
         );
         $outstanding = $this->storeCredit->balances($people->modelKeys());
-        $cutoffBalances = $this->storeCredit->available($people->modelKeys(), $period->end->toDateString(), reservations: false);
+        $through = $run && ! $run->isDraft() ? $period->end->toDateString() : $this->storeCredit->payrollDate();
+        $cutoffBalances = $this->storeCredit->available($people->modelKeys(), $through, reservations: false);
 
         return $people->map(function (Employee $employee) use ($positions, $period, $byCrew, $paid, $history, $byId, $spans, $run, $lines, $driversOnly, $outstanding, $cutoffBalances, $martConversion, $scheduledDebt): ?array {
             $driverId = $employee->driver_id;

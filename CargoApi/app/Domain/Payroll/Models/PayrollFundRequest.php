@@ -20,6 +20,8 @@ class PayrollFundRequest extends Model
 
     protected $fillable = ['employee_id', 'requested_by', 'kind', 'amount_cents', 'note', 'loan_term', 'rate_bp'];
 
+    protected $hidden = ['decided_by_discord_id'];
+
     protected function casts(): array
     {
         return ['amount_cents' => 'integer', 'loan_term' => 'integer', 'rate_bp' => 'integer'];
@@ -50,10 +52,27 @@ class PayrollFundRequest extends Model
     {
         abort_unless(self::canReview($reviewer), 403, 'An OIC must review this request.');
 
-        return DB::transaction(function () use ($reviewer, $status): self {
-            $updated = self::query()->whereKey($this->id)->where('status', 'pending')->update([
-                'status' => $status, 'decided_by' => $reviewer->id, 'decided_at' => now(),
-            ]);
+        return $this->saveDecision($reviewer, $status);
+    }
+
+    public function recordChannelDecision(string $discordId, string $status, ?User $reviewer): self
+    {
+        $settings = AssistantSetting::query()->where('company_id', $this->company_id)->first();
+        abort_unless($this->kind === 'cash_advance' && $settings?->allowsChannelCashAdvanceDecisions()
+            && $this->discord_channel_id === $settings->discord_budget_channel_id && $this->discord_message_id, 403);
+
+        return $this->saveDecision($reviewer, $status, $discordId);
+    }
+
+    private function saveDecision(?User $reviewer, string $status, ?string $discordId = null): self
+    {
+        return DB::transaction(function () use ($reviewer, $status, $discordId): self {
+            $updated = self::query()->whereKey($this->id)->where('status', 'pending')
+                ->when($discordId !== null, fn ($query) => $query->where('discord_channel_id', $this->discord_channel_id)
+                    ->where('discord_message_id', $this->discord_message_id))
+                ->update([
+                    'status' => $status, 'decided_by' => $reviewer?->id, 'decided_at' => now(), 'decided_by_discord_id' => $discordId,
+                ]);
             abort_unless($updated === 1, 409, 'This request has already been reviewed.');
             $channel = AssistantSetting::query()->where('enabled', true)->value('discord_budget_channel_id');
             if ($channel !== null) {

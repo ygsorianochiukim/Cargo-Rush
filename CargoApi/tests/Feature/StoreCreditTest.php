@@ -164,13 +164,59 @@ describe('what a payslip takes off the tab', function (): void {
         expect(($this->tab)($employee['id'])->json('meta'))->not->toHaveKey('cap_cents');
     });
 
-    it('ignores a charge dated after the period it is paying', function (): void {
+    it('includes charges posted after cutoff through the current Manila day, excluding future charges', function (): void {
+        $this->travelTo(Carbon::parse('2026-09-17 16:05:00', 'UTC'));
         $employee = ($this->hire)();
 
         ($this->charge)($employee['id'], ['charged_on' => '2026-09-18', 'amount_cents' => 90_000])
             ->assertCreated();
 
-        expect(($this->open)()->json('data.lines.0.store_deduction_cents'))->toBe(0);
+        ($this->charge)($employee['id'], ['charged_on' => '2026-09-19', 'amount_cents' => 10_000])->assertCreated();
+        $run = ($this->open)()->assertCreated()
+            ->assertJsonPath('data.lines.0.store_deduction_cents', 90_000)
+            ->assertJsonPath('data.lines.0.store_available_cents', 90_000)->json('data');
+        $this->postJson('/api/v1/payroll/'.$run['id'].'/approve')->assertOk()
+            ->assertJsonPath('data.lines.0.store_deduction_cents', 90_000);
+        expect(StoreCredit::whereNotNull('pay_run_line_id')->sole()->charged_on->toDateString())->toBe('2026-09-18');
+        ($this->tab)($employee['id'])->assertJsonPath('meta.balance_cents', 10_000);
+    });
+
+    it('updates drafts after ledger changes, protects reviewed take-home pay and collects only once', function (): void {
+        $this->travelTo(Carbon::parse('2026-10-01'));
+        $employee = ($this->hire)();
+        $first = ($this->open)()->assertCreated()->json('data');
+        $second = ($this->open)(['period_start' => '2026-09-16', 'period_end' => '2026-09-30', 'pay_date' => '2026-09-30'])
+            ->assertCreated()->json('data');
+        $url = '/api/v1/payroll/'.$first['id'];
+        $other = '/api/v1/payroll/'.$second['id'];
+        ($this->charge)($employee['id'], ['charged_on' => '2026-10-01', 'amount_cents' => 90_000])->assertCreated();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.lines.0.store_deduction_cents', 90_000);
+        $this->getJson($other)->assertOk()->assertJsonPath('data.lines.0.store_deduction_cents', 0)
+            ->assertJsonPath('data.lines.0.store_reserved_cents', 90_000);
+        $this->postJson($url.'/approve', ['expected_net_cents' => $first['net_cents']])->assertConflict();
+        ($this->tab)($employee['id'])->assertJsonPath('meta.balance_cents', 90_000);
+        $this->postJson($other.'/approve')->assertOk()->assertJsonPath('data.lines.0.store_deduction_cents', 0);
+        $this->postJson($url.'/approve', ['expected_net_cents' => $first['net_cents'] - 90_000])->assertOk()
+            ->assertJsonPath('data.lines.0.store_deduction_cents', 90_000);
+        ($this->tab)($employee['id'])->assertJsonPath('meta.balance_cents', 0);
+        ($this->charge)($employee['id'], ['amount_cents' => 5_000])->assertCreated();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.lines.0.store_deduction_cents', 90_000);
+    });
+
+    it('rechecks a charge that becomes due after a draft was created and cancels deleted charges', function (): void {
+        $this->travelTo(Carbon::parse('2026-09-18'));
+        $employee = ($this->hire)();
+        $run = ($this->open)()->assertCreated()->json('data');
+        $url = '/api/v1/payroll/'.$run['id'];
+        $id = ($this->charge)($employee['id'], ['charged_on' => '2026-09-17'])->assertCreated()->json('data.id');
+        $this->getJson($url)->assertJsonPath('data.lines.0.store_deduction_cents', 50_000);
+        $this->deleteJson('/api/v1/store-credits/'.$id)->assertSuccessful();
+        $this->getJson($url)->assertJsonPath('data.lines.0.store_deduction_cents', 0);
+        ($this->charge)($employee['id'], ['charged_on' => '2026-09-19'])->assertCreated();
+        $this->getJson($url)->assertJsonPath('data.lines.0.store_deduction_cents', 0);
+        $this->travelTo(Carbon::parse('2026-09-19'));
+        $this->postJson($url.'/approve')->assertOk()->assertJsonPath('data.lines.0.store_deduction_cents', 50_000);
+        ($this->tab)($employee['id'])->assertJsonPath('meta.balance_cents', 0);
     });
 
     it('never takes more than the payslip can bear', function (): void {
@@ -331,7 +377,7 @@ describe('settling the tab', function (): void {
             ->assertJsonPath('data.lines.0.net_cents', 0)
             ->assertJsonPath('data.lines.0.store_deduction_cents', 0)
             ->assertJsonPath('data.lines.0.store_outstanding_cents', 322_200)
-            ->assertJsonPath('data.lines.0.store_carry_forward_cents', 300_000);
+            ->assertJsonPath('data.lines.0.store_carry_forward_cents', 322_200);
         $this->postJson($runUrl.'/approve')->assertOk();
         $this->getJson($runUrl)->assertOk()
             ->assertJsonPath('data.lines.0.store_deduction_cents', 0)
@@ -356,7 +402,7 @@ describe('settling the tab', function (): void {
                 ->assertJsonPath('data.lines.0.id', $lineId)
                 ->assertJsonPath('data.lines.0.allowance_cents', 30_001)
                 ->assertJsonPath('data.lines.0.store_deduction_cents', $cap)
-                ->assertJsonPath('data.lines.0.store_carry_forward_cents', 25_000)
+                ->assertJsonPath('data.lines.0.store_carry_forward_cents', 33_000)
                 ->assertJsonPath('data.lines.0.net_cents', $edited['net_cents'] - $cap);
         }
 

@@ -96,7 +96,8 @@ it('lists delivered trips once per cutoff with all helpers and recorded pay shar
     $this->getJson('/api/v1/payroll/crew-report/trips?from=2026-09-01&to=2026-09-14')->assertUnprocessable();
 });
 
-it('separates later Mart charges from deductions applied to a crew payroll cutoff', function (): void {
+it('shows posted Mart balances for previous crew cutoffs awaiting payroll', function (): void {
+    $this->travelTo(Carbon::parse('2026-09-21'));
     $driver = ($this->crew)('Mart Driver');
     $employeeId = $driver['employee_id'];
     ($this->haul)('2026-09-20', $driver['id']);
@@ -107,7 +108,7 @@ it('separates later Mart charges from deductions applied to a crew payroll cutof
         ->assertOk()->json('data'))->firstWhere('employee_id', $employeeId)['mart'];
 
     expect($report('2026-09-01', '2026-09-15'))->toMatchArray([
-        'cutoff_balance_cents' => 0, 'later_balance_cents' => 32_300, 'deduction_cents' => 0,
+        'cutoff_balance_cents' => 32_300, 'later_balance_cents' => 0, 'deduction_cents' => 0,
     ]);
     expect($report('2026-09-16', '2026-09-30'))->toMatchArray([
         'cutoff_balance_cents' => 32_300, 'later_balance_cents' => 0, 'deduction_cents' => 0,

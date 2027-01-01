@@ -12,6 +12,7 @@ import { FleetIllustration } from './ui/fleet-art';
 import { NavigationMenu } from './navigation-menu';
 import { Icon } from './ui/icon';
 import { Wordmark } from './ui/wordmark';
+import { fmt } from '@/constants/format';
 import { Brand, MaxContentWidth, Spacing } from '@/constants/theme';
 
 export function Screen({
@@ -38,6 +39,7 @@ export function Screen({
   const { me } = useSession();
   const route = useRoute().name;
   const home = route === 'index';
+  const firstName = fmt.profileName(me?.name).split(/\s+/)[0];
   const tabs = useContext(MobileTabs);
   const shortcuts = quickLinks(tabs);
   const tone = tabTone(route, tabs);
@@ -99,7 +101,15 @@ export function Screen({
             <View style={styles.mint} />
             <View style={styles.truck}><FleetIllustration /></View>
             <View style={styles.heroCopy}>
-              <Text accessibilityRole="header" style={[styles.welcome, { color: palette.ink }]}>Welcome back!</Text>
+              {firstName ? (
+                <View accessible accessibilityRole="header" accessibilityLabel={`Welcome back, ${firstName}!`}>
+                  <Text style={[styles.greeting, { color: palette.ink }]}>Welcome back,</Text>
+                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65}
+                    style={[styles.welcome, firstName.length > 7 && styles.longName, { color: palette.ink }]}>{firstName}!</Text>
+                </View>
+              ) : (
+                <Text accessibilityRole="header" style={[styles.welcome, { color: palette.ink }]}>Welcome back!</Text>
+              )}
               <Text style={[styles.detail, { color: palette.blue }]}>{me?.vehicle_plate || me?.customer_name || me?.company_name || 'Cargo Rush'}</Text>
             </View>
           </View>
@@ -142,9 +152,11 @@ const styles = StyleSheet.create({
   hero: { minHeight: 152, borderRadius: 18, backgroundColor: Brand.surface, overflow: 'hidden',
     justifyContent: 'center', boxShadow: '0 4px 12px rgba(59,47,119,0.09)' },
   mint: { position: 'absolute', width: '62%', aspectRatio: 1, borderRadius: 400, backgroundColor: '#aff2d9', right: '-17%', top: -40 },
-  truck: { position: 'absolute', width: '55%', maxWidth: 320, right: 0, aspectRatio: 360 / 136 },
+  truck: { position: 'absolute', width: '52%', maxWidth: 320, right: 0, aspectRatio: 360 / 136 },
   heroCopy: { width: '48%', paddingVertical: 20, paddingLeft: 18, gap: 10 },
+  greeting: { fontSize: 16, fontWeight: '500', letterSpacing: -0.3 },
   welcome: { fontSize: 26, fontWeight: '700', letterSpacing: -0.6, color: '#1f2037' },
+  longName: { fontSize: 20 },
   detail: { fontSize: 14, fontWeight: '600', color: Brand.blue },
   quick: { gap: 12 },
   section: { fontSize: 19, fontWeight: '600', color: '#1f2037' },

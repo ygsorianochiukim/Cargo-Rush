@@ -1,0 +1,67 @@
+﻿<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cargo Rush | Money flow review · 1 Jan 2027</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:32px 5%;max-width:970px;font:16px/1.5 system-ui,sans-serif;color:#172d42;background:#fff}h1,h2{letter-spacing:-.03em;line-height:1.17}h1{font-size:clamp(32px,5vw,46px);margin:.3em 0}h2{font-size:24px;margin:32px 0 12px}h3{font-size:17px;margin:22px 0 4px}header{border-top:6px solid #135a9d;padding:20px 0 6px}p{margin:.4em 0 1em}.tag{font-weight:750;color:#15589c;letter-spacing:.09em;text-transform:uppercase;font-size:13px}.small,footer{font-size:14px;color:#4c6274}strong{font-weight:700}a{color:#095a9c}nav{display:flex;flex-wrap:wrap;gap:8px 22px;margin:15px 0}aside{border-left:4px solid #be6303;padding:14px 18px;background:#fff6e6;margin:16px 0}table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #dbe4eb;text-align:right;vertical-align:top;padding:8px 9px;white-space:nowrap}td:first-child,th:first-child{text-align:left;white-space:normal}th{background:#eaf2fa;color:#134875}tfoot{background:#e5f5ef;color:#135845;font-weight:bold}.wrap{overflow:auto}section{margin:20px 0}li{margin-bottom:9px}ul{padding-left:22px}footer{padding:16px 0;border-top:1px solid #b8ccdc}button{background:#135a9d;color:white;border:0;border-radius:5px;font:inherit;padding:7px 13px;cursor:pointer;float:right}.asset td:first-child{white-space:nowrap} @media(max-width:620px){body{font-size:15px;padding:18px 4%}td,th{font-size:13px;padding:7px 5px}button{display:none}}@media print{body{font-size:11pt;max-width:none;padding:0}button,nav{display:none}table{font-size:10pt}.wrap{overflow:visible}section+section{break-before:page}h2,h3{break-after:avoid}tr,aside{break-inside:avoid}}
+</style>
+<body><header><button onclick="window.print()">Print / Save PDF</button><div class="tag">Cargo Rush · Internal review</div>
+<h1>Money flow review</h1><p class="small">1 January 2027 · Manila time · Local company data through movement 77, posted at 6:19 pm</p>
+<nav><a href="#cash">Cash balances</a><a href="#bills">Upcoming payments</a><a href="#review">Records to review</a></nav></header>
+<section id="cash"><h2>₱514,595.38 in recorded funds</h2>
+<p>All 77 movements reconcile to the three account balances and the Treasury dashboard. Every running total matched. No duplicate company, movement type and reference combinations were found.</p>
+<div class="wrap"><table><thead><tr><th>Account</th><th>Opening</th><th>Net change</th><th>1 Jan balance</th></tr></thead><tbody>
+<tr><td>Cash on hand</td><td>₱8,021.81</td><td>+₱44,603.20</td><td>₱52,625.01</td></tr>
+<tr><td>Checking</td><td>₱5,610.79</td><td>+₱50,000.00</td><td>₱55,610.79</td></tr>
+<tr><td>Savings</td><td>₱726,359.58</td><td>−₱320,000.00</td><td>₱406,359.58</td></tr>
+</tbody><tfoot><tr><td>Company funds</td><td>₱739,992.18</td><td>−₱225,396.80</td><td>₱514,595.38</td></tr></tfoot></table></div>
+<h3>What changed after the opening balance on 18 December</h3>
+<div class="wrap"><table><thead><tr><th>Movement</th><th>Entries</th><th>Effect on funds</th></tr></thead><tbody>
+<tr><td>Transfers and budget funding from savings, ₱220,000 in total</td><td>4</td><td>₱0.00</td></tr>
+<tr><td>Expenses paid</td><td>18</td><td>−₱191,996.80</td></tr>
+<tr><td>Trip allowances for 41 trips, ₱25,500 issued less ₱4,500 returned</td><td>51</td><td>−₱21,000.00</td></tr>
+<tr><td>Budget payment</td><td>1</td><td>−₱10,000.00</td></tr>
+<tr><td>Two cash advances</td><td>2</td><td>−₱2,400.00</td></tr>
+</tbody></table></div>
+<p class="small">The 76 entries above plus one opening balance make 77. All 18 expense payments matched their source amounts. Allowance movements matched the totals for all 41 affected trips.</p>
+<aside><strong>Two separate ₱1,200 releases.</strong> Each went to a different employee and has its own deduction record, payment reference and cash debit. Cash on hand fell from ₱55,025.01 to ₱52,625.01 on 1 January. The allowance request approved in Discord was released at 6:07 pm. The other release was at 6:19 pm.</aside>
+<p><strong>Discord status mismatch.</strong> The <a href="https://discord.com/channels/1570526085072949380/1588023205036032130/1588495817751265335">allowance card</a> still showed “Awaiting release” after Treasury recorded the payout. The local listener handles decisions but does not refresh cards after disbursement. The API blocks another release of the same request.</p>
+<p><strong>Payroll recovery needs review.</strong> Both releases use the 16–25 December 2026 crew cutoff. Neither entry is set to deduct from payroll, and neither appears on a payslip. The crew setting applies to new entries when saved. Enabling it later does not update these two entries. Check for any direct repayments before scheduling recovery.</p></section><section id="bills"><div class="tag">Cash timing</div><h2>₱184,642.16 overdue across five items</h2>
+<p>Payables lists ₱804,362.07 in total. Paying every open item before any collections would exceed recorded funds by ₱289,766.69. The due dates matter because most payments fall later in January.</p>
+<div class="wrap"><table><thead><tr><th>Payables group</th><th>Due</th><th>Amount</th></tr></thead><tbody>
+<tr><td>Three truck owner items</td><td>30 Dec 2026</td><td>₱84,642.16</td></tr>
+<tr><td>Two truck rent items</td><td>30 Dec 2026</td><td>₱100,000.00</td></tr>
+<tr><td>Truck owners</td><td>9 Jan 2027</td><td>₱278,449.51</td></tr>
+<tr><td>Truck owners</td><td>19 Jan 2027</td><td>₱338,641.60</td></tr>
+<tr><td>Other spend</td><td>Undated</td><td>₱2,628.80</td></tr>
+</tbody><tfoot><tr><td>Open payables</td><td>22 items</td><td>₱804,362.07</td></tr></tfoot></table></div>
+<p class="small">Five draft payroll runs have planned pay dates from October through December 2026. Their combined net pay of ₱67,758.28 is excluded from the payables total. Confirm which drafts are still current.</p>
+<h2>₱1,509,681.93 in open receivables</h2>
+<div class="wrap"><table><thead><tr><th>Due in January 2027</th><th>Invoices</th><th>Marked billed</th><th>Not yet billed</th></tr></thead><tbody>
+<tr><td>5–9 Jan</td><td>17</td><td>₱315,528.64</td><td>₱0.00</td></tr>
+<tr><td>10–19 Jan</td><td>46</td><td>₱818,643.88</td><td>₱8,523.07</td></tr>
+<tr><td>20–26 Jan</td><td>26</td><td>₱240,975.51</td><td>₱126,010.83</td></tr>
+</tbody><tfoot><tr><td>Total</td><td>89</td><td>₱1,375,148.03</td><td>₱134,533.90</td></tr></tfoot></table></div>
+<p>Ten trip invoices still need billing confirmation. No positive invoice balance was past due on 1 January. Invoice <strong>INV-2026-0029</strong> is marked overdue despite a zero balance. It adds nothing to the receivable total.</p>
+<p>All 228 customer payments totaling ₱2,883,301.69 matched their invoice allocations. Those payments were recorded before cash tracking began. The ₱4,500 shown as inflow since opening came from trip allowance returns. No new customer receipts appear in that period.</p>
+<h3>Budget categories</h3><p>Seventeen expense payments totaling ₱191,758.79 have no subcategory on the movement. The cash advance category shows ₱2,400 spent against zero assigned funding. Treasury shows category commitments above available cash by ₱47,136.98 and above checking by ₱44,389.21. Those gaps reflect category tracking. They are already reflected in the account balances and should not be subtracted again.</p>
+</section>
+<section id="review"><div class="tag">Accounting exceptions</div><h2>12 asset purchases missing journal entries</h2>
+<p>All 949 posted journal entries balance. A read-only comparison with Cargo Rush’s current posting rules found 12 additional expenses that would generate entries. Each matches an asset record by date and amount. All were entered on 27 October 2026, before cash tracking began.</p>
+<div class="wrap"><table class="asset"><thead><tr><th>Asset tag</th><th>Purchase date</th><th>Amount</th></tr></thead><tbody>
+<tr><td>Asset-INV-081106-0007</td><td>11 Aug 2006</td><td>₱8,000.00</td></tr>
+<tr><td>Asset-INV-021526-0006</td><td>15 Feb 2026</td><td>₱30,000.00</td></tr>
+<tr><td>Asset-INV-051026-0009</td><td>10 May 2026</td><td>₱4,500.00</td></tr>
+<tr><td>Asset-INV-070126-0012</td><td>1 Jul 2026</td><td>₱3,599.00</td></tr>
+<tr><td>Asset-INV-071526-0011</td><td>15 Jul 2026</td><td>₱22,499.00</td></tr>
+<tr><td>Asset-INV-072226-0004</td><td>22 Jul 2026</td><td>₱9,000.00</td></tr>
+<tr><td>Asset-INV-072226-0005</td><td>22 Jul 2026</td><td>₱9,000.00</td></tr>
+<tr><td>Asset-INV-072226-0008</td><td>22 Jul 2026</td><td>₱6,000.00</td></tr>
+<tr><td>Asset-INV-073126-0001</td><td>31 Jul 2026</td><td>₱39,000.00</td></tr>
+<tr><td>Asset-INV-073126-0002</td><td>31 Jul 2026</td><td>₱34,000.00</td></tr>
+<tr><td>Asset-INV-081726-0003</td><td>17 Aug 2026</td><td>₱9,500.00</td></tr>
+<tr><td>Asset-INV-083026-0010</td><td>30 Aug 2026</td><td>₱7,500.00</td></tr>
+</tbody><tfoot><tr><td>Total</td><td>12 assets</td><td>₱182,598.00</td></tr></tfoot></table></div>
+<h3>What to verify before making changes</h3>
+<ul><li>Check the 2006 purchase date against the original receipt. Confirm whether any of the 12 purchases were already included in opening records before posting them.</li>
+<li>Two active expenses entered after the opening balance have a payment source but no cash movement. One is ₱2,000 dated 17 December, the other ₱560 dated 18 December. Check whether the opening amount already included those payments.</li>
+<li>Compare Treasury with actual bank statements, cash counts, transfer confirmations and repayment records. The database alone cannot establish whether money changed hands outside Cargo Rush.</li></ul>
+<footer><strong>Scope</strong> · Local Cargo Rush database, company with the configured cash accounts. Read-only checks covered movement history, daily and Treasury summaries, expenses, trip allowances, payments, invoice allocations, payroll deductions and journal posting rules. The accounting comparison ran in dry-run mode. All 932 tests in 61 API test files passed against an isolated SQLite database, with 8,312 assertions. No production database or bank feed was checked.</footer></section></body></html>

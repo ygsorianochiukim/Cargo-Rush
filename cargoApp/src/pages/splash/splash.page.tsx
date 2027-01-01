@@ -1,4 +1,4 @@
-import Constants from 'expo-constants';
+import { APP_VERSION } from '@/constants/version';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Image, StyleSheet, Text, View } from 'react-native';
@@ -174,7 +174,7 @@ export function SplashPage({ leaving, onIntroDone, onHidden }: SplashPageProps) 
           is the fastest way to find out why their app behaves differently from
           the one next to it. */}
       <Text style={styles.version}>
-        v{Constants.expoConfig?.version ?? '1.0.0'}
+        v{APP_VERSION}
       </Text>
     </Animated.View>
   );

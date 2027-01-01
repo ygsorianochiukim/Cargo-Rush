@@ -195,6 +195,7 @@
       @if (blocked()) {
         <p
           role="alert"
+          data-field-error
           class="mb-4 rounded-control bg-cr-red-bg px-3 py-2 text-[13px] font-medium text-cr-red"
         >
           {{ blockedReason() }}

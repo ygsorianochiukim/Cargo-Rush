@@ -207,14 +207,14 @@ export function DashboardPage({ tripsView = false, tripNavigation }: { tripsView
                 </Pressable>
               ) : null}
 
-              <Pressable
+              {trip.data.ledger_truck_id !== undefined && <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Record today's trip income and expenses"
                 onPress={() => setLogOpen(true)}
                 style={({ pressed }) => [styles.primaryBtn, pressed && { backgroundColor: Brand.blueHover }]}>
                 <Icon name="clipboard" size={16} color={Brand.surface} />
                 <Text style={styles.primaryBtnText}>Record today's trip</Text>
-              </Pressable>
+              </Pressable>}
 
             </>
           ) : (
@@ -338,9 +338,10 @@ export function DashboardPage({ tripsView = false, tripNavigation }: { tripsView
       ) : null}
 
       <DailyLogSheet
+        key={trip.data?.id}
         open={logOpen}
         onClose={() => setLogOpen(false)}
-        vehicleId={trip.data?.vehicle_id ?? null}
+        truckId={trip.data?.ledger_truck_id ?? null}
         plate={trip.data?.vehicle_plate ?? null}
         defaultRoute={trip.data?.destination ?? null}
         helperNames={trip.data?.helper_names ?? []}

@@ -37,6 +37,8 @@ export interface Me {
 
   role: string;
   role_label: string;
+  primary_position?: string | null;
+  is_active_employee?: boolean;
   avatar_url: string | null;
   permissions: string[];
   portal_access?: { shareholders?: boolean; coop?: boolean };
