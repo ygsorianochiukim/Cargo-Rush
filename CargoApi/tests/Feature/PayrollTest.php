@@ -17,8 +17,10 @@ use Database\Seeders\PositionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
 
 beforeEach(function (): void {
+    /** @var TestCase&object{admin: User, accountant: User, driverUser: User, hire: Closure, open: Closure} $this */
     $this->seed(NavigationSeeder::class);
     $this->seed(PermissionSeeder::class);
     $this->seed(RoleSeeder::class);
@@ -306,6 +308,7 @@ describe('splitting the salary', function (): void {
 
 describe('which cutoff the contributions come off', function (): void {
     beforeEach(function (): void {
+        /** @var TestCase&object{admin: User, hire: Closure, open: Closure, setSchedule: Closure, firstCutoff: Closure, secondCutoff: Closure} $this */
         ($this->hire)();
 
         $this->setSchedule = fn (string $schedule) => $this->actingAs($this->admin)
@@ -554,6 +557,7 @@ describe('approving', function (): void {
 
 describe('paying puts it in the books', function (): void {
     beforeEach(function (): void {
+        /** @var TestCase&object{admin: User, hire: Closure, open: Closure, run: array, settle: Closure} $this */
         $this->fundCashFlow(cashOnHand: 1_500_000, checking: 1_500_000);
         ($this->hire)();
         $this->run = ($this->open)()->assertCreated()->json('data');
@@ -872,6 +876,7 @@ describe('offering the choice', function (): void {
 
 describe('the reference', function (): void {
     it('numbers runs within the year and does not reuse a deleted number', function (): void {
+        $this->travelTo('2026-12-31 12:00:00');
         ($this->hire)();
 
         $first = ($this->open)()->assertCreated()->json('data.reference');
@@ -887,5 +892,9 @@ describe('the reference', function (): void {
             ->assertCreated()->json('data.reference');
 
         expect($third)->toBe('PR-2026-0003');
+
+        $this->travelTo('2027-01-01 12:00:00');
+        ($this->open)(['period_start' => '2026-12-16', 'period_end' => '2026-12-31', 'pay_date' => '2026-12-31'])
+            ->assertCreated()->assertJsonPath('data.reference', 'PR-2027-0001');
     });
 });

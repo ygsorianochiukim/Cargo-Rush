@@ -21,8 +21,10 @@ use Database\Seeders\NavigationSeeder;
 use Dompdf\Canvas;
 use Dompdf\Frame;
 use Illuminate\Support\Carbon;
+use Tests\TestCase;
 
 beforeEach(function (): void {
+    /** @var TestCase&object{admin: User, marco: User, driver: Driver, vehicle: Vehicle, customer: Customer, haul: Closure, document: Closure} $this */
     zoneCard();
 
     $this->seed(NavigationSeeder::class);
