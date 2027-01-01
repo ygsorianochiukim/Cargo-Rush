@@ -27,8 +27,17 @@
             </tr>
             </thead>
             <tbody>
-            @foreach ($rows->groupBy('date') as $date => $dayRows)
+            @php
+                // Bound each date span to ten trips (up to three store rows each).
+                // Give long remarks their own date cell and the full store width.
+                $longRemarks = static fn ($trip) => !$rental && mb_strlen(trim((string) $trip['remarks'])) > 60;
+                $dateGroups = $rows->groupBy('date')->flatMap(static fn ($day) => $day->chunkWhile(
+                    static fn ($trip, $key, $group) => $group->count() < 10 && !$longRemarks($trip) && !$longRemarks($group->last())
+                ));
+            @endphp
+            @foreach ($dateGroups as $dayRows)
                 @php
+                    $date = $dayRows->first()['date'];
                     $storeChunks = $dayRows->map(static fn ($trip) => $rental || $trip['store_description'] !== null
                         ? [[]]
                         : array_chunk($trip['stores'] ?: [''], 20));
@@ -40,8 +49,10 @@
                     @php($tripSpan = count($storeChunks[$index]))
                     @foreach ($storeChunks[$index] as $stores)
                         @php($hasRemarks = $loop->last && $remarks !== '')
-                        <tr @class(['day-start' => $firstTripOfDay && $loop->first, 'stock-transfer' => $row['type'] === 'Stock transfer', 'with-remarks' => $remarks !== ''])>
-                            @if ($firstTripOfDay && $loop->first)
+                        @php($inlineRemarks = $hasRemarks && count($stores) <= 15 && !$longRemarks($row))
+                        @php($startsDate = $firstTripOfDay && $loop->first)
+                        <tr @class([$startsDate ? 'day-start' : 'day-continuation', 'stock-transfer' => $row['type'] === 'Stock transfer', 'with-remarks' => $remarks !== ''])>
+                            @if ($startsDate)
                                 <td class="center trip-date" rowspan="{{ $dateSpan }}">{{ $date }}</td>
                             @endif
                             @if ($loop->first)
@@ -64,15 +75,15 @@
                                     @else
                                     <table class="store-grid">
                                         <tr>
-                                            @foreach ($hasRemarks && count($stores) <= 15 ? $stores : array_pad($stores, 20, '') as $store)
+                                            @foreach ($inlineRemarks ? $stores : array_pad($stores, 20, '') as $store)
                                                 <td style="width:5%">{{ $store }}</td>
                                             @endforeach
-                                            @if ($hasRemarks && count($stores) <= 15)
+                                            @if ($inlineRemarks)
                                                 <td class="zone-remarks" colspan="{{ 20 - count($stores) }}">{{ $remarks }}</td>
                                             @endif
                                         </tr>
                                     </table>
-                                    @if ($hasRemarks && count($stores) > 15)<div class="zone-remarks">{{ $remarks }}</div>@endif
+                                    @if ($hasRemarks && !$inlineRemarks)<div class="zone-remarks">{{ $remarks }}</div>@endif
                                     @endif
                                 </td>
                             @endif
