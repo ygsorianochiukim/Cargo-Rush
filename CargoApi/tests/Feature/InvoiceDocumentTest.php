@@ -18,6 +18,8 @@ use App\Domain\Trip\Models\Trip;
 use App\Domain\Vehicle\Models\Vehicle;
 use Database\Seeders\Demo\FleetSeeder;
 use Database\Seeders\NavigationSeeder;
+use Dompdf\Canvas;
+use Dompdf\Frame;
 use Illuminate\Support\Carbon;
 
 beforeEach(function (): void {
@@ -140,6 +142,41 @@ describe('the delivery invoice', function (): void {
         expect($html)->toContain('class="center trip-date" rowspan="3">2026-12-16</td>',
             'class="center trip-date" rowspan="1">2026-12-17</td>', 'rowspan="2">FIRST</td>');
         expect(app(BillingSheet::class)->document($html)->output())->toStartWith('%PDF-');
+    });
+
+    it('keeps store grids in the same column when a busy delivery date spans PDF pages', function (): void {
+        $id = ($this->haul)();
+        $billing = app(BillingSheet::class);
+        $sheet = $billing->data(Invoice::where('trip_id', $id)->get());
+        $section = $sheet['sections']->sole();
+        $row = $section['rows']->sole();
+        $remarks = str_repeat('Check the warehouse gate. ', 12).'Call dispatch.';
+        $section['rows'] = collect(range(1, 55))->map(fn ($i) => [
+            ...$row, 'date' => $i <= 5 ? '2026-12-22' : '2026-12-23',
+            'plate' => "CBR $i", 'destination' => 'COC', 'drops' => 10, 'stores' => range(5756, 5765),
+            'remarks' => $i === 1 ? $remarks : null,
+        ]);
+        $sheet['sections'] = collect([$section]);
+
+        $html = view('pdf.billing-sheet', $sheet)->render();
+        expect($html)->toContain('<div class="zone-remarks">'.$remarks.'</div>');
+        $pdf = $billing->document($html);
+        $positions = [];
+        $pdf->getDomPDF()->setCallbacks([[
+            'event' => 'begin_frame',
+            'f' => static function (Frame $frame, Canvas $canvas) use (&$positions): void {
+                $node = $frame->get_node();
+                if ($node instanceof DOMElement && $node->getAttribute('class') === 'stores') {
+                    $positions[$canvas->get_page_number()][] = round($frame->get_position('x'), 1);
+                }
+            },
+        ]]);
+        $pdf->render();
+
+        $columns = array_merge(...array_values($positions));
+        expect(count($positions))->toBeGreaterThan(1)
+            ->and($columns)->toHaveCount(55)
+            ->and(array_unique($columns))->toHaveCount(1);
     });
 
     it('prints remarks without an additional zone or charge', function (): void {
