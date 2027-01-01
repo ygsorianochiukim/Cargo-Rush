@@ -11,6 +11,7 @@ import { useApi } from '@/hooks/use-api';
 import { useRefreshOnFocus } from '@/hooks/use-refresh-on-focus';
 import { DriverLoanEntry, DriverPay, DriverPayslip, DriverTripCutoff } from '@/models/payroll/driver-pay.model';
 import { driverPayService } from '@/services/payroll/driver-pay.service';
+import { tripService } from '@/services/trip/trip.service';
 import { useSession } from '@/services/identity/session';
 
 const PAY_TITLES = {
@@ -60,21 +61,33 @@ export function PayrollLinkRequired({ view }: { view: PayView }) {
   );
 }
 
-export function CompletedTripsPage({ navigation }: { navigation: ReactNode }) {
+export function TripCutoffsPage({ navigation }: { navigation: ReactNode }) {
+  const [month, setMonth] = useState<string | null>(null);
+  const { data, error, loading, reload } = useApi(() => tripService.tripCutoffs(month), [month]);
+  useRefreshOnFocus(reload);
+  const current = month === null || month === data?.month ? data : null;
+
   return (
-    <PayrollMonthScreen title="Trips" navigation={navigation}>
-      {(data) => data.cutoffs.some((cutoff) => cutoff.trips.length > 0) ? (
-        <>{data.cutoffs.map((cutoff) => <TripCutoff key={cutoff.end} cutoff={cutoff} />)}</>
-      ) : (
-        <Card><EmptyState title="No completed trips this month" body="Completed trips appear here by payroll cutoff." /></Card>
-      )}
-    </PayrollMonthScreen>
+    <Screen title="Trips" onRefresh={reload}>
+      {navigation}
+      {error ? <Card><ErrorState message={error.message} onRetry={reload} /></Card> : null}
+      {current ? (
+        <>
+          <MonthNavigator month={current.month}
+            previous={current.previous_month && !loading ? () => setMonth(current.previous_month) : undefined}
+            next={current.next_month && !loading ? () => setMonth(current.next_month) : undefined} />
+          {current.cutoffs.length ? current.cutoffs.map(cutoff => <TripCutoff key={cutoff.end} cutoff={cutoff} />) : (
+            <Card><EmptyState title="No completed trips this month"
+              body="Trips you completed as a driver or helper appear here by payroll cutoff." /></Card>
+          )}
+        </>
+      ) : !error ? <Card><SkeletonRows count={3} /></Card> : null}
+    </Screen>
   );
 }
 
-function PayrollMonthScreen({ title, navigation, children }: {
+function PayrollMonthScreen({ title, children }: {
   title: string;
-  navigation?: ReactNode;
   children: (data: DriverPay) => ReactNode;
 }) {
   const [month, setMonth] = useState(() => monthKey(new Date()));
@@ -92,15 +105,7 @@ function PayrollMonthScreen({ title, navigation, children }: {
 
   return (
     <Screen title={title} onRefresh={reload}>
-      {navigation}
-      <View style={styles.month}>
-        <MonthButton direction="left" label="Previous month" onPress={() => moveMonth(-1)} />
-        <View style={styles.monthLabel}>
-          <Icon name="calendar" color={Brand.blue} size={17} />
-          <Text style={styles.monthText}>{monthFormat.format(monthDate(month))}</Text>
-        </View>
-        <MonthButton direction="right" label="Next month" disabled={latest} onPress={() => moveMonth(1)} />
-      </View>
+      <MonthNavigator month={month} previous={() => moveMonth(-1)} next={latest ? undefined : () => moveMonth(1)} />
 
       {loading ? (
         <Card><SkeletonRows count={3} /></Card>
@@ -115,12 +120,25 @@ function PayrollMonthScreen({ title, navigation, children }: {
   );
 }
 
-function MonthButton({ direction, label, disabled, onPress }: {
+function MonthNavigator({ month, previous, next }: { month: string; previous?: () => void; next?: () => void }) {
+  return (
+    <View style={styles.month}>
+      <MonthButton direction="left" label="Previous month" onPress={previous} />
+      <View style={styles.monthLabel}>
+        <Icon name="calendar" color={Brand.blue} size={17} />
+        <Text style={styles.monthText}>{monthFormat.format(monthDate(month))}</Text>
+      </View>
+      <MonthButton direction="right" label="Next month" onPress={next} />
+    </View>
+  );
+}
+
+function MonthButton({ direction, label, onPress }: {
   direction: 'left' | 'right';
   label: string;
-  disabled?: boolean;
-  onPress: () => void;
+  onPress?: () => void;
 }) {
+  const disabled = !onPress;
   return (
     <Pressable
       accessibilityRole="button"
@@ -256,15 +274,21 @@ function Payslip({ slip }: { slip: DriverPayslip }) {
 
 function TripCutoff({ cutoff }: { cutoff: DriverTripCutoff }) {
   return (
-    <Card heading={cutoff.label} icon="route" hint={`${cutoff.trips.length} completed`}>
+    <Card heading={cutoff.label} icon="route" hint={`${cutoff.trips.length} ${cutoff.trips.length === 1 ? 'trip' : 'trips'}`} padded={false}>
       {cutoff.trips.length ? cutoff.trips.map((trip) => (
         <View key={trip.id} style={styles.completedTrip}>
-          <Record title={trip.reference}
-            detail={[`${trip.origin} → ${trip.destination}`, fmt.date(trip.on), trip.plate,
-              !trip.counted && 'Excluded from this cutoff',
-              trip.paid_on_run && `${trip.paid_on_run_status === 'paid' ? 'Paid on' : 'Payroll'} ${trip.paid_on_run}`,
-            ].filter(Boolean).join(' · ')}
-            value={trip.pay_cents === null ? undefined : money(trip.pay_cents)} />
+          <View style={styles.recordHeading}>
+            <Text style={styles.recordTitle}>{trip.reference}</Text>
+            {trip.assignment_role ? (
+              <Text style={styles.role}>{trip.assignment_role === 'driver' ? 'Driver' : 'Helper'}</Text>
+            ) : null}
+            {trip.pay_cents !== null ? <Text style={[styles.recordValue, styles.tripPay]}>{money(trip.pay_cents)}</Text> : null}
+          </View>
+          <Text style={styles.route}>{trip.origin} → {trip.destination}</Text>
+          <Text style={styles.caption}>{[fmt.date(trip.on), trip.plate,
+            trip.counted === false && 'Excluded from this cutoff',
+            trip.paid_on_run && `${trip.paid_on_run_status === 'paid' ? 'Paid on' : 'Payroll'} ${trip.paid_on_run}`,
+          ].filter(Boolean).join(' · ')}</Text>
           {trip.start_odometer_km != null || trip.end_odometer_km != null ? (
             <View style={styles.readings}>
               <View style={styles.readingTitle}>
@@ -325,8 +349,12 @@ const styles = StyleSheet.create({
   record: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Brand.line, paddingVertical: Spacing.three },
   flex: { flex: 1, minWidth: 0, gap: 2 },
   recordTitle: { color: Brand.ink, fontSize: 14, fontWeight: '600' },
+  recordHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two },
+  role: { color: Brand.blue, backgroundColor: Brand.tint, fontSize: 11, fontWeight: '700', paddingHorizontal: 7, paddingVertical: 2, borderRadius: Radius.full },
   recordValue: { color: Brand.ink, fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  completedTrip: { paddingBottom: Spacing.two },
+  completedTrip: { marginHorizontal: Spacing.three, paddingVertical: Spacing.three, gap: Spacing.one, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Brand.line },
+  route: { color: Brand.ink, fontSize: 13, lineHeight: 19 },
+  tripPay: { marginLeft: 'auto' },
   readings: { padding: Spacing.two + Spacing.one, gap: Spacing.two, borderRadius: Radius.card, backgroundColor: Brand.tint },
   readingTitle: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   readingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },

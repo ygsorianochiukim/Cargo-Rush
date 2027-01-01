@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Trip\Resources;
 
+use App\Domain\Finance\Models\Truck;
 use App\Domain\Inspection\Services\InspectionService;
 use App\Domain\Shared\Http\Resources\ApiResource;
 use App\Domain\Trip\Models\Trip;
@@ -27,6 +28,12 @@ class CurrentTripResource extends ApiResource
             'weight_kg' => $this->weight_kg,
             'customer' => $this->customer?->name,
             'vehicle_id' => $this->vehicle_id,
+            'ledger_truck_id' => $this->when(
+                $this->driver_id !== null && $request->user()->driver?->id === $this->driver_id
+                    && $request->user()->hasPermission('finance.write'),
+                fn () => $this->vehicle_id === null ? null : Truck::query()
+                    ->where('vehicle_id', $this->vehicle_id)->orderBy('position')->value('id'),
+            ),
             'vehicle_plate' => $this->vehicle?->plate ?? $this->truckerVehicle?->plate,
             'helper_names' => $this->helpers->pluck('name')->all(),
             'status' => $this->status->value,

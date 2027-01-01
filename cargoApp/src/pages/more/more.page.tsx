@@ -1,27 +1,26 @@
-import { useContext, useState } from 'react';
+import { useState } from 'react';
 import { router } from 'expo-router';
-import { TabTrigger } from 'expo-router/ui';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DeliveryLog } from '@/models/delivery/delivery.model';
 import { deliveryService } from '@/services/delivery/delivery.service';
 import { useSession } from '@/services/identity/session';
 import { hasFleetTrips } from '@/services/identity/mobile-access';
-import { MobileTabs } from '@/layout/mobile-tabs';
 import { MyDriversCard } from '@/components/my-drivers-card';
 import { MyTrucksCard } from '@/components/my-trucks-card';
 import { ProofOfDeliverySheet } from '@/components/proof-of-delivery-sheet';
 import { Screen } from '@/components/screen';
 import { Icon } from '@/components/ui/icon';
-import { Card, EmptyState, PrimaryButton, SkeletonRows, StatusPill, styles as uiStyles } from '@/components/ui/primitives';
+import { Card, EmptyState, PrimaryButton, SkeletonRows, StatusPill } from '@/components/ui/primitives';
 import { Sheet } from '@/components/ui/sheet';
 import { Brand, Hit, Radius, Spacing } from '@/constants/theme';
+import { APP_VERSION } from '@/constants/version';
 import { fmt } from '@/constants/format';
 import { useApi } from '@/hooks/use-api';
 import { useMe } from '@/hooks/use-me';
 
 /**
- * More hub — DESIGN.md section 5.2. Carries the Delivery Logs module
+ * Account — DESIGN.md section 5.2. Carries the Delivery Logs module
  * (trip history and proof of delivery) plus the driver's own profile.
  *
  * The one tab both products share, so it is the one screen that has to know
@@ -40,7 +39,6 @@ export function MorePage() {
 
   const role = me.data?.role;
   const fleetDriver = hasFleetTrips(me.data);
-  const title = useContext(MobileTabs).find(tab => tab.name === 'more')?.label ?? 'Account';
 
   const [signOutOpen, setSignOutOpen] = useState(false);
   /** A delivered run whose photo is being sent late. */
@@ -64,15 +62,9 @@ export function MorePage() {
   const delivered = (logs.data ?? []).filter((l) => l.status === 'delivered').length;
 
   return (
-    <Screen title={title}>
+    <Screen title="Account">
       {fleetDriver && me.data?.portal_access?.coop && me.data.can_access_emart ? (
         <PrimaryButton label="Open eMart" icon="shipments" onPress={() => router.push('/emart')} />
-      ) : null}
-      {fleetDriver && me.data?.can_manage_delivery_stores ? (
-        <TabTrigger name="stores" accessibilityRole="button" style={uiStyles.primaryBtn}>
-          <Icon name="map-pin" size={16} color={Brand.surface} />
-          <Text style={uiStyles.primaryBtnText}>Store management</Text>
-        </TabTrigger>
       ) : null}
       {/* Profile */}
       <Card>
@@ -251,7 +243,7 @@ export function MorePage() {
       </Pressable>
 
       <Text style={styles.version}>
-        Cargo Rush · v1.0.0
+        Cargo Rush · v{APP_VERSION}
       </Text>
 
       {photographing ? (

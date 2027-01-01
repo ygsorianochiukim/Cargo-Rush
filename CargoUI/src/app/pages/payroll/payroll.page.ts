@@ -23,6 +23,7 @@ import {
 import { CompanyService } from '../../services/identity/company.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { PayComponentService, PayrollService } from '../../services/hr/payroll.service';
+import { ResponseAlerts } from '../../services/shared/response-alert.service';
 import { Card } from '../../shared/card';
 import { Confirm } from '../../shared/confirm';
 import { Column, DataTable } from '../../shared/data-table';
@@ -59,6 +60,7 @@ import { CrewTripHistory } from './crew-trip-history';
 })
 export class PayrollPage {
   private readonly payroll = inject(PayrollService);
+  private readonly alerts = inject(ResponseAlerts);
   private readonly components = inject(PayComponentService);
   private readonly confirm = inject(Confirm);
   private readonly company = inject(CompanyService);
@@ -110,7 +112,7 @@ export class PayrollPage {
     if (this.busy() || !run.can_edit || !this.identity.has('payroll.manage')) return;
     if (await this.confirm.ask({
       title: 'Send to Loans?',
-      body: `Include unpaid Mart charges for ${name} through today or the pay date, whichever comes first. Payroll approval will wait for repayment terms.`,
+      body: `Include unpaid Mart charges for ${name} through today. Payroll approval will wait for repayment terms.`,
       confirmLabel: 'Send to Loans', icon: 'badge',
     })) {
       this.act(this.payroll.requestCrewTerms(run.id, line), 'Sent to Loans for repayment terms.');
@@ -190,6 +192,14 @@ export class PayrollPage {
     const run = this.run();
     if (!this.isCrew() || run === null || !this.filterRunsByCutoff()) return run;
     return this.visibleCrewRuns()?.some((candidate) => candidate.id === run.id) ? run : null;
+  });
+
+  private readonly remainingMartBalances = computed(() => {
+    const run = this.visibleRun();
+    if (!run?.can_edit || this.showSalaryRecords() || this.showRunHistory()) return null;
+    const lines = this.linesWithSelectedPay().filter(line =>
+      (line.store_outstanding_cents ?? 0) > line.store_deduction_cents && !line.crew_loan?.issued_at_setup);
+    return lines.length ? { run, lines } : null;
   });
 
   private readonly linesWithSelectedPay = computed(() => {
@@ -361,6 +371,21 @@ export class PayrollPage {
   });
 
   constructor() {
+    effect(() => {
+      const remaining = this.remainingMartBalances();
+      untracked(() => {
+        this.alerts.dismissWarning();
+        if (!remaining || !this.alerts.visibleIn() || this.alerts.message()) return;
+        const { run, lines } = remaining;
+        if (lines.length === 1) {
+          this.explainMart(run, lines[0]);
+        } else {
+          this.alerts.warn(`${lines.length} employees have remaining Mart balances`,
+            'Select the deduction details beside a balance to review how much this payroll covers.');
+        }
+      });
+    });
+
     effect(() => {
       this.scope();
       this.clearRunRequest();
@@ -596,7 +621,7 @@ export class PayrollPage {
         if (employeeId !== null) {
           const line = run.lines.find((candidate) => candidate.employee_id === employeeId);
           if (line) this.payslip.set(line);
-          else this.notice.set('This crew member has no payslip on that run.');
+          else this.alerts.show('This crew member has no payslip on that run.');
         }
       },
       error: (failure: HttpErrorResponse) => {
@@ -749,19 +774,29 @@ export class PayrollPage {
     });
   }
 
+  protected explainMart(run: PayRun, line: PayRunLine): void {
+    this.alerts.warn(`${line.name} · ${fmt.pesos(line.store_deduction_cents)} Mart deduction`, this.martUtangExplanation(run, line));
+  }
+
   private martUtangExplanation(run: PayRun, line: PayRunLine): string {
     if (line.deduction_options?.manual) return 'Manually selected for this cutoff. Any unpaid balance stays on the Mart account.';
     if (line.mart_transferred_cents) return `${fmt.pesos(line.mart_transferred_cents)} transferred to a loan.`;
     if (line.debt_limit_exceeded) return 'Review the loan and cash advance deductions before approval. They already exceed 50% of take-home pay before debt deductions.';
     if (line.mart_pending_transfer_cents) return `${fmt.pesos(line.mart_pending_transfer_cents)} will transfer to a loan on approval. Repayments start next cutoff.`;
     if (run.mart_conversion_enabled) return 'The combined loan, cash advance, and Mart Utang deduction is limited to 50% of take-home pay before these deductions.';
-    const cap = 'Up to 50% of pay after other deductions.';
+    const cap = 'Mart, loan and advance deductions share a 50% limit.';
     const carry = line.store_carry_forward_cents ?? 0;
+    if (run.can_edit && line.store_reserved_cents && !line.store_available_cents) {
+      return `${fmt.pesos(line.store_reserved_cents)} is reserved on another payroll draft.`;
+    }
+    if (run.can_edit && line.store_available_cents === 0 && line.store_outstanding_cents && !line.store_deduction_cents) {
+      return 'No Mart charges are due yet. Future-dated charges become eligible on their charge date.';
+    }
     if (run.can_edit && !line.store_deduction_cents && line.net_cents <= 0) {
       return `No pay is available for this deduction. ${cap}`;
     }
-    if (carry > 0) return `${cap} ${fmt.pesos(carry)} of the cutoff balance remains after this draft deduction.`;
-    if (run.can_edit && !line.store_deduction_cents) return `${cap} Check the ledger entry dates and refresh Mart Utang for this cutoff.`;
+    if (carry > 0) return `${cap} ${fmt.pesos(carry)} remains for later payrolls.`;
+    if (run.can_edit && !line.store_deduction_cents) return `${cap} Refresh Mart Utang to check the latest balance.`;
 
     return cap;
   }
@@ -843,7 +878,7 @@ export class PayrollPage {
 
     if (!go) return;
 
-    this.act(this.payroll.approve(run.id), `${run.reference} approved and locked.`);
+    this.act(this.payroll.approve(run.id, run.net_cents), `${run.reference} approved and locked.`);
   }
 
   protected readonly paying = signal<PayRun | null>(null);
@@ -960,7 +995,7 @@ export class PayrollPage {
     const pesos = Number(draft.amount);
 
     if (name === '' || !Number.isFinite(pesos) || pesos <= 0) {
-      this.notice.set('Give the deduction a name and an amount.');
+      this.alerts.show('Give the deduction a name and an amount.');
 
       return;
     }

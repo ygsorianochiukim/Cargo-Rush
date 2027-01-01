@@ -22,7 +22,7 @@ class UserRepository extends Repository
 
     public function query(): Builder
     {
-        return User::query()->with('driver:id,user_id,role,licence_no,licence_expiry,status')->orderBy('name');
+        return User::query()->with('driver:id,company_id,user_id,role,licence_no,licence_expiry,status')->orderBy('name');
     }
 
     protected function searchable(): array

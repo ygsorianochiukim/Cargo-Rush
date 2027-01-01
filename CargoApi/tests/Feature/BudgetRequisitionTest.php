@@ -61,6 +61,32 @@ it('delivers payroll requests to Discord and requires a linked OIC to decide', f
     $this->getJson($list)->assertOk()->assertJsonCount(0, 'data');
 })->with(['cash_advance', 'loan']);
 
+it('accepts an unlinked Discord decision only for the opted-in cash advance card', function (string $decision): void {
+    $channel = '111111111111111111';
+    $identity = ['channel_id' => $channel, 'message_id' => '222222222222222222'];
+    $input = [...$identity, 'discord_user_id' => '333333333333333333', 'status' => $decision];
+    $assistant = app(AssistantService::class);
+    $settings = $assistant->update(['enabled' => true, 'discord_budget_channel_id' => $channel]);
+    $settings->forceFill(['discord_cash_advance_approval_channel_id' => $channel])->save();
+    $base = '/api/v1/assistant/budget-approvals';
+    $row = PayrollFundRequest::create(['requested_by' => $this->treasury->id, 'amount_cents' => 120000, 'kind' => 'cash_advance']);
+    $card = "$base/$row->id";
+    $this->withToken($assistant->issueToken())->getJson("$base?channel_id=$channel")->assertOk()->assertJsonPath('data.0.channel_approval', true);
+    $this->postJson("$card/delivered", $identity)->assertNoContent();
+    $this->postJson("$card/decision", [...$input, 'channel_id' => '444444444444444444'])->assertForbidden();
+    $this->postJson("$card/decision", [...$input, 'message_id' => '555555555555555555'])->assertNotFound();
+    $this->postJson("$card/decision", $input)->assertOk()->assertJsonPath('data.status', $decision)
+        ->assertJsonPath('data.reviewer_name', 'Discord user '.$input['discord_user_id']);
+    $this->postJson("$card/decision", $input)->assertConflict();
+    $this->assertDatabaseHas('payroll_fund_requests', ['id' => $row->id, 'status' => $decision, 'decided_by' => null,
+        'decided_by_discord_id' => $input['discord_user_id'], 'disbursed_at' => null]);
+
+    $loan = PayrollFundRequest::create(['requested_by' => $this->treasury->id, 'amount_cents' => 1500, 'kind' => 'loan']);
+    $loanInput = [...$input, 'message_id' => '666666666666666666'];
+    $this->postJson("$base/$loan->id/delivered", $loanInput)->assertNoContent();
+    $this->postJson("$base/$loan->id/decision", $loanInput)->assertForbidden();
+})->with(['approved', 'declined']);
+
 it('lets treasury request a budget and see the manager’s recorded decision', function (): void {
     $this->fundCashFlow(savings: $this->requestData['amount_cents']);
     $this->actingAs($this->treasury)->getJson('/api/v1/navigation')

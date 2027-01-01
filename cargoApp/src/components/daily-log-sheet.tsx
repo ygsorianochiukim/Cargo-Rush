@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { LedgerEntryPayload, Truck } from '@/models/finance/finance.model';
+import { LedgerEntryPayload } from '@/models/finance/finance.model';
 import { financeService } from '@/services/finance/finance.service';
 import { Icon } from '@/components/ui/icon';
 import { Sheet } from '@/components/ui/sheet';
@@ -47,7 +47,7 @@ const EMPTY: Amounts = {
 };
 
 const peso = (cents: number) =>
-  `₱${(cents / 100).toLocaleString('en-PH', { maximumFractionDigits: 0 })}`;
+  `₱${(cents / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const grouped = (value: string) =>
   value.replace(/^\d+/, (whole) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ','));
@@ -57,19 +57,15 @@ const toCents = (v: string) => Math.round((Number(v) || 0) * 100);
 export function DailyLogSheet({
   open,
   onClose,
-  vehicleId,
+  truckId,
   plate,
   defaultRoute,
   helperNames = [],
 }: {
   open: boolean;
   onClose: () => void;
-  /**
-   * The unit this row belongs to. Matched on rather than the plate, because a
-   * plate is a label that gets corrected and reformatted; this is the key the
-   * ledger sheet actually hangs off.
-   */
-  vehicleId: string | null;
+  /** The ledger for the driver's current trip, resolved by the API. */
+  truckId: string | null;
   /** Null when no unit is assigned — the sheet says so rather than guessing. */
   plate: string | null;
   defaultRoute?: string | null;
@@ -89,24 +85,6 @@ export function DailyLogSheet({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // The unit list and the route suggestions are the fleet's, not this
-  // screen's — the same rows the back office keeps sheets for.
-  const [trucks, setTrucks] = useState<Truck[]>([]);
-  const [routes, setRoutes] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    financeService.trucks().then(setTrucks).catch(() => setTrucks([]));
-    financeService.routes().then(setRoutes).catch(() => setRoutes([]));
-  }, [open]);
-
-  // The ledger is kept per truck, and a truck is the sheet for one vehicle.
-  // Matched on that id: the workbook's own units 7 and 8 have no plate, so a
-  // plate can never be the thing that identifies a unit.
-  const truck =
-    vehicleId === null ? null : (trucks.find((t) => t.vehicle_id === vehicleId) ?? null);
-
   const totals = useMemo(() => {
     const expenses =
       toCents(amounts.fuel) +
@@ -118,11 +96,15 @@ export function DailyLogSheet({
     return { income, expenses, net: income - expenses };
   }, [amounts]);
 
-  const set = (key: keyof Amounts, value: string) =>
-    setAmounts((prev) => ({ ...prev, [key]: value.replace(/[^0-9.]/g, '') }));
+  const set = (key: keyof Amounts, value: string) => {
+    const numeric = value.replace(/,/g, '');
+    if (/^\d*(?:\.\d{0,2})?$/.test(numeric) && Number.isSafeInteger(toCents(numeric))) {
+      setAmounts(prev => ({ ...prev, [key]: numeric.replace(/^\./, '0.') }));
+    }
+  };
 
   const submit = () => {
-    if (truck === null) {
+    if (truckId === null) {
       setError('This unit is not on the ledger yet — ask the office to add it.');
 
       return;
@@ -133,9 +115,10 @@ export function DailyLogSheet({
 
     // No total and no net: both are derived by the API from the five
     // expense fields, and sending one would let it disagree with its parts.
+    const today = new Date();
     const payload: LedgerEntryPayload = {
-      truck_id: truck.id,
-      date: new Date().toISOString().slice(0, 10),
+      truck_id: truckId,
+      date: [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(v => String(v).padStart(2, '0')).join('-'),
       trip_income_cents: toCents(amounts.trip_income),
       fuel_cents: toCents(amounts.fuel),
       driver_salary_cents: toCents(amounts.driver_salary),
@@ -225,24 +208,8 @@ export function DailyLogSheet({
         </View>
 
         <Text style={[styles.label, { marginTop: Spacing.four }]}>ROUTE</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chips}>
-          {routes.map((r) => {
-            const on = route === r;
-            return (
-              <Pressable
-                key={r}
-                onPress={() => setRoute(on ? '' : r)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                style={[styles.chip, on && { backgroundColor: Brand.blue }]}>
-                <Text style={[styles.chipText, on && { color: Brand.surface }]}>{r}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <TextInput accessibilityLabel="Route" value={route} onChangeText={setRoute}
+          maxLength={120} placeholder="Destination" placeholderTextColor={Brand.inkMuted} style={styles.input} />
 
         <Text style={[styles.label, { marginTop: Spacing.four }]}>REMARKS</Text>
         <TextInput
@@ -303,16 +270,6 @@ const styles = StyleSheet.create({
   cell: { width: '47%', flexGrow: 1, minWidth: 0 },
   cellLabel: { fontSize: 12, color: Brand.ink, marginTop: 6 },
   cellHint: { fontSize: 11, color: Brand.inkMuted },
-
-  chips: { gap: Spacing.two, paddingVertical: 6 },
-  chip: {
-    minHeight: 36,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.three,
-    borderRadius: Radius.control,
-    backgroundColor: Brand.tint,
-  },
-  chipText: { fontSize: 13, fontWeight: '500', color: Brand.ink },
 
   derived: {
     marginTop: Spacing.four,

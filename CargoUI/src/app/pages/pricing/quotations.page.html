@@ -82,7 +82,7 @@
           </select>
         </app-field>
         @if (zoneLoadError()) {
-          <p class="text-sm text-cr-red" role="status">
+          <p class="text-sm text-cr-red" role="alert">
             Could not load pricing zones.
             <button type="button" class="font-semibold text-cr-blue hover:underline" (click)="loadZones()">Retry</button>
           </p>
@@ -138,7 +138,7 @@
       @if (quote(); as q) {
         <div class="mt-4 border-t border-cr-line pt-3" aria-live="polite">
           @if (q.distance_source === 'estimate') {
-            <p class="mb-3 rounded-control bg-cr-warning-bg px-3 py-2 text-[13px] text-cr-warning">
+            <p data-warning="Estimated distance" class="mb-3 rounded-control bg-cr-warning-bg px-3 py-2 text-[13px] text-cr-warning">
               Road routing was unavailable. This quote uses an estimated distance. Enter the known road distance to update it.
             </p>
           }

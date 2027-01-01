@@ -46,7 +46,6 @@ import { Modal } from './modal';
           }
         }
       }
-      @if (error()) { <p role="alert" class="mt-3 text-sm text-cr-red">{{ error() }}</p> }
       <div modal-footer class="flex flex-wrap justify-end gap-2 text-sm font-semibold">
         <button type="button" class="rounded-control border border-cr-line px-3 py-2" [disabled]="busy()" (click)="dismissed.emit()">Cancel</button>
         @if (review()) {
@@ -67,7 +66,6 @@ export class PayrollRequestDialog {
   readonly review = input(false);
   readonly period = input<PayPeriodOption | null | undefined>();
   readonly busy = input(false);
-  readonly error = input('');
   readonly dismissed = output<void>();
   readonly confirmed = output<FundRelease>();
   readonly decision = output<'approved' | 'declined'>();

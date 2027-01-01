@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Driver\Models\Driver;
+use App\Domain\Finance\Models\Truck;
 use App\Domain\Identity\Models\User;
 use App\Domain\Notification\Models\NotificationItem;
 use App\Domain\Shared\Enums\StatusValue;
@@ -67,6 +68,106 @@ it('shows the driver their own dashboard assignments in either crew seat', funct
         ->assertJsonMissingPath('data.0.driver_salary_cents');
     $this->getJson('/api/v1/trips/pending')->assertOk()->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.id', $driving);
+});
+
+it('pages only the signed-in crew member’s delivered trips by delivery date across months', function (): void {
+    $driving = Trip::findOrFail(($this->waiting)());
+    $helping = Trip::findOrFail(($this->waiting)(['driver_id' => $this->helper->id, 'helper_ids' => [$this->driver->id]]));
+    $other = Trip::findOrFail(($this->waiting)(['driver_id' => $this->helper->id, 'helper_ids' => []]));
+    ($this->waiting)();
+    foreach ([$driving, $helping, $other] as $trip) {
+        $trip->update(['status' => StatusValue::Delivered, 'scheduled_at' => now()->subMonths(3)]);
+    }
+    $driving->deliveryLog()->create(['delivered_at' => now()->subMonths(2), 'status' => StatusValue::Delivered]);
+    $delivery = $helping->deliveryLog()->create(['delivered_at' => now()->subDay(), 'status' => StatusValue::Delivered]);
+
+    $url = '/api/v1/trips/assignments?status=delivered&per_page=1&driver_id='.$this->helper->id;
+    $this->actingAs($this->marco)->getJson($url)->assertOk()
+        ->assertJsonPath('meta.total', 2)->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $helping->id)
+        ->assertJsonPath('data.0.assignment_role', 'helper')
+        ->assertJsonPath('data.0.delivered_at', $delivery->delivered_at->format('Y-m-d\TH:i:s\Z'))
+        ->assertJsonMissingPath('data.0.price_cents');
+    $this->getJson($url.'&page=2')->assertOk()
+        ->assertJsonPath('data.0.id', $driving->id)
+        ->assertJsonPath('data.0.assignment_role', 'driver');
+    $this->getJson('/api/v1/trips/assignments')->assertOk()->assertJsonCount(1, 'data');
+});
+
+it('shares only completed trips between verified driver and helper logins with each trip’s original designation', function (): void {
+    $this->company->update(['payroll_cutoff_days' => [5, 15, 25]]);
+    $driving = Trip::findOrFail(($this->waiting)(['helper_ids' => []]));
+    $other = Driver::where('name', 'Liza Tan')->firstOrFail();
+    $helping = Trip::findOrFail(($this->waiting)(['driver_id' => $other->id]));
+    $unrelated = Trip::findOrFail(($this->waiting)(['driver_id' => $other->id, 'helper_ids' => []]));
+    $pending = ($this->waiting)(['driver_id' => $other->id]);
+    $driving->update(['status' => StatusValue::Delivered, 'scheduled_at' => '2026-10-25 23:59:59']);
+    $helping->update(['status' => StatusValue::Delivered, 'scheduled_at' => '2026-12-25 10:00:00']);
+    $helping->deliveryLog()->create(['delivered_at' => '2026-12-26 00:00:00', 'status' => StatusValue::Delivered]);
+    $unrelated->update(['status' => StatusValue::Delivered]);
+
+    $login = User::factory()->create(['role' => 'driver', 'name' => $this->marco->name]);
+    $this->helper->update(['name' => $this->driver->name, 'role' => 'helper', 'user_id' => $login->id, 'status' => 'active']);
+    $args = ['company' => $this->company->id, 'driver' => $this->driver->id, 'helper' => $this->helper->id];
+    $driverUrl = '/api/v1/trips/assignments?status=delivered';
+    $helperUrl = '/api/v1/me/helper-trips?status=delivered';
+    $cutoffs = '/api/v1/me/trip-cutoffs';
+    $this->actingAs($this->admin)->getJson($cutoffs)->assertForbidden();
+    $this->artisan('cargo:link-trip-history', $args)->assertSuccessful();
+    $this->actingAs($this->marco)->getJson($driverUrl.'&helper_id='.$this->helper->id)
+        ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $driving->id);
+    $this->actingAs($login)->getJson($helperUrl)->assertOk()->assertJsonCount(1, 'data');
+    $this->getJson($cutoffs.'?driver_id='.$this->driver->id)->assertOk()->assertJsonPath('data.previous_month', null);
+    $this->artisan('cargo:link-trip-history', $args + ['--apply' => true])->assertSuccessful();
+    $this->artisan('cargo:link-trip-history', $args + ['--apply' => true])->assertSuccessful();
+
+    foreach ([[$this->marco, $driverUrl], [$login, $helperUrl]] as [$user, $url]) {
+        $this->actingAs($user)->getJson($url)->assertOk()
+            ->assertJsonPath('meta.total', 2)->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $helping->id)->assertJsonPath('data.0.assignment_role', 'helper')
+            ->assertJsonPath('data.1.id', $driving->id)->assertJsonPath('data.1.assignment_role', 'driver')
+            ->assertJsonMissingPath('data.0.helper_salary_cents');
+        $this->getJson($cutoffs)->assertOk()
+            ->assertJsonPath('data.month', '2027-01')->assertJsonPath('data.previous_month', '2026-10')
+            ->assertJsonPath('data.next_month', null)->assertJsonCount(1, 'data.cutoffs')
+            ->assertJsonPath('data.cutoffs.0.end', '2027-01-05')->assertJsonCount(1, 'data.cutoffs.0.trips')
+            ->assertJsonPath('data.cutoffs.0.trips.0.id', $helping->id)
+            ->assertJsonPath('data.cutoffs.0.trips.0.assignment_role', 'helper')
+            ->assertJsonPath('data.cutoffs.0.trips.0.pay_cents', null)
+            ->assertJsonMissingPath('data.payslips');
+        $this->getJson($cutoffs.'?month=2026-10')->assertOk()
+            ->assertJsonPath('data.previous_month', null)->assertJsonPath('data.next_month', '2027-01')
+            ->assertJsonPath('data.cutoffs.0.end', '2026-10-25')
+            ->assertJsonPath('data.cutoffs.0.trips.0.id', $driving->id)
+            ->assertJsonPath('data.cutoffs.0.trips.0.assignment_role', 'driver');
+        $this->getJson($cutoffs.'?month=2026-12')->assertOk()->assertJsonCount(0, 'data.cutoffs');
+        $this->getJson($cutoffs.'?month=bad')->assertUnprocessable();
+    }
+    $this->actingAs($login)->getJson('/api/v1/me/helper-trips')->assertOk()
+        ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $pending);
+    $this->actingAs($this->marco)->getJson('/api/v1/trips/assignments')->assertOk()->assertJsonCount(0, 'data');
+
+    $this->helper->update(['user_id' => User::factory()->create(['role' => 'driver'])->id]);
+    $this->actingAs($this->marco)->getJson($driverUrl)->assertOk()->assertJsonCount(1, 'data');
+    $this->getJson($cutoffs)->assertOk()->assertJsonPath('data.month', '2026-10')->assertJsonPath('data.next_month', null);
+});
+
+it('lets drivers record the current unit without reading fleet finance lists', function (): void {
+    $id = ($this->waiting)();
+    $this->passPreTripCheck($id);
+    $truck = Truck::firstOrCreate(['vehicle_id' => $this->vehicle->id], ['label' => 'Assigned unit', 'position' => 1]);
+    $this->actingAs($this->marco)->startFleetTrip($id)->assertOk();
+    $this->getJson('/api/v1/finance/trucks')->assertForbidden();
+    $this->getJson('/api/v1/finance/routes')->assertForbidden();
+    $this->getJson('/api/v1/trips/current')->assertOk()->assertJsonPath('data.ledger_truck_id', $truck->id);
+    $this->postJson('/api/v1/ledger', [
+        'truck_id' => $truck->id,
+        'date' => now()->toDateString(),
+        'route' => 'Batangas',
+        'trip_income_cents' => 100025,
+        'allowance_cents' => 20050,
+    ])->assertCreated()->assertJsonPath('data.truck_id', $truck->id)
+        ->assertJsonPath('data.net_income_cents', 79975);
 });
 
 describe('scheduled work becomes due', function (): void {

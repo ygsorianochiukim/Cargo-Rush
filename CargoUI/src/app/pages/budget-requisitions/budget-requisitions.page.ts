@@ -6,7 +6,8 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
-import { catchError, exhaustMap, finalize, of, startWith, switchMap, timer } from 'rxjs';
+import { EMPTY, catchError, exhaustMap, finalize, of, startWith, switchMap, timer } from 'rxjs';
+import { ResponseAlerts } from '../../services/shared/response-alert.service';
 
 import { MoneyInput } from '../../shared/money-input';
 import { BudgetDecision, BudgetFundingSource, BudgetRequisition, FundTransferDestination } from '../../models/finance/budget-requisition.model';
@@ -113,20 +114,21 @@ export class BudgetRequisitionsPage {
   });
   protected readonly decision = signal<{ request: BudgetRequisition; status: BudgetDecision } | null>(null);
   protected readonly busy = signal(false);
-  protected readonly formError = signal<string | null>(null);
+  private readonly alerts = inject(ResponseAlerts);
   protected readonly feedback = signal<{ message: string; error?: boolean } | null>(null);
   protected readonly discordCode = signal<string | null>(null);
 
   protected reviewPayroll(id: string, status: BudgetDecision): void {
     if (this.busy()) return;
     this.busy.set(true);
-    this.finance.decidePayrollRequest(id, status).pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
+    this.finance.decidePayrollRequest(id, status).pipe(
+      takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false)), catchError(() => EMPTY),
+    ).subscribe({
       next: () => {
         this.selectedRequest.set(null);
         this.feedback.set({ message: 'Payroll request ' + status + '.' });
         this.reload();
       },
-      error: (error: HttpErrorResponse) => this.feedback.set({ message: this.message(error, 'Could not save the decision.'), error: true }),
     });
   }
 
@@ -171,7 +173,6 @@ export class BudgetRequisitionsPage {
       title: request.title, purpose: request.purpose, amount: request.amount_cents / 100, neededOn: request.needed_on ?? '',
       transferDestination: request.transfer_destination ?? '',
     } : undefined);
-    this.formError.set(null);
     this.formOpen.set(true);
   }
 
@@ -183,12 +184,11 @@ export class BudgetRequisitionsPage {
     const original = this.reapplication();
     if (transfer && (!this.canRequestTransfer() || !transferDestination)) return;
     if (!title.trim() || !purpose.trim() || amount === null) {
-      this.formError.set('Enter a title, a purpose, and an amount for the request.');
+      this.alerts.show('Enter a title, a purpose, and an amount for the request.');
       return;
     }
 
     this.busy.set(true);
-    this.formError.set(null);
     const payload = {
       title: title.trim(),
       purpose: purpose.trim(),
@@ -198,19 +198,19 @@ export class BudgetRequisitionsPage {
       ...(transfer && !original ? { transfer_destination: transferDestination || null } : {}),
     };
     const submission = original ? this.finance.reapplyBudget(original.id, payload) : this.finance.requestBudget(payload);
-    submission.pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
+    submission.pipe(
+      takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false)), catchError(() => EMPTY),
+    ).subscribe({
       next: () => {
         this.formOpen.set(false);
         this.filter('all');
         this.feedback.set({ message: `${transfer ? 'Fund transfer' : 'Budget'} request submitted for approval.` });
       },
-      error: (error: HttpErrorResponse) => this.formError.set(this.message(error, 'Could not submit the request.')),
     });
   }
 
   protected openPayment(request: BudgetRequisition): void {
     this.paymentForm.reset();
-    this.formError.set(null);
     this.payment.set(request);
   }
 
@@ -220,21 +220,18 @@ export class BudgetRequisitionsPage {
     const reference = this.paymentForm.controls.reference.value.trim();
     if (request.received_at && (!reference || this.paymentForm.invalid)) return;
     this.busy.set(true);
-    this.formError.set(null);
     this.finance.recordBudgetReceipt(request.id, request.received_at ? reference : null)
-      .pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
+      .pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false)), catchError(() => EMPTY)).subscribe({
         next: () => {
           this.payment.set(null);
           this.feedback.set({ message: request.received_at ? 'Receipt reference saved.' : 'Money received. You can now add the reference.' });
           this.reload();
         },
-        error: (error: HttpErrorResponse) => this.formError.set(this.message(error, 'Could not save the receipt.')),
       });
   }
 
   protected openDecision(request: BudgetRequisition, status: BudgetDecision): void {
     this.decisionForm.reset();
-    this.formError.set(null);
     this.decision.set({ request, status });
   }
 
@@ -262,7 +259,6 @@ export class BudgetRequisitionsPage {
     if (!decision || this.view !== 'approvals' || !this.canAccess() || this.busy() || this.decisionForm.invalid) return;
 
     this.busy.set(true);
-    this.formError.set(null);
     const note = this.decisionForm.controls.note.value.trim() || null;
     this.finance.decideBudget(decision.request.id, decision.status, note)
       .pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
@@ -275,13 +271,9 @@ export class BudgetRequisitionsPage {
           this.reload();
         },
         error: (error: HttpErrorResponse) => {
-          const message = this.message(error, 'Could not save the budget decision.');
           if (error.status === 409) {
             this.decision.set(null);
-            this.feedback.set({ message, error: true });
             this.reload();
-          } else {
-            this.formError.set(message);
           }
         },
       });

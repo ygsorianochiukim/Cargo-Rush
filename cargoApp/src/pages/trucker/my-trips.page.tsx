@@ -439,7 +439,7 @@ function AssignDriverSheet({
         <Text style={styles.failure}>{drivers.error.message}</Text>
       ) : available.length === 0 ? (
         <Text style={styles.sheetHint}>
-          No drivers yet. Add them from the More tab, under My drivers.
+          No drivers yet. Go to Account → My drivers to add one.
         </Text>
       ) : (
         available.map((driver) => (
@@ -460,7 +460,7 @@ function AssignDriverSheet({
       ) : trucks.error ? (
         <Text style={styles.failure}>{trucks.error.message}</Text>
       ) : running.length === 0 ? (
-        <Text style={styles.sheetHint}>No truck on the road. Add one, or put one back, from More.</Text>
+        <Text style={styles.sheetHint}>No truck on the road. Go to Account to add or reactivate a truck.</Text>
       ) : (
         running.map((truck) => {
           const ok = fits(truck);

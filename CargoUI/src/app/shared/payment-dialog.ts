@@ -14,6 +14,7 @@ import { MoneyInput } from './money-input';
 import { Invoice } from '../models/billing/billing.model';
 import { CashFlowSource } from '../models/finance/cash-flow-source.model';
 import { BillingService } from '../services/billing/billing.service';
+import { ResponseAlerts } from '../services/shared/response-alert.service';
 import { CashFlowSourceField } from './cash-flow-source-field';
 import { Field } from './field';
 import { fmt } from './format';
@@ -150,15 +151,6 @@ export class PaymentDialog {
             [class]="inputClass"
           />
         </app-field>
-
-        @if (error(); as message) {
-          <p
-            class="rounded-control bg-cr-red-bg px-3 py-2 text-[13px] font-medium text-cr-red"
-            role="alert"
-          >
-            {{ message }}
-          </p>
-        }
       </form>
 
       <ng-container modal-footer>
@@ -191,7 +183,7 @@ export class PaymentForm {
   protected readonly saving = signal(false);
   protected readonly fundingSource = signal<CashFlowSource | ''>('');
   protected readonly subcategory = signal('');
-  protected readonly error = signal<string | null>(null);
+  private readonly alerts = inject(ResponseAlerts);
   private readonly fieldErrors = signal<Record<string, string[]>>({});
 
   protected readonly inputClass =
@@ -285,13 +277,14 @@ export class PaymentForm {
     const batch = ids.length > 0;
 
     if (!batch && invoice === null) {
-      this.error.set('Choose the invoice this payment is against.');
+      this.alerts.show('Choose the invoice this payment is against.');
 
       return;
     }
 
     if (batch ? this.form.controls.method.invalid : this.form.invalid) {
       this.form.markAllAsTouched();
+      this.alerts.show('Check the highlighted fields before saving.');
 
       return;
     }
@@ -300,7 +293,6 @@ export class PaymentForm {
     const cents = Math.round(Number(values.amount) * 100);
 
     this.saving.set(true);
-    this.error.set(null);
     this.fieldErrors.set({});
 
     const details = {
@@ -333,10 +325,8 @@ export class PaymentForm {
       error: (failure: { error?: { message?: string; errors?: Record<string, string[]> } }) => {
         this.saving.set(false);
         this.fieldErrors.set(failure.error?.errors ?? {});
-        this.error.set(
-          failure.error?.errors?.['allocations']?.[0] ??
-            (failure.error?.errors ? null : (failure.error?.message ?? 'That was not accepted.')),
-        );
+        const allocationError = failure.error?.errors?.['allocations']?.[0];
+        if (allocationError) this.alerts.show(allocationError);
       },
     });
   }
@@ -358,6 +348,5 @@ export class PaymentForm {
     });
 
     this.fieldErrors.set({});
-    this.error.set(null);
   }
 }

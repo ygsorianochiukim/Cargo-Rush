@@ -302,6 +302,6 @@
 </div>
 
 @if (selectedRequest(); as row) {
-  <app-payroll-request-dialog [request]="row" [period]="period()" [busy]="saving()" [error]="error()"
+  <app-payroll-request-dialog [request]="row" [period]="period()" [busy]="saving()"
     (dismissed)="selectedRequest.set(null)" (confirmed)="disburse(row.id, $event)" />
 }

@@ -1,7 +1,6 @@
 import {
   LedgerEntry,
   LedgerEntryPayload,
-  Truck,
 } from '@/models/finance/finance.model';
 
 import { api } from '../shared/api.service';
@@ -13,15 +12,6 @@ import { api } from '../shared/api.service';
  * there is no separate mobile ledger.
  */
 export const financeService = {
-  trucks(): Promise<Truck[]> {
-    return api.get<Truck[]>('finance/trucks');
-  },
-
-  /** Routes the fleet actually runs, to suggest in the entry form. */
-  routes(): Promise<string[]> {
-    return api.get<string[]>('finance/routes');
-  },
-
   /**
    * Record a day.
    *

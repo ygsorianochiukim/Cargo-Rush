@@ -36,6 +36,9 @@ re-derive, tint, or "improve" them.
 | `--cr-ink-muted` | `#6B7280` | Secondary text, role labels, table meta, placeholders. |
 | `--cr-line` | `#E5E7EB` | Hairline dividers (under logo, above user chip, table rules). |
 | `--cr-blue-hover` | `#12497F` | Blue pressed / hover. |
+| `--cr-nav-navy` | `#123B64` | Mobile navigation bar, drawer header and row labels. |
+| `--cr-nav-muted` | `#526781` | Mobile drawer icons and section headings. |
+| `--cr-nav-selected` | `#EAF2FC` | Mobile drawer selected row. |
 | `--cr-red-hover` | `#851406` | Red pressed / hover. |
 | `--cr-success` | `#12805C` | Delivered, active, in-service. |
 | `--cr-warning` | `#B26A00` | Pending, maintenance due. |

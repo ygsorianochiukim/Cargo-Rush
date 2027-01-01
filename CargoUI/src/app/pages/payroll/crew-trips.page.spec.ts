@@ -183,11 +183,11 @@ it('shows totals per person and opens their trips in the selected cutoff', async
   expect(trips).toHaveBeenLastCalledWith('2026-09-16', '2026-09-30');
   expect(salaries).toHaveBeenLastCalledWith('2026-09-16', '2026-09-30');
   const laterBalanceRow = [...page.querySelectorAll('tbody tr')].find((row) => row.textContent?.includes('Paolo Helper'))!;
-  expect(laterBalanceRow.textContent).toContain('₱323.00 Mart Utang after this cutoff');
+  expect(laterBalanceRow.textContent).toContain('₱323.00 Mart Utang outside this payroll');
   const laterCells = laterBalanceRow.querySelectorAll('td');
   expect(laterCells[3].firstChild?.textContent?.trim()).toBe('—');
   expect([...laterCells[3].querySelectorAll('span')].map((note) => note.textContent?.trim()))
-    .toEqual(['₱500.00 due · awaiting payroll', '₱323.00 Mart Utang after this cutoff']);
+    .toEqual(['₱500.00 due · awaiting payroll', '₱323.00 Mart Utang outside this payroll']);
   expect(laterCells[4].textContent?.trim()).toBe('—');
   expect(page.querySelector('[aria-label="Covered trips for Paolo Helper"]')).toBeNull();
   expect(cutoff.value).toBe('2026-09-16');

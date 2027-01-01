@@ -134,7 +134,7 @@ function clone<T>(value: T): T {
           </div>
           @if (notice(); as message) {
             <p
-              role="status"
+              [attr.role]="noticeIsError() ? 'alert' : 'status'"
               class="mt-2 text-[12px] font-medium"
               [class]="noticeIsError() ? 'text-cr-red' : 'text-cr-success'"
             >
@@ -142,7 +142,7 @@ function clone<T>(value: T): T {
             </p>
           }
         } @else if (failed()) {
-          <p class="text-[13px] text-cr-red">Could not load that printable.</p>
+          <p role="alert" class="text-[13px] text-cr-red">Could not load that printable.</p>
         } @else {
           <p class="cr-meta">Choose a printable to edit.</p>
         }

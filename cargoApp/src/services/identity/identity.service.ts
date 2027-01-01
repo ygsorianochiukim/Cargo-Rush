@@ -80,9 +80,12 @@ export const identityService = {
     return response.data;
   },
 
-  async logout(): Promise<void> {
-    await api.post<void>('logout', {});
+  logout(): Promise<void> {
+    // Capture the current bearer header before clearing it. A late response
+    // must never clear the token of someone who signed in in the meantime.
+    const request = api.post<void>('logout', {});
     api.setToken(null);
+    return request;
   },
 
   /**

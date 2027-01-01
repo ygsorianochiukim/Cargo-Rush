@@ -23,6 +23,7 @@ import { Field } from './field';
 import { Modal } from './modal';
 import { FieldSpec, RecordSpec } from './record-form-spec';
 import { RecordDialog } from './record-dialog';
+import { ResponseAlerts } from '../services/shared/response-alert.service';
 
 @Component({
   selector: 'app-record-form',
@@ -39,7 +40,7 @@ export class RecordForm {
   protected readonly record = this.dialog.record;
 
   protected readonly saving = signal(false);
-  protected readonly failure = signal<string | null>(null);
+  private readonly alerts = inject(ResponseAlerts);
   protected readonly editing = computed(() => this.record() !== null);
 
   protected readonly form = signal<FormGroup>(this.fb.group({}));
@@ -148,8 +149,6 @@ export class RecordForm {
       });
 
       onCleanup(() => changes.unsubscribe());
-
-      this.failure.set(null);
     });
   }
 
@@ -195,7 +194,6 @@ export class RecordForm {
 
   protected reset(): void {
     this.saving.set(false);
-    this.failure.set(null);
   }
 
   protected submit(): void {
@@ -207,12 +205,12 @@ export class RecordForm {
     this.applyValidators(spec, form);
     if (form.invalid) {
       form.markAllAsTouched();
+      this.alerts.show('Check the highlighted fields before saving.');
 
       return;
     }
 
     this.saving.set(true);
-    this.failure.set(null);
 
     const record = this.record() as { id?: string } | null;
 
@@ -242,12 +240,8 @@ export class RecordForm {
       }
 
       const orphan = Object.entries(errors).find(([key]) => !this.form().get(key));
-      this.failure.set(orphan ? orphan[1][0] : null);
-
-      return;
+      if (orphan?.[1]?.[0]) this.alerts.show(orphan[1][0]);
     }
-
-    this.failure.set(error.error?.message ?? 'Could not save. Check the connection and try again.');
   }
 
   protected serverError(key: string): string | null {

@@ -357,6 +357,7 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('permission:hr.manage');
         Route::get('me/driver-pay', DriverPayController::class);
         Route::get('me/helper-trips', [AssignedTripController::class, 'helper']);
+        Route::get('me/trip-cutoffs', [AssignedTripController::class, 'cutoffs']);
         Route::get('me/cash-advances', [PayrollFundRequestController::class, 'mobile']);
         Route::post('me/cash-advances', [PayrollFundRequestController::class, 'requestAdvance']);
         Route::post('me/cash-advances/{fundRequest}/decision', [PayrollFundRequestController::class, 'decide'])->whereUlid('fundRequest');

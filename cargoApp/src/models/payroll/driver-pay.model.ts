@@ -21,6 +21,13 @@ export type DriverPayslip = {
   deductions: { label: string; amount_cents: number }[];
 };
 
+export type TripCutoffMonth = {
+  month: string;
+  previous_month: string | null;
+  next_month: string | null;
+  cutoffs: DriverTripCutoff[];
+};
+
 export type DriverTripCutoff = {
   label: string;
   end: string;
@@ -31,7 +38,8 @@ export type DriverTripCutoff = {
     origin: string;
     destination: string;
     plate: string | null;
-    counted: boolean;
+    assignment_role?: 'driver' | 'helper';
+    counted: boolean | null;
     pay_cents: number | null;
     paid_on_run: string | null;
     paid_on_run_status: string | null;

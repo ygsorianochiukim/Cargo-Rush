@@ -99,7 +99,7 @@ interface CategoryList {
         </form>
 
         @if (notice(); as message) {
-          <p role="status" class="mt-3 text-[12px] font-medium" [class]="noticeTone()">
+          <p [attr.role]="noticeIsError() ? 'alert' : 'status'" class="mt-3 text-[12px] font-medium" [class]="noticeTone()">
             {{ message }}
           </p>
         }
@@ -380,7 +380,7 @@ export class CategoriesCard {
   protected readonly editingCbm = signal('');
 
   protected readonly notice = signal<string | null>(null);
-  private readonly noticeIsError = signal(false);
+  protected readonly noticeIsError = signal(false);
   protected readonly noticeTone = computed(() =>
     this.noticeIsError() ? 'text-cr-red' : 'text-cr-green',
   );

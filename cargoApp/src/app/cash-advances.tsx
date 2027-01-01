@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Button, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
-import { Card, ErrorState, SkeletonRows } from '@/components/ui/primitives';
-import { Brand } from '@/constants/theme';
+import { Card, ErrorState, SkeletonRows, StatusPill } from '@/components/ui/primitives';
+import { Brand, Spacing } from '@/constants/theme';
 import { useApi } from '@/hooks/use-api';
+import { dashboardStyles } from '@/hooks/use-dashboard-theme';
 import { useRefreshOnFocus } from '@/hooks/use-refresh-on-focus';
 import { api } from '@/services/shared/api.service';
 
@@ -28,9 +29,9 @@ interface AdvancePage {
 
 const path = 'me/cash-advances';
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
-const labels = { pending: 'Awaiting OIC approval', approved: 'Approved · awaiting disbursement', declined: 'Declined', disbursed: 'Disbursed' };
 
 export default function CashAdvances() {
+  const history = useHistoryStyles();
   const { data, error, loading, reload } = useApi(() => api.get<AdvancePage>(path), []);
   useRefreshOnFocus(reload);
   const [amount, setAmount] = useState('');
@@ -97,17 +98,37 @@ export default function CashAdvances() {
           </View>
         </View>)}
       </Card>}
-      <Card heading="My requests" icon="clock">
-        {data.mine.length ? data.mine.map(row => <View key={row.id} style={styles.row}>
-          <Text style={styles.title}>{currency.format(row.amount_cents / 100)} · {row.kind === 'loan' ? 'Loan' : 'Cash advance'}</Text>
-          <Text>{labels[row.status]}</Text>
-          {row.note ? <Text>{row.note}</Text> : null}
-          {row.payment_reference ? <Text>Reference {row.payment_reference}</Text> : null}
-        </View>) : <Text>No requests yet.</Text>}
+      <Card heading="My requests" icon="clock" padded={false}>
+        <View style={history.list}>
+          {data.mine.length ? data.mine.map((row, index) => (
+            <View key={row.id} style={[history.item, index > 0 && history.divider]}>
+              <View style={history.line}>
+                <Text style={history.amount}>{currency.format(row.amount_cents / 100)}</Text>
+                <View><StatusPill status={row.status} /></View>
+              </View>
+              <View style={history.line}>
+                <Text style={history.detail}>
+                  {row.kind === 'loan' ? 'Loan' : 'Cash advance'}{row.note ? ' · ' + row.note : ''}
+                </Text>
+                {row.payment_reference ? <Text selectable style={history.detail}>Ref {row.payment_reference}</Text> : null}
+              </View>
+              {row.status === 'approved' && <Text style={history.detail}>Awaiting disbursement</Text>}
+            </View>
+          )) : <Text style={history.detail}>No requests yet.</Text>}
+        </View>
       </Card>
     </>}
   </Screen>;
 }
+
+const useHistoryStyles = dashboardStyles(palette => StyleSheet.create({
+  list: { paddingHorizontal: Spacing.three, paddingTop: Spacing.two, paddingBottom: Spacing.three, gap: Spacing.three },
+  item: { gap: Spacing.one },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.line, paddingTop: Spacing.three },
+  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: Spacing.two, rowGap: Spacing.one },
+  amount: { color: palette.ink, fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  detail: { maxWidth: '100%', color: palette.inkMuted, fontSize: 13, lineHeight: 18 },
+}));
 
 const styles = StyleSheet.create({
   form: { gap: 8 },

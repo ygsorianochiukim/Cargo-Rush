@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Driver\Models\Driver;
 use App\Domain\Hr\Models\Employee;
+use App\Domain\Identity\Models\Position;
 use App\Domain\Identity\Models\User;
 use App\Domain\Payroll\Models\CrewCutoffDeduction;
 use App\Domain\Payroll\Models\MartLoanTransition;
@@ -673,6 +674,26 @@ it('leaves historically collected loans settled when the old payslips have no de
         ->assertCreated()->assertJsonPath('data.lines.0.component_deductions_cents', 0);
 });
 
+it('groups earlier trips by cutoff and keeps the signed-in driver’s own trip pay', function (): void {
+    $employee = ($this->hireDriver)();
+    $user = User::factory()->create(['role' => 'driver']);
+    $employee->driver->update(['user_id' => $user->id]);
+    $employee->update(['user_id' => $user->id]);
+    $first = ($this->haul)('2026-09-15', $employee->driver_id);
+    $latest = ($this->haul)('2026-09-16', $employee->driver_id);
+    $latest->update(['start_odometer_km' => 9876]);
+    ($this->haul)('2026-09-17', Driver::whereKeyNot($employee->driver_id)->firstOrFail()->id);
+
+    $this->actingAs($user)->getJson('/api/v1/me/trip-cutoffs?month=2026-09')->assertOk()
+        ->assertJsonCount(2, 'data.cutoffs')->assertJsonCount(1, 'data.cutoffs.0.trips')
+        ->assertJsonPath('data.cutoffs.0.trips.0.id', $latest->id)
+        ->assertJsonPath('data.cutoffs.0.trips.0.start_odometer_km', 9876)
+        ->assertJsonPath('data.cutoffs.0.trips.0.pay_cents', 150000)
+        ->assertJsonPath('data.cutoffs.1.trips.0.id', $first->id)
+        ->assertJsonPath('data.cutoffs.1.trips.0.assignment_role', 'driver')
+        ->assertJsonMissingPath('data.store');
+});
+
 it('gives a driver only their own approved cutoff pay, trips, loan records, and store activity', function (): void {
     $employee = ($this->hireDriver)();
     $driver = User::where('email', 'marco@cargorush.ph')->firstOrFail();
@@ -721,6 +742,22 @@ it('gives a driver only their own approved cutoff pay, trips, loan records, and 
     expect(collect($response->json('data.cutoffs'))->pluck('trips')->flatten(1)->pluck('id')->all())->toBe([$trip->id]);
 });
 
+it('shows the account name and primary HR position independently of login role and additional jobs', function (): void {
+    $staff = User::factory()->create(['role' => 'dispatcher']);
+    $employee = ($this->hire)();
+    Employee::findOrFail($employee['id'])->update([
+        'user_id' => $staff->id,
+        'position_id' => Position::where('key', 'mechanic')->sole()->id,
+        'additional_position_ids' => [Position::where('key', 'accountant')->sole()->id],
+    ]);
+
+    $this->actingAs($staff)->getJson('/api/v1/me')->assertOk()
+        ->assertJsonPath('data.name', $staff->name)
+        ->assertJsonPath('data.primary_position', 'Mechanic')
+        ->assertJsonPath('data.is_active_employee', true)
+        ->assertJsonPath('data.role', 'dispatcher');
+});
+
 it('gives helpers and office staff their own payroll without trip records', function (): void {
     $this->fundCashFlow(cashOnHand: 5_000_000);
     $helper = User::factory()->create(['role' => 'driver']);
@@ -755,6 +792,7 @@ it('gives helpers and office staff their own payroll without trip records', func
             'device_name' => 'Payroll test handset',
         ])->assertCreated()->assertJsonPath('data.has_fleet_trips', false)->assertJsonPath('data.can_access_payroll', true);
         $this->actingAs($user)->getJson('/api/v1/me')->assertOk()
+            ->assertJsonPath('data.primary_position', $user->is($helper) ? 'Helper' : 'Office Staff')
             ->assertJsonPath('data.has_fleet_trips', false)
             ->assertJsonPath('data.can_access_payroll', true);
         $this->actingAs($user)->getJson('/api/v1/me/driver-pay?month=2026-09&employee_id='.$otherId)
@@ -770,6 +808,8 @@ it('gives helpers and office staff their own payroll without trip records', func
 it('keeps trips available for a driver without payroll and recognizes a legacy payroll link', function (): void {
     $driver = User::where('email', 'marco@cargorush.ph')->firstOrFail();
     $this->actingAs($driver)->getJson('/api/v1/me')->assertOk()
+        ->assertJsonPath('data.primary_position', null)
+        ->assertJsonPath('data.is_active_employee', false)
         ->assertJsonPath('data.has_fleet_trips', true)
         ->assertJsonPath('data.can_access_payroll', false);
     $this->getJson('/api/v1/me/driver-pay')->assertNotFound();
@@ -779,6 +819,7 @@ it('keeps trips available for a driver without payroll and recognizes a legacy p
     $employee->update(['user_id' => null, 'driver_id' => $driver->driver->id]);
 
     $this->actingAs($driver)->getJson('/api/v1/me')->assertOk()
+        ->assertJsonPath('data.primary_position', 'Driver')
         ->assertJsonPath('data.can_access_payroll', true);
     $this->getJson('/api/v1/me/driver-pay')->assertOk();
 });
@@ -967,7 +1008,7 @@ describe('where the wages post', function (): void {
     });
 });
 
-it('routes unpaid advances and Mart through pay date to Loans before approval', function (): void {
+it('routes unpaid advances and posted Mart charges through today to Loans before approval', function (): void {
     $this->travelTo(now()->parse('2026-09-21'));
     $this->company->forceFill(['payroll_deduction_settings' => ['crew_loan_term' => 3]])->saveOrFail();
     $employee = ($this->hireDriver)();
@@ -983,22 +1024,22 @@ it('routes unpaid advances and Mart through pay date to Loans before approval', 
     $url = '/api/v1/payroll/'.$run['id'].'/lines/'.$run['lines'][0]['id'].'/loan-request';
     $this->postJson($url)->assertOk()->assertJsonPath('data.lines.0.net_cents', 50_000);
     $this->postJson($url)->assertConflict();
-    $this->getJson('/api/v1/payroll/loans/requests')->assertJsonPath('data.0.principal_cents', 480_000);
+    $this->getJson('/api/v1/payroll/loans/requests')->assertJsonPath('data.0.principal_cents', 490_000);
     ($this->approve)($run['id'])->assertUnprocessable();
     $this->postJson($url, ['term' => 2, 'principal_cents' => 450_000])->assertConflict();
-    $this->postJson($url, ['term' => 2, 'principal_cents' => 480_000])->assertOk()
-        ->assertJsonPath('data.lines.0.crew_loan.total_cents', 508_800);
+    $this->postJson($url, ['term' => 2, 'principal_cents' => 490_000])->assertOk()
+        ->assertJsonPath('data.lines.0.crew_loan.total_cents', 519_400);
     $this->getJson('/api/v1/payroll/loans/requests')->assertJsonPath('data.0.status', 'issued')
-        ->assertJsonCount(2, 'data.0.installments')->assertJsonPath('data.0.installments.0.remaining_cents', 254_400);
-    $this->getJson($ledger)->assertOk()->assertJsonPath('meta.balance_cents', 10_000);
+        ->assertJsonCount(2, 'data.0.installments')->assertJsonPath('data.0.installments.0.remaining_cents', 259_700);
+    $this->getJson($ledger)->assertOk()->assertJsonPath('meta.balance_cents', 0);
     $this->getJson('/api/v1/payroll/cash-advances?from=2026-09-01&to=2026-09-15')
         ->assertJsonPath('data.0.converted_cents', 450_000)
         ->assertJsonPath('data.0.committed_cents', 50_000);
-    $this->postJson($url, ['term' => 2, 'principal_cents' => 480_000])->assertConflict();
+    $this->postJson($url, ['term' => 2, 'principal_cents' => 490_000])->assertConflict();
     $this->postJson('/api/v1/payroll/'.$run['id'].'/refresh-store-deductions')->assertOk()->assertJsonPath('data.lines.0.net_cents', 50_000);
     $this->postJson('/api/v1/payroll/'.$run['id'].'/rebuild')->assertOk()->assertJsonPath('data.lines.0.net_cents', 50_000);
     ($this->approve)($run['id'])->assertOk();
-    $this->getJson($ledger)->assertOk()->assertJsonPath('meta.balance_cents', 10_000);
+    $this->getJson($ledger)->assertOk()->assertJsonPath('meta.balance_cents', 0);
     expect(CrewCutoffDeduction::whereNotNull('source_line_id')->count())->toBe(2);
 });
 
