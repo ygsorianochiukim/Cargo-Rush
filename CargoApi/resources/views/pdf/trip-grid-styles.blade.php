@@ -3,6 +3,8 @@
         .trips th, .trips td { border: 0.5pt solid #332d37; padding: 2pt 3pt; vertical-align: middle; overflow-wrap: break-word; }
         .trips th { background: #f3f0f4; text-align: center; }
         .trips .day-start td { border-top-width: 0.9pt; }
+        /* Dompdf loses cells spanning a page break. Break only before a new date cell. */
+        .trips .day-continuation { page-break-before: avoid; }
         .trips tr { page-break-inside: avoid; }
         .trips .stores { padding: 0; }
         .store-grid { table-layout: fixed; }
