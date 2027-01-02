@@ -105,7 +105,7 @@ final class CoopPayments
                 // Older generated payslips predate the deduction link.
                 ->orWhere(fn ($q) => $q->whereNull('c.crew_cutoff_deduction_id')->whereNull('c.pay_component_id')
                     ->where('c.added_by_hand', false)->where(fn ($q) => $q->where('c.name', 'Cash advance')
-                        ->orWhere('c.name', 'like', 'Loan installment %')->orWhere('c.name', 'like', 'Mart loan installment %'))))
+                    ->orWhere('c.name', 'like', 'Loan installment %')->orWhere('c.name', 'like', 'Mart loan installment %'))))
             ->select(['c.id', 'c.pay_run_line_id', 'c.amount_cents', 'd.installment_number', 'd.loan_term', 'd.id as deduction_id'])
             ->selectRaw("NULL AS manual_employee, NULL AS manual_date, COALESCE($interest, 0) AS interest_cents");
 
