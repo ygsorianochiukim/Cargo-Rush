@@ -10,12 +10,11 @@ import {
 import { FinanceService } from '../../services/finance/finance.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { truckOwnerSpec } from '../../services/trucker/truck-owner.form';
-import { Card } from '../../shared/card';
-import { Field } from '../../shared/field';
 import { fmt } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { RecordDialog } from '../../shared/record-dialog';
 import { EmptyState, ErrorState, SkeletonRows } from '../../shared/states';
+import { TableView } from '../../shared/table-view';
 import { OwnerHistoryList } from './owner-history-list';
 import { COST_KINDS, costWord, cutoffFormula, cutoffState, percent } from './owner-pay';
 import { OwnerStatementDownload } from './owner-statement-download';
@@ -35,12 +34,11 @@ function lastDay(month: string): string {
   return `${month}-${String(end.getDate()).padStart(2, '0')}`;
 }
 
-import { TableView } from '../../shared/table-view';
-
 @Component({
   selector: 'app-owner-pay-report',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableView, Card, Field, Icon, EmptyState, ErrorState, OwnerHistoryList, OwnerStatementDownload, SkeletonRows],
+  imports: [TableView, Icon, EmptyState, ErrorState, OwnerHistoryList, OwnerStatementDownload, SkeletonRows],
+  styleUrl: './owner-pay-report.page.css',
   templateUrl: './owner-pay-report.page.html',
 })
 export class OwnerPayReportPage {
@@ -55,11 +53,23 @@ export class OwnerPayReportPage {
   protected readonly costKinds = COST_KINDS;
   protected readonly costWord = costWord;
   protected readonly percent = percent;
-  protected readonly state = cutoffState;
+  protected status(cutoff: OwnerCutoff) {
+    const status = cutoffState(cutoff);
+    switch (cutoff.state) {
+      case 'open': return { ...status, label: 'Open' };
+      case 'processing': return { ...status, label: 'Processing' };
+      case 'nothing': return { ...status, label: cutoff.runs.length ? 'No balance' : 'Empty' };
+      default: return status;
+    }
+  }
   protected readonly formula = cutoffFormula;
 
+  protected readonly pickerOpen = signal(false);
+  protected readonly detailsOpen = signal(false);
+  protected readonly showEmpty = signal(false);
+
   protected readonly inputClass =
-    'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none';
+    'h-10 min-w-0 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none';
 
   protected readonly statement = signal<OwnerStatement | null>(null);
   protected readonly loading = signal(false);
@@ -96,8 +106,20 @@ export class OwnerPayReportPage {
     return rows.find((owner) => owner.id === id) ?? rows[0] ?? null;
   });
 
+  protected readonly availableCutoffs = computed(() => this.chosen()?.cutoffs ?? []);
+
+  // Use the underlying activity, including wallet-paid runs and fuel-only days.
+  protected readonly activeCutoffs = computed(() =>
+    this.availableCutoffs().filter((cutoff) =>
+      cutoff.runs.length || cutoff.costs.length || cutoff.settlement ||
+      cutoff.runs_count || cutoff.costs_cents || cutoff.net_cents || cutoff.paid_elsewhere_cents,
+    ),
+  );
+  protected readonly emptyCount = computed(
+    () => this.availableCutoffs().length - this.activeCutoffs().length,
+  );
   protected readonly cutoffs = computed(() =>
-    (this.chosen()?.cutoffs ?? []).filter((cutoff) => cutoff.state !== 'nothing'),
+    this.showEmpty() ? this.availableCutoffs() : this.activeCutoffs(),
   );
 
   constructor() {
@@ -119,12 +141,6 @@ export class OwnerPayReportPage {
         next: (statement) => {
           this.loading.set(false);
           this.statement.set(statement);
-
-          const first = this.cutoffs()[0];
-
-          if (first !== undefined && this.opened().size === 0) {
-            this.opened.set(new Set<string>([this.cutoffKey(first)]));
-          }
         },
         error: (failure: { error?: { message?: string } }) => {
           this.loading.set(false);
@@ -139,10 +155,9 @@ export class OwnerPayReportPage {
   protected choose(owner: OwnerStatementOwner): void {
     this.chosenId.set(owner.id);
     this.tab.set('cutoffs');
-
-    const first = owner.cutoffs.find((cutoff) => cutoff.state !== 'nothing');
-
-    this.opened.set(new Set<string>(first ? [this.cutoffKey(first)] : []));
+    this.pickerOpen.set(false);
+    this.detailsOpen.set(false);
+    this.opened.set(new Set());
   }
 
   protected setRange(which: 'from' | 'to', value: string): void {
@@ -156,6 +171,7 @@ export class OwnerPayReportPage {
       else this.fromMonth.set(value);
     }
 
+    this.opened.set(new Set());
     this.load();
   }
 

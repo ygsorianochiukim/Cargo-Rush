@@ -23,6 +23,8 @@ class WalletEntry extends Model
 
     protected $table = 'trucker_wallet_entries';
 
+    protected $hidden = ['owner_fuel_charges'];
+
     protected $fillable = [
         'trucker_id', 'trip_id', 'kind', 'status', 'method', 'source', 'amount_cents',
         'gross_cents', 'rate_bp', 'reference', 'note', 'occurred_on', 'recorded_by',
@@ -35,6 +37,7 @@ class WalletEntry extends Model
             'amount_cents' => 'integer',
             'gross_cents' => 'integer',
             'rate_bp' => 'integer',
+            'owner_fuel_charges' => 'array',
             'occurred_on' => 'date',
             'period_start' => 'date',
             'period_end' => 'date',

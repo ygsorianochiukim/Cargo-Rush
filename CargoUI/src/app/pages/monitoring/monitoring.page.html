@@ -74,7 +74,7 @@
     <p class="cr-num mt-1 text-[16px] font-semibold">{{ fmt.money(totals().income) }}</p>
   </div>
   <div class="rounded-card bg-cr-surface p-3 shadow-card ring-1 ring-cr-line/60">
-    <p class="cr-meta">Fuel</p>
+    <p class="cr-meta">{{ selected()?.fuel_billed_to_owner ? 'Fuel · Owner billing' : 'Fuel' }}</p>
     <p class="cr-num mt-1 text-[16px] font-semibold">{{ fmt.money(totals().fuel) }}</p>
   </div>
   <div class="rounded-card bg-cr-surface p-3 shadow-card ring-1 ring-cr-line/60">
@@ -169,7 +169,7 @@
               <tr class="border-b border-cr-line">
                 <th class="cr-th px-4 py-2.5">Date</th>
                 <th class="cr-th px-4 py-2.5 text-right">Trip income</th>
-                <th class="cr-th px-4 py-2.5 text-right">Fuel</th>
+                <th class="cr-th px-4 py-2.5 text-right">{{ selected()?.fuel_billed_to_owner ? 'Owner fuel' : 'Fuel' }}</th>
                 <th class="cr-th px-4 py-2.5 text-right">Driver</th>
                 <th class="cr-th px-4 py-2.5 text-right">Helper</th>
                 <th class="cr-th px-4 py-2.5 text-right">Maint.</th>

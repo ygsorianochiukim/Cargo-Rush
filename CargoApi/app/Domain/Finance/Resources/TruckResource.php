@@ -18,6 +18,7 @@ class TruckResource extends ApiResource
             'label' => $this->label,
             'plate' => $this->plate,
             'vehicle_id' => $this->vehicle_id,
+            'fuel_billed_to_owner' => $this->resource->fuelBilledToOwner(),
             'position' => $this->position,
         ];
     }

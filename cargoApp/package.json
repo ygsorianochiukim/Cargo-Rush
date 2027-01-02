@@ -10,6 +10,7 @@
   "dependencies": {
     "@expo/ui": "~57.0.26",
     "expo": "~57.0.34",
+    "expo-application": "~57.0.3",
     "expo-camera": "~57.0.6",
     "expo-constants": "~57.0.13",
     "expo-crypto": "~57.0.4",
@@ -52,7 +53,10 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
+    "version:next": "node ./scripts/eas.mjs version:next",
+    "test:version": "node --test scripts/build-version.test.mjs",
     "build:android": "node ./scripts/eas.mjs build --platform android --profile production",
+    "build:android:apk": "node ./scripts/eas.mjs build --platform android --profile production-apk",
     "build:android:preview": "node ./scripts/eas.mjs build --platform android --profile preview",
     "submit:android": "node ./scripts/eas.mjs submit --platform android --profile production"
   },

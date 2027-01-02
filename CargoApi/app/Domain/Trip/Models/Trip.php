@@ -130,6 +130,15 @@ class Trip extends Model
         return $this->belongsTo(PricingZone::class);
     }
 
+    public function billingZoneCode(): ?string
+    {
+        if ($this->trip_type === 'stock_transfer') {
+            return null;
+        }
+
+        return $this->pricingZone?->code ?? $this->customerRate?->zone_rate['band']['code'] ?? null;
+    }
+
     public function additionalZone(): BelongsTo
     {
         return $this->belongsTo(PricingZone::class, 'additional_zone_id')->withTrashed();

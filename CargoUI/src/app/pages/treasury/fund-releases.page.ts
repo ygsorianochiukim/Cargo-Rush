@@ -4,7 +4,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { catchError, finalize, forkJoin, of, startWith, switchMap } from 'rxjs';
 
 import { PayPeriodOption } from '../../models/hr/payroll.model';
-import { accountLabels, FundRelease } from '../../models/finance/cash-flow-source.model';
+import { treasuryLabels as accountLabels, FundRelease } from '../../models/finance/cash-flow-source.model';
 import type { PayrollFundRequest } from '../../services/hr/payroll.service';
 import { ApiService } from '../../services/shared/api.service';
 import { cutoffRange } from '../../shared/billing-cutoff';
@@ -49,13 +49,13 @@ const path = 'finance/fund-releases';
           </div>
           <strong class="cr-num whitespace-nowrap">{{ fmt.pesos(row.amount_cents) }}</strong>
           <button type="button" class="rounded-control border border-cr-line px-3 py-2 font-semibold text-cr-blue hover:bg-cr-tint"
-            [disabled]="busy() || !period()" (click)="selectedRequest.set(row)">Release funds</button>
+            [disabled]="busy() || !period()" (click)="releaseError.set(''); selectedRequest.set(row)">Release funds</button>
         </div>
         } @empty { <p class="text-sm text-cr-ink-muted">No approved cash advances or loans are waiting for release.</p> }
       }
     </app-card>
     @if (selectedRequest(); as row) {
-      <app-payroll-request-dialog [request]="row" [period]="period()" [busy]="busy()"
+      <app-payroll-request-dialog [request]="row" [period]="period()" [busy]="busy()" [failure]="releaseError()"
         (dismissed)="selectedRequest.set(null)" (confirmed)="release(row, $event)" />
     }
   `,
@@ -69,6 +69,7 @@ export class FundReleasesPage {
   private readonly version = signal(0);
   protected readonly busy = signal(false);
   protected readonly feedback = signal('');
+  protected readonly releaseError = signal('');
   protected readonly fmt = fmt;
   protected readonly cutoffRange = cutoffRange;
   protected readonly data = toSignal(toObservable(computed(() => ({ month: this.month(), version: this.version() }))).pipe(
@@ -89,6 +90,7 @@ export class FundReleasesPage {
     const period = this.period();
     if (this.busy() || !period) return;
     this.feedback.set('');
+    this.releaseError.set('');
     this.busy.set(true);
     this.api.postVoid(path + '/' + row.id + '/release', {
       from: period.start, to: period.end, ...payment,
@@ -100,6 +102,7 @@ export class FundReleasesPage {
         this.refresh();
       },
       error: response => {
+        this.releaseError.set(response.error?.message ?? 'Could not release the funds. Check the account and try again.');
         if (response.status === 409) { this.selectedRequest.set(null); this.refresh(); }
       },
     });

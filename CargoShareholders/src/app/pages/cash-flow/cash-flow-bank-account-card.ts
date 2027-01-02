@@ -67,7 +67,7 @@ export class CashFlowBankAccountCard {
   protected readonly error = signal('');
   protected readonly saved = signal('');
   protected readonly companyFund = computed(() => this.account()?.company_fund_cents
-    ?? this.balanceFields.reduce((total, { key }) => total + (this.account()?.[key] ?? 0), 0));
+    ?? this.balanceFields.reduce((total, { key }) => total + (this.account()?.[key] ?? 0), this.account()?.coop_balance_cents ?? 0));
   protected readonly canSave = computed(
     () => !this.saving() && !!this.selectedId(),
   );

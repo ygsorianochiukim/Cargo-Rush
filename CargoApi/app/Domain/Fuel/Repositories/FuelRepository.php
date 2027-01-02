@@ -8,6 +8,7 @@ use App\Domain\Delivery\Models\DeliveryLog;
 use App\Domain\Fuel\Models\FuelBudget;
 use App\Domain\Fuel\Models\FuelRecord;
 use App\Domain\Shared\Enums\StatusValue;
+use App\Domain\Shared\Enums\VehicleArrangement;
 use App\Domain\Shared\Repositories\Repository;
 use App\Domain\Shared\Support\NumberOrder;
 use Illuminate\Database\Eloquent\Builder;
@@ -24,7 +25,10 @@ class FuelRepository extends Repository
     public function query(): Builder
     {
         return FuelRecord::query()
-            ->with(['vehicle:id,plate', 'driver:id,name', 'paymentSource:id,name,kind,last_four'])
+            ->with([
+                'vehicle' => static fn ($vehicle) => $vehicle->withTrashed()->select('id', 'plate', 'arrangement'),
+                'driver:id,name', 'paymentSource:id,name,kind,last_four',
+            ])
             ->orderByDesc('logged_at');
     }
 
@@ -60,6 +64,7 @@ class FuelRepository extends Repository
     public function spentBetween(Carbon $from, Carbon $to): int
     {
         return (int) FuelRecord::query()
+            ->where('paid_by_owner', false)
             ->whereBetween('logged_at', [$from, $to])
             ->where('status', StatusValue::Active->value)
             ->sum('amount_cents');
@@ -81,7 +86,10 @@ class FuelRepository extends Repository
             ->where('status', StatusValue::Delivered->value)
             ->where(fn (Builder $log) => $log->where('posted_fuel_cents', '>', 0)->orWhereHas('fuelEntries'))
             ->withSum('fuelEntries as recorded_fuel_cents', 'amount_cents')
-            ->with(['trip' => static fn ($q) => $q->with(['vehicle:id,plate', 'driver:id,name', 'customer:id,name'])]))
+            ->with([
+                'trip.vehicle' => static fn ($vehicle) => $vehicle->withTrashed()->select('id', 'plate', 'arrangement'),
+                'trip.driver:id,name', 'trip.customer:id,name',
+            ]))
             ->orderByDesc('delivered_at')
             ->limit($limit)
             ->get();
@@ -90,15 +98,24 @@ class FuelRepository extends Repository
     public function pendingBetween(Carbon $from, Carbon $to): int
     {
         return (int) FuelRecord::query()
+            ->where('paid_by_owner', false)
             ->whereBetween('logged_at', [$from, $to])
             ->where('status', StatusValue::Pending->value)
             ->sum('amount_cents');
     }
 
+    // Expense reporting only. Fuel monitoring and owner billing still need the original fills.
+    private function companyExpenses(): Builder
+    {
+        return FuelRecord::query()->where('paid_by_owner', false)
+            ->whereDoesntHave('vehicle', fn ($vehicle) => $vehicle->withTrashed()
+                ->where('arrangement', VehicleArrangement::SubContracted->value));
+    }
+
     /** @return Collection<int, FuelRecord> */
     public function postedBetween(Carbon $from, Carbon $to): Collection
     {
-        return FuelRecord::query()
+        return $this->companyExpenses()
             ->where('posted_cents', '>', 0)
             ->whereNotNull('posted_truck_id')
             ->whereDate('posted_on', '>=', $from->toDateString())
@@ -109,7 +126,7 @@ class FuelRepository extends Repository
     /** @return Collection<int, FuelRecord> */
     public function countedBetween(Carbon $from, Carbon $to): Collection
     {
-        return FuelRecord::query()
+        return $this->companyExpenses()
             ->whereBetween('logged_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
             ->where('status', StatusValue::Active->value)
             ->get();
@@ -125,6 +142,6 @@ class FuelRepository extends Repository
 
     public function openRequests(): int
     {
-        return FuelRecord::query()->where('status', StatusValue::Pending->value)->count();
+        return FuelRecord::query()->where('paid_by_owner', false)->where('status', StatusValue::Pending->value)->count();
     }
 }

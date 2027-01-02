@@ -31,7 +31,7 @@ class CashFlowBankAccountController extends ApiController
         abort_if($company === null || $request->user()->company_id !== $company->id, 403);
         $data = $request->validate([
             'request_key' => ['required', 'uuid'],
-            'source' => ['required', Rule::in(array_keys(CashFlowFunds::TRANSFER_DESTINATIONS))],
+            'source' => ['required', Rule::in(array_keys(CashFlowFunds::REFUND_SOURCES))],
             'amount_cents' => ['required', 'integer', 'min:1', 'max:10000000000000'],
             'fund_version' => ['required', 'integer', 'min:0'],
         ]);

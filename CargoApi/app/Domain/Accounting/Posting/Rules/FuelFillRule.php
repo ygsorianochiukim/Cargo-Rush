@@ -18,10 +18,11 @@ class FuelFillRule extends PostingRule
         /** @var FuelRecord $fill */
         $fill = $source;
 
-        if ($fill->status !== StatusValue::Active || $fill->isPosted() || $fill->logged_at === null) {
+        if ($fill->paid_by_owner || $fill->status !== StatusValue::Active || $fill->isPosted() || $fill->logged_at === null) {
             return [];
         }
 
+        $ownerFuel = $fill->vehicle()->withTrashed()->first()?->fuelBilledToOwner() ?? false;
         $truck = $fill->vehicle_id === null
             ? null
             : Truck::query()->where('vehicle_id', $fill->vehicle_id)->value('id');
@@ -33,7 +34,8 @@ class FuelFillRule extends PostingRule
                 JournalCategory::Fuel,
                 trim('Fuel · '.($fill->receipt_no ?? '').($truck === null ? ' · fleet overhead' : ''), ' ·'),
             )->about(['truck_id' => $truck])
-                ->debit($this->code('fuel'), (int) $fill->amount_cents, 'Fuel')
+                ->debit($this->code($ownerFuel ? 'trucker_adjustments' : 'fuel'), (int) $fill->amount_cents,
+                    $ownerFuel ? 'Fuel charged to owner' : 'Fuel')
                 ->credit($this->code('cash'), (int) $fill->amount_cents, 'Fuel'),
         ];
     }

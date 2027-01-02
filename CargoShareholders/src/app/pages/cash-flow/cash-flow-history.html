@@ -47,7 +47,7 @@
             </thead>
             <tbody class="divide-y divide-cr-line">
               @for (entry of history.entries; track entry.id) {
-                @let change = entry.savings_change_cents + entry.checking_change_cents + entry.cash_on_hand_change_cents;
+                @let change = entry.savings_change_cents + entry.checking_change_cents + entry.cash_on_hand_change_cents + (entry.coop_change_cents ?? 0);
                 @let source = paymentSource(entry);
                 <tr class="hover:bg-cr-tint/30">
                   <td class="recorded whitespace-nowrap text-xs">
@@ -74,7 +74,7 @@
                       <span class="text-cr-ink-muted">—</span>
                     }
                   </td>
-                  @for (amount of [entry.savings_change_cents, entry.checking_change_cents, entry.cash_on_hand_change_cents, change]; track $index; let isFundChange = $last) {
+                  @for (amount of [entry.savings_change_cents, entry.checking_change_cents, entry.cash_on_hand_change_cents, entry.coop_change_cents ?? 0, change]; track $index; let isFundChange = $last) {
                     <td class="money" [attr.data-label]="amountHeadings[$index]" [class.empty]="!amount && !isFundChange"
                       [class.text-cr-red]="amount < 0" [class.text-cr-success]="amount > 0" [class.text-cr-ink-muted]="amount === 0">
                       @if (amount === 0 && !isFundChange) {

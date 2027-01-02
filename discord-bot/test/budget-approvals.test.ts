@@ -14,13 +14,13 @@ const pending = {
   needed_on: null, requester_name: "Treasury", reviewer_name: null, status: "pending", message_id: null,
 };
 
-function fixture(publicChannel = false) {
+function fixture(publicChannel = false, destination = "checking") {
   const send = vi.fn().mockResolvedValue({ id: "new-card" });
   const edit = vi.fn().mockResolvedValue(undefined);
   const acknowledge = vi.fn().mockResolvedValue(undefined);
   const cargo = {
     budgetApprovals: async () => ({ data: [
-      { ...pending, transfer_destination: "checking" },
+      { ...pending, transfer_destination: destination },
       { ...pending, id: "decided", status: "declined", message_id: "old-card", reviewer_name: "CEO" },
     ] }),
     budgetApprovalAction: acknowledge,
@@ -122,4 +122,11 @@ it("posts a closed card when approval precedes the first delivery", async () => 
   expect(send.mock.calls[0]?.[0].components).toEqual([]);
   expect(send.mock.calls[0]?.[0].embeds[0].toJSON().fields).toContainEqual({ name: "Decided by", value: "OIC" });
   expect(acknowledge).toHaveBeenCalledWith(`${pending.id}/delivered`, { channel_id: "budget", message_id: "new-card" });
+});
+
+it("labels a COOP funding request correctly", async () => {
+  const { send, cargo, client } = fixture(false, "coop");
+  await deliverBudgetApprovals(client, cargo, settings);
+  expect(send.mock.calls[0]?.[0].embeds[0].toJSON().fields)
+    .toContainEqual({ name: "Transfer", value: "Savings → COOP" });
 });

@@ -4,7 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { Subject, catchError, map, of, startWith, switchMap } from 'rxjs';
 
-import { accountLabels, TreasuryMovement } from '../../models/finance/cash-flow-source.model';
+import { treasuryLabels as accountLabels, TreasuryMovement } from '../../models/finance/cash-flow-source.model';
 import { FinanceService } from '../../services/finance/finance.service';
 import { IdentityService } from '../../services/identity/identity.service';
 import { Card } from '../../shared/card';
@@ -18,6 +18,7 @@ const movementLabels: Record<string, string> = {
   balance_edit: 'Balance adjustment', budget_approval: 'Budget approved', transfer: 'Fund transfer',
   cash_advance_payout: 'Cash advance', loan_payout: 'Loan release', savings_refund: 'Return to savings',
   billing_receipt: 'Billing receipt', expense_payment: 'Expense payment', owner_payout: 'Owner payout',
+  thirteenth_month_pay: '13th Month Pay',
   payroll_payment: 'Payroll payment', supplier_payment: 'Supplier payment',
 };
 
@@ -40,6 +41,7 @@ export class TreasuryDashboardPage {
   protected readonly fmt = fmt;
   protected readonly hideUnused = signal(false);
   protected readonly appearance = {
+    coop: { icon: 'wallet', tile: 'bg-cr-warning-bg text-cr-warning', color: 'text-cr-warning' },
     checking: { icon: 'bank', tile: 'bg-cr-mint/10 text-cr-success', color: 'text-cr-mint' },
     cash_on_hand: { icon: 'banknote', tile: 'bg-cr-violet/10 text-cr-violet', color: 'text-cr-violet' },
     savings: { icon: 'coins', tile: 'bg-cr-sky/10 text-cr-sky', color: 'text-cr-sky' },

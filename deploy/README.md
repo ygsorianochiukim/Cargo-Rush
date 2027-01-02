@@ -605,15 +605,17 @@ cd /var/www/cargo-rush/staging/current/CargoApi && php8.5 artisan db:seed --forc
 ## Live driver and helper logins
 
 Deploy the password-based CargoApi, CargoUI and CargoApp first. The normal
-release runs the migration for temporary password expiry. Leave sign-in
-disabled on any older release that accepts a name in place of a password.
+release assigns the shared temporary password to active employee accounts
+still awaiting password setup, including expired and unissued logins.
+Personal passwords, administrators, developer accounts and external users are
+excluded. Leave sign-in disabled on any older release that accepts a name in
+place of a password.
 
 The production GitHub Environment variable `CARGO_INTERNAL_DRIVER_SIGN_IN`
 sets the API switch on deploy. To run the seeder for a single release, set
 `CREW_SEED_COMMIT` to the full SHA being pushed to `main`. The workflow previews
 totals, seeds, then checks the remaining totals before activating the release.
-It clears the local test password setting. Remove the SHA after verification.
-A rerun of the same commit is safe.
+Remove the SHA after verification. A rerun of the same commit is safe.
 
 For manual setup, preview the active CargoRush crew roster on the live server.
 Run Artisan as the deployment account (`deploy` by default). Re-enter
@@ -631,8 +633,7 @@ the employee and fleet records. Only the company with code
 No local employees or passwords are imported.
 
 Set `CARGO_INTERNAL_DRIVER_SIGN_IN=true` in
-`/var/www/cargo-rush/production/shared/.env`. Keep `LOCAL_CREW_INITIAL_PASSWORD`
-unset. Run the following from the same directory.
+`/var/www/cargo-rush/production/shared/.env`. Run the following from the same directory.
 
 ```bash
 sudo -u deploy php8.5 artisan config:cache
@@ -641,35 +642,17 @@ sudo -u deploy php8.5 artisan cargo:preview-crew-logins
 ```
 
 The final preview should show zero accounts to create unless new staff were
-added. Check the separate count of accounts awaiting a first password in the
-output from `LiveCrewAccountsSeeder`. Existing accounts can still need a password.
-Rerunning the account seeder skips existing logins and never issues passwords.
+added. New logins already have the shared employee temporary password.
+Rerunning the seeder skips existing logins.
 
-HR opens **People → Employees → Manage access → Issue temporary password**
-for each new login. The employee has 24 hours to sign in with a unique
-mobile number or their employee number and set a personal password.
+The temporary password does not expire. Anyone who knows it and an employee's
+login identifier can claim a pending account. Verify each employee's identity
+and supervise first sign-in promptly. The employee signs in with a unique
+mobile number or employee number and must choose a different personal password
+of at least eight characters before receiving a session.
 
-### Supervised first sign-in for a crew group
-
-Prefer individual HR passwords. A shared password lets anyone who knows it
-and a login identifier claim a pending account. For supervised onboarding,
-preview the number of eligible logins and only apply when the crew is ready.
-
-```bash
-cd -P /var/www/cargo-rush/production/current/CargoApi
-sudo -u deploy php8.5 artisan cargo:seed-crew-passwords
-sudo -u deploy php8.5 artisan db:seed --class=CrewDefaultPasswordSeeder --force
-```
-
-The first command previews the eligible count. The seeder runs the same
-interactive setup as `cargo:seed-crew-passwords --apply`. Use either method once.
-Enter a fresh temporary password of at least 12 characters and at most 72 bytes
-twice at the hidden prompts. The legacy staff default is blocked. Keep it out of
-shell arguments, environment files and deployment logs. Each account receives
-a separately hashed password that expires in one hour. No session is issued
-until the employee sets a different personal password of at least eight
-characters. The command skips personal passwords and all previously issued
-passwords, including expired ones. HR can issue individual replacements for
-anyone who misses the window. Routine deployments never issue group passwords.
-Run the preview again to verify the remaining count. If an employee still
-cannot sign in, check their password status in **People → Employees → Manage access**.
+For pending crew accounts imported after migration, preview with
+`php artisan cargo:seed-crew-passwords`. Run it with `--apply` and confirm to
+replace other temporary passwords with the employee default. This skips
+personal passwords and accounts already using the default. For individual
+resets use **People → Employees → Manage access → Issue temporary password**.

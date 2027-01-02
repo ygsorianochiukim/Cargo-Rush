@@ -33,10 +33,17 @@ export function fuelSpec(): RecordSpec<FuelRecord> {
       { key: 'litres', label: 'Litres', kind: 'number', required: true, min: 0, max: 2000 },
       { key: 'amount', label: 'Amount (₱)', kind: 'money', required: true },
       {
+        key: 'paid_by_owner',
+        label: 'Fuel payment',
+        kind: 'checkbox',
+        placeholder: 'Paid by owner (exclude from deductions)',
+      },
+      {
         key: 'payment_source_id',
         label: 'Paid with',
         kind: 'select',
         options: () => wallets,
+        showWhen: (values) => !values['paid_by_owner'],
       },
       {
         key: 'odometer_km',
@@ -62,6 +69,7 @@ export function fuelSpec(): RecordSpec<FuelRecord> {
       driver_id: record.driver_id ?? '',
       litres: record.litres,
       amount: record.amount_cents / 100,
+      paid_by_owner: record.paid_by_owner ?? false,
       payment_source_id: record.payment_source_id ?? '',
       odometer_km: record.odometer_km,
       receipt_no: record.receipt_no,
@@ -72,7 +80,8 @@ export function fuelSpec(): RecordSpec<FuelRecord> {
     toPayload: (values) => ({
       vehicle_id: values['vehicle_id'],
       driver_id: values['driver_id'] || null,
-      payment_source_id: values['payment_source_id'] || null,
+      paid_by_owner: !!values['paid_by_owner'],
+      payment_source_id: values['paid_by_owner'] ? null : values['payment_source_id'] || null,
       litres: Number(values['litres'] ?? 0),
       amount_cents: Math.round(Number(values['amount'] ?? 0) * 100),
       currency: 'PHP',

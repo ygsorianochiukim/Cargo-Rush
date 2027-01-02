@@ -43,9 +43,7 @@ class ExpenseLinesService
     /** @return array{range: array{from: string, to: string}, lines: array<int, array<string, mixed>>, total_cents: int, currency: string} */
     public function between(Carbon $from, Carbon $to): array
     {
-        $trucks = $this->ledger->trucks()->load([
-            'vehicle' => static fn ($query) => $query->withTrashed()->select('id', 'arrangement'),
-        ])->keyBy('id');
+        $trucks = $this->ledger->trucks()->keyBy('id');
 
         $posted = $this->fuel->postedBetween($from, $to)
             ->filter(static fn (FuelRecord $fill): bool => $trucks->has($fill->posted_truck_id))
@@ -126,6 +124,9 @@ class ExpenseLinesService
                 $cents = (int) $entry->{$column};
 
                 if ($column === 'fuel_cents') {
+                    if ($truck->fuelBilledToOwner()) {
+                        continue;
+                    }
                     $taken = min($cents, $fromFills[$day] ?? 0);
                     $fromFills[$day] = ($fromFills[$day] ?? 0) - $taken;
                     $cents -= $taken;
@@ -204,7 +205,7 @@ class ExpenseLinesService
             $reference = (string) $log->trip?->reference;
 
             $parts = [
-                'fuel' => ['Fuel', $log->posted_fuel_cents, $reference],
+                'fuel' => ['Fuel', $truck->fuelBilledToOwner() ? 0 : $log->posted_fuel_cents, $reference],
                 'driver_allowance' => ['Driver allowance', $log->posted_driver_allowance_cents, $reference.' · '.($log->trip?->driver?->name ?? '')],
                 'helper_allowance' => ['Helper allowance', $log->posted_helper_allowance_cents, $reference.' · '.($log->trip?->helpers->pluck('name')->implode(', ') ?? '')],
                 'allowance' => ['Allowance', $log->posted_allowance_cents, $reference],

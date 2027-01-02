@@ -102,7 +102,7 @@ export class BudgetRequisitionsPage {
     return this.reapplication() ? 'Revise budget request' : 'Request budget';
   });
   protected readonly transferDestinations: Record<FundTransferDestination, string> = {
-    checking: 'Checking', cash_on_hand: 'Cash on hand',
+    checking: 'Checking', cash_on_hand: 'Cash on hand', coop: 'COOP',
   };
   protected readonly payment = signal<BudgetRequisition | null>(null);
   protected readonly fundingSources: Record<BudgetFundingSource, string> = {
@@ -165,9 +165,17 @@ export class BudgetRequisitionsPage {
     this.pageTo(0);
   }
 
+  constructor() {
+    if (this.view === 'requests' && this.canRequestTransfer() && inject(ActivatedRoute).snapshot.queryParams?.['transfer'] === 'coop') {
+      this.openRequest(null, true);
+      this.form.patchValue({ title: 'COOP funding', purpose: 'Employee cash advances', transferDestination: 'coop' });
+      this.subcategory.set('Cash Advance');
+    }
+  }
+
   protected openRequest(request: BudgetRequisition | null = null, transfer = false): void {
     this.reapplication.set(request);
-    this.subcategory.set('');
+    this.subcategory.set(request?.transfer_destination === 'coop' ? 'Cash Advance' : '');
     this.transferRequest.set(transfer || !!request?.transfer_destination);
     this.form.reset(request ? {
       title: request.title, purpose: request.purpose, amount: request.amount_cents / 100, neededOn: request.needed_on ?? '',

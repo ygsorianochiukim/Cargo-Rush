@@ -30,9 +30,12 @@ expo-image-picker's behalf. The picker is only ever asked for
 listing; `android.blockedPermissions` strikes it. If the permissions list looks
 doubled after a build, that is what happened — revert it.
 
-Version codes come from EAS (`appVersionSource: "remote"` in `eas.json`) and
-auto-increment per production build, so there is no `versionCode` in `app.json`
-to bump. `version` there is still the user-facing one.
+Use `npm run build:android:apk` for the live APK and `npm run build:android`
+for the Play Store bundle. All profiles increment the remote build number.
+The wrapper advances the patch version in `app.json` from the latest EAS build
+before uploading. Start one build at a time so the previous job is visible
+in EAS history. A higher local version is used as-is for a retry or a planned
+major or minor release. Run `npm run version:next` for a read-only preview.
 
 The first AAB has to be uploaded to the Play Console by hand — `eas submit`
 can only take over once the listing exists.

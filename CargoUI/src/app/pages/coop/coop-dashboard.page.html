@@ -1,0 +1,133 @@
+@let filter = filters();
+@let result = report();
+@let data = result?.data;
+@let displayed = result?.query ?? filter;
+<div class="@container space-y-4">
+  <header class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="text-xl font-semibold">Repayments</h2>
+      <p class="mt-1 text-sm text-cr-ink-muted">Payroll deductions and direct Mart payments by pay date.</p>
+    </div>
+    <div class="flex gap-2">
+      <button type="button" aria-label="Refresh payments" title="Refresh" (click)="reload()" [disabled]="loading()"
+        class="grid size-10 place-items-center rounded-control border border-cr-line bg-cr-surface hover:text-cr-blue">
+        <app-icon name="refresh" [size]="17" class="motion-reduce:animate-none" [class.animate-spin]="loading()" />
+      </button>
+      <a routerLink="/treasury/coop" class="flex items-center gap-2 rounded-control border border-cr-line bg-cr-surface px-3 font-semibold text-cr-blue hover:bg-cr-blue/5">
+        Cash Advance Budget <app-icon name="chevron-right" [size]="15" />
+      </a>
+    </div>
+  </header>
+
+  <div class="grid items-end gap-3 rounded-card border border-cr-line bg-cr-surface p-4 shadow-card @min-[440px]:grid-cols-2 @min-[760px]:grid-cols-[auto_auto_minmax(0,1fr)]">
+    <label class="grid min-w-0 gap-1 text-xs font-medium text-cr-ink-muted">
+      Payment type
+      <select #kind class="h-10 rounded-control border border-cr-line bg-cr-surface px-3 text-sm text-cr-ink"
+        [value]="filter.kind" (change)="change({ kind: kind.value })">
+        <option value="">All types</option>
+        @for (option of options; track option[0]) {
+          <option [value]="option[0]">{{ option[1] }}</option>
+        }
+      </select>
+    </label>
+    <label class="grid min-w-0 gap-1 text-xs font-medium text-cr-ink-muted">
+      Payment month{{ filter.month ? '' : ' · All dates' }}
+      <input #month type="month" class="h-10 min-w-0 rounded-control border border-cr-line bg-cr-surface px-3 text-sm text-cr-ink"
+        [value]="filter.month" (change)="change({ month: month.value })" />
+    </label>
+    <div class="col-span-full flex items-center justify-between gap-3 text-[13px] @min-[760px]:col-span-1 @min-[760px]:ml-3">
+      <label class="flex min-h-10 cursor-pointer items-center gap-2 font-medium">
+        <input #interest type="checkbox" class="size-4 shrink-0 accent-cr-blue" [checked]="!!filter.interest_only"
+          (change)="change({ interest_only: interest.checked ? 1 : 0 })" />
+        Only payments with interest
+      </label>
+      <button type="button" class="min-h-10 shrink-0 font-semibold text-cr-blue enabled:hover:underline disabled:text-cr-ink-muted"
+        [disabled]="!filter.month && !filter.kind && !filter.interest_only" (click)="reset()">Clear filters</button>
+    </div>
+  </div>
+
+  @if (result && !data) {
+    <app-error-state message="Could not load COOP repayments." (retry)="reload()" />
+  } @else {
+    <dl class="cr-num grid grid-cols-2 gap-3 @min-[850px]:grid-cols-4" [attr.aria-busy]="loading()">
+      @for (metric of [
+        { label: 'Total paid', amount: data?.paid?.amount_cents, color: 'text-cr-blue' },
+        { label: 'Principal paid', amount: data?.paid?.principal_cents, color: 'text-cr-ink' },
+        { label: 'Interest paid', amount: data?.paid?.interest_cents, color: 'text-cr-success' },
+        { label: 'Awaiting payroll', amount: data?.approved?.amount_cents, color: 'text-cr-ink-muted' }
+      ]; track metric.label) {
+        <div class="min-w-0 rounded-card border border-cr-line bg-cr-surface p-3 shadow-card @min-[650px]:p-5">
+          <dt class="text-[13px] font-medium text-cr-ink-muted normal-case">{{ metric.label }}</dt>
+          <dd class="mt-1 wrap-anywhere text-base font-semibold tracking-tight @min-[650px]:text-xl @min-[1050px]:text-2xl"
+            [class]="metric.color">{{ metric.amount == null ? '—' : fmt.pesos(metric.amount) }}</dd>
+        </div>
+      }
+    </dl>
+    <section class="relative min-h-80 rounded-card border border-cr-line bg-cr-surface shadow-card" [attr.aria-busy]="loading()">
+      @if (loading() && data) {
+        <span role="status" class="absolute inset-x-3 top-0 h-0.5 bg-cr-blue"><span class="sr-only">Updating payments</span></span>
+      }
+      <div class="flex flex-wrap gap-x-5 border-b border-cr-line px-4 text-[13px] font-semibold">
+        <button type="button" class="border-b-2 py-3.5" [attr.aria-pressed]="displayed.status === 'paid'"
+          [class]="displayed.status === 'paid' ? 'border-cr-blue text-cr-blue' : 'border-transparent text-cr-ink-muted'"
+          (click)="change({ status: 'paid' })">Paid ({{ data?.paid?.count ?? '—' }})</button>
+        <button type="button" class="border-b-2 py-3.5" [attr.aria-pressed]="displayed.status === 'approved'"
+          [class]="displayed.status === 'approved' ? 'border-cr-blue text-cr-blue' : 'border-transparent text-cr-ink-muted'"
+          (click)="change({ status: 'approved' })">Awaiting payroll ({{ data?.approved?.count ?? '—' }})</button>
+      </div>
+      @if (!data) {
+        <app-skeleton-rows [count]="5" />
+      } @else if (data.entries.length) {
+        <div class="hidden grid-cols-[1.1fr_1.6fr_1fr_1fr_1fr] items-center gap-4 bg-cr-tint/50 px-5 py-3 text-right text-xs font-semibold text-cr-ink-muted @min-[820px]:grid" aria-hidden="true">
+          <span class="text-left">Pay date</span><span class="text-left">{{ data.can_see_names ? 'Employee / type' : 'Payment type' }}</span>
+          <span>Principal</span><span>Interest</span><span>Total</span>
+        </div>
+        <ul class="divide-y divide-cr-line">
+          @for (entry of data.entries; track entry.id) {
+            <li class="grid grid-cols-3 items-center gap-x-2 gap-y-3 px-3 py-4 text-[13px] wrap-anywhere @min-[820px]:grid-cols-[1.1fr_1.6fr_1fr_1fr_1fr] @min-[820px]:gap-4 @min-[820px]:px-5 @min-[820px]:text-sm">
+              <div class="col-span-1">
+                <time class="font-medium" [attr.datetime]="entry.on">{{ date(entry.on) }}</time>
+                <div class="text-xs text-cr-ink-muted">{{ entry.reference || 'Direct payment' }}</div>
+              </div>
+              <div class="col-span-2 text-right @min-[820px]:col-span-1 @min-[820px]:text-left">
+                @if (entry.employee) { <div class="font-semibold">{{ entry.employee }}</div> }
+                <div [class.text-cr-ink-muted]="!!entry.employee">
+                  {{ categories[entry.category] }}
+                  @if (entry.installment && entry.term) { · {{ entry.installment }} of {{ entry.term }} }
+                </div>
+                @if (entry.remaining_cents && displayed.status === 'paid') {
+                  <span class="cr-num block text-xs text-cr-warning">
+                    {{ entry.category === 'cash_advance' ? 'Advance' : 'Installment' }} balance today {{ fmt.pesos(entry.remaining_cents) }}
+                  </span>
+                }
+              </div>
+              <div class="cr-num @min-[820px]:text-right">
+                <span class="block text-xs text-cr-ink-muted @min-[820px]:sr-only">Principal</span>
+                {{ fmt.pesos(entry.principal_cents) }}
+              </div>
+              <div class="cr-num text-right" [class]="entry.interest_cents ? 'text-cr-success' : 'text-cr-ink-muted'">
+                <span class="block text-xs text-cr-ink-muted @min-[820px]:sr-only">Interest</span>
+                {{ fmt.pesos(entry.interest_cents) }}
+              </div>
+              <div class="cr-num text-right font-semibold">
+                <span class="block text-xs font-normal text-cr-ink-muted @min-[820px]:sr-only">Total</span>
+                {{ fmt.pesos(entry.amount_cents) }}
+              </div>
+            </li>
+          }
+        </ul>
+        <app-table-pager [total]="data[displayed.status].count" [size]="displayed.per_page" [index]="displayed.page - 1"
+          (indexChange)="change({ page: $event + 1 })" (sizeChange)="change({ per_page: $event })" />
+        @if (displayed.status === 'approved') {
+          <p class="border-t border-cr-line px-4 py-3 text-[13px] text-cr-ink-muted">
+            Approved deductions count toward paid totals once payroll is paid.
+          </p>
+        }
+      } @else {
+        <app-empty-state icon="wallet"
+          [title]="displayed.status === 'paid' ? 'No payments found' : 'No approved deductions awaiting payroll'"
+          [body]="displayed.month || displayed.kind || displayed.interest_only ? 'Try clearing the filters.' : 'Paid payroll deductions and direct Mart payments appear under Paid. Draft payroll is excluded.'" />
+      }
+    </section>
+  }
+</div>

@@ -21,6 +21,8 @@ interface Receipt {
 }
 
 interface RemovedExpense {
+  category: { name: string } | null;
+  supplier: { name: string } | null;
   id: string;
   payee: string | null;
   reference: string | null;

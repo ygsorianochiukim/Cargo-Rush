@@ -66,7 +66,7 @@ final class DiscordDailyFunds
             $lines[] = $name.' · '.($amount < 0 ? '−' : '+').$this->money(abs($amount));
         }
         $lines[] = 'Remaining cash · **'.$this->money($closing).'**';
-        $lines[] = 'Total company fund · **'.$this->money(array_sum($report['closing'])).'** including cash, checking and savings';
+        $lines[] = 'Total company fund · **'.$this->money(array_sum($report['closing'])).'** including cash, checking, savings and COOP';
         if ($opening < 0 || $closing < 0) {
             $lines[] = '⚠ Negative cash balance. Check the opening balance and fund history before relying on this report.';
         }

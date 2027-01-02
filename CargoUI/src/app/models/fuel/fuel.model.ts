@@ -15,6 +15,8 @@ export interface FuelRecord extends Timestamped {
   amount_cents: number;
   currency: string;
   odometer_km: number;
+  paid_by_owner?: boolean;
+  fuel_billed_to_owner?: boolean;
   receipt_no: string;
   logged_at: string;
   status: StatusValue;
@@ -28,6 +30,8 @@ export interface FuelRecordPayload {
   amount_cents: number;
   currency?: string;
   odometer_km: number;
+  paid_by_owner?: boolean;
+  fuel_billed_to_owner?: boolean;
   receipt_no: string;
   logged_at: string;
   status?: StatusValue;
@@ -45,6 +49,7 @@ export interface TripFuel {
   amount_cents: number;
   recorded_amount_cents?: number | null;
   fuel_paid_by_owner?: boolean;
+  fuel_billed_to_owner?: boolean;
   currency: string;
   delivered_at: string | null;
   posted_on: string | null;

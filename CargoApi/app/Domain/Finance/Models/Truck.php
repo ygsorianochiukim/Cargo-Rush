@@ -27,7 +27,13 @@ class Truck extends Model
 
     public function vehicle(): BelongsTo
     {
-        return $this->belongsTo(Vehicle::class);
+        // Historical sheets keep the vehicle's terms after it leaves the fleet.
+        return $this->belongsTo(Vehicle::class)->withTrashed();
+    }
+
+    public function fuelBilledToOwner(): bool
+    {
+        return $this->vehicle?->fuelBilledToOwner() ?? false;
     }
 
     public function entries(): HasMany

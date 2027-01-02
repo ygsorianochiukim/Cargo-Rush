@@ -59,6 +59,7 @@ class NavigationSeeder extends Seeder
 
             ['payroll', 'Office Payroll', 'wallet', '/payroll', 700, false, true, 'Payroll', 'payroll.view', null],
             ['crew-payroll', 'Crew Payroll', 'route', '/payroll/crew', 710, false, true, 'Payroll', 'payroll.view', null],
+            ['thirteenth-month', '13th Month Pay', 'wallet', '/payroll/thirteenth-month', 715, false, true, 'Payroll', 'payroll.view', null],
             ['cash-advance', 'Cash Advance', 'wallet', '/payroll/cash-advance', 720, false, true, 'Payroll', 'payroll.view', null],
             ['loans', 'Loans', 'billing', '/payroll/loans', 730, false, true, 'Payroll', 'payroll.view', null],
             ['mart-utang', 'Mart Utang', 'tag', '/payroll/mart-utang', 740, false, true, 'Payroll', 'payroll.view', null],
@@ -76,7 +77,9 @@ class NavigationSeeder extends Seeder
             ['developer-settings', 'Settings', 'gauge', '/settings', 1055, false, true, 'Administration', null, null],
             ['marketing', 'Marketing', 'tag', '/marketing', 1060, false, true, 'Administration', Permission::MARKETING_ACCESS, null],
 
+            ['coop-dashboard', 'COOP Dashboard', 'dashboard', '/coop/dashboard', 1240, false, true, 'Coop', 'finance.view', null],
             ['emart', 'Mart Products', 'tag', '/emart', 1250, false, true, 'Coop', 'payroll.manage', null],
+            ['treasury-coop', 'Cash Advance Budget', 'coins', '/treasury/coop', 1260, false, true, 'Coop', 'finance.view', null],
 
             ['automation', 'Automation Dashboard', 'gauge', '/automation', 1300, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],
             ['developer-tickets', 'Reported Issues', 'inbox', '/developer-tickets', 1310, false, true, 'Development', Permission::DEVELOPER_ACCESS, null],

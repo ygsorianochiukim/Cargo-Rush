@@ -106,7 +106,11 @@ class BudgetRequisitionController extends ApiController
         ]);
         $destination = $original?->transfer_destination ?? $input['transfer_destination'] ?? BudgetRequisition::CASH_ON_HAND;
         $company = Company::query()->findOrFail($request->user()->company_id);
-        BudgetCategories::check($company, $destination, $input['budget_subcategory']);
+        if ($destination === 'coop') {
+            $input['budget_subcategory'] = CashFlowFunds::COOP_CATEGORY;
+        } else {
+            BudgetCategories::check($company, $destination, $input['budget_subcategory']);
+        }
 
         return $input;
     }

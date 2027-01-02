@@ -743,6 +743,22 @@ truck's daily sheet as Fuel. If the vehicle has no ledger unit yet, one is made 
 a delivered trip's fuel is, so the fill shows in the Fuel column of Profitability and the Quarterly
 Summary rather than in overhead.
 
+### Fuel on the owner statement
+
+For revenue-sharing trucks, **Fuel Expense** receipts count on their posting day even when
+there is no trip. The owner statement lists the date, plate, litres, amount and receipt number
+under the trips. Mark **Paid by owner** when the owner covered a purchase. This keeps it out
+of company spending and owner deductions.
+
+A company-paid amount in **Delivery Logs** also counts toward owner billing on the fill date.
+When recording the same fill in both places, use the same truck, date and receipt number.
+For entries without a receipt number, the system compares the amount and available litres
+against one Fuel Expense fill on the same truck and day. Use different receipt numbers for
+separate purchases. When litres and amount match on different dates, check the warning in
+Payables. If both records refer to the same purchase in that cutoff, enter its receipt number
+in Delivery Logs to reconcile them. Check the daily breakdown before settling, since settlement
+fixes the fuel deductions for that cutoff.
+
 ### What paid for it — wallets and cards
 
 **Accounting → Wallets & Cards** lists everything the business pays from: **Cash** (already there),

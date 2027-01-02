@@ -25,6 +25,7 @@ class DeliveryFuelEntryRequest extends ApiFormRequest
                     ->where('company_id', app(Tenant::class)->id())
                     ->whereNull('deleted_at'),
             ],
+            'receipt_no' => ['nullable', 'string', 'max:40'],
             'note' => ['nullable', 'string', 'max:255'],
         ];
     }

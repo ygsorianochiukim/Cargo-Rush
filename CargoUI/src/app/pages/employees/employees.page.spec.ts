@@ -20,7 +20,7 @@ it('pages employees and company logins independently and searches across both ta
     status: 'active',
     has_account: index < 3,
     role_label: index < 3 ? 'Helper' : null,
-    password_setup: ['unissued', 'pending', 'expired'][index] ?? null,
+    password_setup: index === 0 ? 'pending' : null,
     can_reset_password: index < 3,
   }));
   const logins = Array.from({ length: 12 }, (_, index) => ({
@@ -53,9 +53,8 @@ it('pages employees and company logins independently and searches across both ta
   expect(tables[1].tBodies[0].rows).toHaveLength(10);
 
   const roster = tables[0].tBodies[0];
-  expect(roster.rows[0].textContent).toContain('First password not yet issued');
-  expect(roster.rows[1].textContent).toContain('Awaiting password change');
-  expect(roster.rows[2].textContent).toContain('Temporary password expired');
+  expect(roster.rows[0].textContent).toContain('Awaiting password change');
+  expect(roster.rows[1].textContent).not.toContain('Awaiting password change');
   const manage = [...roster.rows[0].querySelectorAll('button')].find(button => button.textContent?.trim() === 'Manage access');
   manage!.click();
   fixture.detectChanges();
@@ -104,7 +103,8 @@ it('pages employees and company logins independently and searches across both ta
   fixture.detectChanges();
   expect(page.textContent).toContain('issued-password-test');
   expect(page.textContent).toContain('09175550101');
-  expect(page.textContent).toContain('24 hours');
+  expect(page.textContent).toContain('does not expire');
+  expect(page.textContent).toContain('change it at first sign-in');
   const close = [...page.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Close');
   close!.click();
   fixture.detectChanges();

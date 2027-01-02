@@ -41,8 +41,9 @@ export class ExpenseService {
     });
   }
 
-  remove(id: string): Observable<void> {
-    return this.api.delete(`expenses/${id}`);
+  remove(id: string, version?: string): Observable<void> {
+    const query = version ? '?version=' + encodeURIComponent(version) : '';
+    return this.api.delete('expenses/' + id + query);
   }
 
   report(range?: { from: string; to: string }): Observable<ExpenseReport> {

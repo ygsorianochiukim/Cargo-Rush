@@ -128,6 +128,7 @@ export type OwnerCostKind = 'fuel' | 'allowance' | 'wages' | 'maintenance';
 
 export interface OwnerCost {
   kind: OwnerCostKind;
+  receipt_no?: string | null;
   source: 'fill' | 'run' | 'job' | 'ledger';
   on: string | null;
   plate: string | null;

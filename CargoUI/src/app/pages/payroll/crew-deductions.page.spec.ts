@@ -104,18 +104,23 @@ it.each([
   await harness.fixture.whenStable();
   const source = dialog.querySelector<HTMLSelectElement>('select')!;
   expect(dialog.querySelector('app-budget-subcategory')).toBeNull();
-  const funding_source = 'cash_on_hand';
-  const budget_subcategory = kind === 'loan' ? 'Loans' : 'Operational';
-  source.value = funding_source;
-  source.dispatchEvent(new Event('change'));
-  await harness.fixture.whenStable();
-  const category = dialog.querySelector<HTMLSelectElement>('app-budget-subcategory select')!;
-  expect(category.textContent).not.toContain('Reserve');
-  expect(dialog.querySelector<HTMLButtonElement>('button.bg-cr-blue')!.disabled).toBe(true);
-  category.value = budget_subcategory;
-  category.dispatchEvent(new Event('change'));
-  await harness.fixture.whenStable();
-  expect(dialog.textContent).toContain('Cash on Hand · ' + budget_subcategory);
+  const funding_source = kind === 'loan' ? 'cash_on_hand' : 'coop';
+  const budget_subcategory = kind === 'loan' ? 'Loans' : 'Cash Advance';
+  if (kind === 'cash_advance') {
+    expect(source).toBeNull();
+    expect(dialog.textContent).toContain('COOP');
+  } else {
+    source.value = funding_source;
+    source.dispatchEvent(new Event('change'));
+    await harness.fixture.whenStable();
+    const category = dialog.querySelector<HTMLSelectElement>('app-budget-subcategory select')!;
+    expect(category.textContent).not.toContain('Reserve');
+    expect(dialog.querySelector<HTMLButtonElement>('button.bg-cr-blue')!.disabled).toBe(true);
+    category.value = budget_subcategory;
+    category.dispatchEvent(new Event('change'));
+    await harness.fixture.whenStable();
+    expect(dialog.textContent).toContain('Cash on Hand · ' + budget_subcategory);
+  }
   Array.from(dialog.querySelectorAll('button')).find(button => button.textContent.trim() === 'Confirm disbursement')!.click();
   await harness.fixture.whenStable();
   expect(disburse).toHaveBeenCalledExactlyOnceWith('approved', '2026-09-01', '2026-09-15',

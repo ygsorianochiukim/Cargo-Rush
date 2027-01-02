@@ -1,0 +1,175 @@
+<div class="@container space-y-4">
+  <header class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="text-xl font-semibold">Annual register</h2>
+      <p class="mt-1 text-sm text-cr-ink-muted">Office and crew · Basic pay earned from January to December ÷ 12 · Due December 24</p>
+    </div>
+    <div class="flex items-center gap-2">
+      <div class="flex items-center rounded-control border border-cr-line bg-cr-surface">
+        <button class="year" aria-label="Previous year" [disabled]="year() <= 1900" (click)="load(year()-1)"><app-icon name="chevron-left" [size]="16" /></button>
+        <strong class="cr-num px-2">{{ year() }}</strong>
+        <button class="year" aria-label="Next year" [disabled]="year() >= currentYear" (click)="load(year()+1)"><app-icon name="chevron-right" [size]="16" /></button>
+      </div>
+      <button class="year rounded-control border border-cr-line bg-cr-surface" aria-label="Refresh register" [disabled]="loading()" (click)="load(year())"><app-icon name="refresh" [size]="16" /></button>
+    </div>
+  </header>
+  @if (failed()) {
+    <app-error-state message="Could not load the annual register." (retry)="load(year())" />
+  } @else {
+    <dl class="grid grid-cols-2 gap-3 @min-[780px]:grid-cols-4">
+      @for (metric of [
+        ['Calculated gross', totals().earned], ['Paid to date', totals().paid],
+        ['Outstanding', totals().due], ['Ready to pay', totals().ready]
+      ]; track metric[0]) {
+        <div class="min-w-0 rounded-card border border-cr-line bg-cr-surface p-4">
+          <dt class="text-xs font-medium text-cr-ink-muted">{{ metric[0] }}</dt>
+          <dd class="cr-num mt-1 break-words text-lg font-semibold" [class.text-cr-blue]="$last">{{ loading() ? '—' : fmt.pesos(+metric[1]) }}</dd>
+        </div>
+      }
+    </dl>
+    @if (notice()) { <p role="status" class="font-medium text-cr-blue">{{ notice() }}</p> }
+    <section class="overflow-hidden rounded-card border border-cr-line bg-cr-surface">
+      <div class="flex flex-wrap items-center gap-3 p-4">
+        <input #query class="control min-w-0 flex-1 basis-60" type="search" aria-label="Search employees" placeholder="Name, employee number or position"
+          [value]="search()" (input)="search.set(query.value); page.set(0)" />
+        <select #filter class="control" aria-label="Payment status" [value]="status()" (change)="status.set(filter.value); page.set(0)">
+          <option value="">All statuses</option>
+          @for (label of states; track label) { <option>{{ label }}</option> }
+        </select>
+      </div>
+      <p class="px-4 pb-3 text-[13px] text-cr-ink-muted">
+        Totals cover all employees before eligibility review. Only approved and paid runs count toward basic pay.
+        @if (!loading() && totals().draft) { <strong>{{ fmt.pesos(totals().draft) }} draft basic pay excluded.</strong> }
+      </p>
+      @if (loading()) {
+        <app-skeleton-rows />
+      } @else {
+        <div class="cr-scroll overflow-x-auto">
+          <table class="cr-num w-full whitespace-nowrap text-right text-[13px]">
+            <thead class="bg-cr-tint text-xs text-cr-ink-muted">
+              <tr><th class="text-left">Employee</th><th>Basic pay</th><th>13th month</th><th>Paid</th><th>Balance</th><th>Status</th><th><span class="sr-only">Details</span></th></tr>
+            </thead>
+            <tbody>
+              @for (row of visible(); track row.id) {
+                <tr class="border-t border-cr-line hover:bg-cr-tint/40">
+                  <td class="text-left">
+                    <button class="font-semibold hover:text-cr-blue" (click)="open(row)">{{ row.name }}</button>
+                    <p class="mt-0.5 text-xs text-cr-ink-muted">{{ row.employee_no }} · {{ row.position }}{{ row.active ? '' : ' · Inactive' }}</p>
+                  </td>
+                  <td>{{ fmt.pesos(row.basic_cents + row.adjustment_cents) }}
+                    @if (row.draft_cents) { <p class="text-xs text-cr-ink-muted">{{ fmt.pesos(row.draft_cents) }} draft</p> }
+                  </td>
+                  <td>{{ fmt.pesos(row.earned_cents) }}
+                    @if (row.draft_cents) {
+                      <p class="text-xs text-cr-ink-muted">+{{ fmt.pesos(draftEstimate(row.draft_cents, row.basic_cents + row.adjustment_cents)) }} est.</p>
+                    }
+                  </td><td>{{ fmt.pesos(row.paid_cents) }}</td>
+                  <td class="font-semibold" [class.text-cr-red]="row.balance_cents < 0">{{ fmt.pesos(row.balance_cents) }}</td>
+                  <td><span class="rounded-full bg-cr-tint px-2.5 py-1 text-xs" [class.text-cr-blue]="row.reviewed" [class.text-cr-red]="row.balance_cents < 0">{{ state(row) }}</span></td>
+                  <td><button class="font-semibold text-cr-blue hover:underline" (click)="open(row)">{{ identity.has('payroll.manage') ? 'Review' : 'View' }}</button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="text-center text-cr-ink-muted">No employees match this year and filter.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <app-table-pager [total]="filtered().length" [size]="size()" [index]="index()" (indexChange)="page.set($event)" (sizeChange)="size.set($event); page.set(0)" />
+      }
+    </section>
+  }
+</div>
+
+@if (selected(); as row) {
+  @let p = preview();
+  @let manage = identity.has('payroll.manage');
+  <app-modal [open]="true" [locked]="busy()" (openChange)="selected.set(null)" size="lg"
+    [title]="row.name + ' · ' + year()" [subtitle]="row.employee_no + ' · ' + row.position + ' · Hired ' + fmt.date(row.hired_on) + (row.active ? '' : ' · Inactive')">
+    <div class="space-y-4 text-sm">
+      @if (paying()) {
+        <h3 class="font-semibold">Record 13th month payment</h3>
+        <p class="text-cr-ink-muted">Review saved. Record the amount released to this employee. This posts to Treasury and the journal.</p>
+        <app-cash-flow-source-field [(source)]="source" [(subcategory)]="subcategory" [disabled]="busy()" />
+        <label class="field">Withholding tax (₱)
+          <input moneyInput required min="0" class="control" placeholder="Enter verified tax" [(ngModel)]="withheld" [disabled]="busy()" />
+          <span class="text-xs font-normal text-cr-ink-muted">Enter the amount verified by payroll, including zero if applicable.</span>
+        </label>
+        <div class="flex flex-wrap justify-between gap-3 rounded-card bg-cr-tint p-4">
+          <p>Gross balance <strong>{{ fmt.pesos(row.balance_cents) }}</strong></p>
+          <p>Net payment <strong class="text-cr-blue">{{ fmt.pesos(p.net) }}</strong></p>
+        </div>
+      } @else {
+        <details class="rounded-control border border-cr-line p-3" [open]="row.periods.length > 0 && row.periods.length <= 4">
+          <summary class="cursor-pointer font-medium">Payroll breakdown · {{ row.periods.length }} cutoffs · {{ fmt.pesos(row.basic_cents) }} counted</summary>
+          @for (run of row.periods; track run.reference) {
+            <div class="mt-2 flex flex-wrap justify-between gap-1 border-t border-cr-line pt-2 text-[13px]">
+              <span>{{ run.reference }} · {{ run.scope }} · {{ fmt.date(run.start) }} – {{ fmt.date(run.end) }}</span>
+              <strong>{{ fmt.pesos(run.basic_cents) }}{{ run.draft ? ' draft' : '' }}</strong>
+              @if (run.split) {
+                <p class="w-full text-cr-ink-muted">{{ fmt.pesos(run.full_cents) }} total · {{ run.split === 'trips' ? 'Split by trip date' : 'Assigned by cutoff end date. Verify both years.' }}</p>
+              }
+            </div>
+          } @empty { <p class="mt-2 text-cr-ink-muted">No basic pay recorded on payroll runs for this year.</p> }
+        </details>
+        @if (row.draft_cents) {
+          <p class="text-cr-ink-muted">Draft pay adds an estimated {{ fmt.pesos(draftEstimate(row.draft_cents, p.basic)) }} to the benefit if approved. Drafts are excluded below.</p>
+        }
+        @if (row.version && !row.reviewed) { <p class="font-medium text-cr-red">Basic pay changed. Check previous adjustments before reviewing again.</p> }
+        @if (p.crossYear) {
+          <p class="text-cr-red">Verify the year-end split in the payroll breakdown. Record any corrections in both years and explain them below.</p>
+        }
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="field">Basic pay adjustment (₱)
+            <input moneyInput required class="control" [(ngModel)]="adjustment" [disabled]="!manage || busy()" />
+            <span class="text-xs font-normal text-cr-ink-muted">Add verified missing basic pay or subtract corrections using a minus sign.</span>
+          </label>
+          <label class="field">13th month paid outside Cargo Rush (₱)
+            <input moneyInput required min="0" class="control" [(ngModel)]="outside" [disabled]="!manage || busy()" />
+            <span class="text-xs font-normal text-cr-ink-muted">Enter the total gross already paid elsewhere for {{ year() }}, including advances.</span>
+          </label>
+        </div>
+        <label class="field">Review note {{ p.needsNote ? '(required)' : '(optional)' }}
+          <input class="control" maxlength="500" placeholder="Source record, previous payment or year-end split" [(ngModel)]="note" [disabled]="!manage || busy()" />
+        </label>
+        <div class="cr-num grid grid-cols-2 gap-3 rounded-card bg-cr-tint p-4 sm:grid-cols-4">
+          <p>Basic pay<strong class="block">{{ fmt.pesos(p.basic) }}</strong></p>
+          <p>÷ 12<strong class="block">{{ fmt.pesos(p.earned) }}</strong></p>
+          <p>Paid in Cargo Rush<strong class="block">{{ fmt.pesos(row.paid_cents - row.outside_cents) }}</strong></p>
+          <p>Balance<strong class="block text-cr-blue">{{ fmt.pesos(p.balance) }}</strong></p>
+        </div>
+        @if (p.balance < 0) { <p class="text-cr-red">Payments exceed the calculated amount. Verify the records before continuing.</p> }
+        @if (manage && (!row.reviewed || p.changed)) {
+          <label class="flex items-start gap-2">
+            <input class="mt-0.5 size-4 shrink-0 accent-cr-blue" type="checkbox" [(ngModel)]="eligible" [disabled]="busy()" />
+            I verified rank-and-file eligibility, at least one month worked in {{ year() }}, and the basic pay and payment records.
+          </label>
+        }
+        @if (row.history.length) {
+          <h3 class="font-semibold">Review and payment history</h3>
+          @for (entry of row.history; track entry.id) {
+            <div class="border-t border-cr-line pt-2 text-[13px]">
+              <p>{{ fmt.dateTime(entry.at) }} · {{ entry.author }} ·
+                @if (entry.funding_source; as account) {
+                  <strong>Paid {{ fmt.pesos(entry.gross_cents - entry.withheld_cents) }}</strong> from {{ labels[account] }} / {{ entry.budget_subcategory }} · Tax {{ fmt.pesos(entry.withheld_cents) }}
+                } @else { Reviewed }
+              </p>
+              <p class="break-words text-cr-ink-muted">Basic {{ fmt.pesos(entry.basic_cents) }} · Adjustment {{ fmt.pesos(entry.adjustment_cents) }} · Outside {{ fmt.pesos(entry.outside_cents) }} {{ entry.note }}</p>
+            </div>
+          }
+        }
+      }
+      @if (error()) { <p role="alert" class="text-cr-red">{{ error() }}</p> }
+    </div>
+    <div modal-footer class="flex flex-wrap justify-end gap-2">
+      <button class="action border border-cr-line" [disabled]="busy()" (click)="selected.set(null)">Close</button>
+      @if (manage && paying()) {
+        <button class="action" [disabled]="busy()" (click)="open(row)">Back</button>
+        <button class="action primary" [disabled]="busy() || !p.canPay" (click)="submit()">Record {{ fmt.pesos(p.net) }} payment</button>
+      } @else if (manage && (!row.reviewed || p.changed)) {
+        <button class="action primary" [disabled]="busy() || !p.canReview" (click)="submit()">Save review</button>
+      } @else if (manage && row.balance_cents > 0) {
+        <button class="action primary" (click)="paying.set(true)">Payment details</button>
+      }
+    </div>
+  </app-modal>
+}

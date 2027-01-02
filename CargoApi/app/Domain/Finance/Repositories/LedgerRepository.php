@@ -22,7 +22,7 @@ class LedgerRepository extends Repository
     public function query(): Builder
     {
         return LedgerEntry::query()
-            ->with(['truck', 'trip:id,reference', 'customer:id,name', 'driver:id,name', 'helpers.driver:id,name'])
+            ->with(['truck.vehicle:id,arrangement', 'trip:id,reference', 'customer:id,name', 'driver:id,name', 'helpers.driver:id,name'])
             ->orderByDesc('date');
     }
 
@@ -57,7 +57,7 @@ class LedgerRepository extends Repository
 
     public function trucks(): Collection
     {
-        return Truck::query()->orderBy('position')->get();
+        return Truck::query()->with('vehicle:id,arrangement')->orderBy('position')->get();
     }
 
     public function findTruck(string $id): ?Truck
@@ -84,6 +84,7 @@ class LedgerRepository extends Repository
     public function entriesBetween(Carbon $from, Carbon $to): Collection
     {
         return LedgerEntry::query()
+            ->with('truck.vehicle:id,arrangement')
             ->whereDate('date', '>=', $from)
             ->whereDate('date', '<=', $to)
             ->orderBy('date')

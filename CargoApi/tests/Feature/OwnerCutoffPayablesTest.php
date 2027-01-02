@@ -14,6 +14,7 @@ use App\Domain\Finance\Services\FinanceQueue;
 use App\Domain\Finance\Services\OwnerBillingStatement;
 use App\Domain\Finance\Services\OwnerPayablesService;
 use App\Domain\Finance\Services\RentalSettlementPdf;
+use App\Domain\Fuel\Models\FuelRecord;
 use App\Domain\Identity\Models\User;
 use App\Domain\Pricing\Models\PricingZone;
 use App\Domain\Shared\Enums\Role;
@@ -339,6 +340,21 @@ it('signs a truck owner into the mobile app with a revocable device token', func
 });
 
 describe('what the owner is due', function (): void {
+    it('charges delivery fuel and standalone receipts only to the subcontracted owner', function (): void {
+        $run = ($this->haul)(1_000_000, $this->closed->start->copy()->addDays(2));
+        $range = '?from='.$this->closed->start->toDateString().'&to='.$this->closed->end->toDateString();
+        $before = $this->getJson('/api/v1/expenses/overview'.$range)->assertOk()->json('data.total_cents');
+        ($this->fuelOnRun)($run, 200_000);
+        ($this->fill)(100_000, $this->closed->start->copy()->addDays(4));
+        $cutoff = ($this->cutoff)(($this->statement)(), $this->closed->start->toDateString());
+        expect($cutoff['fuel_cents'])->toBe(300_000)->and($cutoff['net_cents'])->toBe(580_000);
+        $this->getJson('/api/v1/expenses/overview'.$range)->assertOk()->assertJsonPath('data.total_cents', $before);
+        $this->getJson('/api/v1/finance/expense-lines'.$range)->assertOk()->assertJsonPath('data.total_cents', $before);
+        $this->getJson('/api/v1/finance/sales'.$range)->assertOk()->assertJsonPath('data.totals.expenses_cents', $before);
+        $this->getJson('/api/v1/fuel'.$range)->assertOk()->assertJsonFragment(['fuel_billed_to_owner' => true]);
+        $this->getJson('/api/v1/fuel/trips')->assertOk()->assertJsonFragment(['fuel_billed_to_owner' => true]);
+    });
+
     it('owes the owner their share of the cutoff less fuel, allowances and maintenance', function (): void {
         $first = ($this->haul)(1_000_000, $this->closed->start->copy()->addDays(2), driverAllowance: 100_000);
         ($this->haul)(500_000, $this->closed->start->copy()->addDays(5));
@@ -385,7 +401,7 @@ describe('what the owner is due', function (): void {
             ->toBe(240_000);
     });
 
-    it('shows owner-paid fuel in the statement without deducting it', function (): void {
+    it('deducts only the company-paid entry when a trip also has owner-paid fuel', function (): void {
         $run = ($this->haul)(500_000, $this->closed->start->copy()->addDays(2));
         $log = DeliveryLog::where('trip_id', $run->id)->firstOrFail();
         $this->actingAs($this->admin)->postJson("/api/v1/delivery-logs/{$log->id}/fuel-entries", [
@@ -401,11 +417,138 @@ describe('what the owner is due', function (): void {
         $cutoff = ($this->cutoff)($statement, $this->closed->start->toDateString());
         $data = app(OwnerBillingStatement::class)->data($statement['owners'][0], $cutoff);
 
-        expect($cutoff['fuel_cents'])->toBe(0)
-            ->and($cutoff['costs_cents'])->toBe(0)
-            ->and($cutoff['net_cents'])->toBe(440_000)
+        expect($cutoff['fuel_cents'])->toBe(60_000)
+            ->and($cutoff['costs_cents'])->toBe(60_000)
+            ->and($cutoff['net_cents'])->toBe(380_000)
+            ->and($data['rows']->sole()['fuel_cents'])->toBe(60_000)
             ->and($data['rows']->sole()['fuel_paid_by_owner'])->toBeTrue();
         expect(view('pdf.owner-billing-statement', $data)->render())->toContain('Paid by owner');
+    });
+
+    it('bills standalone fills on days without trips, shows receipts and freezes settled fuel', function (): void {
+        $day = $this->closed->start->copy()->addDay();
+        ($this->fill)(125_000, $day);
+        ($this->fill)(75_000, $this->closed->end);
+        $receipt = 'OR-'.$day->format('md');
+        $statement = ($this->statement)();
+        $cutoff = ($this->cutoff)($statement, $this->closed->start->toDateString());
+        $data = app(OwnerBillingStatement::class)->data($statement['owners'][0], $cutoff);
+
+        expect($cutoff['runs_count'])->toBe(0)
+            ->and($cutoff['net_cents'])->toBe(-200_000)
+            ->and($data['fuelCharges']->pluck('on')->all())->toBe([$day->toDateString(), $this->closed->end->toDateString()])
+            ->and($data['fuelCharges']->sum('cents'))->toBe(200_000)
+            ->and(view('pdf.owner-billing-statement', $data)->render())->toContain('Daily fuel expenses', 'Receipt number', $receipt, '2,000.00');
+        $lines = ($this->group)(($this->payables)()->assertOk()->json('data'), 'truck_owners')['lines'];
+        expect(collect($lines)->firstWhere('trucker_id', $this->owner->id)['period_start'])->toBe($cutoff['start']);
+        ($this->settle)()->assertCreated()->assertJsonPath('data.amount_cents', -200_000);
+        $fill = FuelRecord::where('vehicle_id', $this->truck->id)->where('receipt_no', $receipt)->sole();
+        $this->deleteJson('/api/v1/fuel/'.$fill->id)->assertNoContent();
+        $settled = ($this->cutoff)(($this->statement)(), $cutoff['start']);
+        expect($settled['state'])->toBe('paid')
+            ->and($settled['fuel_cents'])->toBe(200_000)
+            ->and($settled['costs'][0]['receipt_no'])->toBe($receipt);
+        ($this->settle)()->assertUnprocessable();
+    });
+
+    it('matches each expense receipt only once and keeps different same-day purchases', function (): void {
+        $day = $this->closed->start->copy()->addDays(2);
+        $run = ($this->haul)(500_000, $day);
+        ($this->fill)(100_000, $day);
+        $receipt = 'OR-'.$day->format('md');
+        $path = '/api/v1/delivery-logs/'.$run->deliveryLog->id.'/fuel-entries';
+        $payload = ['filled_on' => $day->toDateString(), 'litres' => 20, 'amount_cents' => 100_000, 'paid_by_owner' => false];
+        foreach ([$receipt, 'OR-DIFFERENT'] as $number) {
+            $this->postJson($path, [...$payload, 'receipt_no' => $number])->assertCreated();
+        }
+        $this->getJson($path)->assertOk()->assertJsonFragment(['receipt_no' => 'OR-DIFFERENT']);
+        $start = $this->closed->start->toDateString();
+        $cutoff = ($this->cutoff)(($this->statement)(), $start);
+        expect($cutoff['fuel_cents'])->toBe(200_000)
+            ->and(array_column($cutoff['costs'], 'receipt_no'))->toBe([$receipt, 'OR-DIFFERENT'])
+            ->and($cutoff['net_cents'])->toBe(240_000);
+        $ownerLine = collect(($this->group)(($this->payables)()->assertOk()->json('data'), 'truck_owners')['lines'])
+            ->firstWhere('trucker_id', $this->owner->id);
+        expect($ownerLine['amount_cents'])->toBe(240_000)
+            ->and($ownerLine['truck_breakdown'][0]['net_cents'])->toBe(240_000);
+        $login = User::factory()->create(['role' => Role::Trucker]);
+        $this->owner->update(['user_id' => $login->id]);
+        $mobile = $this->actingAs($login)->getJson('/api/v1/owners/me/statement')->assertOk()->json('data.cutoffs');
+        $charges = collect($mobile)->firstWhere('start', $start)['fuel_charges'];
+        expect(array_column($charges, 'receipt_no'))->toBe([$receipt, 'OR-DIFFERENT'])
+            ->and($charges[0])->not->toHaveKeys(['paid_with', 'detail']);
+    });
+
+    it('matches an older delivery entry without a receipt once per expense on the same day', function (): void {
+        $day = $this->closed->start->copy()->addDay();
+        $run = ($this->haul)(500_000, $day);
+        ($this->fill)(100_000, $day);
+        $path = '/api/v1/delivery-logs/'.$run->deliveryLog->id.'/fuel-entries';
+        $payload = ['filled_on' => $day->toDateString(), 'litres' => 20, 'amount_cents' => 100_000, 'paid_by_owner' => false];
+        $this->postJson($path, $payload)->assertCreated();
+        $this->postJson($path, $payload)->assertCreated();
+        $cutoff = ($this->cutoff)(($this->statement)(), $this->closed->start->toDateString());
+        expect($cutoff['fuel_cents'])->toBe(200_000)
+            ->and(collect($cutoff['costs'])->where('source', 'fill'))->toHaveCount(1)
+            ->and(collect($cutoff['costs'])->where('source', 'run'))->toHaveCount(1);
+    });
+
+    it('flags possible duplicates across days and reconciles a confirmed receipt once', function (): void {
+        $day = $this->closed->start->copy()->addDay();
+        $run = ($this->haul)(500_000, $day);
+        ($this->fill)(100_000, $day);
+        $path = '/api/v1/delivery-logs/'.$run->deliveryLog->id.'/fuel-entries';
+        $payload = ['filled_on' => $day->copy()->addDay()->toDateString(), 'litres' => 20, 'amount_cents' => 100_000, 'paid_by_owner' => false];
+        $this->postJson($path, $payload)->assertCreated();
+        $start = $this->closed->start->toDateString();
+        $cutoff = ($this->cutoff)(($this->statement)(), $start);
+        expect($cutoff['fuel_cents'])->toBe(200_000)
+            ->and($cutoff['costs'][1]['detail'])->toContain('Check for a duplicate');
+        $entry = $this->getJson($path)->assertOk()->json('data.0.id');
+        $this->patchJson($path.'/'.$entry, [...$payload, 'receipt_no' => 'OR-'.$day->format('md')])->assertOk();
+        $matched = ($this->cutoff)(($this->statement)(), $start);
+        expect($matched['fuel_cents'])->toBe(100_000)->and($matched['costs'])->toHaveCount(1)
+            ->and($matched['costs'][0]['trip_id'])->toBe($run->id);
+    });
+
+    it('keeps owner-paid receipts off the company sheet and out of deductions even when logged twice', function (): void {
+        $day = $this->closed->start->copy()->addDay();
+        $run = ($this->haul)(500_000, $day);
+        $payload = ['vehicle_id' => $this->truck->id, 'litres' => 20, 'amount_cents' => 100_000, 'odometer_km' => 12345,
+            'logged_at' => $day->copy()->setTime(9, 0)->toIso8601String(), 'status' => 'active', 'receipt_no' => 'OR-OWNER'];
+        $id = $this->actingAs($this->admin)->postJson('/api/v1/fuel', [...$payload, 'paid_by_owner' => true])
+            ->assertCreated()->assertJsonPath('data.paid_by_owner', true)->json('data.id');
+        expect(FuelRecord::findOrFail($id)->isPosted())->toBeFalse();
+        $path = '/api/v1/delivery-logs/'.$run->deliveryLog->id.'/fuel-entries';
+        $this->postJson($path, ['filled_on' => $day->toDateString(), 'litres' => 20, 'amount_cents' => 100_000,
+            'paid_by_owner' => false, 'receipt_no' => 'OR-OWNER'])->assertCreated();
+        $this->postJson('/api/v1/fuel', [...$payload, 'receipt_no' => 'OR-2'])->assertCreated();
+        $this->postJson($path, ['filled_on' => $day->toDateString(), 'litres' => null, 'amount_cents' => null,
+            'paid_by_owner' => true, 'receipt_no' => 'OR-2'])->assertCreated();
+        $start = $this->closed->start->toDateString();
+        expect(($this->cutoff)(($this->statement)(), $start)['fuel_cents'])->toBe(0);
+        $this->patchJson('/api/v1/fuel/'.$id, ['paid_by_owner' => false])->assertOk();
+        expect(($this->cutoff)(($this->statement)(), $start)['fuel_cents'])->toBe(100_000);
+        $this->patchJson('/api/v1/fuel/'.$id, ['paid_by_owner' => true])->assertOk();
+        expect(($this->cutoff)(($this->statement)(), $start)['fuel_cents'])->toBe(0);
+    });
+
+    it('uses the fill date across cutoffs and excludes owner-paid, pending and cancelled purchases', function (): void {
+        $day = $this->previous->end;
+        $run = ($this->haul)(500_000, $this->closed->start->copy()->addDay());
+        $path = '/api/v1/delivery-logs/'.$run->deliveryLog->id.'/fuel-entries';
+        $payload = ['filled_on' => $day->toDateString(), 'litres' => 20, 'amount_cents' => 100_000];
+        $this->actingAs($this->admin)->postJson($path, [...$payload, 'paid_by_owner' => true])->assertCreated();
+        $this->postJson($path, [...$payload, 'paid_by_owner' => false])->assertCreated();
+        foreach (['active', 'pending', 'cancelled'] as $status) {
+            FuelRecord::create(['vehicle_id' => $this->truck->id, 'amount_cents' => 50_000, 'litres' => 10, 'odometer_km' => 12345,
+                'receipt_no' => 'OR-'.$status, 'logged_at' => $day->copy()->setTime(9, 0), 'status' => $status]);
+        }
+        $report = ($this->statement)();
+        $previous = ($this->cutoff)($report, $this->previous->start->toDateString());
+        expect($previous['fuel_cents'])->toBe(150_000)
+            ->and(collect($previous['costs'])->pluck('receipt_no'))->toContain('OR-active')
+            ->and(($this->cutoff)($report, $this->closed->start->toDateString())['fuel_cents'])->toBe(0);
     });
 
     it('charges the net owner payout to the selected balance only once', function (): void {
@@ -649,9 +792,12 @@ it('bills owner cutoffs 25 days later and downloads a statement with the posted 
         ->assertOk()->json('data');
     $unit = collect($truckReport['trucks'])->firstWhere('truck.plate', 'SUB-1');
 
-    expect($tripCosts->sum('amount_cents'))->toBe($cutoff['costs_cents'])
+    $companyCosts = $cutoff['costs_cents'] - $cutoff['fuel_cents'];
+    expect($cutoff['fuel_cents'])->toBe(50_000)
+        ->and($tripCosts->where('kind', 'Fuel'))->toBeEmpty()
+        ->and($tripCosts->sum('amount_cents'))->toBe($companyCosts)
         ->and($tripCosts->whereIn('kind', ['Driver salary', 'Helper salary'])->sum('amount_cents'))->toBe($cutoff['wages_cents'])
-        ->and(collect($unit['lines'])->where('source', 'trip')->sum('amount_cents'))->toBe($cutoff['costs_cents']);
+        ->and(collect($unit['lines'])->where('source', 'trip')->sum('amount_cents'))->toBe($companyCosts);
 
     $response = $this->get("/api/v1/finance/payables/owners/{$this->owner->id}/statement.pdf?from=2026-10-26&to=2026-11-05")
         ->assertOk()->assertDownload('statement-of-account-jun-abad-2026-10-26-to-2026-11-05.pdf');
@@ -683,6 +829,22 @@ it('retains legacy settlements and keeps their trips and costs out of overlappin
 });
 
 describe('the statement', function (): void {
+    it('prints the customer rate band when a trip has no direct pricing zone', function (): void {
+        $day = $this->closed->start->copy()->addDay();
+        $rate = $this->customer->rates()->create(['label' => 'Customer band', 'amount_cents' => 500_000]);
+        $rate->forceFill(['zone_rate' => ['band' => ['code' => 'D']]])->save();
+        $zone = PricingZone::create(['name' => 'Local', 'code' => 'A1', 'min_km' => 0, 'max_km' => 25, 'status' => 'active']);
+        ($this->haul)(500_000, $day)->forceFill(['pricing_zone_id' => $zone->id, 'customer_rate_id' => $rate->id])->save();
+        ($this->haul)(500_000, $day->copy()->addDay())->forceFill(['pricing_zone_id' => null, 'customer_rate_id' => $rate->id])->save();
+
+        $report = ($this->statement)();
+        $cutoff = ($this->cutoff)($report, $this->closed->start->toDateString());
+        $data = app(OwnerBillingStatement::class)->data($report['owners'][0], $cutoff);
+        expect($data['rows']->pluck('zone')->all())->toBe(['A1', 'D'])
+            ->and(view('pdf.owner-billing-statement', $data)->render())->toContain('<td>A1</td>', '<td>D</td>')
+            ->and($cutoff['net_cents'])->toBe(880_000);
+    });
+
     it('lists every run and every cost behind the figure', function (): void {
         $first = ($this->haul)(1_000_000, $this->closed->start->copy()->addDays(2));
         ($this->haul)(500_000, $this->closed->start->copy()->addDays(5));

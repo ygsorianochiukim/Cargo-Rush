@@ -26,6 +26,7 @@ final class DailyFundReport
         'expense_payment' => 'Expense',
         'loan_payout' => 'Employee loan',
         'owner_payout' => 'Truck owner payment',
+        'thirteenth_month_pay' => '13th Month Pay',
         'payroll_payment' => 'Payroll',
         'payroll_remittance' => 'Payroll remittance',
         'savings_refund' => 'Refund to Savings',

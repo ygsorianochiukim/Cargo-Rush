@@ -122,7 +122,10 @@ class PayrollFundRequestController extends ApiController
         $input = $request->validate([
             'from' => ['required', 'date_format:Y-m-d'], 'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
             'payment_reference' => ['required', 'string', 'max:120'],
-            ...CashFlowFunds::paymentRules(),
+            ...($fundRequest->kind === 'cash_advance' ? [
+                'funding_source' => ['sometimes', Rule::in(['coop'])],
+                'budget_subcategory' => ['sometimes', Rule::in([CashFlowFunds::COOP_CATEGORY])],
+            ] : CashFlowFunds::paymentRules()),
         ]);
         $period = PayrollCalendar::for($tenant->company())->matching(Carbon::parse($input['from']), Carbon::parse($input['to']));
         abort_if($period === null, 422, 'Choose a payroll cutoff.');
@@ -142,7 +145,13 @@ class PayrollFundRequestController extends ApiController
             $deduction = $row->kind === 'loan'
                 ? $payroll->scheduleCrewLoan($employee, $period, $data, $row->loan_term, $row->rate_bp)
                 : $payroll->recordCashAdvance($employee, $period, $data);
-            $funds->payFrom($row->company_id, $row->kind.'_payout', $row->id, $input['funding_source'], $row->amount_cents, $actor, $input['budget_subcategory']);
+            if ($row->kind === 'cash_advance') {
+                $input['funding_source'] = 'coop';
+                $input['budget_subcategory'] = CashFlowFunds::COOP_CATEGORY;
+                $funds->releaseAdvance($row->company_id, $row->id, $row->amount_cents, $actor);
+            } else {
+                $funds->payFrom($row->company_id, 'loan_payout', $row->id, $input['funding_source'], $row->amount_cents, $actor, $input['budget_subcategory']);
+            }
             $row->forceFill(['status' => 'disbursed', 'discord_resolved_at' => null, 'employee_id' => $employee->id, 'disbursed_at' => now(), 'disbursed_by' => $actor,
                 'funding_source' => $input['funding_source'], 'budget_subcategory' => $input['budget_subcategory'],
                 'deduction_id' => $deduction->id, 'payment_reference' => $input['payment_reference']])->saveOrFail();

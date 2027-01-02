@@ -33,6 +33,13 @@ describe('the two workbook formulas', () => {
     expect(pesos(totalExpenses(row))).toBe(4700);
   });
 
+  it('keeps owner-billed fuel visible without reducing company net income', () => {
+    const subcontracted = { ...row, fuel_cents: 110000, fuel_billed_to_owner: true };
+    expect(totalExpenses(subcontracted)).toBe(totalExpenses(row));
+    expect(netIncome(subcontracted)).toBe(netIncome(row));
+    expect(subcontracted.fuel_cents).toBe(110000);
+  });
+
   it('takes expenses off income', () => {
     expect(pesos(netIncome(row))).toBe(26840.68);
   });

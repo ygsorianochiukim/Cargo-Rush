@@ -342,9 +342,10 @@ class WalletService
         bool $cleared = false,
         ?string $fundingSource = null,
         ?string $subcategory = null,
+        ?array $fuelCharges = null,
     ): WalletEntry {
         return DB::transaction(function () use (
-            $trucker, $entryIds, $costsCents, $costsNote, $periodStart, $periodEnd, $periodLabel,
+            $trucker, $entryIds, $costsCents, $costsNote, $fuelCharges, $periodStart, $periodEnd, $periodLabel,
             $reference, $note, $recordedBy, $occurredOn, $method, $cleared, $fundingSource, $subcategory
         ): WalletEntry {
             Trucker::query()->lockForUpdate()->findOrFail($trucker->getKey());
@@ -387,6 +388,10 @@ class WalletService
                 periodStart: $periodStart,
                 periodEnd: $periodEnd,
             );
+
+            if ($deduction !== null && $fuelCharges !== null) {
+                $deduction->forceFill(['owner_fuel_charges' => $fuelCharges])->saveOrFail();
+            }
 
             $net = $share - $costs;
 

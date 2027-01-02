@@ -36,11 +36,12 @@ interface FundEntry {
   recorder_name?: string | null;
   recorded_at: string;
   savings_change_cents: number;
+  coop_change_cents?: number;
   checking_change_cents: number;
   cash_on_hand_change_cents: number;
   company_fund_after_cents: number | null;
   budget_subcategory?: string | null;
-  funding_source?: 'checking' | 'cash_on_hand' | 'savings' | null;
+  funding_source?: 'checking' | 'cash_on_hand' | 'savings' | 'coop' | null;
 }
 
 interface FundHistory {
@@ -58,8 +59,8 @@ interface FundHistory {
   styleUrls: ['../../shared/report-controls.css', './cash-flow-history.css'],
 })
 export class CashFlowHistory {
-  protected readonly amountHeadings = ['Savings', 'Checking', 'Cash on hand', 'Fund change', 'Fund after'];
-  private readonly sourceNames = { checking: 'Checking', cash_on_hand: 'Cash on Hand', savings: 'Savings' };
+  protected readonly amountHeadings = ['Savings', 'Checking', 'Cash on hand', 'COOP', 'Fund change', 'Fund after'];
+  private readonly sourceNames = { checking: 'Checking', cash_on_hand: 'Cash on Hand', savings: 'Savings', coop: 'COOP' };
   private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
   private applied = { from: '', to: '', type: '' };
@@ -107,6 +108,7 @@ export class CashFlowHistory {
       return entry.checking_change_cents < 0 ? 'Refund from Checking to Savings' : 'Refund from Cash on hand to Savings';
     }
     if (entry.kind === 'transfer') {
+      if ((entry.coop_change_cents ?? 0) > 0) return 'Savings to COOP';
       return entry.checking_change_cents > 0 ? 'Savings to Checking' : 'Savings to Cash on hand';
     }
     if (entry.kind === 'budget_approval' && entry.cash_on_hand_change_cents > 0) {

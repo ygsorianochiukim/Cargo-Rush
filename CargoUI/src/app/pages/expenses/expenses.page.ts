@@ -116,6 +116,10 @@ export class ExpensesPage {
   private readonly selectedView = signal<(typeof VIEWS)[number]['key'] | null>(this.settleId ? 'entries' : null);
   protected readonly views = computed(() => VIEWS.filter((view) => !view.finance || this.identity.can('finance.view')));
   protected readonly view = computed(() => this.selectedView() ?? this.views()[0].key);
+  protected readonly archiveNotice = signal('');
+  protected readonly canArchiveLine = (line: ExpenseLine) => line.source === 'expense' && !!line.record_id;
+  protected readonly overviewLabel = (line: ExpenseLine) =>
+    [line.kind, line.description, fmt.date(line.date), fmt.pesos(line.amount_cents)].filter(Boolean).join(' ');
   protected readonly canManage = computed(() => this.identity.can('expenses.manage'));
   private readonly showOverview = computed(() => this.view() === 'overview' || this.view() === 'payments');
   protected readonly overview = toSignal(
@@ -178,7 +182,10 @@ export class ExpensesPage {
     this.refreshReport();
     this.refreshCategories();
     this.records.savedFor(this.spec).pipe(takeUntilDestroyed()).subscribe(() => this.refreshReport());
-    this.records.deletedFor(this.spec).pipe(takeUntilDestroyed()).subscribe(() => this.refreshReport());
+    this.records.deletedFor(this.spec).pipe(takeUntilDestroyed()).subscribe(() => {
+      this.archiveNotice.set('Expense archived.');
+      this.refreshReport();
+    });
 
     effect(() => {
       const rows = this.list.rows();
@@ -220,6 +227,25 @@ export class ExpensesPage {
 
   protected selectView(view: (typeof VIEWS)[number]['key']): void {
     this.selectedView.set(view);
+  }
+
+  protected archiveOverviewLine(line: ExpenseLine): void {
+    if (!this.canManage() || !this.canArchiveLine(line) || !line.record_id) return;
+    const expense = this.list.rows()?.find(row => row.id === line.record_id);
+    if (expense) this.archive(expense);
+    else this.expensesApi.find(line.record_id).subscribe({
+      next: record => this.archive(record),
+      error: () => {
+        this.archiveNotice.set('Could not load this expense. The overview has been refreshed.');
+        this.refreshReport();
+      },
+    });
+  }
+
+  protected archive(expense: Expense): void {
+    if (!this.canManage()) return;
+    this.archiveNotice.set('');
+    void this.list.remove(expense);
   }
 
   protected openOverviewLine(line: ExpenseLine): void {
@@ -281,7 +307,7 @@ export class ExpensesPage {
   });
 
   protected readonly label = (expense: Expense) =>
-    `${expense.category_name ?? 'expense'} of ${fmt.money(expense.amount_cents, expense.currency)}`;
+    `${expense.category_name ?? 'expense'} of ${fmt.pesos(expense.amount_cents, expense.currency)}`;
 
   protected readonly columns: Column<Expense>[] = [
     {
@@ -300,7 +326,7 @@ export class ExpensesPage {
     { label: 'Paid with', value: (e) => e.payment_source_label,
       sub: (e) => [e.credit_card_label, e.budget_subcategory, e.reference].filter(Boolean).join(' · ') || null },
     { label: 'Paid', value: (e) => e.pay_schedule_label },
-    { label: 'Amount', kind: 'num', value: (e) => fmt.money(e.amount_cents, e.currency) },
+    { label: 'Amount', kind: 'num', value: (e) => fmt.pesos(e.amount_cents, e.currency) },
     {
       label: 'VAT',
       pill: (e) => ({ label: e.is_vatable ? 'VAT-able' : 'Non-VAT', on: e.is_vatable }),

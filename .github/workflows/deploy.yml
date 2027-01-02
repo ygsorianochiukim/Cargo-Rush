@@ -387,7 +387,6 @@ jobs:
               '') ;;
               *) echo "::error::Invalid driver sign-in setting" >&2; exit 1 ;;
             esac
-            echo "LOCAL_CREW_INITIAL_PASSWORD="
           } > env.overrides
 
           # Names only. Values can be secrets, and this log is readable by

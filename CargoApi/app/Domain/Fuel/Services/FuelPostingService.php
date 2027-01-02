@@ -55,7 +55,7 @@ class FuelPostingService
 
     private function truckFor(FuelRecord $fill): ?Truck
     {
-        if ($fill->trashed()
+        if ($fill->trashed() || $fill->paid_by_owner
             || $fill->status !== StatusValue::Active
             || $fill->vehicle_id === null
             || $fill->logged_at === null

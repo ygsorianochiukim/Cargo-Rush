@@ -38,6 +38,7 @@ export interface DeliveryFuelPayload {
   litres: number | null;
   amount_cents: number | null;
   paid_by_owner: boolean;
+  receipt_no?: string | null;
   payment_source_id: string | null;
   note: string | null;
 }

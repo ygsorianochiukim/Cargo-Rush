@@ -22,6 +22,7 @@ class DeliveryFuelEntryResource extends ApiResource
             'recorded_as_expense' => $this->kind === DeliveryFuelEntry::EXPENSE,
             'payment_source_id' => $this->payment_source_id,
             'payment_source_label' => $this->paymentSource?->label(),
+            'receipt_no' => $this->receipt_no,
             'note' => $this->note,
         ];
     }

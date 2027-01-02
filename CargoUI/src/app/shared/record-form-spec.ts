@@ -70,8 +70,8 @@ export interface RecordSpec<T = Record<string, unknown>> {
   toForm?: (record: T) => Record<string, unknown>;
   toPayload: (values: Record<string, unknown>) => unknown;
   save: (values: unknown, id?: string) => import('rxjs').Observable<T>;
-  remove?: (id: string) => import('rxjs').Observable<void>;
-  archiveOnRemove?: boolean;
+  remove?: (id: string, record: T) => import('rxjs').Observable<void>;
+  archiveOnRemove?: (record: T) => string;
 }
 
 export function statusOptions(values: StatusValue[]) {

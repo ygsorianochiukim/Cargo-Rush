@@ -771,8 +771,8 @@ return [
         'photo_max_kb' => (int) env('HR_PHOTO_MAX_KB', 4096),
         /** A CV is a PDF or a scan; a few megabytes covers both. */
         'resume_max_kb' => (int) env('HR_RESUME_MAX_KB', 8192),
-        'local_crew_initial_password' => env('LOCAL_CREW_INITIAL_PASSWORD'),
-        // Retain the old value only to block it on the new mobile login.
-        'default_password' => (string) env('STAFF_DEFAULT_PASSWORD', 'cargorush123'),
+        'default_password' => (string) env('EMPLOYEE_TEMPORARY_PASSWORD') ?: 'Cargorush@2026',
+        // Older installations still set STAFF_DEFAULT_PASSWORD to the retired mobile password.
+        'legacy_password' => (string) env('STAFF_DEFAULT_PASSWORD', 'cargorush123'),
     ],
 ];

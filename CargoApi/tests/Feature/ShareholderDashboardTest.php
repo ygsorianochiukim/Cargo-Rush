@@ -522,7 +522,7 @@ it('locks the recorded cash flow balances after each save until a developer gran
 
     $summary = [
         'id' => $bank->id, 'name' => 'Operating bank', 'provider' => 'Company Bank', 'last_four' => '0412',
-        'remaining_balance_cents' => 120_035, ...$balances, 'company_fund_cents' => 3_525,
+        'remaining_balance_cents' => 120_035, ...$balances, 'coop_balance_cents' => 0, 'company_fund_cents' => 3_525,
         'balance_recorded_at' => now()->toIso8601String(), 'fund_version' => 1,
     ];
     $this->putJson($path, [...$selection, ...$balances])->assertOk()->assertJsonPath('data', $summary);

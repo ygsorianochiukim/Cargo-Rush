@@ -80,12 +80,7 @@ class EmployeeResource extends ApiResource
                 && (! $this->user_id || ($this->user?->usesInternalDriverLogin() && $this->user->role === $this->contactLoginRole()->value)),
             'can_enable_driver_login' => config('cargo.internal_driver_sign_in') === true
                 && $this->user_id === null && $this->isActive() && (DriverContact::isValid($this->contact) || $this->canUseEmployeeNumber()),
-            'password_setup' => match (true) {
-                ! $this->user?->must_change_password => null,
-                $this->user->temporary_password_expires_at === null => 'unissued',
-                $this->user->temporary_password_expires_at->isPast() => 'expired',
-                default => 'pending',
-            },
+            'password_setup' => $this->user?->must_change_password ? 'pending' : null,
             'can_reset_password' => $this->isActive() && $request->user() && $this->user?->canReceiveStaffPasswordFrom($request->user()),
             'has_account' => $this->user_id !== null,
             'role' => $this->user?->role,

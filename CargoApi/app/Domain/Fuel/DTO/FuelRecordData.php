@@ -20,6 +20,7 @@ final class FuelRecordData extends Data
         public readonly ?string $receipt_no = null,
         public readonly ?string $logged_at = null,
         public readonly ?StatusValue $status = null,
+        public readonly ?bool $paid_by_owner = null,
     ) {}
 
     protected static function hydrate(array $attributes): static
@@ -32,6 +33,7 @@ final class FuelRecordData extends Data
             amount_cents: isset($attributes['amount_cents']) ? (int) $attributes['amount_cents'] : null,
             currency: $attributes['currency'] ?? null,
             odometer_km: isset($attributes['odometer_km']) ? (int) $attributes['odometer_km'] : null,
+            paid_by_owner: isset($attributes['paid_by_owner']) ? (bool) $attributes['paid_by_owner'] : null,
             receipt_no: $attributes['receipt_no'] ?? null,
             logged_at: $attributes['logged_at'] ?? null,
             status: isset($attributes['status']) ? StatusValue::from($attributes['status']) : null,
@@ -48,6 +50,7 @@ final class FuelRecordData extends Data
             'amount_cents' => $this->amount_cents,
             'currency' => $this->currency,
             'odometer_km' => $this->odometer_km,
+            'paid_by_owner' => $this->paid_by_owner,
             'receipt_no' => $this->receipt_no,
             'logged_at' => $this->logged_at,
             'status' => $this->status?->value,

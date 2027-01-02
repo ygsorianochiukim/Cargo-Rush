@@ -157,13 +157,15 @@ it('moves Savings to the requested destination once an approver decides the tran
 
     $checking = $destination === 'checking' ? 20_000 : 0;
     $cash = $destination === 'cash_on_hand' ? 20_000 : 0;
+    $coop = $destination === 'coop' ? 20_000 : 0;
     $this->assertDatabaseHas('company_cash_flow_accounts', [
         'company_id' => $this->company->id, 'savings_balance_cents' => 100_000,
-        'checking_balance_cents' => 5_000 + $checking, 'cash_on_hand_cents' => 1_200 + $cash,
+        'checking_balance_cents' => 5_000 + $checking, 'cash_on_hand_cents' => 1_200 + $cash, 'coop_balance_cents' => $coop,
     ]);
     $this->getJson('/api/v1/shareholders/cash-flow/history?type=transfer')->assertOk()
         ->assertJsonCount(1, 'data.entries')->assertJsonPath('data.entries.0.kind', 'transfer')
-        ->assertJsonPath('data.entries.0.budget_subcategory', 'Operational')
+        ->assertJsonPath('data.entries.0.budget_subcategory', $coop ? 'Cash Advance' : 'Operational')
+        ->assertJsonPath('data.entries.0.coop_change_cents', $coop)
         ->assertJsonPath('data.entries.0.approver_name', $this->manager->name)
         ->assertJsonPath('data.entries.0.savings_change_cents', -20_000)
         ->assertJsonPath('data.entries.0.checking_change_cents', $checking)
@@ -175,7 +177,7 @@ it('moves Savings to the requested destination once an approver decides the tran
 
     $this->actingAs($this->treasury)->getJson($this->url)->assertOk()->assertJsonPath('data.0.can_receive', false);
     $this->postJson($url.'/receive')->assertForbidden();
-})->with(['checking', 'cash_on_hand']);
+})->with(['checking', 'cash_on_hand', 'coop']);
 
 it('keeps a regular budget pending until Savings can cover the release', function (): void {
     $id = $this->actingAs($this->treasury)->postJson($this->url, $this->requestData)->assertCreated()->json('data.id');

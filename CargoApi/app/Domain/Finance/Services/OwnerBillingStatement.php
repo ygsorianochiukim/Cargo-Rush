@@ -60,6 +60,7 @@ class OwnerBillingStatement
             'owner' => $owner,
             'cutoff' => $cutoff,
             'rows' => $rows,
+            'fuelCharges' => collect($cutoff['costs'])->where('kind', OwnerPayablesService::FUEL)->values(),
             'cost_adjustment_cents' => $cutoff['costs_cents'] - $cutoff['wages_cents'] - $cutoff['fuel_cents']
                 - $cutoff['allowance_cents'] - $cutoff['maintenance_cents'],
         ];

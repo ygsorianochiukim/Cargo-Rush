@@ -13,7 +13,7 @@ const bill = {
   costs_cents: 3000, net_cents: 85000, runs_count: 1,
   runs: [{ id: 'run', reference: 'CR-001', plate: 'SUB-1', counted: true, fleet_keeps_bp: 1200,
     gross_cents: 100000, commission_cents: 12000, share_cents: 88000 }],
-  costs: [{ label: 'Diesel', kind: 'fuel', cents: 3000, litres: null }], fuel_cents: 3000,
+  costs: [{ label: 'Diesel', source: 'fill', receipt_no: 'OR-4321', kind: 'fuel', cents: 3000, litres: null }], fuel_cents: 3000,
 };
 
 async function mount(cutoff = bill, ownerId = 'owner') {
@@ -54,7 +54,8 @@ it('reviews the statement before entering payment details and settles only the r
   const summary = 'Billing period ' + bill.label + ' · Billing date ' + fmt.date(bill.due_on);
   expect(page.textContent).toContain(summary);
   expect(page.textContent).toContain('CR-001');
-  expect(page.textContent).toContain('Diesel');
+  expect(page.textContent).toContain('Fuel Expense');
+  expect(page.textContent).toContain('Receipt OR-4321');
   expect(page.textContent).toContain('Download statement PDF');
   expect(page.querySelector('input[type=date]')).toBeNull();
   click('Continue to payment');

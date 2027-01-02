@@ -2,7 +2,7 @@
   "expo": {
     "name": "Cargo Rush",
     "slug": "cargoApp",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "owner": "glynn_dev",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
