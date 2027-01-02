@@ -96,6 +96,7 @@ export class OverviewPage {
       { label: 'Checking', value: account?.checking_balance_cents },
       { label: 'Cash on hand', value: account?.cash_on_hand_cents },
       { label: 'Savings', value: account?.savings_balance_cents },
+      { label: 'COOP', value: account?.coop_balance_cents },
     ].flatMap(row => row.value == null ? [] : [{ label: row.label, value: row.value }]);
     const total = account?.company_fund_cents ?? (rows.length ? rows.reduce((sum, row) => sum + row.value, 0) : null);
     return { total, rows };

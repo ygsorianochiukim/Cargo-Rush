@@ -64,7 +64,8 @@ class ExpenseController extends ApiController
 
     public function destroy(Request $request, Expense $expense): JsonResponse
     {
-        $this->expenses->deleteExpense($expense, $request->user()?->id);
+        $input = $request->validate(['version' => ['sometimes', 'string', 'size:64']]);
+        $this->expenses->deleteExpense($expense, $request->user()?->id, $input['version'] ?? null);
 
         return $this->noContent();
     }

@@ -23,13 +23,14 @@ class FuelRecord extends Model
 
     protected $fillable = [
         'vehicle_id', 'driver_id', 'payment_source_id', 'litres', 'amount_cents', 'currency',
-        'odometer_km', 'receipt_no', 'logged_at', 'status',
+        'odometer_km', 'receipt_no', 'paid_by_owner', 'logged_at', 'status',
     ];
 
     protected function casts(): array
     {
         return [
             'litres' => 'float',
+            'paid_by_owner' => 'boolean',
             'amount_cents' => 'integer',
             'posted_cents' => 'integer',
             'posted_on' => 'date',
@@ -37,6 +38,15 @@ class FuelRecord extends Model
             'logged_at' => 'datetime',
             'status' => StatusValue::class,
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(static function (self $fill): void {
+            if ($fill->paid_by_owner) {
+                $fill->payment_source_id = null;
+            }
+        });
     }
 
     public function vehicle(): BelongsTo

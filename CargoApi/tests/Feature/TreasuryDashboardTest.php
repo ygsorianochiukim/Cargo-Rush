@@ -6,6 +6,7 @@ use App\Domain\Dashboard\Services\CashFlowFunds;
 use App\Domain\Identity\Models\User;
 use App\Domain\Tenancy\Services\CompanyProvisioner;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 beforeEach(function (): void {
     app(CompanyProvisioner::class)->provision($this->company);
@@ -18,7 +19,7 @@ it('shows only the current company and requires finance access', function (): vo
     app(CashFlowFunds::class)->post($other->id, 'transfer', 'other', ['checking_balance_cents' => 500], null, subcategory: 'Private');
     $this->actingAs(User::factory()->create(['role' => 'hr-officer']))->getJson($this->dashboard)->assertForbidden();
     $this->actingAs($this->treasury)->getJson($this->dashboard)->assertOk()
-        ->assertJsonPath('data.total_cents', 0)->assertJsonCount(3, 'data.accounts')
+        ->assertJsonPath('data.total_cents', 0)->assertJsonCount(4, 'data.accounts')
         ->assertJsonCount(0, 'data.recent')->assertJsonPath('data.history.89.entries', 0)
         ->assertJsonCount(4, 'data.accounts.0.categories')->assertJsonMissing(['name' => 'Private']);
 });
@@ -97,4 +98,88 @@ it('keeps historical categories and caps availability after untagged refunds', f
         ->assertJsonPath('data.accounts.0.categories.4.historical', true)
         ->assertJsonPath('data.accounts.0.categories.4.available_cents', 4000)
         ->assertJsonPath('data.accounts.2.unallocated_cents', 1000);
+});
+
+it('reserves COOP for advances and separates approved funding from cash outflow', function (): void {
+    $funds = app(CashFlowFunds::class);
+    $this->fundCashFlow(savings: 75000);
+    $id = $this->company->id;
+    $funds->transfer($this->treasury, 'request', 'coop', 30000, CashFlowFunds::COOP_CATEGORY);
+    $funds->releaseAdvance($id, 'advance', 12000, $this->treasury->id);
+    $funds->releaseAdvance($id, 'advance', 12000, $this->treasury->id);
+    expect(fn () => $funds->payFrom($id, 'loan_payout', 'other', 'coop', 1000, null, 'Cash Advance'))
+        ->toThrow(ValidationException::class);
+
+    $other = $this->makeCompany('Separate company');
+    $funds->post($other->id, 'transfer', 'foreign', ['coop_balance_cents' => 300], null);
+    $url = '/api/v1/finance/coop';
+    $this->actingAs(User::factory()->create(['role' => 'hr-officer']))->getJson($url)->assertForbidden();
+    $this->actingAs($this->treasury)->getJson($url)->assertOk()
+        ->assertJsonPath('data.balance_cents', 18000)->assertJsonCount(2, 'data.entries');
+    $this->getJson($this->dashboard)->assertOk()
+        ->assertJsonPath('data.total_cents', 63000)
+        ->assertJsonPath('data.periods.0.outflow_cents', 12000)
+        ->assertJsonPath('data.periods.0.inflow_cents', 0)
+        ->assertJsonPath('data.accounts.3.source', 'coop')
+        ->assertJsonPath('data.accounts.3.categories.0.available_cents', 18000)
+        ->assertJsonPath('data.accounts.3.categories.0.funded_cents', 30000)
+        ->assertJsonPath('data.accounts.3.categories.0.spent_cents', 12000);
+});
+
+it('lets Finance record COOP cash on hand without moving Savings or treating it as income', function (): void {
+    $finance = User::factory()->create(['role' => 'accountant']);
+    $this->actingAs($finance);
+    $this->fundCashFlow(cashOnHand: 25000, checking: 34000, savings: 90000);
+    $url = '/api/v1/finance/coop';
+    $this->getJson($url)->assertOk()->assertJsonPath('data.fund_version', 0);
+    $input = ['balance_cents' => 500025, 'fund_version' => 0, 'savings_balance_cents' => 10];
+    $this->putJson($url.'/balance', $input)->assertOk()->assertJsonPath('data.balance_cents', 500025);
+    $this->putJson($url.'/balance', $input)->assertConflict();
+    $this->putJson($url.'/balance', [...$input, 'fund_version' => 1])->assertOk();
+    $this->getJson($url)->assertOk()->assertJsonPath('data.fund_version', 1)
+        ->assertJsonCount(1, 'data.entries')->assertJsonPath('data.entries.0.kind', 'balance_edit')
+        ->assertJsonPath('data.entries.0.detail', $finance->name);
+    $this->assertDatabaseHas('company_cash_flow_accounts', [
+        'company_id' => $this->company->id, 'cash_on_hand_cents' => 25000, 'checking_balance_cents' => 34000,
+        'savings_balance_cents' => 90000, 'coop_balance_cents' => 500025,
+    ]);
+    $this->assertDatabaseHas('company_cash_flow_movements', [
+        'recorded_by' => $finance->id, 'kind' => 'balance_edit', 'coop_balance_cents' => 500025,
+        'company_fund_after_cents' => 649025, 'budget_subcategory' => 'Cash Advance',
+    ]);
+    $this->getJson($this->dashboard)->assertOk()->assertJsonPath('data.total_cents', 649025)
+        ->assertJsonPath('data.accounts.3.categories.0.available_cents', 500025)
+        ->assertJsonPath('data.accounts.3.categories.0.spent_cents', 0)
+        ->assertJsonPath('data.periods.0.inflow_cents', 0);
+});
+
+it('keeps advances and transfers intact when the COOP balance is corrected', function (): void {
+    $this->actingAs(User::factory()->create(['role' => 'accountant']));
+    $url = '/api/v1/finance/coop/balance';
+    $this->putJson($url, ['balance_cents' => 30000, 'fund_version' => 0])->assertOk();
+    $funds = app(CashFlowFunds::class);
+    $funds->releaseAdvance($this->company->id, 'advance', 6000, $this->treasury->id);
+    $this->putJson($url, ['balance_cents' => 12000, 'fund_version' => 1])->assertConflict();
+    $this->putJson($url, ['balance_cents' => 12000, 'fund_version' => 2])->assertOk();
+    $this->getJson('/api/v1/finance/coop')->assertOk()
+        ->assertJsonPath('data.balance_cents', 12000)->assertJsonPath('data.entries.0.amount_cents', -12000);
+    $this->getJson($this->dashboard)->assertOk()
+        ->assertJsonPath('data.accounts.3.categories.0.available_cents', 12000)
+        ->assertJsonPath('data.accounts.3.categories.0.spent_cents', 6000)
+        ->assertJsonPath('data.periods.0.outflow_cents', 6000);
+    $this->putJson($url, ['balance_cents' => 0, 'fund_version' => 3])->assertOk();
+    $this->getJson('/api/v1/finance/coop')->assertOk()->assertJsonPath('data.balance_cents', 0);
+});
+
+it('restricts COOP balance edits to finance managers and validates the total and version', function (): void {
+    $url = '/api/v1/finance/coop/balance';
+    $input = ['balance_cents' => 4000, 'fund_version' => 0];
+    $this->actingAs($this->treasury)->putJson($url, $input)->assertForbidden();
+    $this->actingAs(User::factory()->create(['role' => 'hr-officer']))->putJson($url, $input)->assertForbidden();
+    $this->actingAs(User::factory()->create(['role' => 'accountant']));
+    foreach ([-1, 1.5, 10000000000001, null] as $amount) {
+        $this->putJson($url, [...$input, 'balance_cents' => $amount])->assertJsonValidationErrors('balance_cents');
+    }
+    $this->putJson($url, ['balance_cents' => 100])->assertJsonValidationErrors('fund_version');
+    $this->assertDatabaseCount('company_cash_flow_movements', 0);
 });

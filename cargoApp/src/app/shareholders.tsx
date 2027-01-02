@@ -22,6 +22,7 @@ interface Dashboard {
     checking_balance_cents?: number | null;
     cash_on_hand_cents?: number | null;
     savings_balance_cents?: number | null;
+    coop_balance_cents?: number | null;
   } | null;
   income: {
     range: { from: string; to: string };
@@ -63,6 +64,7 @@ function ShareholderDashboard({ company }: { company: string | null }) {
     { label: 'Checking', value: data?.cash_flow_account?.checking_balance_cents },
     { label: 'Cash on hand', value: data?.cash_flow_account?.cash_on_hand_cents },
     { label: 'Savings', value: data?.cash_flow_account?.savings_balance_cents },
+    { label: 'COOP', value: data?.cash_flow_account?.coop_balance_cents },
   ].flatMap(row => row.value == null ? [] : [{ label: row.label, value: row.value }]);
   const portalUrl = resolvePortal(data?.portal_url);
 

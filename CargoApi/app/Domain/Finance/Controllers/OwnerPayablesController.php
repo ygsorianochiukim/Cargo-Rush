@@ -68,6 +68,15 @@ class OwnerPayablesController extends ApiController
                 'runs_count' => $cutoff['runs_count'],
                 'share_cents' => $cutoff['share_cents'],
                 'costs_cents' => $cutoff['costs_cents'],
+                'fuel_cents' => $cutoff['fuel_cents'],
+                'fuel_charges' => collect($cutoff['costs'])->where('kind', OwnerPayablesService::FUEL)
+                    ->map(static fn (array $charge): array => [
+                        'on' => $charge['on'], 'plate' => $charge['plate'], 'receipt_no' => $charge['receipt_no'],
+                        'litres' => $charge['litres'], 'cents' => $charge['cents'],
+                        'source' => match ($charge['source']) {
+                            'fill' => 'Fuel Expense', 'ledger' => 'Truck sheet', default => $charge['label'],
+                        },
+                    ])->values()->all(),
                 'net_cents' => $cutoff['net_cents'],
             ], $cutoffs->all()),
         ])->header('Cache-Control', 'private, no-store');

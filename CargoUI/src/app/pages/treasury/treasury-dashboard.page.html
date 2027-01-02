@@ -282,7 +282,7 @@
       </label>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 @min-[860px]:grid-cols-3">
+    <div class="grid grid-cols-1 gap-4 @min-[590px]:grid-cols-2 @min-[1160px]:grid-cols-4">
       @for (account of accounts(); track account.source) {
         <app-card class="min-w-0" [padded]="false">
           <header class="p-4 @min-[1100px]:p-5">
@@ -296,7 +296,11 @@
                   [class.text-cr-red]="account.balance_cents < 0">{{ fmt.pesos(account.balance_cents) }}</p>
               </div>
             </div>
-            @if (account.shortfall_cents) {
+            @if (account.source === 'coop') {
+              <a routerLink="/treasury/coop" class="mt-4 flex items-center gap-1 py-2 text-sm font-semibold text-cr-blue hover:underline">
+                View COOP activity <app-icon name="chevron-right" [size]="15" />
+              </a>
+            } @else if (account.shortfall_cents) {
               <p class="cr-num mt-4 flex items-center gap-2 rounded-control bg-cr-red-bg px-3 py-2 text-[13px] text-cr-red">
                 <app-icon name="incident" [size]="16" />
                 <span>Funding shortfall of <strong class="font-semibold">{{ fmt.pesos(account.shortfall_cents) }}</strong></span>

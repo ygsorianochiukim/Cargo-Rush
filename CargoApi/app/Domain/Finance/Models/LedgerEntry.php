@@ -89,9 +89,15 @@ class LedgerEntry extends Model
         return max(0, (int) $this->driver_salary_cents - (int) $this->posted_trip_driver_salary_cents);
     }
 
+    // Keep the original fuel amount on the sheet for the owner's billing statement.
+    public function fuelExpenseCents(): int
+    {
+        return $this->truck?->fuelBilledToOwner() ? 0 : (int) $this->fuel_cents;
+    }
+
     public function totalExpensesCents(): int
     {
-        return $this->fuel_cents
+        return $this->fuelExpenseCents()
             + $this->driver_salary_cents
             + $this->helper_salary_cents
             + $this->maintenance_cents

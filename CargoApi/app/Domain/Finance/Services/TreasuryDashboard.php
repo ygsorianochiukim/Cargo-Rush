@@ -20,10 +20,11 @@ class TreasuryDashboard
         return DB::transaction(function () use ($companyId): array {
             $balances = DB::table('company_cash_flow_accounts')->where('company_id', $companyId)->first();
             $categories = BudgetCategories::for(Company::query()->findOrFail($companyId));
+            $categories['coop'] = [CashFlowFunds::COOP_CATEGORY];
             $activity = $this->activity($companyId);
             $accounts = [];
 
-            foreach (CashFlowFunds::PAYMENT_SOURCES as $source => $field) {
+            foreach (CashFlowFunds::ACCOUNTS as $source => $field) {
                 $balance = (int) ($balances->{$field} ?? 0);
                 $names = array_unique([...$categories[$source], ...array_keys($activity[$source] ?? [])]);
                 $remaining = 0;
@@ -117,7 +118,7 @@ class TreasuryDashboard
             ->get(['id', 'kind', 'created_at', 'budget_subcategory', ...CashFlowFunds::BALANCES])
             ->map(static function (object $row): array {
                 $changes = [];
-                foreach (CashFlowFunds::PAYMENT_SOURCES as $key => $field) {
+                foreach (CashFlowFunds::ACCOUNTS as $key => $field) {
                     if ((int) $row->{$field} !== 0) {
                         $changes[$key] = (int) $row->{$field};
                     }
@@ -158,7 +159,7 @@ class TreasuryDashboard
             ->whereRaw("$label IS NOT NULL")
             ->select('m.kind')->selectRaw("$label AS category")
             ->groupBy('m.kind')->groupByRaw($label);
-        foreach (CashFlowFunds::PAYMENT_SOURCES as $field) {
+        foreach (CashFlowFunds::ACCOUNTS as $field) {
             $movements->selectRaw('SUM('.$grammar->wrap("m.$field").") AS $field");
         }
 
@@ -166,15 +167,17 @@ class TreasuryDashboard
         foreach ($movements->get() as $movement) {
             $allocation = in_array($movement->kind, self::ALLOCATIONS, true);
             // The transfer label belongs to the destination, never to Savings.
-            $fields = $allocation ? CashFlowFunds::TRANSFER_DESTINATIONS : CashFlowFunds::PAYMENT_SOURCES;
+            $fields = $allocation ? CashFlowFunds::TRANSFER_DESTINATIONS : CashFlowFunds::ACCOUNTS;
             foreach ($fields as $source => $field) {
                 $delta = (int) $movement->{$field};
                 if ($delta === 0) {
                     continue;
                 }
-                $key = $allocation ? 'funded' : 'spent';
+                // A COOP count corrects available funding, never the amount paid in advances.
+                $funding = $allocation || ($source === 'coop' && $movement->kind === 'balance_edit');
+                $key = $funding ? 'funded' : 'spent';
                 $prior = $activity[$source][$movement->category][$key] ?? 0;
-                $activity[$source][$movement->category][$key] = $prior + ($allocation ? $delta : -$delta);
+                $activity[$source][$movement->category][$key] = $prior + ($funding ? $delta : -$delta);
             }
         }
 

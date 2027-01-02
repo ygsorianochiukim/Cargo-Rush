@@ -1,6 +1,6 @@
 import { DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Observable } from 'rxjs';
+import { finalize, Observable } from 'rxjs';
 
 import { Confirm } from './confirm';
 import { RecordDialog } from './record-dialog';
@@ -14,6 +14,7 @@ export function recordList<T extends { id: string }>(
   const confirm = inject(Confirm);
   const destroyRef = inject(DestroyRef);
 
+  const removing = signal(false);
   const rows = signal<T[] | null>(null);
   const error = signal<string | null>(null);
 
@@ -45,6 +46,7 @@ export function recordList<T extends { id: string }>(
 
   return {
     rows: rows.asReadonly(),
+    removing: removing.asReadonly(),
     error: error.asReadonly(),
     refresh,
 
@@ -52,21 +54,22 @@ export function recordList<T extends { id: string }>(
     edit: (record: T): void => dialog.edit(spec, record),
 
     remove: async (record: T): Promise<void> => {
-      if (!spec.remove) return;
+      if (!spec.remove || removing()) return;
 
       const action = spec.archiveOnRemove ? 'Archive' : 'Delete';
       const ok = await confirm.ask({
         title: `${action} ${spec.title(record)}?`,
-        body: spec.archiveOnRemove ? 'The record will be kept in the archive.' : `This removes the ${spec.noun} from the system. Records already filed against it are kept.`,
+        body: spec.archiveOnRemove?.(record) ?? `This removes the ${spec.noun} from the system. Records already filed against it are kept.`,
         confirmLabel: `${action} ${spec.noun}`,
         danger: true,
       });
 
       if (!ok) return;
 
-      spec.remove(record.id).subscribe({
+      removing.set(true);
+      spec.remove(record.id, record).pipe(finalize(() => removing.set(false))).subscribe({
         next: () => dialog.announceDeleted(spec, record.id),
-        error: () => error.set(`Could not ${action.toLowerCase()} this ${spec.noun}.`),
+        error: (failure) => error.set(failure.error?.message ?? `Could not ${action.toLowerCase()} this ${spec.noun}.`),
       });
     },
   };

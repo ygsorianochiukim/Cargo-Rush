@@ -1,5 +1,5 @@
 import { PayrollRequestDialog } from '../../shared/payroll-request-dialog';
-import { accountLabels, FundRelease } from '../../models/finance/cash-flow-source.model';
+import { treasuryLabels as accountLabels, FundRelease } from '../../models/finance/cash-flow-source.model';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule, NgForm } from '@angular/forms';
@@ -100,12 +100,15 @@ export class CrewDeductionsPage {
   });
   protected readonly terms = signal<Record<string, number>>({});
 
+  protected readonly releaseError = signal('');
+
   protected disburse(id: string, payment: FundRelease): void {
     const period = this.period();
     if (!this.canManage() || !period || this.saving()) return;
     this.saving.set(true);
     this.error.set('');
     this.success.set('');
+    this.releaseError.set('');
     this.payroll.disburseFunds(id, period.start, period.end, payment)
       .pipe(takeUntilDestroyed(this.destroy)).subscribe({
         next: () => {
@@ -117,6 +120,7 @@ export class CrewDeductionsPage {
         },
         error: response => {
           this.saving.set(false);
+          this.releaseError.set(response.error?.message ?? 'Could not release the funds. Check the account and try again.');
           if (response.status === 409) this.selectedRequest.set(null);
           this.retryRecords();
         },

@@ -165,7 +165,7 @@ describe('what the rows point at', function (): void {
         $pages = sidebarRows()->where('group', 'Payroll');
 
         expect($pages->pluck('label')->values()->all())->toBe([
-            'Office Payroll', 'Crew Payroll', 'Cash Advance', 'Loans', 'Mart Utang',
+            'Office Payroll', 'Crew Payroll', '13th Month Pay', 'Cash Advance', 'Loans', 'Mart Utang',
         ])->and($pages->pluck('permission')->unique()->values()->all())->toBe(['payroll.view']);
     });
 
@@ -176,11 +176,41 @@ describe('what the rows point at', function (): void {
         expect(NavItem::findOrFail($id)->group)->toBe('Payroll');
         $migration->up();
 
-        $mart = sidebarRows()->where('group', 'Coop')->sole();
+        $mart = sidebarRows()->where('group', 'Coop')->sole('key', 'emart');
         expect($mart->id)->toBe($id)
             ->and($mart->label)->toBe('Mart Products')
             ->and($mart->route)->toBe('/emart')
             ->and($mart->permission)->toBe('payroll.manage');
+    });
+
+    it('moves the cash advance budget to Coop without changing its assignment or finance permission', function (): void {
+        $migration = require database_path('migrations/2027_01_02_000400_move_cash_advance_budget_to_coop_navigation.php');
+        $budget = sidebarRows()->sole('key', 'treasury-coop');
+        expect($budget->group)->toBe('Coop');
+        $migration->down();
+        expect($budget->refresh()->group)->toBe('Treasury');
+
+        $user = User::factory()->create(['role' => 'treasury']);
+        DB::table('user_modules')->insert(['user_id' => $user->id, 'nav_key' => $budget->key]);
+        $migration->up();
+
+        expect(sidebarRows()->where('group', 'Coop')->pluck('label')->all())->toBe(['COOP Dashboard', 'Mart Products', 'Cash Advance Budget'])
+            ->and($budget->refresh()->permission)->toBe('finance.view');
+        $this->actingAs($user)->getJson('/api/v1/navigation')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.group', 'Coop')
+            ->assertJsonPath('data.0.route', '/treasury/coop');
+    });
+
+    it('adds the Coop dashboard to existing budget assignments once', function (): void {
+        $migration = require database_path('migrations/2027_01_02_000500_add_coop_dashboard.php');
+        $migration->down();
+        $user = User::factory()->create(['role' => 'treasury']);
+        DB::table('user_modules')->insert(['user_id' => $user->id, 'nav_key' => 'treasury-coop']);
+        $migration->up();
+        $migration->up();
+        $this->actingAs($user)->getJson('/api/v1/navigation')->assertOk()
+            ->assertJsonCount(2, 'data')->assertJsonPath('data.0.group', 'Coop')
+            ->assertJsonPath('data.0.route', '/coop/dashboard')->assertJsonPath('data.1.route', '/treasury/coop');
     });
 
     it('drops a module this seeder no longer defines', function (): void {

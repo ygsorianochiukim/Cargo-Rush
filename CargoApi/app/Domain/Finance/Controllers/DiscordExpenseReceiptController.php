@@ -215,7 +215,8 @@ class DiscordExpenseReceiptController extends ApiController
     public function archivedExpenses(Request $request): JsonResponse
     {
         $page = Expense::onlyTrashed()
-            ->select('id', 'payee', 'reference', 'date', 'amount_cents', 'currency', 'note', 'deleted_at')
+            ->select('id', 'category_id', 'supplier_id', 'payee', 'reference', 'date', 'amount_cents', 'currency', 'note', 'deleted_at')
+            ->with(['category:id,name', 'supplier:id,name'])
             ->latest('deleted_at')->orderByDesc('id')->paginate($this->perPage($request));
 
         return $this->payload($page->items(), [

@@ -43,7 +43,10 @@ class SheetDayRule extends PostingRule
         $posting->debit($this->code('unbilled_income'), $income, 'Trip income, to invoice')
             ->credit($this->code('freight_revenue'), $income, 'Trip income');
 
-        $posting->debit($this->code('fuel'), (int) $row->fuel_cents, 'Fuel')
+        // The owner cutoff adjustment credits this same account when the fuel is recovered.
+        $ownerFuel = $row->fuel_cents > 0 && $truck->fuelBilledToOwner();
+        $posting->debit($this->code($ownerFuel ? 'trucker_adjustments' : 'fuel'), (int) $row->fuel_cents,
+            $ownerFuel ? 'Fuel charged to owner' : 'Fuel')
             ->credit($cash, (int) $row->fuel_cents, 'Fuel');
 
         $posting->debit($this->code('driver_salary'), (int) $row->driver_salary_cents, 'Driver salary')

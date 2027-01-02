@@ -72,7 +72,9 @@ export class FuelPage {
       label: 'Recorded fuel amount',
       kind: 'num',
       value: (t) => t.recorded_amount_cents == null ? null : fmt.pesos(t.recorded_amount_cents, t.currency),
-      sub: (t) => t.fuel_paid_by_owner ? 'Fuel paid by owner recorded' : null,
+      sub: (t) => t.fuel_billed_to_owner
+        ? 'Owner billing ' + fmt.pesos(t.amount_cents, t.currency) + (t.fuel_paid_by_owner ? ' · Part paid by owner' : '')
+        : t.fuel_paid_by_owner ? 'Fuel paid by owner recorded' : null,
     },
     {
       label: 'Delivered',
@@ -91,8 +93,9 @@ export class FuelPage {
   protected readonly columns: Column<FuelRecord>[] = [
     { label: 'Vehicle', kind: 'strong', value: (f) => f.vehicle_plate, sub: (f) => f.driver_name },
     { label: 'Litres', kind: 'num', value: (f) => fmt.litres(f.litres) },
-    { label: 'Amount', kind: 'num', value: (f) => fmt.money(f.amount_cents, f.currency) },
-    { label: 'Paid with', value: (f) => f.payment_source_label },
+    { label: 'Amount', kind: 'num', value: (f) => fmt.pesos(f.amount_cents, f.currency),
+      sub: (f) => f.fuel_billed_to_owner ? 'Owner billing' : null },
+    { label: 'Paid with', value: (f) => f.paid_by_owner ? 'Paid by owner' : f.payment_source_label },
     { label: 'Odometer', kind: 'num', value: (f) => fmt.km(f.odometer_km) },
     { label: 'Receipt', kind: 'muted', value: (f) => f.receipt_no },
     { label: 'Logged', kind: 'num', value: (f) => fmt.dateTime(f.logged_at), date: (f) => f.logged_at },

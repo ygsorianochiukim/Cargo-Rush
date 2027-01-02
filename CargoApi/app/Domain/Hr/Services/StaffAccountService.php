@@ -14,6 +14,7 @@ use App\Domain\Shared\Enums\CrewRole;
 use App\Domain\Shared\Enums\Role;
 use App\Domain\Shared\Enums\StatusValue;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
 class StaffAccountService
@@ -22,9 +23,7 @@ class StaffAccountService
 
     public function createFor(Employee $employee, string $email, string $role): array
     {
-        $initial = str_ends_with($email, User::INTERNAL_DRIVER_EMAIL_SUFFIX)
-            ? $this->localCrewPassword($employee) : null;
-        $password = $initial ?? Str::random(18);
+        $password = $role === Role::Administrator->value ? Str::random(18) : config('cargo.hr.default_password');
         $user = $this->linkAccount($employee, $email, $role, $password);
 
         return $this->credentials($employee, $user, $password);
@@ -41,17 +40,6 @@ class StaffAccountService
         return $hasContact && $this->users->contactAvailable($employee->contact, $user);
     }
 
-    private function localCrewPassword(Employee $employee): ?string
-    {
-        $password = config('cargo.hr.local_crew_initial_password');
-        if (! app()->environment('local') || ! is_string($password) || trim($password) === ''
-            || ! $employee->contactLoginRole() || $employee->company?->code !== DriverContact::CREW_COMPANY) {
-            return null;
-        }
-
-        return $password;
-    }
-
     public function canInitializeCrewPassword(Employee $employee): bool
     {
         $role = $employee->contactLoginRole();
@@ -59,7 +47,7 @@ class StaffAccountService
         if (! config('cargo.internal_driver_sign_in') || ! $role || ! $user
             || $employee->company?->code !== DriverContact::CREW_COMPANY || ! $employee->company->isActive()
             || $user->company_id !== $employee->company_id || ! $user->usesInternalDriverLogin()
-            || ! $user->must_change_password || $user->temporary_password_expires_at !== null
+            || ! $user->must_change_password || Hash::check(config('cargo.hr.default_password'), $user->password)
             || $user->role !== $role->value || $user->developer_access || ! $this->hasLoginIdentifier($employee, $user)) {
             return false;
         }
@@ -69,22 +57,20 @@ class StaffAccountService
         return ! $driver || ($driver->user_id === $user->id && $driver->role === $role && $driver->status !== StatusValue::Inactive);
     }
 
-    // Only the interactive crew setup command supplies a password outside local development.
-    public function initializeCrewPassword(Employee $employee, #[\SensitiveParameter] ?string $temporaryPassword = null): bool
+    public function initializeCrewPassword(Employee $employee): bool
     {
-        return DB::transaction(function () use ($employee, $temporaryPassword): bool {
+        return DB::transaction(function () use ($employee): bool {
             $current = Employee::query()->lockForUpdate()->findOrFail($employee->id);
             $current->setRelation('user', $current->user()->lockForUpdate()->first());
             $current->setRelation('driver', $current->driver()->lockForUpdate()->first());
-            $password = $temporaryPassword ?? $this->localCrewPassword($current);
-            if (! $password || $current->contact !== $employee->contact || $current->employee_no !== $employee->employee_no
+            if ($current->contact !== $employee->contact || $current->employee_no !== $employee->employee_no
                 || $current->user_id !== $employee->user_id || ! $this->canInitializeCrewPassword($current)) {
                 return false;
             }
 
             $current->user->forceFill([
-                'password' => $password,
-                'temporary_password_expires_at' => $temporaryPassword === null ? now()->addDay() : now()->addHour(),
+                'password' => config('cargo.hr.default_password'),
+                'temporary_password_expires_at' => null,
             ])->saveOrFail();
 
             return true;
@@ -116,9 +102,9 @@ class StaffAccountService
                 || DriverContact::digits($driver->contact) === DriverContact::digits($employee->contact));
     }
 
-    public function prepareCrewLogin(Employee $employee, bool $allowLocalPassword = false): bool
+    public function prepareCrewLogin(Employee $employee): bool
     {
-        return DB::transaction(function () use ($employee, $allowLocalPassword): bool {
+        return DB::transaction(function () use ($employee): bool {
             $current = Employee::query()->lockForUpdate()->findOrFail($employee->id);
             if (! config('cargo.internal_driver_sign_in') || $current->contact !== $employee->contact
                 || $current->employee_no !== $employee->employee_no || $current->contactLoginRole() !== $employee->contactLoginRole()
@@ -130,14 +116,14 @@ class StaffAccountService
                 $current,
                 Str::uuid()->toString().User::INTERNAL_DRIVER_EMAIL_SUFFIX,
                 $current->contactLoginRole()->value,
-                $allowLocalPassword ? $this->localCrewPassword($current) : null,
+                config('cargo.hr.default_password'),
             );
 
             return true;
         });
     }
 
-    private function linkAccount(Employee $employee, string $email, string $role, ?string $password): User
+    private function linkAccount(Employee $employee, string $email, string $role, #[\SensitiveParameter] string $password): User
     {
         abort_if(
             $employee->user_id !== null,
@@ -160,14 +146,11 @@ class StaffAccountService
                 'phone' => str_ends_with($email, User::INTERNAL_DRIVER_EMAIL_SUFFIX) && filled($employee->contact)
                     ? $employee->contact : null,
                 'email' => $email,
-                'password' => $password ?? Str::random(64),
+                'password' => $password,
                 'role' => $role,
             ]);
 
-            $user->forceFill([
-                'must_change_password' => true,
-                'temporary_password_expires_at' => $password === null ? null : now()->addDay(),
-            ])->save();
+            $user->forceFill(['must_change_password' => true])->save();
             $employee->forceFill(['user_id' => $user->id])->save();
 
             if ($employee->driver !== null && $employee->driver->user_id === null) {
@@ -274,9 +257,9 @@ class StaffAccountService
                 abort_unless(config('cargo.internal_driver_sign_in') && $this->hasLoginIdentifier($employee, $user),
                     422, 'A unique contact number or eligible employee number is required.');
             }
-            $password = Str::random(18);
+            $password = config('cargo.hr.default_password');
             $user->forceFill(['password' => $password, 'remember_token' => Str::random(60),
-                'must_change_password' => true, 'temporary_password_expires_at' => now()->addDay()])->saveOrFail();
+                'must_change_password' => true, 'temporary_password_expires_at' => null])->saveOrFail();
             $this->revokeSessions($user);
 
             return $this->credentials($employee, $user, $password);
@@ -297,7 +280,7 @@ class StaffAccountService
             'email' => $user->usesInternalDriverLogin() ? null : $user->email,
             'contact' => $employee->contact,
             'password' => $password,
-            'expires_at' => $user->temporary_password_expires_at->toIso8601String(),
+            'expires_at' => null,
         ];
     }
 

@@ -17,7 +17,7 @@ final class CrewDefaultPasswordSeeder extends Seeder
             throw new RuntimeException('Run CrewDefaultPasswordSeeder in an interactive terminal.');
         }
 
-        // Share the hidden prompts, eligibility checks and expiry with the Artisan command.
+        // Share the confirmation and eligibility checks with the Artisan command.
         if ($this->command->call('cargo:seed-crew-passwords', ['--apply' => true]) !== Command::SUCCESS) {
             throw new RuntimeException('Crew password setup failed. Review the message above.');
         }

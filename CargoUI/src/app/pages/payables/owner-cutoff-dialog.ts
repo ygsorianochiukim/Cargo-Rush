@@ -177,7 +177,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
                           <span class="block text-cr-warning">paid · {{ run.paid_elsewhere }}</span>
                         }
                         @if (run.fuel_paid_by_owner) {
-                          <span class="block text-cr-ink-muted">KFuel paid by owner</span>
+                          <span class="block text-cr-ink-muted">Owner-paid fuel excluded</span>
                         }
                       </td>
                       <td class="cr-num px-3 py-2 text-right">
@@ -220,7 +220,7 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
             <app-table-view
               #records1
               [rows]="c.costs"
-              [fields]="['label', 'detail', 'kind', 'plate', 'on', 'paid_with', 'cents', 'litres']"
+              [fields]="['label', 'detail', 'kind', 'plate', 'on', 'receipt_no', 'paid_with', 'cents', 'litres']"
               label="Search cutoff costs"
             >
               <div class="mt-3 overflow-x-auto rounded-control border border-cr-line">
@@ -243,7 +243,10 @@ export type OwnerCutoffSelection = Pick<PayableLine, 'name' | 'trucker_id' | 'pe
                           </span>
                         </td>
                         <td class="px-3 py-2" colspan="2">
-                          {{ cost.label }}
+                          {{ cost.source === 'fill' ? 'Fuel Expense' : cost.label }}
+                          @if (cost.kind === 'fuel') {
+                            <span class="block text-cr-ink-muted">Receipt {{ cost.receipt_no ?? 'not recorded' }}</span>
+                          }
                           @if (cost.detail) {
                             <span class="block text-cr-ink-muted">{{ cost.detail }}</span>
                           }

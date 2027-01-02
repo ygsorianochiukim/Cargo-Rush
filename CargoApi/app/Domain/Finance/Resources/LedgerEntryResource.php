@@ -23,6 +23,7 @@ class LedgerEntryResource extends ApiResource
             'billing_cutoff' => $this->date === null ? null : BillingCutoff::forCustomer($this->date, $this->customer),
             'trip_income_cents' => $this->trip_income_cents,
             'fuel_cents' => $this->fuel_cents,
+            'fuel_billed_to_owner' => $this->truck?->fuelBilledToOwner() ?? false,
             'driver_salary_cents' => $this->driver_salary_cents,
             'helper_salary_cents' => $this->helper_salary_cents,
             'maintenance_cents' => $this->maintenance_cents,

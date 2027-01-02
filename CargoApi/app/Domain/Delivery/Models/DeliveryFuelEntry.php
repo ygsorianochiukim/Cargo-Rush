@@ -18,7 +18,7 @@ class DeliveryFuelEntry extends Model
 
     public const LEGACY_INPUT = 'legacy_input';
 
-    protected $fillable = ['filled_on', 'litres', 'amount_cents', 'paid_by_owner', 'payment_source_id', 'note'];
+    protected $fillable = ['filled_on', 'litres', 'amount_cents', 'paid_by_owner', 'payment_source_id', 'receipt_no', 'note'];
 
     protected function casts(): array
     {

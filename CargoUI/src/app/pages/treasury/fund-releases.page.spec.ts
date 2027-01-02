@@ -4,9 +4,9 @@ import { expect, it, vi } from 'vitest';
 import { ApiService } from '../../services/shared/api.service';
 import { FundReleasesPage } from './fund-releases.page';
 
-it('releases the selected approved request with its cutoff and payment reference', async () => {
+it.each(['loan', 'cash_advance'])('releases an approved %s with its funding rules and payment reference', async (kind) => {
   const postVoid = vi.fn(() => of(undefined));
-  const row = { id: 'request-1', kind: 'cash_advance', requester: { name: 'Ana Cruz' }, amount_cents: 20000 };
+  const row = { id: 'request-1', kind, requester: { name: 'Ana Cruz' }, amount_cents: 20000 };
   TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: {
     get: (path: string) => path === 'finance/budget-categories'
       ? of({ checking: ['Vehicle Repairs'], cash_on_hand: ['Loans', 'Operational'], savings: ['Others'] })
@@ -36,31 +36,38 @@ it('releases the selected approved request with its cutoff and payment reference
   reference.dispatchEvent(new Event('input'));
   await fixture.whenStable();
   const source = el.querySelector<HTMLSelectElement>('[role="dialog"] select')!;
-  const choose = async (select: HTMLSelectElement, value: string) => {
-    select.value = value;
-    select.dispatchEvent(new Event('change'));
-    await fixture.whenStable();
-  };
-  expect(el.querySelector('app-budget-subcategory')).toBeNull();
-  await choose(source, 'cash_on_hand');
-  const category = el.querySelector<HTMLSelectElement>('app-budget-subcategory select')!;
-  expect(el.textContent).toContain('Cash on Hand Subcategory');
-  expect(button('Confirm disbursement').disabled).toBe(true);
-  await choose(category, 'Operational');
-  expect(button('Confirm disbursement').disabled).toBe(false);
-  await choose(source, 'checking');
-  expect(el.textContent).toContain('Checking Subcategory');
-  expect(category.value).toBe('');
-  expect(category.textContent).not.toContain('Operational');
-  expect(button('Confirm disbursement').disabled).toBe(true);
-  await choose(category, 'Vehicle Repairs');
-  expect(el.textContent).toContain('Checking · Vehicle Repairs');
+  if (kind === 'cash_advance') {
+    expect(source).toBeNull();
+    expect(el.textContent).toContain('COOP');
+    expect(button('Confirm disbursement').disabled).toBe(false);
+  } else {
+    const choose = async (select: HTMLSelectElement, value: string) => {
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      await fixture.whenStable();
+    };
+    expect(el.querySelector('app-budget-subcategory')).toBeNull();
+    await choose(source, 'cash_on_hand');
+    const category = el.querySelector<HTMLSelectElement>('app-budget-subcategory select')!;
+    expect(el.textContent).toContain('Cash on Hand Subcategory');
+    expect(button('Confirm disbursement').disabled).toBe(true);
+    await choose(category, 'Operational');
+    expect(button('Confirm disbursement').disabled).toBe(false);
+    await choose(source, 'checking');
+    expect(el.textContent).toContain('Checking Subcategory');
+    expect(category.value).toBe('');
+    expect(category.textContent).not.toContain('Operational');
+    expect(button('Confirm disbursement').disabled).toBe(true);
+    await choose(category, 'Vehicle Repairs');
+    expect(el.textContent).toContain('Checking · Vehicle Repairs');
+  }
   button('Confirm disbursement').click();
   await fixture.whenStable();
   fixture.detectChanges();
   expect(postVoid).toHaveBeenCalledExactlyOnceWith('finance/fund-releases/request-1/release', {
     from: '2026-12-01', to: '2026-12-15', payment_reference: 'RCPT-8',
-    funding_source: 'checking', budget_subcategory: 'Vehicle Repairs',
+    funding_source: kind === 'loan' ? 'checking' : 'coop',
+    budget_subcategory: kind === 'loan' ? 'Vehicle Repairs' : 'Cash Advance',
   });
   expect(el.textContent).toContain('Reference RCPT-8');
   expect(el.querySelector('[role="dialog"]')).toBeNull();

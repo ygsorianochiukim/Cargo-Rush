@@ -42,6 +42,7 @@ export interface ListQuery {
   stage?: string | string[];
   open?: boolean | number;
   active?: boolean | number;
+  interest_only?: number;
   granularity?: 'daily' | 'weekly' | 'monthly';
   category?: string;
   account_id?: string;

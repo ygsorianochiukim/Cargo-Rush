@@ -20,6 +20,8 @@
         .total { font-weight: bold; background: #eef1f6; }
         .num { text-align: right; white-space: nowrap; }
         .detail { color: #4c5158; font-size: 7pt; }
+        h2 { margin: 12pt 0 3pt; font-size: 10pt; page-break-after: avoid; }
+        .fuel-note { margin: 0 0 5pt; font-size: 8pt; page-break-after: avoid; }
         .summary { margin: 11pt 0 0 auto; border-collapse: collapse; width: 34%; page-break-inside: avoid; }
         .summary td { padding: 4pt 7pt; border: 0.6pt solid #4c5158; }
         .signatures { margin-top: 25pt; width: 100%; table-layout: fixed; text-align: center; page-break-inside: avoid; }
@@ -73,7 +75,7 @@
                     {{ $money($row['fuel_cents']) }}
                 @endif
                 @if (!empty($row['fuel_paid_by_owner']))
-                    <div>Paid by owner</div>
+                    <div class="detail" style="white-space: normal;">Paid by owner (excluded)</div>
                 @endif
             </td>
             <td class="num">{{ $money($row['allowance_cents']) }}</td><td class="num">{{ $money($row['total_wages_cents']) }}</td>
@@ -92,10 +94,33 @@
         </tr>
     </tbody>
 </table>
+@if ($fuelCharges->isNotEmpty())
+<h2>Daily fuel expenses</h2>
+<p class="fuel-note">These amounts are included in the fuel deduction below. Fuel paid by the owner is excluded.</p>
+<table class="grid">
+    <thead><tr>
+        <th style="width:12%">Date</th><th style="width:13%">Plate #</th><th style="width:23%">Source</th>
+        <th style="width:26%">Receipt number</th><th class="num" style="width:10%">Litres</th><th class="num" style="width:16%">Amount (PHP)</th>
+    </tr></thead>
+    <tbody>
+    @foreach ($fuelCharges as $fuel)
+        <tr>
+            <td>{{ $fuel['on'] }}</td><td>{{ $fuel['plate'] }}</td>
+            <td>{{ match ($fuel['source']) { 'fill' => 'Fuel Expense', 'ledger' => 'Truck sheet', default => $fuel['label'] } }}</td>
+            <td>{{ $fuel['receipt_no'] ?? 'Not recorded' }}</td>
+            <td class="num">{{ $fuel['litres'] === null ? '—' : number_format($fuel['litres'], 2) }}</td>
+            <td class="num">{{ $money($fuel['cents']) }}</td>
+        </tr>
+    @endforeach
+        <tr class="total"><td colspan="5">TOTAL FUEL EXPENSES</td><td class="num">{{ $money($cutoff['fuel_cents']) }}</td></tr>
+    </tbody>
+</table>
+@endif
 <table class="summary">
     <tr><td>Trip income</td><td class="num">{{ $money($cutoff['gross_cents']) }}</td></tr>
     <tr><td>Less admin fee</td><td class="num">{{ $money($cutoff['commission_cents']) }}</td></tr>
-    <tr><td>Less wages, fuel and allowance</td><td class="num">{{ $money($cutoff['wages_cents'] + $cutoff['fuel_cents'] + $cutoff['allowance_cents']) }}</td></tr>
+    <tr><td>Less wages and allowance</td><td class="num">{{ $money($cutoff['wages_cents'] + $cutoff['allowance_cents']) }}</td></tr>
+    <tr><td>Less fuel expenses</td><td class="num">{{ $money($cutoff['fuel_cents']) }}</td></tr>
     @if ($cutoff['maintenance_cents'] !== 0)<tr><td>Less maintenance</td><td class="num">{{ $money($cutoff['maintenance_cents']) }}</td></tr>@endif
     @if ($cost_adjustment_cents !== 0)<tr><td>Settlement cost adjustment</td><td class="num">{{ $money($cost_adjustment_cents) }}</td></tr>@endif
     <tr class="total"><td>{{ $cutoff['net_cents'] < 0 ? 'Amount owed by owner' : 'Net amount to owner' }}</td><td class="num">{{ $money(abs($cutoff['net_cents'])) }}</td></tr>

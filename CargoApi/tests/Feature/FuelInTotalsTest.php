@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Domain\Accounting\Posting\Rules\FuelFillRule;
+use App\Domain\Accounting\Posting\Rules\SheetDayRule;
 use App\Domain\Finance\Models\LedgerEntry;
 use App\Domain\Finance\Models\Truck;
 use App\Domain\Fuel\Models\FuelRecord;
@@ -152,3 +154,42 @@ it('puts a fill in the Sales series on the day it was logged', function (): void
         ->and($sales['series'][1]['expenses_cents'])->toBe(450_000)
         ->and($sales['totals']['expenses_cents'])->toBe(620_000 + 450_000);
 });
+
+it('keeps subcontracted fuel on the raw sheet and out of company expenses, including unposted overhead', function (): void {
+    $this->vehicle->update(['arrangement' => 'subcontracted']);
+    $spare = Vehicle::create([
+        'plate' => 'SUB 02', 'model' => 'Hino', 'registration_no' => 'RS-2',
+        'capacity_kg' => 3500, 'status' => 'active', 'arrangement' => 'subcontracted',
+    ]);
+    $unposted = ($this->fill)(200_000, '2026-07-16 08:30:00');
+    ($this->fill)(100_000, '2026-07-17 08:30:00', vehicleId: $spare->id);
+    $sheet = LedgerEntry::where('truck_id', $this->truck->id)->sole();
+    $sheet->update(['allowance_cents' => 10000, 'owner_share_cents' => 1000000]);
+    $this->vehicle->delete();
+
+    $summary = ($this->summary)()['totals'];
+    expect($summary['fuel_cents'])->toBe(0)
+        ->and($summary['fuel_log_cents'])->toBe(0)
+        ->and($summary['overhead_cents'])->toBe(0)
+        ->and($summary['total_expenses_cents'])->toBe(1010000)
+        ->and($summary['net_income_cents'])->toBe(8990000);
+
+    $range = '?from=2026-07-01&to=2026-07-31';
+    $this->getJson('/api/v1/expenses/overview'.$range)->assertOk()->assertJsonPath('data.total_cents', 1010000);
+    $this->getJson('/api/v1/finance/sales'.$range)->assertOk()->assertJsonPath('data.totals.expenses_cents', 1010000);
+    $this->getJson('/api/v1/ledger'.$range)->assertOk()->assertJsonPath('data.0.fuel_cents', 620000)
+        ->assertJsonPath('data.0.fuel_billed_to_owner', true)
+        ->assertJsonPath('data.0.total_expenses_cents', 1010000);
+    $this->getJson('/api/v1/fuel'.$range)->assertOk()->assertJsonCount(2, 'data')
+        ->assertJsonPath('data.0.fuel_billed_to_owner', true);
+    foreach ([app(SheetDayRule::class)->postings($sheet)[0], app(FuelFillRule::class)->postings($unposted)[0]] as $posting) {
+        expect($posting->isBalanced())->toBeTrue()
+            ->and($posting->codes())->toContain('1170')->not->toContain('5010');
+    }
+});
+
+it('still counts fuel for other arrangements', function (string $terms): void {
+    $this->vehicle->update(['arrangement' => $terms]);
+    ($this->fill)(450_000, '2026-07-16 08:30:00');
+    expect(($this->summary)()['totals']['fuel_cents'])->toBe(1070000);
+})->with(['owned', 'rented', 'rented_share']);

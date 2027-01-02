@@ -144,6 +144,20 @@ export const routes: Routes = [
           import('./pages/treasury/treasury-dashboard.page').then((m) => m.TreasuryDashboardPage),
       },
       {
+        path: 'coop/dashboard',
+        title: 'COOP Dashboard · Cargo Rush',
+        data: { title: 'COOP Dashboard' },
+        canActivate: [() => inject(IdentityService).can('finance.view') || inject(Router).createUrlTree(['/'])],
+        loadComponent: () => import('./pages/coop/coop-dashboard.page').then((m) => m.CoopDashboardPage),
+      },
+      {
+        path: 'treasury/coop',
+        title: 'COOP · Cargo Rush',
+        data: { title: 'COOP' },
+        canActivate: [() => inject(IdentityService).can('finance.view') || inject(Router).createUrlTree(['/'])],
+        loadComponent: () => import('./pages/treasury/coop.page').then((m) => m.CoopPage),
+      },
+      {
         path: 'treasury/fund-releases',
         title: 'Cash Advance and Loan Releases · Cargo Rush',
         data: { title: 'Cash Advance and Loan Releases' },
@@ -432,6 +446,12 @@ export const routes: Routes = [
         title: 'Office Payroll · Cargo Rush',
         data: { title: 'Office Payroll', scope: 'office' },
         loadComponent: () => import('./pages/payroll/payroll.page').then((m) => m.PayrollPage),
+      },
+      {
+        path: 'payroll/thirteenth-month',
+        title: '13th Month Pay · Cargo Rush',
+        data: { title: '13th Month Pay' },
+        loadComponent: () => import('./pages/payroll/thirteenth-month.page').then((m) => m.ThirteenthMonthPage),
       },
       {
         path: 'payroll/crew',

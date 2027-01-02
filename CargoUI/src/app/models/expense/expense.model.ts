@@ -21,6 +21,7 @@ export interface ExpenseCategory extends Timestamped {
 }
 
 export interface Expense extends Timestamped {
+  archive_version?: string;
   id: string;
   category_id: string;
   category_name: string | null;

@@ -1,0 +1,188 @@
+:host {
+  display: block;
+  container: report / inline-size;
+}
+
+.report {
+  display: grid;
+  gap: 1rem;
+}
+
+.statement {
+  container: statement / inline-size;
+}
+
+.directory-body, .directory-heading {
+  display: none;
+}
+
+.visible-picker {
+  display: block;
+}
+
+.owner-list {
+  max-height: 40dvh;
+  scrollbar-width: thin;
+}
+
+.owner, .cutoff {
+  outline-offset: -3px;
+}
+
+.owner[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-cr-blue) 11%, transparent);
+  box-shadow: inset 3px 0 var(--color-cr-blue);
+}
+
+@container report (min-width: 960px) {
+  .report {
+    grid-template-columns: 286px minmax(0, 1fr);
+  }
+
+  .directory {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    overflow: hidden;
+  }
+
+  .picker { display: none; }
+  .directory-body { display: block; }
+  .directory-heading { display: flex; }
+  .owner-list { max-height: max(14rem, 100dvh - 204px); }
+}
+
+.months {
+  width: min(100%, 23rem);
+}
+
+.totals {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.totals div {
+  padding-inline: 1rem;
+}
+
+.totals div + div {
+  border-left: 1px solid var(--color-cr-line);
+}
+
+.totals dt, .key {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-cr-ink-muted);
+  text-transform: none;
+}
+
+.totals dd {
+  margin-top: 4px;
+  font-size: clamp(15px, 1.6cqi, 19px);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.view {
+  padding-block: 14px;
+  border-bottom: 2px solid transparent;
+}
+
+.view[aria-pressed="true"], .view:hover {
+  color: var(--color-cr-blue);
+  border-color: currentColor;
+}
+
+.cutoff-grid {
+  display: grid;
+  align-items: center;
+  text-align: right;
+  gap: 12px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+.cutoff[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-cr-blue) 7%, transparent);
+}
+
+.headings { display: none; }
+.period, .billing, .share { text-align: left; }
+.period { grid-area: period; }
+.billing { grid-area: billing; }
+.runs { grid-area: runs; }
+.share { grid-area: share; }
+.costs { grid-area: costs; }
+.net { grid-area: net; }
+.status { grid-area: status; }
+.key { display: block; }
+
+.cutoff {
+  grid-template-columns: 1fr 1fr 1.15fr;
+  grid-template-areas:
+    "period period status"
+    "billing billing runs"
+    "share costs net";
+  font-size: 13px;
+  row-gap: 6px;
+}
+
+.billing .key, .runs .key { display: inline; }
+.status { justify-self: end; }
+
+@container statement (min-width: 520px) {
+  .totals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container statement (min-width: 740px) {
+  .cutoff-grid {
+    grid-template-columns: 1.95fr 1.05fr .42fr 1fr 1fr 1.1fr 1fr;
+    gap: clamp(8px, 1.6cqi, 28px);
+    font-size: clamp(13px, 1.4cqi, 14px);
+  }
+
+  .headings {
+    display: grid;
+    padding-block: 11px;
+    font-size: 12px;
+  }
+
+  .headings span:is(:first-child, :nth-child(2), :last-child) { text-align: left; }
+  .headings span:first-child { padding-left: 24px; }
+  .cutoff { grid-template-areas: "period billing runs share costs net status"; }
+  .share { text-align: right; }
+  .status { justify-self: start; }
+  .cutoff .key {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .net { font-size: clamp(13px, 1.5cqi, 15px); }
+}
+
+@container statement (min-width: 870px) {
+  .totals { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .totals div { padding-inline: clamp(10px, 1.2cqi, 16px); }
+}
+
+@container statement (max-width: 379px) {
+  .months { gap: 6px; }
+  .months input { padding-inline: 4px; font-size: 12px; }
+  .totals div { padding-inline: 10px; }
+  .cutoff { padding-inline: 10px; column-gap: 6px; font-size: 12px; }
+}
+
+.breakdown table {
+  table-layout: auto;
+  min-width: 740px;
+}
+
+.breakdown th, .breakdown td {
+  padding: 9px;
+}
+
+.breakdown td.cr-num {
+  white-space: nowrap;
+}

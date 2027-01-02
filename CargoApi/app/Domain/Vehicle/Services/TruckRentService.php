@@ -95,7 +95,8 @@ class TruckRentService
 
             $monthEnd = $period->copy()->endOfMonth()->toDateString();
             $due = $vehicle->rent_due_day === null ? null : $period->copy()->day(min($vehicle->rent_due_day, $period->daysInMonth))->toDateString();
-            $existing = Expense::query()->where('vehicle_id', $vehicle->getKey())
+            // An archived charge still occupies that month's slot.
+            $existing = Expense::withTrashed()->where('vehicle_id', $vehicle->getKey())
                 ->whereHas('category', static fn ($query) => $query->where('key', self::CATEGORY_KEY))
                 ->where(function ($query) use ($period, $monthEnd): void {
                     $query->whereDate('rent_period', $period->toDateString())
@@ -105,7 +106,7 @@ class TruckRentService
                 })
                 ->lockForUpdate()->first();
             if ($existing !== null) {
-                if ($updateDueDate && $existing->status === StatusValue::Pending) {
+                if (! $existing->trashed() && $updateDueDate && $existing->status === StatusValue::Pending) {
                     $existing->update(['scheduled_due_on' => $due ?? $monthEnd, 'rent_period' => $period->toDateString()]);
                 }
 

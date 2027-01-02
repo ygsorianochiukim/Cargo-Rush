@@ -84,6 +84,11 @@ class Vehicle extends Model
         return $this->arrangement ?? VehicleArrangement::Owned;
     }
 
+    public function fuelBilledToOwner(): bool
+    {
+        return $this->terms() === VehicleArrangement::SubContracted;
+    }
+
     public function sharesRevenue(): bool
     {
         $terms = $this->terms();

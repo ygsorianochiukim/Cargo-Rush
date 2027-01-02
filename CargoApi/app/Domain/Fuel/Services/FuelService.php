@@ -77,6 +77,7 @@ class FuelService
                     'amount_cents' => (int) $log->posted_fuel_cents,
                     'recorded_amount_cents' => $recorded === null ? null : (int) $recorded,
                     'fuel_paid_by_owner' => (bool) $log->fuel_paid_by_owner,
+                    'fuel_billed_to_owner' => $log->posted_fuel_cents > 0 && $log->trip?->vehicle?->fuelBilledToOwner(),
                     'currency' => $log->trip?->currency ?? 'PHP',
                     'delivered_at' => $log->delivered_at?->toIso8601String(),
                     'billing_cutoff' => $date === null ? null : BillingCutoff::forCustomer($date, $log->trip?->customer),

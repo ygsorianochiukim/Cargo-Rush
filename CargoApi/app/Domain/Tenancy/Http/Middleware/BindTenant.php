@@ -18,7 +18,7 @@ class BindTenant
 
         abort_if(! $user instanceof User, 401);
 
-        abort_if($user->temporary_password_expires_at !== null || ($user->usesInternalDriverLogin() && $user->must_change_password), 401, 'Complete password setup at sign-in.');
+        abort_if($user->must_change_password, 401, 'Complete password setup at sign-in.');
 
         $company = $user->company;
 

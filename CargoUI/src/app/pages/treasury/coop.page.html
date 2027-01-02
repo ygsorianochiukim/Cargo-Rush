@@ -1,0 +1,132 @@
+@let summary = data();
+@if (summary === false) {
+  <app-error-state message="Could not load the COOP budget." (retry)="load()" />
+} @else if (!summary) {
+  <app-skeleton-rows [count]="5" />
+} @else {
+  <div class="@container space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-xl font-semibold">Cash advance budget</h2>
+        <p class="mt-1 text-sm text-cr-ink-muted">COOP funds cover cash advances. Each release reduces the available balance.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-sm font-semibold">
+        <button type="button" (click)="load()" aria-label="Refresh COOP" title="Refresh"
+          class="grid size-10 place-items-center rounded-control border border-cr-line bg-cr-surface hover:text-cr-blue">
+          <app-icon name="refresh" [size]="17" />
+        </button>
+        @if (identity.has('finance.funds.release')) {
+          <a routerLink="/treasury/fund-releases" class="rounded-control border border-cr-line bg-cr-surface px-3 py-2 hover:text-cr-blue">Review releases</a>
+        }
+        @if (identity.can('finance.manage') || identity.can('expenses.manage')) {
+          <a routerLink="/budget-requisitions" [queryParams]="{ transfer: 'coop' }"
+            class="rounded-control bg-cr-blue px-4 py-2 text-white hover:bg-cr-blue-hover">Request COOP funding</a>
+        }
+      </div>
+    </div>
+
+    @if (notice()) { <p role="status" class="text-sm font-medium text-cr-blue">{{ notice() }}</p> }
+    <dl class="cr-num grid gap-3 @min-[680px]:grid-cols-3">
+      <div class="rounded-card border border-cr-blue/40 bg-cr-surface p-5 shadow-card">
+        <dt class="font-medium text-cr-ink-muted normal-case">Available COOP funds</dt>
+        <dd class="mt-1 wrap-anywhere text-2xl font-semibold text-cr-blue">{{ fmt.pesos(summary.balance_cents) }}</dd>
+        @if (identity.can('finance.manage')) {
+          <dd class="mt-3">
+            <button type="button" (click)="editBalance(summary)"
+              class="inline-flex items-center gap-1.5 rounded-control border border-cr-line px-3 py-2 text-sm font-semibold text-cr-blue hover:bg-cr-tint">
+              Set current balance
+            </button>
+          </dd>
+        }
+      </div>
+      <div class="rounded-card border border-cr-line bg-cr-surface p-5 shadow-card">
+        <dt class="font-medium text-cr-ink-muted normal-case">Approved advances awaiting release</dt>
+        <dd class="mt-1 wrap-anywhere text-2xl font-semibold">{{ fmt.pesos(summary.approved_cents) }}</dd>
+      </div>
+      <div class="rounded-card border border-cr-line bg-cr-surface p-5 shadow-card">
+        <dt class="font-medium text-cr-ink-muted normal-case">Funding awaiting approval</dt>
+        <dd class="mt-1 wrap-anywhere text-2xl font-semibold">{{ fmt.pesos(summary.pending_cents) }}</dd>
+      </div>
+    </dl>
+    @if (summary.approved_cents > summary.balance_cents) {
+      <p class="rounded-control bg-cr-warning-bg px-4 py-3 text-cr-warning" role="status">
+        COOP needs <strong>{{ fmt.pesos(summary.approved_cents - summary.balance_cents) }}</strong> more to cover all approved advances.
+      </p>
+    }
+
+    <section class="rounded-card border border-cr-line bg-cr-surface shadow-card">
+      <h3 class="border-b border-cr-line px-5 py-4 text-base font-semibold">COOP activity</h3>
+      @for (entry of summary.entries; track entry.id) {
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-cr-line/70 px-5 py-4 last:border-0">
+          <time class="w-full text-[13px] text-cr-ink-muted @min-[650px]:w-48" [attr.datetime]="entry.posted_at">
+            {{ entry.posted_at | date:'MMM d, y · h:mm a':'+0800' }}
+          </time>
+          <div class="min-w-0 flex-1 basis-36 wrap-anywhere">
+            <p class="font-semibold">{{ labels[entry.kind] || 'Adjustment' }}</p>
+            @if (entry.detail) { <p class="text-sm text-cr-ink-muted">{{ entry.detail }}</p> }
+            @if (entry.reference) { <p class="text-xs text-cr-ink-muted">Ref. {{ entry.reference }}</p> }
+          </div>
+          <strong class="cr-num ml-auto" [class]="entry.amount_cents > 0 ? 'text-cr-success' : 'text-cr-red'">
+            {{ entry.amount_cents > 0 ? '+' : '−' }}{{ fmt.pesos(entry.amount_cents > 0 ? entry.amount_cents : -entry.amount_cents) }}
+          </strong>
+        </div>
+      } @empty {
+        <app-empty-state icon="wallet" title="No COOP activity yet"
+          body="Balance adjustments, transfers and cash advances will appear here." />
+      }
+      @if (summary.last_page > 1) {
+        <div class="flex items-center justify-end gap-3 p-4 text-sm">
+          <button type="button" class="rounded-control border border-cr-line px-3 py-2 disabled:opacity-50"
+            [disabled]="summary.page <= 1" (click)="load(summary.page - 1)">Previous</button>
+          <span>{{ summary.page }} of {{ summary.last_page }}</span>
+          <button type="button" class="rounded-control border border-cr-line px-3 py-2 disabled:opacity-50"
+            [disabled]="summary.page >= summary.last_page" (click)="load(summary.page + 1)">Next</button>
+        </div>
+      }
+    </section>
+  </div>
+}
+
+@if (editing(); as original) {
+  @let cents = target();
+  <app-modal title="Set current COOP balance" [open]="true" [locked]="saving()"
+    (openChange)="editing.set(null)" icon="wallet">
+    <div class="space-y-4 text-sm">
+      <p class="text-cr-ink-muted">Enter the full amount already held by COOP. Only the difference is recorded. To move money from Savings, use Request COOP funding.</p>
+      <label class="grid gap-1.5 font-medium">
+        Current amount in COOP (₱)
+        <input moneyInput min="0" required placeholder="0.00" [(ngModel)]="amount" [disabled]="saving()"
+          class="cr-num h-11 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-base text-cr-ink" />
+      </label>
+      <dl class="cr-num space-y-2 rounded-control bg-cr-tint p-4">
+        <div class="flex items-center justify-between gap-2">
+          <dt>Recorded balance</dt><dd>{{ fmt.pesos(original.balance_cents) }}</dd>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <dt>Adjustment</dt>
+          <dd [class.text-cr-red]="cents !== null && cents < original.balance_cents">
+            {{ cents === null ? '—' : (cents > original.balance_cents ? '+' : '') + fmt.pesos(cents - original.balance_cents) }}
+          </dd>
+        </div>
+        <div class="flex items-center justify-between gap-2 border-t border-cr-line pt-2 font-semibold">
+          <dt>New balance</dt><dd>{{ cents === null ? '—' : fmt.pesos(cents) }}</dd>
+        </div>
+      </dl>
+      @if (amount() !== null && cents === null) {
+        <p class="text-cr-red">Enter a non-negative amount with up to two decimal places.</p>
+      } @else if (cents === original.balance_cents) {
+        <p class="text-cr-ink-muted">This amount already matches the recorded balance.</p>
+      } @else if (cents !== null && cents < original.balance_cents) {
+        <p class="text-cr-warning">This will reduce available COOP funds. Previous cash advances will stay on record.</p>
+      }
+      @if (error()) { <p role="alert" class="text-cr-red">{{ error() }}</p> }
+    </div>
+    <ng-container modal-footer>
+      <button type="button" class="h-10 rounded-control px-4 text-sm font-medium hover:bg-cr-tint" [disabled]="saving()" (click)="editing.set(null)">Cancel</button>
+      <button type="button" class="h-10 rounded-control bg-cr-blue px-4 text-sm font-semibold text-cr-surface hover:bg-cr-blue-hover disabled:opacity-50"
+        [disabled]="saving() || cents === null || cents === original.balance_cents" (click)="saveBalance()">
+        {{ saving() ? 'Saving…' : 'Save balance' }}
+      </button>
+    </ng-container>
+  </app-modal>
+}

@@ -77,6 +77,16 @@ it('catches up a month the job missed, but nothing before the truck existed', fu
         ->toBe(['2026-09-30', '2026-10-31']);
 });
 
+it('keeps archived rent out of the daily job while still raising the next month', function (): void {
+    $rent = app(TruckRentService::class);
+    $rent->chargeDue(now());
+    $expense = Expense::where('vehicle_id', $this->rented->id)->sole();
+    $this->actingAs($this->admin)->deleteJson('/api/v1/expenses/'.$expense->id)->assertNoContent();
+    expect($rent->chargeDue(now()))->toBe(0)
+        ->and($rent->chargeDue(now()->addMonth()))->toBe(1)
+        ->and(Expense::where('vehicle_id', $this->rented->id)->sole()->rent_period)->toBe('2026-10-01');
+});
+
 it('is safe to run every day', function (): void {
     expect(app(TruckRentService::class)->chargeDue(now()))->toBe(1)
         ->and(app(TruckRentService::class)->chargeDue(now()->addDays(3)))->toBe(0);

@@ -18,7 +18,7 @@ const request = z.object({
   title: z.string(),
   purpose: z.string(),
   amount_cents: z.number(),
-  transfer_destination: z.enum(["checking", "cash_on_hand"]).nullish(),
+  transfer_destination: z.enum(["checking", "cash_on_hand", "coop"]).nullish(),
   budget_subcategory: z.string().nullish(),
   needed_on: z.string().nullable(),
   requester_name: z.string().nullable(),
@@ -62,7 +62,7 @@ function card(row: z.infer<typeof request>) {
     if (waiting) embed.addFields({ name: "Next step", value: "No money has been sent yet. Open **Fund releases** in Cargo Rush to review and release the funds." });
     if (row.released) embed.addFields({ name: "Payment complete", value: "Treasury released the funds. No further payment is needed." });
   } else {
-    embed.addFields({ name: destination ? "Transfer" : "Budget funding", value: `Savings → ${destination === "checking" ? "Checking" : "Cash on hand"}` });
+    embed.addFields({ name: destination ? "Transfer" : "Budget funding", value: `Savings → ${destination === "coop" ? "COOP" : destination === "checking" ? "Checking" : "Cash on hand"}` });
     if (row.budget_subcategory) embed.addFields({ name: "Subcategory", value: escapeMarkdown(row.budget_subcategory) });
   }
   if (row.reviewer_name) embed.addFields({ name: "Decided by", value: escapeMarkdown(row.reviewer_name).slice(0, 1024) });

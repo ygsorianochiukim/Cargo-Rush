@@ -37,7 +37,8 @@ class DriverLoginController extends ApiController
 
         $user = $this->users->findByContact($credentials['contact']);
         if ($user === null || ! $user->company?->isActive()
-            || $credentials['password'] === config('cargo.hr.default_password')
+            || ($credentials['password'] === config('cargo.hr.legacy_password')
+                && $credentials['password'] !== config('cargo.hr.default_password'))
             || ! Hash::check($credentials['password'], $user->password)) {
             throw ValidationException::withMessages([
                 'contact' => ['Check your number and password. If you share a mobile number, use your employee number.'],

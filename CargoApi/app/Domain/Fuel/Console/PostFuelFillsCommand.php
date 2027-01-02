@@ -37,6 +37,7 @@ class PostFuelFillsCommand extends Command
 
         $fills = FuelRecord::query()
             ->where('status', StatusValue::Active->value)
+            ->where('paid_by_owner', false)
             ->where('posted_cents', 0)
             ->whereNotNull('vehicle_id')
             ->where('amount_cents', '>', 0)

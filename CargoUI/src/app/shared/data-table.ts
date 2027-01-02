@@ -166,8 +166,9 @@ export function dayOf(value: string | null | undefined): string | null {
                   </th>
                 }
                 @if (rowAction()) {
-                  <th scope="col" class="cr-th px-4 py-2.5 text-right" [style.width.px]="deletable() ? 104 : 64">
-                    <span [class.sr-only]="!textRowAction()">Actions</span>
+                  <th scope="col" class="cr-th px-4 py-2.5 text-right" [style.width.px]="deletable() ? (textRemove() ? 144 : 104) : 64"
+                    [class.sticky]="textRemove()" [class.right-0]="textRemove()" [class.bg-cr-surface]="textRemove()">
+                    <span [class.sr-only]="!textRowAction() && !textRemove()">Actions</span>
                   </th>
                 }
               </tr>
@@ -246,16 +247,19 @@ export function dayOf(value: string | null | undefined): string | null {
                     </td>
                   }
                   @if (rowAction()) {
-                    <td class="px-4 py-3">
+                    <td class="px-4 py-3" [class.sticky]="textRemove()" [class.right-0]="textRemove()" [class.bg-cr-surface]="textRemove()">
                       <div class="flex items-center justify-end gap-1">
-                        @if (deletable()) {
+                        @if (deletable() && (removeWhen()?.(row) ?? true)) {
                           <button
                             type="button"
-                            class="flex h-8 w-8 items-center justify-center rounded-control text-cr-ink-muted transition-colors hover:bg-cr-red-bg hover:text-cr-red"
+                            class="flex h-8 items-center justify-center rounded-control text-cr-ink-muted transition-colors hover:bg-cr-red-bg hover:text-cr-red disabled:opacity-50"
+                            [class]="textRemove() ? 'border border-cr-line px-2 text-xs font-semibold' : 'w-8'"
+                            [disabled]="removeDisabled()"
                             [attr.aria-label]="removeLabel() + ' ' + (rowLabel() ? rowLabel()!(row) : 'row')"
                             (click)="remove.emit(row)"
                           >
-                            <app-icon name="close" [size]="16" />
+                            @if (textRemove()) { {{ removeLabel() }} }
+                            @else { <app-icon name="close" [size]="16" /> }
                           </button>
                         }
                         @if (textRowAction()) {
@@ -308,6 +312,9 @@ export class DataTable {
   readonly emptyBody = input('When there is data to show, it will appear here.');
 
   readonly deletable = input(false);
+  readonly textRemove = input(false);
+  readonly removeWhen = input<((row: any) => boolean) | null>(null);
+  readonly removeDisabled = input(false);
   readonly rowLabel = input<((row: any) => string) | null>(null);
   readonly removeLabel = input('Delete');
 

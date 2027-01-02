@@ -149,10 +149,12 @@ class ExpenseService extends CrudService
         }, 3);
     }
 
-    public function deleteExpense(Expense $expense, ?int $actorId): void
+    public function deleteExpense(Expense $expense, ?int $actorId, ?string $version = null): void
     {
-        DB::transaction(function () use ($expense, $actorId): void {
+        DB::transaction(function () use ($expense, $actorId, $version): void {
             $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+            abort_if($version !== null && $expense->archiveVersion() !== $version, 409,
+                'This expense changed. Review its latest amount and payment before archiving.');
             $this->reverseCashFlowPayment($expense, $actorId);
             $this->delete($expense);
         }, 3);

@@ -48,6 +48,7 @@ it('opens the loan details before an OIC decision', async () => {
 
 it.each([
   { transfer_destination: null, destination: 'Cash on hand', feedback: 'Budget request approved.' },
+  { transfer_destination: 'coop', destination: 'COOP', feedback: 'Fund transfer approved and recorded in Cash Flow.' },
   { transfer_destination: 'checking', destination: 'Checking', feedback: 'Fund transfer approved and recorded in Cash Flow.' },
 ])('approves a request funded from Savings to $destination without requiring a note', async ({ transfer_destination, destination, feedback }) => {
   const request = {
@@ -210,4 +211,26 @@ it('submits a transfer destination through the Treasury budget request form', ()
     title: 'Load checking', amount_cents: 10_025, purpose: 'Pay suppliers', needed_on: null, transfer_destination: 'checking',
     budget_subcategory: 'Operational',
   });
+});
+
+it('opens a COOP transfer from Treasury and submits the fixed cash advance category', () => {
+  const requestBudget = vi.fn(() => of({}));
+  TestBed.configureTestingModule({ providers: [
+    { provide: ActivatedRoute, useValue: { snapshot: { data: {}, queryParams: { transfer: 'coop' } } } },
+    { provide: IdentityService, useValue: { can: () => true } },
+    { provide: FinanceService, useValue: { budgetRequisitions: () => of({ data: [] }), requestBudget } },
+  ] });
+  const fixture = TestBed.createComponent(BudgetRequisitionsPage);
+  fixture.detectChanges();
+  const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+  expect(dialog.querySelector<HTMLSelectElement>('[formControlName="transferDestination"]')!.value).toBe('coop');
+  expect(dialog.querySelector('app-budget-subcategory')).toBeNull();
+  const amount = dialog.querySelector<HTMLInputElement>('[formControlName="amount"]')!;
+  amount.value = '1000';
+  amount.dispatchEvent(new Event('input'));
+  fixture.detectChanges();
+  dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+  expect(requestBudget).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    amount_cents: 100000, transfer_destination: 'coop', budget_subcategory: 'Cash Advance',
+  }));
 });

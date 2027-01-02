@@ -22,6 +22,7 @@ final class PayablesHistory
         'owner_payout' => 'Owner payout', 'trucker_payout' => 'Trucker payout',
         'supplier_payment' => 'Supplier payment', 'supplier_payment_reversal' => 'Supplier payment',
         'expense_payment' => 'Expense', 'expense_payment_reversal' => 'Expense',
+        'thirteenth_month_pay' => '13th Month Pay',
         'payroll_payment' => 'Payroll', 'payroll_remittance' => 'Payroll remittance',
         TripAllowanceCashFlow::KIND => 'Trip allowance',
     ];

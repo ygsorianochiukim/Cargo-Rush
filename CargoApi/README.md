@@ -14,17 +14,23 @@ set `CARGO_INTERNAL_DRIVER_SIGN_IN=true` and refresh cached configuration if use
 Older mobile builds that send a full name cannot use contact sign-in.
 
 In **People → Employees**, registration creates a login for active employees with
-an eligible sign-in identifier and no conflicting account. HR sees a unique
-temporary password once. Give it privately to the employee after verifying their
-identity. It expires after 24 hours. The employee chooses a personal password
-of at least 8 characters before receiving access. No SMS is sent.
+an eligible sign-in identifier and no conflicting account. New employee logins
+and HR resets use the shared employee temporary password. It does not expire.
+Give it privately to the employee after verifying their identity. They must
+choose a different password of at least eight characters before receiving
+access. No SMS is sent.
 
+- The migration assigns the default to active employee accounts still awaiting
+  password setup, including expired and previously unissued passwords. It
+  preserves personal passwords and skips administrators, developer accounts
+  and external users.
 - For existing staff without accounts, use **Create login → Enable contact sign-in**.
-- For a lost or expired password, use **Manage access → Issue temporary password**.
+- For a lost password, use **Manage access → Issue temporary password**.
   This ends existing mobile and database-backed web sessions. Some roles require
   an administrator to issue a password.
-- Existing personal passwords are preserved. The old `STAFF_DEFAULT_PASSWORD`
-  is blocked on contact sign-in.
+- To override the employee default, set `EMPLOYEE_TEMPORARY_PASSWORD` before
+  migrating. The legacy `STAFF_DEFAULT_PASSWORD` setting is only used to
+  reject the old mobile password.
 - In CargoApp, CargoRush drivers and helpers can use their employee number
   (for example `EMP-0001`) or a unique mobile number. Employees who share a
   mobile number should use their individual employee numbers.
@@ -34,30 +40,10 @@ of at least 8 characters before receiving access. No SMS is sent.
 For production, follow the [live crew login instructions](../deploy/README.md#live-driver-and-helper-logins).
 Use `php artisan cargo:preview-crew-logins` to review the live roster before
 running `php artisan db:seed --class=LiveCrewAccountsSeeder --force`.
-The live account seeder reports how many logins still need a first password.
-HR can issue individual passwords, or an operator supervising a group can run
-`php artisan db:seed --class=CrewDefaultPasswordSeeder --force` from an interactive
-terminal. Enter a fresh temporary password twice at the hidden prompts. The
-group password expires in one hour and each person must replace it at sign-in.
-This seeder skips personal passwords and all previously issued passwords.
-
-From `CargoApi`, run `php artisan db:seed --class=CrewAccountsSeeder` for
-`cargorush-trucking-services`. This is a separate, repeatable operation. It
-skips inactive staff, existing logins, records without a usable identifier,
-and conflicting account or fleet details. A missing or shared mobile number
-is fine when a crew member has a valid employee number. The seeder leaves
-archived fleet records untouched.
-
-The seeder prints counts only. By default, each new login stays locked until HR uses
-**People → Employees → Manage access → Issue temporary password**.
-The 24-hour window starts when HR issues the password.
-
-For local CargoRush testing, set `LOCAL_CREW_INITIAL_PASSWORD` in the ignored
-`CargoApi/.env` and rerun the seeder. Only `APP_ENV=local` uses this value.
-It applies to new internal crew accounts and existing unissued ones.
-The 24-hour window starts immediately. Rerunning does not renew it or
-overwrite an issued password. HR resets still generate unique passwords.
-Keep this setting empty outside the local test environment.
+Both this seeder and `CrewAccountsSeeder` create logins with the employee
+default for eligible drivers and helpers at `cargorush-trucking-services`.
+Rerunning skips existing logins, inactive staff, records without a usable
+identifier, and conflicting account or fleet details.
 
 ## Install CargoRush pricing on another installation
 

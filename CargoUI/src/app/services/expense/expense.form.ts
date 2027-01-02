@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 
 import { Expense, PAY_SCHEDULES } from '../../models/expense/expense.model';
 import { accountLabels, CashFlowSource } from '../../models/finance/cash-flow-source.model';
+import { fmt } from '../../shared/format';
 import { RecordSpec, statusOptions } from '../../shared/record-form-spec';
 import { SupplierService } from '../supplier/supplier.service';
 import { TripService } from '../trip/trip.service';
@@ -42,7 +43,17 @@ export function expenseSpec(): RecordSpec<Expense> {
 
   return {
     noun: 'expense',
-    archiveOnRemove: true,
+    archiveOnRemove: (record) => {
+      const amount = fmt.pesos(record.amount_cents, record.currency);
+      const source = record.cash_flow_payment_source;
+      const details = [fmt.date(record.date), record.supplier_name ?? record.payee, record.reference].filter(Boolean).join(' · ');
+      return [
+        details + ' — ' + amount + (record.currency !== 'PHP' ? ' ' + record.currency : '') + '.',
+        'This removes the expense from active records and totals. A copy stays in Expense archive.',
+        record.cash_flow_payment_id && source ? 'Treasury will reverse the payment and credit ' + amount + ' back to ' + accountLabels[source] + '.' : '',
+        record.scheduled_due_on ? 'Future bills will continue as scheduled.' : '',
+      ].filter(Boolean).join(' ');
+    },
     icon: 'wallet',
 
     fields: [
@@ -175,6 +186,6 @@ export function expenseSpec(): RecordSpec<Expense> {
     save: (payload, id) =>
       id ? expenses.update(id, payload as never) : expenses.create(payload as never),
 
-    remove: (id) => expenses.remove(id),
+    remove: (id, record) => expenses.remove(id, record.archive_version),
   };
 }

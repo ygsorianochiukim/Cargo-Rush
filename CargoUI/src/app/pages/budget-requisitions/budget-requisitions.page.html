@@ -237,19 +237,25 @@
             <p class="text-sm font-semibold">Savings → {{ transferDestinations[destination] }}</p>
           } @else {
             <app-field label="Transfer from Savings to" required>
-              <select formControlName="transferDestination" required (change)="subcategory.set('')"
+              <select formControlName="transferDestination" required (change)="subcategory.set($any($event.target).value === 'coop' ? 'Cash Advance' : '')"
                 class="h-10 w-full rounded-control border border-cr-line px-3 text-sm">
                 <option value="" disabled>Select a destination</option>
                 <option value="checking">Checking</option>
                 <option value="cash_on_hand">Cash on Hand</option>
+                <option value="coop">COOP</option>
               </select>
             </app-field>
           }
           <p class="text-sm text-cr-ink-muted">The funds move when the request is approved.</p>
         </div>
       }
-      <app-budget-subcategory class="sm:col-span-2" [disabled]="busy()" [(value)]="subcategory"
-        [source]="transferRequest() ? form.controls.transferDestination.value : 'cash_on_hand'" />
+      @let destinationAccount = transferRequest() ? form.controls.transferDestination.value : 'cash_on_hand';
+      @if (destinationAccount === 'coop') {
+        <p class="text-sm text-cr-ink-muted sm:col-span-2">COOP funds are reserved for employee cash advances.</p>
+      } @else {
+        <app-budget-subcategory class="sm:col-span-2" [disabled]="busy()" [(value)]="subcategory"
+          [source]="destinationAccount" />
+      }
       <app-field label="Purpose" class="sm:col-span-2" required>
         <textarea formControlName="purpose" required rows="4" maxlength="2000"
           class="w-full rounded-control border border-cr-line px-3 py-2 text-sm"></textarea>

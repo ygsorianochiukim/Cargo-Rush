@@ -49,8 +49,7 @@ final class TripGrid
             'stores' => $storeNumbers === null ? [] : array_map(static fn (array $stop): string => ($stop['store_number'] ?? '') !== ''
                 ? $stop['store_number']
                 : ($storeNumbers->get($stop['store_id'] ?? '') ?? $stop['name']), $type === null ? ($trip->delivery_stops ?? []) : []),
-            'zone' => $trip->trip_type === 'stock_transfer' ? null
-                : ($trip->pricingZone?->code ?? $trip->customerRate?->zone_rate['band']['code'] ?? null),
+            'zone' => $trip->billingZoneCode(),
             'additional_zone' => $trip->additional_zone_id ? $trip->additionalZone?->code : null,
             'remarks' => $trip->notes,
             'size' => "{$cbm} CBM",

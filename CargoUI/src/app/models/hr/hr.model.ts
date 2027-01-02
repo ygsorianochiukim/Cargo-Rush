@@ -65,7 +65,7 @@ export interface Employee extends Timestamped {
   employee_number_login?: boolean;
   can_enable_driver_login?: boolean;
   can_reset_password?: boolean;
-  password_setup?: 'unissued' | 'pending' | 'expired' | null;
+  password_setup?: 'pending' | null;
   has_account: boolean;
   role: string | null;
   role_label: string | null;
@@ -83,7 +83,7 @@ export interface RosterOverview {
 export interface StaffCredentials {
   email: string | null;
   contact: string | null;
-  expires_at: string;
+  expires_at: string | null;
   password: string;
 }
 

@@ -143,9 +143,8 @@
                 </td>
                 <td class="px-4 py-3">
                   {{ employee.has_account ? employee.role_label : 'No account' }}
-                  @if (employee.password_setup; as setup) {
-                    <p class="mt-1 text-xs font-semibold" [class.text-cr-warning]="setup !== 'pending'"
-                      [class.text-cr-ink-muted]="setup === 'pending'">{{ passwordStatus[setup] }}</p>
+                  @if (employee.password_setup) {
+                    <p class="mt-1 text-xs font-semibold text-cr-ink-muted">Awaiting password change</p>
                   }
                   @if (employee.account_email && employee.account_email !== employee.email) {
                     <p class="break-all text-xs text-cr-ink-muted">{{ employee.account_email }}</p>
@@ -288,7 +287,7 @@
             <dd class="cr-num font-semibold">{{ creds.password }}</dd>
           </div>
         </dl>
-        <p class="mt-2 text-[12px] text-cr-ink-muted">Shown once. Give this password privately to the employee. It expires in 24 hours and must be changed at sign-in.</p>
+        <p class="mt-2 text-[12px] text-cr-ink-muted">Give this password privately to the employee. It does not expire. They must change it at first sign-in.</p>
       </div>
     }
 
@@ -346,7 +345,7 @@
         @if (!credentials()) {
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-control bg-cr-tint p-3 sm:col-span-2">
             <span class="text-[13px] font-medium">
-              {{ employee.password_setup ? passwordStatus[employee.password_setup] : 'Password set' }}
+              {{ employee.password_setup ? 'Awaiting password change' : 'Password set' }}
             </span>
             @if (employee.can_reset_password) {
               <button type="button" class="min-h-9 rounded-control border border-cr-blue px-3 text-[13px] font-semibold text-cr-blue hover:bg-cr-surface"

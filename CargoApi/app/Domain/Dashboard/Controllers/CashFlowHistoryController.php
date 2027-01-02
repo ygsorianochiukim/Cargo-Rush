@@ -23,7 +23,7 @@ class CashFlowHistoryController extends ApiController
         'billing' => ['billing_receipt', 'billing_receipt_reversal'],
         'budget' => ['budget_approval', 'budget_approval_reversal', 'budget_disbursement', 'budget_paid'],
         'payables' => ['cash_advance_payout', 'loan_payout', 'owner_payout', 'trucker_payout', 'supplier_payment', 'supplier_payment_reversal',
-            'expense_payment', 'expense_payment_reversal', 'payroll_payment', 'payroll_remittance', TripAllowanceCashFlow::KIND],
+            'expense_payment', 'expense_payment_reversal', 'payroll_payment', 'thirteenth_month_pay', 'payroll_remittance', TripAllowanceCashFlow::KIND],
         'transfer' => ['transfer', 'transfer_reversal'],
         'refund' => ['savings_refund'],
         'manual' => ['balance_edit'],
@@ -85,12 +85,13 @@ class CashFlowHistoryController extends ApiController
                 'kind' => $row->kind,
                 'budget_subcategory' => $row->budget_subcategory ?? $row->request_category ?? $row->payout_category,
                 'funding_source' => $row->payout_source ?? (in_array($row->kind, self::TYPES['payables'], true)
-                    ? collect(CashFlowFunds::PAYMENT_SOURCES)->search(fn (string $field): bool => (int) $row->{$field} !== 0) ?: null
+                    ? collect(CashFlowFunds::ACCOUNTS)->search(fn (string $field): bool => (int) $row->{$field} !== 0) ?: null
                     : null),
                 'approver_name' => $row->approver_name ?? $row->payout_approver_name,
                 'recorder_name' => $row->recorder_name,
                 'recorded_at' => CarbonImmutable::parse($row->created_at, 'UTC')->toIso8601String(),
                 'savings_change_cents' => (int) $row->savings_balance_cents,
+                'coop_change_cents' => (int) $row->coop_balance_cents,
                 'checking_change_cents' => (int) $row->checking_balance_cents,
                 'cash_on_hand_change_cents' => (int) $row->cash_on_hand_cents,
                 'company_fund_after_cents' => $row->company_fund_after_cents === null ? null : (int) $row->company_fund_after_cents,

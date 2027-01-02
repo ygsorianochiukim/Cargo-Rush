@@ -19,8 +19,9 @@ class FuelRecordRequest extends ApiFormRequest
         return [
             'vehicle_id' => [$required, 'string', 'exists:vehicles,id'],
             'driver_id' => ['nullable', 'string', 'exists:drivers,id'],
+            'paid_by_owner' => ['sometimes', 'boolean'],
             'payment_source_id' => [
-                'nullable', 'string',
+                'nullable', 'string', Rule::prohibitedIf($this->boolean('paid_by_owner')),
                 Rule::exists('payment_sources', 'id')
                     ->where('company_id', app(Tenant::class)->id())
                     ->whereNull('deleted_at'),

@@ -4,6 +4,9 @@ export const accountLabels: Record<CashFlowSource, string> = {
   checking: 'Checking', cash_on_hand: 'Cash on Hand', savings: 'Savings',
 };
 
+export type TreasuryAccount = CashFlowSource | 'coop';
+export const treasuryLabels: Record<TreasuryAccount, string> = { ...accountLabels, coop: 'COOP' };
+
 export type BudgetCategories = Record<CashFlowSource, string[]>;
 
 export interface TreasuryDay {
@@ -21,7 +24,7 @@ export interface TreasuryMovement {
   posted_at: string;
   amount_cents: number;
   net_cents: number;
-  accounts: CashFlowSource[];
+  accounts: TreasuryAccount[];
 }
 
 export interface TreasuryDashboard {
@@ -48,7 +51,7 @@ export interface TreasuryDashboard {
   }[];
   recent: TreasuryMovement[];
   accounts: {
-    source: CashFlowSource;
+    source: TreasuryAccount;
     balance_cents: number;
     unallocated_cents: number;
     shortfall_cents: number;
@@ -68,6 +71,8 @@ export interface PaymentFunding {
   budget_subcategory: string;
 }
 
-export interface FundRelease extends PaymentFunding {
+export interface FundRelease {
+  funding_source: TreasuryAccount;
+  budget_subcategory: string;
   payment_reference: string;
 }

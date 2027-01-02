@@ -179,6 +179,7 @@ import { allPages } from '../../services/shared/all-pages';
                     @if (entry.recorded_as_expense) {
                       <p class="text-xs text-cr-ink-muted">Previously posted to expenses</p>
                     }
+                    @if (entry.receipt_no) { <p class="text-xs text-cr-ink-muted">Receipt {{ entry.receipt_no }}</p> }
                     @if (entry.note) { <p class="mt-1 wrap-break-word text-xs text-cr-ink-muted">{{ entry.note }}</p> }
                   </div>
                   @if (entry.amount_cents !== null) {
@@ -206,7 +207,7 @@ import { allPages } from '../../services/shared/all-pages';
           @if (formOpen()) {
             <form [formGroup]="form" (ngSubmit)="saveFuel()" class="space-y-3 rounded-control border border-cr-line p-3">
               <h4 class="text-sm font-semibold">{{ editingEntry() ? 'Edit fuel entry' : 'Add fuel entry' }}</h4>
-              <p class="text-xs text-cr-ink-muted">Save this transaction in the trip’s history. It won’t post a charge to expenses or billing.</p>
+              <p class="text-xs text-cr-ink-muted">Company-paid amounts are deducted from the truck owner’s billing on the fill date. If the purchase is also in Fuel Expense, use the same receipt number.</p>
               <app-field label="Fill date">
                 <input type="date" formControlName="date" [max]="today" [class]="inputClass" required />
               </app-field>
@@ -223,7 +224,7 @@ import { allPages } from '../../services/shared/all-pages';
                 Paid by owner
               </label>
               @if (form.controls.owner.value) {
-                <p class="text-xs text-cr-ink-muted">Billing shows “KFuel paid by owner.”</p>
+                <p class="text-xs text-cr-ink-muted">This fuel will be marked as paid by the owner and excluded from deductions.</p>
               } @else {
                 <app-field label="Paid with">
                   <select formControlName="source" [class]="inputClass">
@@ -234,6 +235,9 @@ import { allPages } from '../../services/shared/all-pages';
                   </select>
                 </app-field>
               }
+              <app-field label="Receipt number (optional)">
+                <input type="text" maxlength="40" formControlName="receipt" [class]="inputClass" />
+              </app-field>
               <app-field label="Note (optional)">
                 <input type="text" maxlength="255" formControlName="note" [class]="inputClass" />
               </app-field>
@@ -371,6 +375,7 @@ export class DeliveryLogsPage {
     cost: this.fb.control<number | null>(null, [Validators.min(0), Validators.max(1_000_000)]),
     owner: [false],
     source: [''],
+    receipt: ['', Validators.maxLength(40)],
     note: ['', Validators.maxLength(255)],
   });
   protected readonly odometer = this.fb.control<number | null>(null, [
@@ -476,6 +481,7 @@ export class DeliveryLogsPage {
       cost: entry?.amount_cents == null ? null : entry.amount_cents / 100,
       owner: entry?.paid_by_owner ?? false,
       source: entry?.payment_source_id ?? '',
+      receipt: entry?.receipt_no ?? '',
       note: entry?.note ?? '',
     });
     this.formOpen.set(true);
@@ -672,6 +678,7 @@ export class DeliveryLogsPage {
         amount_cents: raw.cost === null ? null : Math.round(raw.cost * 100),
         paid_by_owner: raw.owner,
         payment_source_id: raw.owner ? null : raw.source || null,
+        receipt_no: raw.receipt.trim() || null,
         note: raw.note.trim() || null,
       }, this.editingEntry())
       .subscribe({

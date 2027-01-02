@@ -2,6 +2,7 @@ import { Timestamped } from '../shared/envelope.model';
 import { BillingCutoff } from '../billing/billing.model';
 
 export interface Truck {
+  fuel_billed_to_owner?: boolean;
   id: string;
   label: string;
   plate: string | null;
@@ -10,6 +11,7 @@ export interface Truck {
 }
 
 export interface LedgerEntry extends Timestamped {
+  fuel_billed_to_owner?: boolean;
   billing_cutoff?: BillingCutoff | null;
   id: string;
   truck_id: string;

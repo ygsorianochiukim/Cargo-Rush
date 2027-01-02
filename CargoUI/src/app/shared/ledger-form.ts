@@ -76,10 +76,16 @@ export class LedgerForm {
 
   protected readonly ownerShare = computed(() => (this.entry()?.owner_share_cents ?? 0) / 100);
 
+  protected readonly ownerFuel = computed(() => {
+    const id = this.values().truck_id;
+    return this.trucks().find(truck => truck.id === id)?.fuel_billed_to_owner
+      ?? (this.entry()?.truck_id === id && this.entry()?.fuel_billed_to_owner);
+  });
+
   protected readonly totalExpenses = computed(() => {
     const v = this.values();
     return (
-      Number(v.fuel) +
+      (this.ownerFuel() ? 0 : Number(v.fuel)) +
       Number(v.driver_salary) +
       this.helperTotal() +
       Number(v.maintenance) +

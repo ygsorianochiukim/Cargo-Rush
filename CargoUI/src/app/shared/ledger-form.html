@@ -39,7 +39,7 @@
     <div class="sm:col-span-2">
       <p class="cr-meta mb-2">Expenses (₱)</p>
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <app-field label="Fuel" [error]="errorFor('fuel')">
+        <app-field [label]="ownerFuel() ? 'Fuel (owner billing)' : 'Fuel'" [error]="errorFor('fuel')">
           <input
             type="text" moneyInput
             min="0"

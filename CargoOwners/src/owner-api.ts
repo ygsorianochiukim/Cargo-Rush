@@ -15,6 +15,15 @@ export interface Cutoff {
   runs_count: number;
   share_cents: number;
   costs_cents: number;
+  fuel_cents?: number;
+  fuel_charges?: {
+    on: string;
+    plate: string | null;
+    source: string;
+    receipt_no: string | null;
+    litres: number | null;
+    cents: number;
+  }[];
   net_cents: number;
 }
 

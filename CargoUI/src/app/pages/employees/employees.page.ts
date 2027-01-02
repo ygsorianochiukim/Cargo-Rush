@@ -56,12 +56,6 @@ export class EmployeesPage {
   private readonly dialog = inject(RecordDialog);
 
   protected readonly fmt = fmt;
-  protected readonly passwordStatus: Record<NonNullable<Employee['password_setup']>, string> = {
-    unissued: 'First password not yet issued',
-    pending: 'Awaiting password change',
-    expired: 'Temporary password expired',
-  };
-
   protected readonly inputClass =
     'h-10 w-full rounded-control border border-cr-line bg-cr-surface px-3 text-[14px] text-cr-ink placeholder:text-cr-ink-muted focus:border-cr-blue focus:outline-none';
 
@@ -350,9 +344,9 @@ export class EmployeesPage {
   protected async issuePassword(reset = false): Promise<void> {
     const employee = this.subject();
     if (!employee || this.busy() || !(reset ? employee.can_reset_password : employee.can_enable_driver_login)) return;
-    if (reset && employee.password_setup !== 'unissued' && !(await this.confirm.ask({
-      title: 'Issue a new temporary password?',
-      body: employee.full_name + ' will be signed out on all devices. Their current password will stop working immediately.',
+    if (reset && !(await this.confirm.ask({
+      title: 'Reset to the temporary password?',
+      body: employee.full_name + ' will be signed out on all devices. They will need the shared temporary password to sign in and choose a personal password.',
       confirmLabel: 'Issue password',
       danger: true,
     }))) return;

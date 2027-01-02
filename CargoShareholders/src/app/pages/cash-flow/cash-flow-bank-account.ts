@@ -11,6 +11,7 @@ export interface CashFlowBankAccount extends Omit<CashFlowBankOption, 'id' | 'na
   remaining_balance_cents: number | null;
   cash_on_hand_cents?: number | null;
   checking_balance_cents?: number | null;
+  coop_balance_cents?: number | null;
   savings_balance_cents?: number | null;
   company_fund_cents?: number;
   fund_version?: number;

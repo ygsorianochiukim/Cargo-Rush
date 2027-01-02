@@ -44,6 +44,16 @@ class Expense extends Model
         ];
     }
 
+    // Bind the archive confirmation to the expense and payment the user reviewed.
+    public function archiveVersion(): string
+    {
+        return hash('sha256', json_encode([
+            $this->id, $this->updated_at?->getTimestamp(), $this->status, $this->date?->toDateString(),
+            $this->category_id, $this->amount_cents, $this->currency, $this->reference, $this->payee,
+            $this->supplier_id, $this->cash_flow_payment_id, $this->cash_flow_payment_source,
+        ], JSON_THROW_ON_ERROR));
+    }
+
     public function vatCents(int $rateBp): int
     {
         if (! $this->is_vatable || $rateBp <= 0) {

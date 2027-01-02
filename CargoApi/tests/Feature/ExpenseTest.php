@@ -155,6 +155,31 @@ it('rolls back the original payment reversal when a replacement expense is unaff
     $this->assertDatabaseHas('company_cash_flow_accounts', ['company_id' => $this->company->id, 'checking_balance_cents' => 0]);
 });
 
+it('archives the confirmed expense once, retaining its reference and reversing the linked payment', function (): void {
+    $expense = ($this->paidExpense)(['reference' => 'R-221', 'amount_cents' => 12345])->assertCreated()->json('data');
+    $url = '/api/v1/expenses/'.$expense['id'];
+    $this->deleteJson($url.'?version='.$expense['archive_version'])->assertNoContent();
+    $this->deleteJson($url)->assertNotFound();
+    $this->getJson($url)->assertNotFound();
+    $this->getJson('/api/v1/expenses')->assertJsonCount(0, 'data');
+    $this->getJson('/api/v1/expenses/archived')->assertOk()->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $expense['id'])->assertJsonPath('data.0.reference', 'R-221')
+        ->assertJsonPath('data.0.category.name', $this->food->name)->assertJsonPath('data.0.amount_cents', 12345);
+    $this->assertDatabaseHas('company_cash_flow_accounts', ['company_id' => $this->company->id, 'checking_balance_cents' => 5_000_000]);
+    $this->assertDatabaseCount('company_cash_flow_movements', 2);
+});
+
+it('rejects a stale archive after settlement and blocks unauthorized removal', function (): void {
+    $this->fundCashFlow(checking: 100000);
+    $expense = ($this->file)(['status' => 'pending'])->assertCreated()->json('data');
+    $url = '/api/v1/expenses/'.$expense['id'];
+    $this->postJson($url.'/settle', ['funding_source' => 'checking', 'budget_subcategory' => 'Operational'])->assertOk();
+    $this->deleteJson($url.'?version='.$expense['archive_version'])->assertConflict();
+    $this->actingAs(User::factory()->create(['role' => Role::Driver]))->deleteJson($url)->assertForbidden();
+    expect(Expense::count())->toBe(1);
+    $this->assertDatabaseCount('company_cash_flow_movements', 1);
+});
+
 it('saves a pending balance and reconciles only the active expense payment', function (): void {
     $company = ['company_id' => $this->company->id];
     $opening = [...$company, 'cash_on_hand_cents' => 100_000, 'savings_balance_cents' => 200_000, 'checking_balance_cents' => 300_000];

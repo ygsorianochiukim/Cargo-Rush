@@ -404,6 +404,21 @@ function Statement({ account, download, downloading, locked, viewHistory }: {
             <Amount label="Deductions" value={money(cutoff.costs_cents)} />
             <Amount label="Net amount" value={money(cutoff.net_cents)} />
           </View>
+          {!!cutoff.fuel_charges?.length && (
+            <View style={styles.fuel}>
+              <Text style={ui.strong}>Fuel included in deductions · {money(cutoff.fuel_cents ?? 0)}</Text>
+              {cutoff.fuel_charges.map((charge, index) => (
+                <View key={index} style={styles.fuelRow}>
+                  <View style={styles.flex}>
+                    <Text style={ui.strong}>{date(charge.on)} · {charge.plate}</Text>
+                    <Text style={ui.muted}>{charge.source}{charge.litres != null ? ` · ${charge.litres} L` : ''}</Text>
+                    <Text style={ui.muted}>Receipt {charge.receipt_no ?? 'not recorded'}</Text>
+                  </View>
+                  <Text style={ui.strong}>{money(charge.cents)}</Text>
+                </View>
+              ))}
+            </View>
+          )}
           <Button label={downloading === cutoff.start ? 'Opening…' : 'Open statement PDF'}
             onPress={() => download(cutoff)} disabled={locked} secondary />
           <Button label="View trips in this cutoff" onPress={() => viewHistory(cutoff)} secondary />
@@ -418,6 +433,8 @@ function Amount({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  fuel: { gap: 8, paddingVertical: 6 },
+  fuelRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   safe: { flex: 1, backgroundColor: colors.page },
   flex: { flex: 1 },
   body: { flex: 1, minHeight: 0, flexShrink: 1 },

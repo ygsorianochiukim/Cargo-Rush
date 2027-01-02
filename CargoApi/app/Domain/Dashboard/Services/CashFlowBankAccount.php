@@ -131,7 +131,7 @@ class CashFlowBankAccount
     {
         $balances = [];
         foreach (self::BALANCES as $field) {
-            $amount = $row?->{$field};
+            $amount = $row?->{$field} ?? ($field === 'coop_balance_cents' ? 0 : null);
             $balances[$field] = $amount === null ? null : (int) $amount;
         }
 

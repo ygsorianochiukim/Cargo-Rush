@@ -5,6 +5,7 @@
   },
   "build": {
     "development": {
+      "autoIncrement": true,
       "developmentClient": true,
       "distribution": "internal",
       "android": {
@@ -12,6 +13,7 @@
       }
     },
     "preview": {
+      "autoIncrement": true,
       "environment": "preview",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://staging.cargorush-logistics.com"

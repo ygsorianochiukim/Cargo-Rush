@@ -46,6 +46,7 @@ use App\Domain\Finance\Controllers\FinanceDiscordController;
 use App\Domain\Finance\Controllers\OwnerPayablesController;
 use App\Domain\Finance\Controllers\PayablesController;
 use App\Domain\Finance\Controllers\ScheduledExpenseController;
+use App\Domain\Finance\Controllers\CoopController;
 use App\Domain\Finance\Controllers\TreasuryDashboardController;
 use App\Domain\Fuel\Controllers\FuelController;
 use App\Domain\Gps\Controllers\GpsController;
@@ -84,6 +85,7 @@ use App\Domain\Payroll\Controllers\DriverPayController;
 use App\Domain\Payroll\Controllers\EmartController;
 use App\Domain\Payroll\Controllers\PayComponentController;
 use App\Domain\Payroll\Controllers\PayrollController;
+use App\Domain\Payroll\Controllers\ThirteenthMonthController;
 use App\Domain\Payroll\Controllers\PayrollCutoffRequestController;
 use App\Domain\Payroll\Controllers\PayrollDeductionSettingsController;
 use App\Domain\Payroll\Controllers\PayrollDiscordAlertController;
@@ -909,6 +911,9 @@ Route::prefix('v1')->group(function (): void {
         /* --------------------------------------------------------- Finance */
 
         Route::prefix('finance')->group(function (): void {
+            Route::get('coop/dashboard', [CoopController::class, 'dashboard'])->middleware('permission:finance.view');
+            Route::get('coop', CoopController::class)->middleware('permission:finance.view');
+            Route::put('coop/balance', [CoopController::class, 'setBalance'])->middleware('permission:finance.manage');
             Route::get('treasury-dashboard', TreasuryDashboardController::class)->middleware('permission:finance.view');
             Route::post('treasury-dashboard/discord-link', [BudgetDiscordController::class, 'linkCode'])
                 ->middleware(['permission:finance.view', 'throttle:6,1']);
@@ -1046,6 +1051,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('cutoff-requests', [PayrollCutoffRequestController::class, 'index']);
                 Route::get('cutoff-requests/pending', [PayrollCutoffRequestController::class, 'pending']);
 
+                Route::get('thirteenth-month/{year}', [ThirteenthMonthController::class, 'index'])->whereNumber('year');
                 Route::get('crew-report', [CrewPayReportController::class, 'index']);
                 Route::get('crew-report/drivers', [CrewPayReportController::class, 'drivers']);
                 Route::get('crew-report/salaries', [CrewPayReportController::class, 'salaries']);
@@ -1079,6 +1085,8 @@ Route::prefix('v1')->group(function (): void {
              * are — `cutoff-requests` must not bind as a run id.
              */
             Route::middleware('permission:payroll.manage')->group(function (): void {
+                Route::post('thirteenth-month/{year}/{employee}', [ThirteenthMonthController::class, 'store'])
+                    ->whereNumber('year')->whereUlid('employee')->withTrashed();
                 Route::post('cutoff-requests', [PayrollCutoffRequestController::class, 'store']);
                 Route::post('crew-report/{employee}/deductions', [CrewCutoffDeductionController::class, 'store']);
                 Route::post('cash-advances/{employee}', [CrewCutoffDeductionController::class, 'storeCashAdvance']);

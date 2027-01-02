@@ -17,6 +17,7 @@ class ExpenseResource extends ApiResource
     {
         return [
             'id' => $this->id,
+            'archive_version' => $this->resource->archiveVersion(),
             'category_id' => $this->category_id,
             'category_name' => $this->category?->name,
             'category_key' => $this->category?->key,

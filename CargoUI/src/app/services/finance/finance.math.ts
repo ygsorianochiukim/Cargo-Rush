@@ -16,10 +16,10 @@ export function totalExpenses(
     | 'helper_salary_cents'
     | 'maintenance_cents'
     | 'allowance_cents'
-  > & { owner_share_cents?: number | null },
+  > & { owner_share_cents?: number | null; fuel_billed_to_owner?: boolean },
 ): number {
   return (
-    e.fuel_cents +
+    (e.fuel_billed_to_owner ? 0 : e.fuel_cents) +
     e.driver_salary_cents +
     e.helper_salary_cents +
     e.maintenance_cents +
@@ -28,7 +28,7 @@ export function totalExpenses(
   );
 }
 
-export function netIncome(e: LedgerEntryPayload & { owner_share_cents?: number | null }): number {
+export function netIncome(e: LedgerEntryPayload & { owner_share_cents?: number | null; fuel_billed_to_owner?: boolean }): number {
   return e.trip_income_cents - totalExpenses(e);
 }
 
@@ -75,7 +75,7 @@ export function pnlFromEntries(entries: LedgerEntry[]): PeriodTotals {
 
   return {
     trip_income_cents: income,
-    fuel_cents: sum((e) => e.fuel_cents),
+    fuel_cents: sum((e) => e.fuel_billed_to_owner ? 0 : e.fuel_cents),
     fuel_log_cents: 0,
     driver_salary_cents: sum((e) => e.driver_salary_cents),
     helper_salary_cents: sum((e) => e.helper_salary_cents),

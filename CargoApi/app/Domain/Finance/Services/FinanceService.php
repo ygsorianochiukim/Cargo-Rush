@@ -81,7 +81,7 @@ class FinanceService
                     'plate' => $truck->plate,
                 ],
                 'trip_income_cents' => $income,
-                'fuel_cents' => (int) $mine->sum('fuel_cents') + $unposted,
+                'fuel_cents' => (int) $mine->sum(fn (LedgerEntry $entry): int => $entry->fuelExpenseCents()) + $unposted,
                 'fuel_log_cents' => $logged,
                 'driver_salary_cents' => (int) $mine->sum('driver_salary_cents'),
                 'helper_salary_cents' => (int) $mine->sum('helper_salary_cents'),
